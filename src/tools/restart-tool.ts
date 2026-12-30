@@ -1,6 +1,6 @@
 import type { ToolDefinition, ToolResult } from "../types.js";
 import { desktopBridgeAvailable, desktopRestartServer } from "../desktop-bridge.js";
-import { askForRestartReport, writeRestartNotices } from "../restart-notify.js";
+import { askForRestartReport, restartAndReport } from "../restart-notify.js";
 import { sourceCommit } from "../update-service.js";
 import { recentlyDone, markDone } from "./idempotency.js";
 import { operationIdOf } from "../tool-execution/internal-args.js";
@@ -38,10 +38,7 @@ export const restart: ToolDefinition = {
     // back-up report's clock starts when it really goes down.
     restartWhenIdle({
       kind: "server",
-      restart: () => {
-        writeRestartNotices(120_000);
-        desktopRestartServer();
-      },
+      restart: () => restartAndReport(120_000, desktopRestartServer),
     });
     const others = runningWork(operationIdOf(args));
     const when = isIdle(others) ? "now" : `once nothing else is running (right now: ${describeRunningWork(others)}), so nothing is cut off`;

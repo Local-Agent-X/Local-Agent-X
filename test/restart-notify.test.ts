@@ -6,8 +6,8 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "no
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
-  askForRestartReport, reportRestart, resolveNotifyTarget, restartOutcome, sendRestartPingIfPending,
-  writeRestartNotices, _resetRestartReportsForTest, type RestartNotice,
+  askForRestartReport, reportRestart, resolveNotifyTarget, restartAndReport, restartOutcome, sendRestartPingIfPending,
+  _resetRestartReportsForTest, type RestartNotice,
 } from "../src/restart-notify.js";
 import { keepSessionContextReading, recordSessionContextReading, resetSessionContextReadings, sessionContextReading } from "../src/canonical-loop/public/context-reading.js";
 import { setChatHandler } from "../src/chat-ws/chat-handler.js";
@@ -40,7 +40,9 @@ function startProcess(): void {
   store = new SessionStore(dir);
   helpers = createSessionHelpers({ sessionStore: store, memoryIndex, dataDir: dir, maxCached: 10 });
 }
-const bootOn = (commit: string | null, addRow = helpers.appendAssistantRowOnce) => reportRestart({ addRow, runningCommit: async () => commit });
+const bootOn = (commit: string | null, addRow = helpers.appendAssistantRowOnce, includes: boolean | null = null) =>
+  reportRestart({ addRow, runningCommit: async () => commit, includesCommit: async () => includes });
+const writeRestartNotices = (budgetMs: number) => restartAndReport(budgetMs, () => true);
 const marker = () => join(dir, "restart-notify.json");
 const texts = (id = CHAT) => (store.load(id)?.messages ?? []).map((m) => String(m.content));
 const inbox = () => listInbox().items;
@@ -155,16 +157,17 @@ describe("a request from an app chat", () => {
     expect(existsSync(marker())).toBe(false);
   });
 
-  it("a crash before the row was saved leaves it for the next start, with what the first start found", async () => {
+  it("a crash before the row was saved leaves it for the next start, which says what is true then", async () => {
     askedFrom(CHAT, true);
     writeRestartNotices(300_000);
     startProcess();
-    void bootOn(TO, () => new Promise<boolean>(() => {}));
-    await expect.poll(() => readFileSync(marker(), "utf-8")).toContain("updated to bbbbbbb");
+    const hang = vi.fn(() => new Promise<boolean>(() => {}));
+    void bootOn(TO, hang);
+    await expect.poll(() => hang.mock.calls.length).toBe(1);
     startProcess();
-    await bootOn(OTHER);
+    await bootOn(FROM);
     expect(texts()).toHaveLength(3);
-    expect(texts()[2]).toMatch(/updated to bbbbbbb/);
+    expect(texts()[2]).toMatch(/not installed/);
   });
 
   it("a turn the chat is on after the restart ends first, then the report lands after it", async () => {
@@ -181,6 +184,40 @@ describe("a request from an app chat", () => {
     releaseTurn(CHAT);
     await reported;
     expect(texts().slice(2)).toEqual(["turn reply", expect.stringMatching(/updated to bbbbbbb/)]);
+  });
+
+  it("is kept when the app goes down another way while the restart waits, and says what is true then", async () => {
+    askedFrom(CHAT, true);
+    expect(existsSync(marker())).toBe(true);
+    startProcess(); // Restart now, a quit or a crash: the waiting restart never ran
+    await bootOn(TO);
+    expect(texts()[2]).toBe("✅ Local Agent X is back up, updated to bbbbbbb.");
+    expect(existsSync(marker())).toBe(false);
+
+    askedFrom(CHAT, true);
+    startProcess();
+    await bootOn(FROM);
+    expect(texts()[3]).toMatch(/not installed\.$/);
+  });
+
+  it("a restart the app could not make leaves nothing to report at a later start", async () => {
+    askedFrom(CHAT);
+    restartAndReport(120_000, () => false);
+    expect(existsSync(marker())).toBe(false);
+    startProcess();
+    await bootOn(FROM);
+    expect(texts()).toHaveLength(2);
+    expect(inbox()).toHaveLength(0);
+  });
+
+  it("the row goes out on the frame that has open windows read the chat again", async () => {
+    const listed = vi.fn();
+    askedFrom(CHAT, true);
+    writeRestartNotices(300_000);
+    startProcess();
+    helpers = createSessionHelpers({ sessionStore: store, memoryIndex, dataDir: dir, maxCached: 10, onListedChatSaved: listed });
+    await bootOn(TO);
+    expect(listed).toHaveBeenCalled();
   });
 
   it("every chat that asked while one restart waited is told", async () => {
@@ -265,6 +302,36 @@ describe("a request from a messaging app", () => {
     expect(sent).toHaveBeenCalledOnce();
   });
 
+  it("an update undone before the bridge connected is not reported as in", async () => {
+    const sent = vi.fn(async () => true);
+    askedFrom(TG, true);
+    writeRestartNotices(300_000);
+    startProcess();
+    await bootOn(TO); // no bridge yet
+    startProcess();
+    setMessagingBridge("telegram", bridge(sent));
+    await bootOn(FROM);
+    expect(sent).toHaveBeenCalledOnce();
+    expect(sent.mock.calls[0]).toEqual(["42", expect.stringMatching(/not installed/)]);
+  });
+
+  it("a second request keeps the first one's result that is still to be sent", async () => {
+    const sent = vi.fn(async () => true);
+    askedFrom(TG, true);
+    writeRestartNotices(300_000);
+    startProcess();
+    await bootOn(TO); // no bridge yet
+    askedFrom(TG);
+    writeRestartNotices(120_000);
+    startProcess();
+    setMessagingBridge("telegram", bridge(sent));
+    await bootOn(TO);
+    const said = sent.mock.calls.map((call) => String((call as unknown[])[1]));
+    expect(said).toHaveLength(2);
+    expect(said.filter((text) => text.includes("updated to bbbbbbb"))).toHaveLength(1);
+    expect(said.filter((text) => text.includes("pick up new code"))).toHaveLength(1);
+  });
+
   it("a crash during the send, or a send that failed, is not sent again: the inbox has it", async () => {
     let sends = 0;
     setMessagingBridge("telegram", bridge(() => { sends++; return new Promise<boolean>(() => {}); }));
@@ -307,18 +374,21 @@ describe("the marker file", () => {
 describe("what the report says", () => {
   const n: RestartNotice = { channel: "chat", target: CHAT, reason: "update", requestedAt: 1000, deadlineMs: 301_000, update: { from: FROM.slice(0, 7), to: TO.slice(0, 7) } };
   const plain: RestartNotice = { ...n, update: undefined, commit: FROM };
-  it.each<[string, RestartNotice, string | null, boolean, number, RegExp]>([
+  it.each<[string, RestartNotice, string | null, boolean, number, RegExp, (boolean | null)?]>([
     ["updated", n, TO, false, 16_000, /^✅ .*back up, updated to bbbbbbb\. \(15s\)$/],
     ["booted on the old version", n, FROM, false, 16_000, /^⚠️ .*version it had before \(aaaaaaa\)\. The update to bbbbbbb was undone and is not installed/],
     ["interrupted and rolled back", n, FROM, true, 16_000, /was interrupted and undone and is not installed/],
     ["rolled back with no version on record", { ...n, update: { from: "", to: TO.slice(0, 7) } }, null, true, 16_000, /interrupted and undone/],
-    ["on neither version", n, OTHER, false, 16_000, /^⚠️ .*on ccccccc, not on bbbbbbb/],
+    ["on a later commit that holds the update", n, OTHER, false, 16_000, /^✅ .*back up, updated to bbbbbbb \(now on ccccccc, which includes it\)\./, true],
+    ["on a commit without it", n, OTHER, false, 16_000, /^⚠️ .*on ccccccc, which does not include the update to bbbbbbb/, false],
+    ["on another commit, where git cannot tell", n, OTHER, false, 16_000, /^Local Agent X is back up, on ccccccc\. Whether that includes the update to bbbbbbb could not be checked/],
+    ["no version named by the update", { ...n, update: { from: "", to: "" } }, OTHER, false, 16_000, /^Local Agent X is back up, on ccccccc\. Whether that includes the update could not be checked/],
     ["version unreadable", n, null, false, 16_000, /^⚠️ .*could not be read/],
     ["late", n, TO, false, 601_000, /took 10 min, longer than expected/],
     ["a plain restart", plain, FROM, false, 16_000, /^✅ .*back up\. \(15s\)$/],
     ["a restart that came back on other code", plain, OTHER, false, 16_000, /^⚠️ .*on ccccccc\. It was on aaaaaaa when the restart was asked for/],
-  ])("%s", (_name, notice, commit, interrupted, now, says) => {
-    expect(restartOutcome(notice, { now, commit, interrupted })).toMatch(says);
+  ])("%s", (_name, notice, commit, interrupted, now, says, includes = null) => {
+    expect(restartOutcome({ ...notice, backAt: now }, { commit, interrupted, includes })).toMatch(says);
   });
 
   it("an update boot recovery undid is told as that", async () => {

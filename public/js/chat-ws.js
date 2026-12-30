@@ -196,6 +196,9 @@ function connectChatWs() {
     // approval_requested for (page reload, server restart, second device) —
     // GET /api/approvals/pending is the durable source of truth.
     rediscoverPendingApprovals().catch(() => {});
+    // Same for the chats: a row saved while this socket was down (a restart's
+    // report, an agent's) was announced to nobody here.
+    if (typeof handleChatListChanged === 'function') handleChatListChanged();
     // Same for the inbox: items posted while this socket was down.
     if (typeof loadInbox === 'function') loadInbox();
   };

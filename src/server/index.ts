@@ -21,7 +21,7 @@ import type { ProviderId } from "../providers/provider-ids.js";
 import { isLocalModelQualificationBoot } from "../qualification-boot.js";
 import { recoverUpdateAtBoot } from "../update-boot-recovery.js";
 import { reportRestart } from "../restart-notify.js";
-import { sourceCommit } from "../update-service.js";
+import { sourceCommit, sourceIncludes } from "../update-service.js";
 import { registerCallerWorkAdmission } from "../canonical-loop/index.js";
 import { admitHandedOnWork } from "../mcp-serve/handed-on-admission.js";
 
@@ -80,7 +80,7 @@ async function resumeInterruptedBuilds(): Promise<void> {
 /** Whoever asked for the restart this server came up from is told where they
  *  asked (restart-notify.ts). Never in the way of the boot. */
 function reportRestartAsked(addRow: ReturnType<typeof createSessionHelpers>["appendAssistantRowOnce"]): void {
-  void reportRestart({ addRow, runningCommit: sourceCommit })
+  void reportRestart({ addRow, runningCommit: sourceCommit, includesCommit: sourceIncludes })
     .catch((e) => bootLogger.warn(`[restart-notify] report failed: ${(e as Error).message}`));
 }
 

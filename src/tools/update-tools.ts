@@ -1,7 +1,7 @@
 import type { ToolDefinition, ToolResult } from "../types.js";
 import { checkForUpdate, applyUpdateNow } from "../update-service.js";
 import { desktopBridgeAvailable, desktopRelaunchApp } from "../desktop-bridge.js";
-import { askForRestartReport, writeRestartNotices } from "../restart-notify.js";
+import { askForRestartReport, restartAndReport } from "../restart-notify.js";
 import { recentlyDone, markDone } from "./idempotency.js";
 import { operationIdOf } from "../tool-execution/internal-args.js";
 import { describeRunningWork, isIdle, restartWhenIdle, runningWork } from "../update-restart-gate.js";
@@ -67,11 +67,8 @@ export const applyUpdate: ToolDefinition = {
     // back-up report's clock starts when it really goes down.
     restartWhenIdle({
       kind: "app",
-      restart: () => {
-        // 5-min deadline: a full relaunch + post-update rebuild can be slow.
-        writeRestartNotices(300_000);
-        desktopRelaunchApp();
-      },
+      // 5-min deadline: a full relaunch + post-update rebuild can be slow.
+      restart: () => restartAndReport(300_000, desktopRelaunchApp),
     });
     const others = runningWork(operationIdOf(args));
     const when = isIdle(others)

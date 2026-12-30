@@ -6,7 +6,7 @@ import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-const bridge = vi.hoisted(() => ({ restartServer: vi.fn(), relaunchApp: vi.fn() }));
+const bridge = vi.hoisted(() => ({ restartServer: vi.fn(() => true), relaunchApp: vi.fn(() => true) }));
 vi.mock("../desktop-bridge.js", async (original) => ({
   ...await original<typeof import("../desktop-bridge.js")>(),
   desktopBridgeAvailable: () => true,
@@ -55,6 +55,7 @@ describe.each([
     const r = await tool.execute({ _sessionId: sessionId });
     expect(r.isError).toBeFalsy();
     expect(r.content).toContain(`he app will report ${where} when it's back up`);
+    expect(marker(), "on disk while the restart still waits").toMatchObject({ ...target, ...facts });
     vi.advanceTimersByTime(RESTART_SETTLE_MS);
     expect(marker()).toMatchObject({ ...target, ...facts });
   });

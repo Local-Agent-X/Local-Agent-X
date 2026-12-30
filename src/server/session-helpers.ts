@@ -131,39 +131,46 @@ export function createSessionHelpers(deps: {
     keepOnlyFromSource(sessionOutputSource(id), new Set());
   }
 
-  function appendAssistantRow(id: string, content: string): void {
-    if (hasActiveTurn(id)) {
+  /** Puts the row `rowFor` makes in the chat once no turn runs on it and no
+   *  save of it is under way; null adds none. */
+  async function addRowWhenQuiet(id: string, rowFor: (session: Session) => Session["messages"][number] | null): Promise<void> {
+    // Asked again after the save is waited for: a turn can take the chat then,
+    // and what it saves would be written over the row, or around it.
+    do {
       // Deferred a macrotask, as sendAppMessageWhenIdle does: the release
       // callbacks run while the turn still holds the slot.
-      onTurnRelease(id, () => { setImmediate(() => appendAssistantRow(id, content)); });
-      return;
-    }
-    void flushSession(id).then(() => {
-      const session = sessions.get(id) ?? sessionStore.load(id);
-      if (!session) return;
-      session.messages.push(markAppWritten({ role: "assistant", content }));
-      session.updatedAt = Date.now();
-      return saveSession(session);
-    }).catch((e) => logger.warn(`[session] row for ${id} not written: ${(e as Error).message}`));
+      while (hasActiveTurn(id)) await new Promise<void>((resolve) => { onTurnRelease(id, () => { setImmediate(resolve); }); });
+      await flushSession(id);
+    } while (hasActiveTurn(id));
+    const session = sessions.get(id) ?? sessionStore.load(id);
+    const row = session && rowFor(session);
+    if (!session || !row) return;
+    // The copy a turn starting before the save would take.
+    sessions.set(id, session);
+    session.messages.push(row);
+    session.updatedAt = Date.now();
+    await saveSession(session);
+  }
+
+  function appendAssistantRow(id: string, content: string): void {
+    addRowWhenQuiet(id, () => markAppWritten({ role: "assistant", content }))
+      .catch((e) => logger.warn(`[session] row for ${id} not written: ${(e as Error).message}`));
   }
 
   const holdsRow = (session: Session | null, rowId: string): boolean =>
     session?.messages.some((m) => messageProvenance(m)?.id === rowId) ?? false;
 
   async function appendAssistantRowOnce(id: string, content: string, rowId: string): Promise<boolean> {
-    while (hasActiveTurn(id)) await new Promise<void>((resolve) => { onTurnRelease(id, () => { setImmediate(resolve); }); });
-    await flushSession(id);
-    const session = sessions.get(id) ?? sessionStore.load(id);
-    if (!session || !isListedChat(session)) return false;
-    if (!holdsRow(session, rowId)) {
+    let listed = false;
+    await addRowWhenQuiet(id, (session) => {
+      listed = isListedChat(session);
+      if (!listed || holdsRow(session, rowId)) return null;
       const row = markAppWritten({ role: "assistant", content });
       recordMessageProvenance(row, { id: rowId });
-      session.messages.push(row);
-      session.updatedAt = Date.now();
-      await saveSession(session);
-    }
+      return row;
+    });
     // A save that failed is only logged (saveSession), so the log itself is asked.
-    return holdsRow(sessionStore.load(id), rowId);
+    return listed && holdsRow(sessionStore.load(id), rowId);
   }
 
   return { sessions, getOrCreateSession, saveSession, flushSession, dropSession, appendAssistantRow, appendAssistantRowOnce };

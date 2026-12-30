@@ -11,7 +11,7 @@ vi.mock("../desktop-bridge.js", () => ({
 }));
 const notice = vi.hoisted(() => ({ write: vi.fn() }));
 vi.mock("../restart-notify.js", () => ({
-  writeRestartNotices: notice.write,
+  restartAndReport: (budgetMs: number, restart: () => boolean) => { notice.write(budgetMs); restart(); },
   askForRestartReport: () => "in this chat",
 }));
 vi.mock("../update-service.js", () => ({

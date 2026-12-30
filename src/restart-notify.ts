@@ -1,9 +1,10 @@
 // The report of a restart the agent was asked for (restart, apply_update).
 //
 // A process can't message you AFTER it restarts itself — the messenger dies in
-// the restart. So who asked is written to a marker before going down, and the
-// NEW server, once it listens, works out what it came back as and reports it
-// where the request was made: a messaging app's chat over its bridge (once
+// the restart. So who asked is written to a marker when they ask: the restart
+// can wait hours for running work, and the app may go down another way first.
+// The NEW server, once it listens, works out what it came back as and reports
+// it where the request was made: a messaging app's chat over its bridge (once
 // that has reconnected), an app chat (desktop, phone, a spoken turn) as a row
 // the app writes in it. A request with no chat of the owner's behind it (a
 // scheduled job, a worker, a caller's thread) is reported in the inbox.
@@ -53,10 +54,12 @@ export interface RestartRequest {
 }
 
 export interface RestartNotice extends RestartReportTarget, RestartRequest {
-  requestedAt: number;  // ms epoch
-  deadlineMs: number;   // requestedAt + budget; a boot past this took longer than expected
-  /** What the first server that listened found. Set once: a later boot reports that, not itself. */
-  outcome?: string;
+  requestedAt: number;  // ms epoch: when it was asked for, then when it went down
+  /** requestedAt + budget; a boot past this took longer than expected. Absent
+   *  while the restart waits, and for good when the app went down another way. */
+  deadlineMs?: number;
+  /** When the first server after it listened. Absent: that restart is still to come. */
+  backAt?: number;
   /** A bridge is being handed it. Still set at a boot: whether it went out is not known. */
   sending?: true;
 }
@@ -67,7 +70,7 @@ const isNotice = (value: unknown): value is RestartNotice => {
   const n = value as RestartNotice | null;
   return !!n && (isMessagingChannelId(n.channel) || n.channel === "chat" || n.channel === "inbox")
     && typeof n.target === "string" && n.target !== "" && typeof n.reason === "string"
-    && Number.isFinite(n.requestedAt) && Number.isFinite(n.deadlineMs);
+    && Number.isFinite(n.requestedAt);
 };
 
 /** The restarts still to report. One is stored as itself, as every version has. */
@@ -90,8 +93,8 @@ function saveNotices(notices: readonly RestartNotice[]): boolean {
   }
 }
 
-const sameNotice = (a: RestartNotice, b: RestartNotice): boolean =>
-  a.channel === b.channel && a.target === b.target && a.requestedAt === b.requestedAt;
+const keyOf = (n: RestartNotice): string => `${n.channel}:${n.target}:${n.requestedAt}`;
+const sameNotice = (a: RestartNotice, b: RestartNotice): boolean => keyOf(a) === keyOf(b);
 
 /** Put `next` in place of the stored notice it is, or drop that when null. */
 function replaceNotice(n: RestartNotice, next: RestartNotice | null): boolean {
@@ -107,27 +110,28 @@ export function resolveNotifyTarget(args: Record<string, unknown>): RestartRepor
   return { channel: "inbox", target: "owner" };
 }
 
-/** Who asked, until the restart they wait for goes down: one can wait hours for running work, and others join it. */
-const asked = new Map<string, RestartReportTarget & RestartRequest>();
+const waits = (n: RestartNotice): boolean => n.backAt === undefined;
 
 /** Have the restart about to be asked for reported to whoever `args` came from. Returns where, in words. */
 export function askForRestartReport(args: Record<string, unknown>, request: RestartRequest): string {
   const where = resolveNotifyTarget(args);
-  const key = `${where.channel}:${where.target}`;
-  // One report a chat; the one that can say whether the update is in says more.
-  if (request.update || !asked.get(key)?.update) asked.set(key, { ...where, ...request });
+  const notices = readNotices();
+  // One report a chat for one restart; the one that can say whether the update
+  // is in says more. What an earlier restart still owes the chat is another.
+  const same = notices.find((n) => waits(n) && n.channel === where.channel && n.target === where.target);
+  if (request.update || !same?.update) saveNotices([...notices.filter((n) => n !== same), { ...where, ...request, requestedAt: Date.now() }]);
   if (where.channel === "chat") return "in this chat";
   return where.channel === "inbox" ? "in the inbox" : `on ${getMessagingChannelDefinition(where.channel).displayName}`;
 }
 
-/** The restart goes down now: leave the new server everyone it owes a report. */
-export function writeRestartNotices(budgetMs: number): void {
+/** The restart happens now, by `restart`: the clock of every report that waits
+ *  for it starts. One that could not be made (false) has nothing to report. */
+export function restartAndReport(budgetMs: number, restart: () => boolean): void {
   const now = Date.now();
-  const due = [...asked.values()].map((a): RestartNotice => ({ ...a, requestedAt: now, deadlineMs: now + budgetMs }));
-  asked.clear();
-  // One an earlier restart still owes, its bridge down since, is kept.
-  const owed = readNotices().filter((n) => !due.some((d) => d.channel === n.channel && d.target === n.target));
-  saveNotices([...owed, ...due]);
+  saveNotices(readNotices().map((n) => (waits(n) ? { ...n, requestedAt: now, deadlineMs: now + budgetMs } : n)));
+  if (restart()) return;
+  logger.warn("[restart-notify] the desktop app could not be asked to restart; its report is dropped");
+  saveNotices(readNotices().filter((n) => !waits(n)));
 }
 
 const short = (commit: string): string => commit.slice(0, 7);
@@ -138,23 +142,33 @@ function tookWords(ms: number): string {
   return seconds < 7200 ? `${Math.round(seconds / 60)} min` : `${Math.round(seconds / 3600)} hours`;
 }
 
-/** What came back, from what is known at boot: the version in place, and
- *  whether boot recovery undid this update (update-interrupted.ts). */
-export function restartOutcome(n: RestartNotice, found: { now: number; commit: string | null; interrupted: boolean }): string {
-  const { commit } = found;
-  const took = tookWords(found.now - n.requestedAt);
-  const time = found.now > n.deadlineMs ? ` That took ${took}, longer than expected.` : ` (${took})`;
+/** What is known at boot: the commit in place, whether it holds the update's
+ *  (null: git can't tell), and whether boot recovery undid the update
+ *  (update-interrupted.ts). */
+interface FoundAtBoot { commit: string | null; includes: boolean | null; interrupted: boolean }
+
+function timeWords({ requestedAt, deadlineMs, backAt }: RestartNotice): string {
+  if (deadlineMs === undefined || backAt === undefined) return "";
+  const took = tookWords(backAt - requestedAt);
+  return backAt > deadlineMs ? ` That took ${took}, longer than expected.` : ` (${took})`;
+}
+
+export function restartOutcome(n: RestartNotice, { commit, includes, interrupted }: FoundAtBoot): string {
+  const time = timeWords(n);
   if (!n.update) {
     if (!commit || !n.commit || commit.startsWith(n.commit)) return `✅ Local Agent X is back up.${time}`;
     return `⚠️ Local Agent X is back up, on ${short(commit)}. It was on ${short(n.commit)} when the restart was asked for.${time}`;
   }
   const { from, to } = n.update;
-  if (commit?.startsWith(to)) return `✅ Local Agent X is back up, updated to ${to}.${time}`;
-  if (found.interrupted || (from && commit?.startsWith(from))) {
-    return `⚠️ Local Agent X is back up, on the version it had before${from ? ` (${from})` : ""}. The update to ${to} was ${found.interrupted ? "interrupted and " : ""}undone and is not installed.${time}`;
+  const update = to ? `the update to ${to}` : "the update";
+  if (to && commit?.startsWith(to)) return `✅ Local Agent X is back up, updated to ${to}.${time}`;
+  if (commit && includes) return `✅ Local Agent X is back up, updated to ${to} (now on ${short(commit)}, which includes it).${time}`;
+  if (from && commit ? commit.startsWith(from) : interrupted) {
+    return `⚠️ Local Agent X is back up, on the version it had before${from ? ` (${from})` : ""}. ${update.replace("the", "The")} was ${interrupted ? "interrupted and " : ""}undone and is not installed.${time}`;
   }
-  if (commit) return `⚠️ Local Agent X is back up, on ${short(commit)}, not on ${to}, the version the update installed.${time}`;
-  return `⚠️ Local Agent X is back up after the update to ${to}, but which version is running could not be read.${time}`;
+  if (!commit) return `⚠️ Local Agent X is back up after ${update}, but which version is running could not be read.${time}`;
+  if (includes === false) return `⚠️ Local Agent X is back up, on ${short(commit)}, which does not include ${update}.${time}`;
+  return `Local Agent X is back up, on ${short(commit)}. Whether that includes ${update} could not be checked.${time}`;
 }
 
 export interface RestartReportDeps {
@@ -162,44 +176,46 @@ export interface RestartReportDeps {
   addRow: (chatId: string, content: string, rowId: string) => Promise<boolean>;
   /** The source commit in place (update-service.ts sourceCommit). */
   runningCommit: () => Promise<string | null>;
+  /** Whether that source holds this commit; null when it can't be told (update-service.ts sourceIncludes). */
+  includesCommit: (commit: string) => Promise<boolean | null>;
 }
 
-/** Set once this server listens and every stored notice has its outcome. */
-let up: RestartReportDeps | null = null;
+/** Set once this server listens: what it found each stored restart came back
+ *  as. Never stored: a report still owed at a later start says what is true then. */
+let up: { addRow: RestartReportDeps["addRow"]; outcomes: ReadonlyMap<string, string> } | null = null;
 
-/** The server listens: settle what each restart came back as, and report it. */
-export async function reportRestart(deps: RestartReportDeps): Promise<void> {
-  if (readNotices().length > 0) {
-    const commit = await deps.runningCommit();
-    const undone = readInterruptedUpdate()?.targetVersion;
-    const now = Date.now();
-    saveNotices(readNotices().map(({ sending, ...n }) => ({
-      ...n,
-      ...(sending ? { channel: "inbox" as const } : {}),
-      outcome: n.outcome ?? restartOutcome(n, { now, commit, interrupted: !!n.update && !!undone?.startsWith(n.update.to) }),
-    })));
+/** The server listens: work out what each restart came back as, and report it. */
+export async function reportRestart({ addRow, runningCommit, includesCommit }: RestartReportDeps): Promise<void> {
+  const now = Date.now();
+  const owed = readNotices().map(({ sending, ...n }): RestartNotice => ({ ...n, ...(sending ? { channel: "inbox" } : {}), backAt: n.backAt ?? now }));
+  // Before anything is awaited: a restart asked for from here on is another one.
+  if (owed.length > 0) saveNotices(owed);
+  const outcomes = new Map<string, string>();
+  const commit = owed.length > 0 ? await runningCommit() : null;
+  const undone = readInterruptedUpdate()?.targetVersion;
+  for (const n of owed) {
+    const to = n.update?.to;
+    outcomes.set(keyOf(n), restartOutcome(n, { commit, includes: to ? await includesCommit(to) : null, interrupted: !!to && !!undone?.startsWith(to) }));
   }
-  up = deps;
-  await Promise.all(readNotices().map((n) => deliver(n, deps)));
+  up = { addRow, outcomes };
+  await Promise.all(owed.map(deliver));
 }
 
 /** A bridge connected: send what is owed there, unless the server is not up yet (reportRestart then sends it). */
 export async function sendRestartPingIfPending(connected: MessagingChannelId): Promise<void> {
-  const deps = up;
-  if (!deps) return;
-  await Promise.all(readNotices().filter((n) => n.channel === connected).map((n) => deliver(n, deps)));
+  await Promise.all(readNotices().filter((n) => n.channel === connected).map(deliver));
 }
 
-async function deliver(n: RestartNotice, deps: RestartReportDeps): Promise<void> {
-  const outcome = n.outcome;
-  if (!outcome || n.sending) return;
+async function deliver(n: RestartNotice): Promise<void> {
+  const outcome = up?.outcomes.get(keyOf(n));
+  if (!up || !outcome || n.sending) return;
   const text = n.update ? outcome : `${outcome} Restart reason: ${n.reason}`;
   // The inbox is recalled from any chat: it gets the app's words, never the reason a chat gave.
   const tellInbox = (chatId?: string) => inboxRestartReport({ key: `${n.requestedAt}:${n.target}`, outcome, chatId });
   if (n.channel === "inbox") {
     if (tellInbox()) replaceNotice(n, null);
   } else if (n.channel === "chat") {
-    const inChat = await deps.addRow(n.target, text, `restart-report-${n.requestedAt}-${n.target}`);
+    const inChat = await up.addRow(n.target, text, `restart-report-${n.requestedAt}-${n.target}`);
     // The inbox item is what rings the phone; without the row it is the report.
     if (tellInbox(inChat ? n.target : undefined) || inChat) replaceNotice(n, null);
   } else {
@@ -232,6 +248,5 @@ async function sendOnBridge(channel: MessagingChannelId, target: string, text: s
 
 /** Test seam: the process ends, and what is in memory with it. */
 export function _resetRestartReportsForTest(): void {
-  asked.clear();
   up = null;
 }

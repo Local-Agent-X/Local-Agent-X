@@ -34,6 +34,9 @@ export interface AccountState {
   /** The one-time secret in the pairing QR this desktop last showed. The phone proves it
    *  scanned that QR with an HMAC under it; cleared once a key is pinned. */
   pairingSecret?: string;
+  /** A Disconnect was asked for and may or may not have ended the pairing
+   *  (phone-disconnect.ts). Absent otherwise; a version that predates it ignores it. */
+  disconnectUnconfirmed?: boolean;
 }
 
 function accountPath(): string {
@@ -59,6 +62,7 @@ export function loadAccountState(): AccountState | null {
         sessionRenewedAt: typeof parsed.sessionRenewedAt === "number" ? parsed.sessionRenewedAt : undefined,
         pinnedPhone: isPinnedPhone(parsed.pinnedPhone) ? parsed.pinnedPhone : undefined,
         pairingSecret: typeof parsed.pairingSecret === "string" ? parsed.pairingSecret : undefined,
+        disconnectUnconfirmed: parsed.disconnectUnconfirmed === true ? true : undefined,
       };
     }
   } catch {

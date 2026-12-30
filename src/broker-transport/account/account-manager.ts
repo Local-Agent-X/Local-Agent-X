@@ -9,7 +9,7 @@
 // so the whole flow unit-tests offline with fakes. The one stateful thing it owns is the
 // in-flight UI state (loginPrompt / pairing); persisted state lives in storage.ts.
 
-import { ApiError, deviceCodeLogin, withDeviceKey, type LoginPrompt } from "../vendor/index.js";
+import { deviceCodeLogin, withDeviceKey, type LoginPrompt } from "../vendor/index.js";
 import type {
   StartedDeviceCode,
   DeviceCodePoll,
@@ -20,6 +20,7 @@ import type {
 } from "../vendor/index.js";
 import type { DeviceIdentity } from "./identity.js";
 import { pinnedKeyFor } from "../signal-auth.js";
+import { PhoneDisconnect, oldPhoneLeft } from "./phone-disconnect.js";
 import type { AccountState } from "./storage.js";
 
 /** The api surface the manager uses (AgentxosApiClient satisfies it; tests fake it). */
@@ -83,20 +84,6 @@ const PAIR_POLL_MS = 2000;
 /** Grace after the challenge expiry to catch a pairing created just before it. */
 const PAIR_GRACE_MS = 5000;
 
-/** This desktop's pairings, newest first. The server keeps every pairing a desktop
- *  has made — a new phone adds a row and the old one stays — so "the" pairing is the
- *  newest, and a re-pair is done when a row appears that was not there before. Taking
- *  the FIRST row for this desktop kept a Mac on a July phone after a second phone
- *  paired with it (2026-11-06): the poll never saw a change and the new phone's
- *  "couldn't connect" had no desktop waiting for it at the broker. */
-function pairingsOf(pairings: PairingEntry[], deviceId: string): PairingEntry[] {
-  return pairings.filter((p) => p.desktopDeviceId === deviceId).sort((a, b) => b.createdAt - a.createdAt);
-}
-
-/** Whether a revoke that failed certainly took nothing away: the site answered
- *  that it would not. With no answer, or a server error, it may have. */
-const revokeRefused = (e: unknown): boolean => e instanceof ApiError && e.status >= 400 && e.status < 500;
-
 const rowKey = (p: PairingEntry) => `${p.pairingId}|${p.phoneDeviceId}`;
 
 export class AgentxosAccountManager {
@@ -106,10 +93,11 @@ export class AgentxosAccountManager {
   private pairing: { qrDataUrl: string; expiresAt: number } | null = null;
   private pairingRunning = false;
   private error: string | null = null;
-  private disconnectUnconfirmed = false;
+  private readonly disconnect: PhoneDisconnect;
 
   constructor(deps: AccountManagerDeps) {
     this.deps = deps;
+    this.disconnect = new PhoneDisconnect(deps);
   }
 
   status(): AccountStatus {
@@ -121,7 +109,7 @@ export class AgentxosAccountManager {
       paired: Boolean(s?.pairedPhoneId),
       pairedPhoneId: s?.pairedPhoneId ?? null,
       phoneVerified: s ? pinnedKeyFor(s) !== null : false,
-      disconnectUnconfirmed: this.disconnectUnconfirmed,
+      disconnectUnconfirmed: s ? this.disconnect.unconfirmed(s) : false,
       login: this.loginPrompt,
       pairing: this.pairing,
       error: this.error,
@@ -184,26 +172,27 @@ export class AgentxosAccountManager {
    *  same phone returns the SAME pairing) — so a pre-existing pairing means we ARE paired and
    *  there is nothing to scan. Sets pairedPhoneId + fires onPaired. Returns whether it found one. */
   private async adoptExistingPairing(state: AccountState): Promise<boolean> {
-    const rows = pairingsOf(await this.deps.api.listPairings(state.sessionToken), state.deviceId);
+    const rows = await this.disconnect.pairings(state);
     if (!rows[0]) return false;
-    await this.adopt(state, rows[0].phoneDeviceId, rows);
+    await this.adopt(state, rows[0], rows);
     return true;
   }
 
-  /** Take `phoneId` as this desktop's one phone, then revoke this desktop's pairings with
+  /** Take the phone of `row` as this desktop's one phone, then revoke this desktop's pairings with
    *  any other phone (`rows`: this desktop's pairings as last listed). The desktop dials
    *  one phone only, so an older row did nothing but leave a replaced phone waiting at
    *  the broker for a desktop that never came, shown as plain "disconnected" (an S24,
    *  2026-12-14). Revoked, the broker refuses it as not_paired, and the phone says that
-   *  another phone took its place ("replaced": the phone stays signed in). One phone at a time is the owner's call. */
-  private async adopt(state: AccountState, phoneId: string, rows: PairingEntry[]): Promise<void> {
-    const next = this.deps.updateState({ pairedPhoneId: phoneId });
-    this.disconnectUnconfirmed = false;
+   *  another phone took its place ("replaced": the phone stays signed in). One phone at a time is the owner's call.
+   *  Nothing is taken on for an account signed out of since `state` was read. */
+  private async adopt(state: AccountState, row: PairingEntry, rows: PairingEntry[]): Promise<void> {
+    if (this.deps.loadState()?.deviceId !== state.deviceId) return;
+    const next = this.deps.updateState({ pairedPhoneId: row.phoneDeviceId, ...this.disconnect.tookOn(state, row) });
     if (next) this.deps.onPaired?.(next);
     try {
-      await this.revokeOtherPhones(state, phoneId, rows);
+      await this.revokeOtherPhones(state, row.phoneDeviceId, rows);
     } catch (e) {
-      this.error = `This computer now uses the new phone, but the old phone's pairing could not be removed (${(e as Error).message}). Disconnect phone, then pair again, to remove it.`;
+      this.error = oldPhoneLeft((e as Error).message);
     }
   }
 
@@ -211,7 +200,7 @@ export class AgentxosAccountManager {
    *  first that fails. */
   private async revokeOtherPhones(state: AccountState, keep: string, rows: PairingEntry[]): Promise<void> {
     for (const p of rows.filter((r) => r.phoneDeviceId !== keep)) {
-      await this.deps.api.revokePairing(state.sessionToken, p.pairingId, "replaced");
+      await this.disconnect.revoke(state, p, "replaced");
     }
   }
 
@@ -238,11 +227,11 @@ export class AgentxosAccountManager {
       // pairing the scanning phone just created — never on a pre-existing one.
       let seen = new Set<string>();
       if (repair) {
-        const rows = pairingsOf(await this.deps.api.listPairings(state.sessionToken), state.deviceId);
+        const rows = await this.disconnect.pairings(state);
         // Behind the server? A phone that already redeemed this desktop's QR has a row a
         // re-scan would only return again (redeem is idempotent) — adopt it, no QR.
         if (rows[0] && rows[0].phoneDeviceId !== state.pairedPhoneId) {
-          await this.adopt(state, rows[0].phoneDeviceId, rows);
+          await this.adopt(state, rows[0], rows);
           return;
         }
         // A phone this desktop no longer dials can't reach it, but its pairing stayed live
@@ -263,10 +252,10 @@ export class AgentxosAccountManager {
       const deadline = issued.expiresAt + PAIR_GRACE_MS;
       while (this.deps.now() < deadline) {
         await this.deps.sleep(PAIR_POLL_MS);
-        const rows = pairingsOf(await this.deps.api.listPairings(state.sessionToken), state.deviceId);
+        const rows = await this.disconnect.pairings(state);
         const fresh = rows.find((p) => !seen.has(rowKey(p)));
         if (fresh) {
-          await this.adopt(state, fresh.phoneDeviceId, rows);
+          await this.adopt(state, fresh, rows);
           return;
         }
       }
@@ -295,36 +284,32 @@ export class AgentxosAccountManager {
 
   /** Disconnect the paired phone for REAL: revoke the server-side pairing (not just the
    *  local record — sign-out leaves the pairing live, which is why a re-login re-adopts it)
-   *  and clear pairedPhoneId. "removed" signs the phone out too. After this the page drops to "Pair your phone". The caller
-   *  stops broker presence, unless this says why it did not finish: the phone is then
-   *  still paired, or, where a pairing was or may have been revoked, nobody knows, and it
-   *  says that. This desktop keeps its record either way, so trying again finishes it:
-   *  it revokes what is still listed. No-op if signed out. */
+   *  and clear pairedPhoneId. "removed" signs the phone out too. Returns why it did not
+   *  finish, or null. After this the page drops to "Pair your phone", unless a phone paired
+   *  while it was on its way: that one stays, and status() says so. Unfinished, this desktop
+   *  keeps its record, so trying again finishes it; what is known of the phone is
+   *  phone-disconnect.ts's. No-op if signed out. */
   async unpair(): Promise<string | null> {
     const state = this.deps.loadState();
     if (!state) return null;
     this.error = null;
+    const failed = await this.disconnect.press(state);
+    if (failed === null) await this.takeOnNewer(state);
+    const now = this.deps.loadState();
+    if (now?.deviceId !== state.deviceId) return failed; // signed out since: not this page's to say
+    this.error = failed ?? (now.pairedPhoneId ? "The phone was disconnected. A phone that scanned the code since then is connected." : null);
+    return failed;
+  }
+
+  /** A phone that paired while a Disconnect was on its way, unnoticed here, is live at the
+   *  site: take it on. Best-effort, as at sign-in: the next pairing screen looks again. */
+  private async takeOnNewer(state: AccountState): Promise<void> {
+    const now = this.deps.loadState();
+    if (!now || now.pairedPhoneId) return;
     try {
-      // Every row: revoking only the first left a newer phone's pairing live, and the next
-      // sign-in re-adopted it.
-      for (const p of pairingsOf(await this.deps.api.listPairings(state.sessionToken), state.deviceId)) {
-        try {
-          await this.deps.api.revokePairing(state.sessionToken, p.pairingId, "removed");
-        } catch (e) {
-          if (!revokeRefused(e)) this.disconnectUnconfirmed = true;
-          throw e;
-        }
-        this.disconnectUnconfirmed = true; // until every row is gone, and the record here with them
-      }
-      this.deps.updateState({ pairedPhoneId: undefined, pinnedPhone: undefined, pairingSecret: undefined });
-      this.disconnectUnconfirmed = false;
-    } catch (e) {
-      const why = (e as Error).message;
-      this.error = this.disconnectUnconfirmed
-        ? `It could not be confirmed that the phone was disconnected (${why}). Try again.`
-        : `The phone was not disconnected (${why}). Try again.`;
-    }
-    return this.error;
+      const rows = await this.disconnect.pairings(state);
+      if (rows[0]) await this.adopt(state, rows[0], rows);
+    } catch { /* what was asked is done */ }
   }
 
   /** Surface a terminal broker auth refusal on the account page. The persisted session
@@ -342,7 +327,6 @@ export class AgentxosAccountManager {
     this.loginPrompt = null;
     this.pairing = null;
     this.error = null;
-    this.disconnectUnconfirmed = false;
   }
 }
 

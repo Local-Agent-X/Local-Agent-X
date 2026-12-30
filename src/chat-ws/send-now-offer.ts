@@ -21,10 +21,11 @@ const offered = (sessionId: string): string[] => [...heldInjectIds(sessionId), .
 /** Offers of what a Stop held back. */
 export const heldOffers = (sessionId: string): ServerEvent[] => heldInjectIds(sessionId).map(offer);
 
-/** After `event`, what a client must be told again: at a turn's end it lets go
- *  of every offer, and what a Stop held back still waits. */
+/** After `event`, what a client must be told again. It lets go of every offer at
+ *  a turn's end, and at an "error", which a turn that goes on sends too (its
+ *  provider is tried again); what still waits is still to be sent now. */
 export function offersAfter(sessionId: string, event: ServerEvent): ServerEvent[] {
-  return event.type === "done" || event.type === "stopped" || event.type === "error" ? heldOffers(sessionId) : [];
+  return event.type === "done" || event.type === "stopped" || event.type === "error" ? offered(sessionId).map(offer) : [];
 }
 
 /** The queued messages the running turn reads at its next step, oldest first. */

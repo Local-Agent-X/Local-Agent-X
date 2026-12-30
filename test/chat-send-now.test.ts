@@ -82,6 +82,15 @@ describe("Send now under a waiting message", () => {
     expect(shown()).toEqual([]);
   });
 
+  it("stays when a provider is tried again: the offer comes again behind the notice", () => {
+    offer("i1"); vi.advanceTimersByTime(3000);
+    api.heard("c", { type: "error" }); offer("i1");
+    vi.advanceTimersByTime(60_000);
+    expect(shown()).toEqual(["i1:Send now!"]);
+    click();
+    expect(sent).toHaveLength(1);
+  });
+
   it("sends nothing while the socket is down, and shows only in its own chat", () => {
     offer("i1"); vi.advanceTimersByTime(3000);
     (g.chatWs as { readyState: number }).readyState = WebSocket.CLOSED;

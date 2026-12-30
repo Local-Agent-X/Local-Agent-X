@@ -38,7 +38,7 @@ const over: Array<() => void> = [];
 const runs = (end: () => string | null) => { over.push(whileRunning(CHAT, end)); };
 
 afterEach(() => {
-  forgetMessage(CHAT, ["i1"]);
+  forgetMessage(CHAT, ["i1", "i2"]);
   for (const s of sockets.splice(0)) s.close();
   for (const end of over.splice(0)) end();
   interruptStep(CHAT); _resetInjectQueues(); releaseOpFromSession(OP); releaseTurn(CHAT);
@@ -96,6 +96,20 @@ describe("Send now over the chat socket", () => {
     pushInject(CHAT, "i4", "i4");
     await a.say({ type: "subscribe", sessionId: CHAT });
     expect(a.events("inject_queued")).toEqual([...offers, { type: "inject_queued", injectId: "i4", canSendNow: true }]);
+  });
+
+  it("offers again after a notice that makes a client let go, while the turn goes on", async () => {
+    running();
+    const a = await tab();
+    for (const id of ["i1", "i2"]) await a.say({ type: "inject", sessionId: CHAT, message: id, injectId: id });
+    broadcastToSession(CHAT, { type: "error", message: "adapter_retry: retrying (1/2)" });
+    expect(a.events("error", "inject_queued").slice(-3)).toEqual([
+      { type: "error", message: "adapter_retry: retrying (1/2)" },
+      { type: "inject_queued", injectId: "i1", canSendNow: true }, { type: "inject_queued", injectId: "i2", canSendNow: true },
+    ]);
+    drainInjects(CHAT);
+    broadcastToSession(CHAT, { type: "error", message: "adapter_retry: retrying (2/2)" });
+    expect(a.events("error", "inject_queued").at(-1)?.type).toBe("error");
   });
 
   describe("for a message the owner's Stop held back", () => {

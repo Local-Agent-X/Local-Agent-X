@@ -1,6 +1,6 @@
 // Settings: Audit Log — recent tamper-evident audit entries + hash-chain verify.
 // Mirrors settings-run-traces.js (sibling Security-tab panel). Backed by the
-// ari-kernel cryptographic audit log over /api/security/audit + /api/audit/verify.
+// signed audit log over /api/security/audit + /api/audit/verify.
 
 function escapeHtmlAL(s) {
   return String(s).replace(/[&<>"']/g, (c) => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[c]));
@@ -19,7 +19,7 @@ function renderAuditSummary(summary) {
   const d = summary.decisions || {};
   const parts = Object.keys(d).map((k) => `${escapeHtmlAL(k)}: ${escapeHtmlAL(d[k])}`);
   return `<div style="font-family:var(--mono);font-size:.72rem;color:var(--muted);margin-bottom:8px">
-    ${escapeHtmlAL(summary.totalEntries)} entries · ${parts.join(' · ')}
+    ${escapeHtmlAL(summary.totalEntries)} entries in the last 30 days · ${parts.join(' · ')}
   </div>`;
 }
 

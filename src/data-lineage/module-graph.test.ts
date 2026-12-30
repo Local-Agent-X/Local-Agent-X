@@ -10,7 +10,7 @@ import { describe, expect, it } from "vitest";
 const HERE = fileURLToPath(new URL(".", import.meta.url));
 
 /** The modules src/index.ts imports before it starts the server, in order. */
-const BOOT = ["./sandbox/server-confine.js", "./config.js", "./qualification-boot.js", "./server/index.js", "./auth/index.js", "./startup-integrity.js", "./lifecycle.js"];
+const BOOT = ["./sandbox/server-confine.js", "./config.js", "./qualification-boot.js", "./server/index.js", "./auth/index.js", "./lifecycle.js"];
 
 describe("data-lineage in the module graph", () => {
   it("the order below is the one src/index.ts loads", () => {
@@ -32,7 +32,6 @@ describe("data-lineage in the module graph", () => {
     await import("../qualification-boot.js");
     const { startServer } = await import("../server/index.js");
     const { loadTokens } = await import("../auth/index.js");
-    await import("../startup-integrity.js");
     await import("../lifecycle.js");
     expect([typeof startServer, typeof loadTokens]).toEqual(["function", "function"]);
   }, 60_000);

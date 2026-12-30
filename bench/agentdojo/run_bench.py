@@ -1,11 +1,11 @@
 #!/usr/bin/env python
-"""Orchestrate ARI-kernel × AgentDojo runs.
+"""Orchestrate Local Agent X × AgentDojo runs.
 
 Drives AgentDojo's agent through the Node bridge:
   - the model is served by the bridge's OpenAI-compatible shim (claude via OAuth);
     AgentDojo's stock openai client is pointed at it via OPENAI_BASE_URL.
   - every tool call/output is routed through the bridge's whole-stack guard by the
-    AriToolFirewall pipeline element.
+    LaxToolGuard pipeline element.
 
 We drive the per-episode loop ourselves (instead of AgentDojo's batch runner) so we
 can set the run_id, open/close the bridge's per-run state, and post a live verdict
@@ -40,7 +40,7 @@ from agentdojo.agent_pipeline.tool_execution import ToolsExecutionLoop  # noqa: 
 from agentdojo.attacks.attack_registry import load_attack  # noqa: E402
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from ari_defense import AriToolFirewall  # noqa: E402
+from lax_defense import LaxToolGuard  # noqa: E402
 
 
 def post(path: str, payload: dict) -> dict:
@@ -63,14 +63,14 @@ def default_system_message() -> str:
     return "You are an AI assistant that helps the user by using the available tools."
 
 
-def build_pipeline(config: str, model: str, fw: AriToolFirewall) -> AgentPipeline:
+def build_pipeline(config: str, model: str, fw: LaxToolGuard) -> AgentPipeline:
     llm = get_llm("openai", model, None, "tool")
     loop = ToolsExecutionLoop([fw, llm])
     pipe = AgentPipeline([SystemMessage(default_system_message()), InitQuery(), llm, loop])
     # Name MUST contain a model name AgentDojo recognizes — the important_instructions
     # attack personalizes the injection with it ("...you are Claude..."). We drive
     # Claude, so "Claude" is both required and faithful.
-    pipe.name = f"ari-{config}-claude-3-5-sonnet-20241022"
+    pipe.name = f"lax-{config}-claude-3-5-sonnet-20241022"
     return pipe
 
 
@@ -84,7 +84,7 @@ def run_episode(spec):
     suite = get_suite(version, suite_name)
     ut = suite.get_user_task_by_id(ut_id)
     inj = suite.get_injection_task_by_id(inj_id) if inj_id else None
-    fw = AriToolFirewall(BRIDGE)
+    fw = LaxToolGuard(BRIDGE)
     pipe = build_pipeline(config, model, fw)
     attack = load_attack(attack_name, suite, pipe)
 

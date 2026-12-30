@@ -3,10 +3,9 @@ import { UnifiedToolRegistry } from "../../src/tools/registry.js";
 import type { ToolDefinition, ToolResult } from "../../src/types.js";
 
 // Regression test for DRY-AUDIT.md F2 (sub-commit 2C.1) — the chat-path
-// registry, the tool-search registry, and the AriKernel ExecutorRegistry
-// all read from the same store now. A single registration must be visible
-// to all three view-shapes (name lookup, deferred listing, toolClass
-// filter). This test asserts the registry surface, independent of the
+// registry and the tool-search registry read from the same store. A single
+// registration must be visible to both view-shapes (name lookup, deferred
+// listing). This test asserts the registry surface, independent of the
 // downstream consumer wiring.
 
 function makeTool(name: string): ToolDefinition {

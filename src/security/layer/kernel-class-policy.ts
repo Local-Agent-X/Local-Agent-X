@@ -192,9 +192,7 @@ export function evaluateByKernelClass(
       };
 
     case "database": {
-      // sql_* open a CALLER-SUPPLIED path (args.database) directly — not a
-      // confined managed store (unlike ari_database/ari_sqlite,
-      // whose store path is internal). Gate it through the read/write file-
+      // sql_* open a CALLER-SUPPLIED path (args.database) directly. Gate it through the read/write file-
       // access policy. Mutations gate as a write; else read. Normalize with
       // the EXACT helper the tool opens with (resolveSqlDbPath): evaluate-
       // FileAccess only does resolve(), so a divergent ~ expansion would let
@@ -211,10 +209,10 @@ export function evaluateByKernelClass(
           ctx.sessionId,
         );
       }
-      // No caller path → internal managed store (ari_*). Gated by kernel.
+      // No path → no file to judge; the tool refuses the call itself.
       return {
         allowed: true,
-        reason: `${toolName}: managed-store database tool — gated by kernel`,
+        reason: `${toolName}: database tool with no path to judge`,
       };
     }
 
@@ -222,17 +220,17 @@ export function evaluateByKernelClass(
       // memory_search / search_past_sessions — internal-like.
       return {
         allowed: true,
-        reason: `${toolName}: retrieval-class tool — gated by kernel and tool implementation`,
+        reason: `${toolName}: retrieval-class tool — gated by the run rules and the tool itself`,
       };
 
     case "secret-vault":
       // browser_capture_to_secret / browser_fill_from_secret /
-      // clipboard_write_from_secret. High-risk but the gate that
-      // matters is the secret-vault-action gate inside the Ari
-      // kernel (ARI_ACTION_MAP).
+      // clipboard_write_from_secret. No path or address to judge here: the
+      // run rules (tool-execution/run-rules.ts) and the approval on the row
+      // decide.
       return {
         allowed: true,
-        reason: `${toolName}: secret-vault-class tool — gated by Ari`,
+        reason: `${toolName}: secret-vault-class tool — gated by the run rules`,
       };
   }
 

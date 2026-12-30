@@ -7,7 +7,7 @@
 // the ApprovalManager for exactly this call in its session; the gates that
 // would park, refuse or prompt for want of a person consume it
 // (deferred-call.ts takeOwnerYes). Every other gate judges the call now:
-// policy and kill switches as they stand today, Ari, RBAC as the role the run
+// policy and kill switches as they stand today, the run rules, RBAC as the role the run
 // dispatched with (never the user's), the threat engine. The grant is revoked
 // when the dispatch returns, consumed or not, so it cannot outlive it.
 

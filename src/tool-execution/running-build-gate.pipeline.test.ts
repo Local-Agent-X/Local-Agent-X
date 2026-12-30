@@ -12,7 +12,6 @@ vi.mock("../auto-build/orchestrator/manager.js", () => ({ listActive: () => runn
 import { SecurityLayer } from "../security/index.js";
 import { setSessionWorkRoot, clearSessionWorkRoot } from "../workspace/paths.js";
 import { dispatchOne } from "./dispatch-one.test-helper.js";
-import { startAriKernel, stopAriKernel } from "../ari-kernel/lifecycle.js";
 import { writeTool } from "../tools/read-write-tools.js";
 
 const SESSION = "chat-running-build-gate-test";
@@ -21,20 +20,18 @@ let project: string;
 let security: SecurityLayer;
 const prevDir = process.env.LAX_DATA_DIR;
 const prevKey = process.env.LAX_AUDIT_KEY;
-beforeAll(async () => {
+beforeAll(() => {
   dir = realpathSync(mkdtempSync(join(tmpdir(), "lax-running-build-gate-")));
   project = join(dir, "Space Explorer");
   mkdirSync(join(project, "src"), { recursive: true });
   mkdirSync(join(project, "spec"), { recursive: true });
   process.env.LAX_DATA_DIR = join(dir, "data");
   process.env.LAX_AUDIT_KEY = "test-running-build-gate-key-0123456789";
-  await startAriKernel(join(dir, "ari-audit.db"), "workspace-assistant", true);
   security = new SecurityLayer(join(dir, "workspace"), "common");
   security.addAllowedPath(project, SESSION);
   setSessionWorkRoot(SESSION, project);
 });
 afterAll(() => {
-  stopAriKernel();
   clearSessionWorkRoot(SESSION);
   if (prevDir === undefined) delete process.env.LAX_DATA_DIR; else process.env.LAX_DATA_DIR = prevDir;
   if (prevKey === undefined) delete process.env.LAX_AUDIT_KEY; else process.env.LAX_AUDIT_KEY = prevKey;

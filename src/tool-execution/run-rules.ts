@@ -11,8 +11,7 @@
 // The state is per run, in memory, and ends with the run (releaseRunRules).
 
 import { USER_HINTS, type RunRestriction } from "../types.js";
-import { ariActionOf, declaredPaths, pathSpecsForCall, type KernelClass } from "../tool-registry.js";
-import { kernelClassForTool } from "../ari-kernel/tool-class-map.js";
+import { ariActionOf, declaredPaths, ioClassOf, pathSpecsForCall, type KernelClass } from "../tool-registry.js";
 import { isSensitivePath } from "../data-lineage/index.js";
 import { resolveAgentPath } from "../workspace/paths.js";
 import { UNTRUSTED_CONTENT_SOURCES } from "./taint-scope.js";
@@ -124,13 +123,13 @@ const readsCredentialFile = ({ toolName, args, sessionId }: JudgedCall): boolean
 /** Is this call judged here at all? A tool that stays inside the app is not;
  *  one nobody classified is, and is refused. */
 export function reachesOutside(toolName: string): boolean {
-  return kernelClassForTool(toolName) !== "internal";
+  return ioClassOf(toolName) !== "internal";
 }
 
 /** May this run make this call? */
 export function judgeByRun(call: JudgedCall): RunRuleVerdict {
   const { toolName, args, taintLabels, runId } = call;
-  const io = kernelClassForTool(toolName);
+  const io = ioClassOf(toolName);
   if (io === undefined) {
     return { allowed: false, reason: `${toolName} is not classified, so nothing says what it can reach. Give it a row in src/tool-policy/.`, userHint: USER_HINTS.runRules };
   }

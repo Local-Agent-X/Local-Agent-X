@@ -3,7 +3,7 @@
 // across every egress sink, attachment TOCTOU (C3-9),
 // the registered known-secret-value registry, and the canary tripwire audit.
 // Same master defect under test: synonyms (email_send, clipboard_write,
-// process_start, browser, ari_*) must be gated identically to http_request.
+// process_start, browser) must be gated identically to http_request.
 
 import { describe, it, expect, beforeEach, afterEach, beforeAll, afterAll } from "vitest";
 import { reasonsOf } from "./standing-asks.js";
@@ -56,7 +56,6 @@ describe("egressGuardGate — outbound secret scan + sensitive attachment (every
     for (const [tool, args, method] of [
       ["http_request", { url }, "GET"],
       ["http_request", { url, method: "put" }, "PUT"],
-      ["ari_http", { url }, "GET"],
     ] as const) {
       const ctx = makeCtx(tool, args, sessionId);
       expect(egressGuardGate(ctx).kind, tool).toBe("continue");

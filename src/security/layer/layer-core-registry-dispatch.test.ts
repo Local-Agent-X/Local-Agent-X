@@ -15,9 +15,8 @@ function makeLayer() {
 
 
   describe("database-class tools", () => {
-    // No caller `database` path → internal managed store (ari_*-style).
-    // Must keep passing.
-    it("sql_query with no database arg: allowed (managed store)", () => {
+    // No `database` path → no file to judge; the tool refuses the call itself.
+    it("sql_query with no database arg: allowed (nothing to judge)", () => {
       const sec = makeLayer();
       const d = sec.evaluate({
         toolName: "sql_query",
@@ -25,7 +24,7 @@ function makeLayer() {
         sessionId: "t",
       });
       expect(d.allowed).toBe(true);
-      expect(d.reason).toMatch(/managed-store database tool/);
+      expect(d.reason).toMatch(/no path to judge/);
 });
     // A caller path inside the project tree is gated as a read and allowed
     // (common mode permits reads in the project root).
@@ -112,7 +111,7 @@ function makeLayer() {
   // ── 11: secret-vault-class ──
 
   describe("secret-vault-class tools", () => {
-    it("browser_capture_to_secret: allowed with Ari-kernel-deferral reason", () => {
+    it("browser_capture_to_secret: allowed, and says the run rules decide", () => {
       const sec = makeLayer();
       const d = sec.evaluate({
         toolName: "browser_capture_to_secret",
@@ -120,7 +119,7 @@ function makeLayer() {
         sessionId: "t",
       });
       expect(d.allowed).toBe(true);
-      expect(d.reason).toMatch(/gated by Ari/);
+      expect(d.reason).toMatch(/gated by the run rules/);
     });
   });
 

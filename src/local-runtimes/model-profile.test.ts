@@ -78,10 +78,12 @@ describe("user overrides", () => {
     expect(mine.tier).toBe("A");
   });
 
-  it("cannot loosen the kernel policy below the tier floor, and a broken file is ignored", () => {
-    writeUserProfile("qwen3:8b", { kernelPolicy: "anything-goes" });
-    expect(resolveModelProfile("qwen3:8b")!.kernelPolicy).toBe("workspace-assistant");
-    _resetModelProfilesForTests();
+  it("a file still carrying a retired field keeps its other settings", () => {
+    writeUserProfile("qwen3:8b", { kernelPolicy: "workspace-assistant", maxToolsExposed: 5 });
+    expect(resolveModelProfile("qwen3:8b")).toMatchObject({ maxToolsExposed: 5, source: "bundled+user" });
+  });
+
+  it("a broken file is ignored", () => {
     writeUserProfile("qwen3:8b", { maxToolsExposed: "eight" });
     expect(resolveModelProfile("qwen3:8b")!.maxToolsExposed).toBe(8);
     _resetModelProfilesForTests();

@@ -279,22 +279,6 @@ export async function bootstrapServices(config: LAXConfig): Promise<Bootstrapped
   setCommandedAgentToken(rbac.getCommandedAgentToken());
   setBrowserAuthContext(config.authToken, String(config.port));
   _t();
-  // Wire LAX's shared pre-dispatch chain into AriKernel's tool executors so
-  // any direct executor invocation (outside the chat-path's no-op observer
-  // setup) still hits security + tool-policy. Closes F3 in DRY-AUDIT.md.
-  //
-  // FAIL-CLOSED: AriKernel is a defense layer. If the gate can't wire, tool
-  // calls would bypass security + policy silently — exactly the failure mode
-  // a defense layer must not have. Halt boot instead so the operator notices.
-  _t = _bsT("wireAriPreDispatch");
-  try {
-    const { wireAriPreDispatch } = await import("./bootstrap-ari-gate.js");
-    wireAriPreDispatch(security, toolPolicy);
-  } catch (e) {
-    logger.error(`[ari-gate] wire failed — refusing to boot without security gate: ${(e as Error).message}`);
-    throw new Error(`AriKernel pre-dispatch gate failed to wire: ${(e as Error).message}`);
-  }
-  _t();
   // A chat may write in the scratch checkouts it makes (the scratch_checkout tool).
   wireScratchCheckoutAccess(security);
 

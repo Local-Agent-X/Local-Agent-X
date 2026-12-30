@@ -4,8 +4,7 @@
 // CHECK (policy phase) could race the sensitive read's taint FLOOR-set, observing
 // an empty floor — the round-4 `[read('~/.ssh/id_rsa'), web_search(...)]` exfil.
 //
-// These tests drive the real executeToolCalls phase chain (with the AriKernel
-// requirement relaxed so stub tools reach execute) and prove:
+// These tests drive the real executeToolCalls phase chain and prove:
 //  1. read + web_search run in SEPARATE sequential batches — the read fully
 //     completes before web_search starts (no concurrency overlap), while a
 //     control pair of two reads DOES overlap (still co-batched);
@@ -638,7 +637,7 @@ describe("heap guard + parallel batch width (C11)", () => {
     expect(heapWarns()).toHaveLength(2);
   });
 
-  it("(e) the unified single-call entry (MCP / arikernel bridge) reports the refusal as blocked", async () => {
+  it("(e) the unified single-call entry (MCP bridge) reports the refusal as blocked", async () => {
     heapAt(0.95);
     const a = probe("probe_a");
     const r = await dispatchOne(

@@ -21,9 +21,8 @@ import { BROWSER_TOOL_DESCRIPTION, BROWSER_TOOL_PARAMETERS, describeBrowserCall 
 import { HUMAN_VERIFICATION_BLOCKED_ACTIONS, PAGE_WRITE_ACTIONS, READ_ONLY_ACTIONS, RESET_ACTIONS, TRACKED_ACTIONS } from "./action-tables.js";
 import { handleUpload, uploadPathsOf, UPLOAD_REFUSED_RECOVERY } from "./upload.js";
 import { sensitivePageActionDecision } from "../../browser/sensitive-pages.js";
-import { deriveAriAction } from "../../tool-execution/ari-action-map.js";
 import { egressPayload } from "../../tool-execution/egress-payload.js";
-import { TOOL_PATH_ARGS, hasCapability, isReadOnlyCall } from "../../tool-registry.js";
+import { ariActionOf, TOOL_PATH_ARGS, hasCapability, isReadOnlyCall } from "../../tool-registry.js";
 import { getLaxDir } from "../../lax-data-dir.js";
 import { FILE_INPUT_NEEDS_HUMAN } from "../../browser/in-app-actions.js";
 import type { BrowserBackend } from "../../browser/index.js";
@@ -52,7 +51,7 @@ describe("browser action registration: upload", () => {
 
   it("4. is a page write for the kernel and a high-risk mutation on a sensitive page", () => {
     expect(PAGE_WRITE_ACTIONS.has("upload")).toBe(true);
-    expect(deriveAriAction("browser", { action: "upload" })).toBe("post");
+    expect(ariActionOf("browser", { action: "upload" })).toBe("post");
     expect(sensitivePageActionDecision("https://chase.com/account", "upload").disposition).toBe("approval-required");
     expect(sensitivePageActionDecision("https://example.com/", "upload").disposition).toBe("allow");
   });

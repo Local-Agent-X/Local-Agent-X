@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { TOOL_CLASS_MAP } from "../ari-kernel/tool-class-map.js";
+import { TOOLS } from "../tool-registry.js";
 import {
   TOOL_RISK,
   classifyToolRisk,
@@ -20,9 +20,9 @@ const VALID_RISKS: ReadonlySet<ToolRisk> = new Set<ToolRisk>([
 ]);
 
 describe("TOOL_RISK", () => {
-  it("classifies every TOOL_CLASS_MAP key", () => {
+  it("classifies every TOOLS key", () => {
     const missing: string[] = [];
-    for (const name of Object.keys(TOOL_CLASS_MAP)) {
+    for (const name of Object.keys(TOOLS)) {
       if (TOOL_RISK[name] === undefined) missing.push(name);
     }
     expect(missing, `unclassified tools: ${missing.join(", ")}`).toEqual([]);
@@ -44,7 +44,6 @@ describe("TOOL_RISK", () => {
     expect(classifyToolRisk("calendar_create_event")).toBe("workspace-write");
     expect(classifyToolRisk("calendar_list_events")).toBe("safe");
     expect(classifyToolRisk("http_request")).toBe("network-write");
-    expect(classifyToolRisk("ari_http")).toBe("network-write");
     expect(classifyToolRisk("browser")).toBe("network-read");
     expect(classifyToolRisk("web_fetch")).toBe("network-read");
     // Off-box reads, whatever the arg is called: the web_fetch tier.
@@ -83,14 +82,14 @@ describe("registry alignment", () => {
   // The runtime auditRiskCoverage() throw was replaced by the single
   // TOOLS record in src/tool-registry.ts — both fields are now required
   // by the type system. This test catches accidental fork in the derived
-  // projections (e.g., if anyone manually re-augments TOOL_CLASS_MAP or
+  // projections (e.g., if anyone manually re-augments TOOLS or
   // TOOL_RISK after derivation).
-  it("derived TOOL_RISK and TOOL_CLASS_MAP share the same key set", () => {
-    const kernelKeys = new Set(Object.keys(TOOL_CLASS_MAP));
+  it("derived TOOL_RISK and TOOLS share the same key set", () => {
+    const kernelKeys = new Set(Object.keys(TOOLS));
     const riskKeys = new Set(Object.keys(TOOL_RISK));
     const onlyKernel = [...kernelKeys].filter(k => !riskKeys.has(k));
     const onlyRisk = [...riskKeys].filter(k => !kernelKeys.has(k));
-    expect(onlyKernel, `keys in TOOL_CLASS_MAP not in TOOL_RISK: ${onlyKernel.join(", ")}`).toEqual([]);
-    expect(onlyRisk, `keys in TOOL_RISK not in TOOL_CLASS_MAP: ${onlyRisk.join(", ")}`).toEqual([]);
+    expect(onlyKernel, `keys in TOOLS not in TOOL_RISK: ${onlyKernel.join(", ")}`).toEqual([]);
+    expect(onlyRisk, `keys in TOOL_RISK not in TOOLS: ${onlyRisk.join(", ")}`).toEqual([]);
   });
 });

@@ -1,7 +1,7 @@
 # security
 
 **Owns:** The SecurityLayer decision core — file-access confinement, shell-command policy, network/egress policy (`layer/`) — and secret/credential detection and redaction (`secrets/`).
-**Does not own:** The Ari kernel → `src/ari-kernel/`; the threat engine, audit trail and canaries → `src/threat/`; the sandbox/cage → `src/sandbox/`; per-tool policy rows → `src/tool-policy/`.
+**Does not own:** What a run may do given what it has read → `src/tool-execution/run-rules.ts`; the threat engine, audit trail and canaries → `src/threat/`; the sandbox/cage → `src/sandbox/`; per-tool policy rows → `src/tool-policy/`.
 **Entry:** `index.ts` is a façade re-exporting `layer/index.ts` and `secrets/index.ts`; import from those barrels (deep imports are allowed only from inside `src/security/`).
 
 ## Invariants

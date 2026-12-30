@@ -1,7 +1,7 @@
 // Egress-class policy gates: outbound-secret scan, data-lineage taint floor, and
 // canary tripwire. All three key on hasCapability(name, "egress") and share the
 // egressPayload extractor (egress-payload.ts), so each off-box sink
-// (http_request/ari_http/email_send/clipboard_write/process_start/browser/...) is
+// (http_request/email_send/clipboard_write/process_start/browser/...) is
 // scanned identically. Sequenced by the enforce-policy orchestrator; ORDER is
 // load-bearing and lives there.
 //
@@ -53,7 +53,7 @@ export interface EgressBlocker {
    *  the chat renders its "Declassify & retry" card off this flag. Set it
    *  wherever the recovery text names that button, so the control the model
    *  points at actually exists; the UI must not re-derive it from layer names
-   *  (a kernel taint quarantine reports layer "arikernel", which is how the
+   *  (a taint refusal by the run rules reports its own layer, which is how the
    *  card silently stopped rendering for the block that needed it most). */
   clearable?: "declassify";
   /** A user-clickable way out (allow a host for web access); see SecurityDecision.action. */
@@ -79,7 +79,7 @@ function blockerResult(b: EgressBlocker): ToolResult {
 // ── Pure, side-effect-free probes (one per egress gate) ──────────────────────
 
 // Outbound-secret scan for EVERY egress-class sink — keyed on capability class,
-// not tool name, so ari_http / email_send / clipboard_write / process_start /
+// not tool name, so email_send / clipboard_write / process_start /
 // browser are scanned identically to http_request. http_request keeps its own
 // in-tool checkOutboundRequest call (defense in depth); this gate adds the same
 // protection to the synonyms that never had it. Also rejects email_send (and any

@@ -49,8 +49,8 @@ describe("stage defaults", () => {
     }
   });
 
-  it("a security, kernel, or threat refusal never invites a way around it", () => {
-    for (const stage of ["security", "arikernel", "threat"] as const) {
+  it("a security or threat refusal never invites a way around it", () => {
+    for (const stage of ["security", "threat"] as const) {
       expect(STAGE_RECOVERY[stage], stage).toMatch(/Do not (look for another way around it|retry it another way)/);
     }
   });

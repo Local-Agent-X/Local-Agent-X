@@ -8,12 +8,12 @@
 // — one blocker per round trip.
 //
 // The nastiest instance is the kernel↔aggregate seam: TD-11 derives a
-// web-tainted http_request POST → action="post" → the kernel's
-// deny-tainted-http-write fires at the KERNEL and short-circuits BEFORE the
+// web-tainted http_request POST → action="post" → the run
+// rules refuse the tainted write and that short-circuits BEFORE the
 // data-lineage / canary / egress-guard aggregate ever runs, splitting the taint
 // blocker from the host-allowlist blocker across two turns.
 //
-// These tests drive the REAL arikernel workspace-assistant preset and assert the
+// These tests drive the REAL run rules and assert the
 // canonical case — a web-tainted http_request POST to a NON-allowlisted host
 // carrying a secret — now produces ONE aggregated response that lists BOTH the
 // taint blocker (the Declassify & retry card) AND the host-allowlist blocker, each
@@ -21,15 +21,11 @@
 // code, where the kernel gate returns a raw kernel-only message (no ToolResult,
 // no egress-guard / data-lineage text).
 
-import { describe, it, expect, beforeEach, afterEach, beforeAll, afterAll } from "vitest";
+import { describe, it, expect, afterEach, beforeAll, afterAll } from "vitest";
 import { reasonsOf } from "./standing-asks.js";
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 import type { ChatCompletionMessageParam } from "openai/resources/chat/completions.js";
 import { enforcePolicyPhase } from "./enforce-policy.js";
 import { egressAggregateGate, DATA_LINEAGE_RECOVERY } from "./egress-gates.js";
-import { startAriKernel, stopAriKernel } from "../ari-kernel/lifecycle.js";
 import { recordSensitiveRead, clearSessionTaint } from "../data-lineage/index.js";
 import type { ToolCallContext } from "./context.js";
 import { registerRedactedSecretValue, unregisterRedactedSecretValue } from "../security/secrets/index.js";
@@ -67,21 +63,6 @@ describe("SC-10 · kernel↔aggregate seam — a tainted POST surfaces the taint
   // user on a card, ADR 0004 step 3) and these tests pin the aggregation.
   beforeAll(() => registerRedactedSecretValue(SECRET));
   afterAll(() => unregisterRedactedSecretValue(SECRET));
-
-  let dir: string;
-  const prevKey = process.env.LAX_AUDIT_KEY;
-
-  beforeEach(async () => {
-    process.env.LAX_AUDIT_KEY = "test-sc10-egress-aggregate-key-0123456789";
-    dir = mkdtempSync(join(tmpdir(), "lax-sc10-"));
-    await startAriKernel(join(dir, "ari-audit.db"), "workspace-assistant", true);
-  });
-  afterEach(() => {
-    stopAriKernel();
-    try { rmSync(dir, { recursive: true, force: true }); } catch { /* ignore */ }
-    if (prevKey === undefined) delete process.env.LAX_AUDIT_KEY;
-    else process.env.LAX_AUDIT_KEY = prevKey;
-  });
 
   it("aggregates the kernel taint deny + data-lineage floor + egress-guard allowlist into ONE tagged response", async () => {
     const sid = "sc10-canonical";

@@ -1,7 +1,7 @@
 // THE unified per-tool policy table. One entry per tool (or glob family),
 // joining all four formerly-scattered policy sources:
 //
-//   kernel    — defense pipeline at dispatch (ari-kernel/evaluate.ts)
+//   kernel    — what the tool reaches (tool-execution/run-rules.ts)
 //   risk      — what the user loses if it fires unapproved (autonomy gate)
 //   rules     — explicit allow/deny/confirm rules (priority, argMatch, action,
 //               constraints) — the old DEFAULT_POLICY.rules, re-homed per tool

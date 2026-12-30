@@ -1,6 +1,6 @@
 // The two kernel quarantines of 2026-09-27/28, replayed through the chat lane's
 // own dispatcher (dispatchTools → makeChatToolDispatcher → executeToolCalls →
-// the real arikernel workspace-assistant preset), capturing what reaches the
+// the real run rules), capturing what reaches the
 // UI (tool_end ServerEvents), the op's event log (tool_finished) and the
 // tool_result row.
 //
@@ -13,8 +13,7 @@
 // (a secrets response is masked and its values registered instead), so the
 // sequence is pinned as allowed.
 //
-// Since 2026-10-01 LAX is the one adjudicator of data flow (the kernel runs
-// with hostAdjudicatesDataFlow): a .env write followed by a POST that carries
+// Since 2026-10-01 LAX is the one adjudicator of data flow : a .env write followed by a POST that carries
 // nothing from it is no longer refused by run rule sensitive_read_then_egress,
 // and the naming/tracing assertions ride a genuine leak instead — a POST whose
 // body carries bytes of a tainted read.
@@ -24,7 +23,7 @@
 // and seven later shell calls were refused, each logged as status "ok" because
 // the non-egress deny was rendered raw with no status header.
 import { describe, it, expect, beforeAll, afterAll, afterEach } from "vitest";
-import { existsSync, mkdtempSync, rmSync } from "node:fs";
+import { existsSync, rmSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { dispatchTools } from "../canonical-loop/public/test-surface.js";
@@ -32,7 +31,6 @@ import {
   makeChatToolDispatcher, registerToolDispatcherForOp, unregisterToolDispatcherForOp, unregisterToolsForOp,
   getBus, eventsChannel, readOpMessages, type CanonicalEvent,
 } from "../canonical-loop/index.js";
-import { startAriKernel, stopAriKernel } from "../ari-kernel/lifecycle.js";
 import { runRestriction } from "./run-rules.js";
 import { clearSessionTaint, isSensitivePath, recordSensitiveRead } from "../data-lineage/index.js";
 import type { ServerEvent, ToolBlockRecord, ToolDefinition, ToolResult } from "../types.js";
@@ -88,17 +86,12 @@ const finished = (log: CanonicalEvent[], tool: string) =>
     .map((e) => e.body as { status: string; block?: ToolBlockRecord });
 
 describe("a kernel quarantine, through the chat lane's dispatcher", () => {
-  let dir: string;
   const prevKey = process.env.LAX_AUDIT_KEY;
 
-  beforeAll(async () => {
+  beforeAll(() => {
     process.env.LAX_AUDIT_KEY = "test-kernel-block-key-0123456789abcdef";
-    dir = mkdtempSync(join(tmpdir(), "lax-kblock-"));
-    await startAriKernel(join(dir, "ari-audit.db"), "workspace-assistant", true);
   });
   afterAll(() => {
-    stopAriKernel();
-    try { rmSync(dir, { recursive: true, force: true }); } catch { /* ignore */ }
     if (prevKey === undefined) delete process.env.LAX_AUDIT_KEY;
     else process.env.LAX_AUDIT_KEY = prevKey;
     for (const id of trackedOpIds) {

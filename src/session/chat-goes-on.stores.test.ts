@@ -242,7 +242,7 @@ const STAYS: Record<string, string[]> = {
   ],
 };
 
-const GATES = /^src\/(?:[^/]+\.ts$|(?:ari-kernel|auth|autonomy|data-lineage|sandbox|secrets|security|session|threat|tool-execution|tool-policy)\/)/;
+const GATES = /^src\/(?:[^/]+\.ts$|(?:auth|autonomy|data-lineage|sandbox|secrets|security|session|threat|tool-execution|tool-policy)\/)/;
 const NAMES_A_CHAT = /session|\bsid\b|chat/i;
 const NEW_STORE = String.raw`(?:\w+\.\w+ \?\?= )?new (?:Weak)?(?:Map|Set)\b(?!(?:<.*>)?\(\[)`;
 const AT_TOP = new RegExp(String.raw`^(?:export )?(?:const|let) (\w+)\b[^=\n]*= ${NEW_STORE}`, "gm");

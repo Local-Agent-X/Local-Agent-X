@@ -63,7 +63,7 @@ describe("strict local-only policy matrix", () => {
     ["http_request", { url: "http://127.0.0.1:7007/api/health" }, true],
     ["http_request", {}, false],
     ["web_fetch", { url: "https://example.com" }, false],
-    ["ari_http", { url: "http://localhost:7007/api/health" }, true],
+    ["http_request", { url: "http://localhost:7007/api/health" }, true],
     ["web_search", { query: "news" }, false],
     ["image_search", { query: "cats" }, false],
     ["compare_pages", { a: "https://example.com", b: "https://example.org" }, false],

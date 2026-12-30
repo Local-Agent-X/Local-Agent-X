@@ -168,8 +168,7 @@ export async function runReconcile(opts: ReconcileOpts): Promise<ReconcileResult
   // dist/ frozen forever (reconcile only watched lockfiles + desktop/src) —
   // the server then booted via the tsx-staleness fallback every launch:
   // correct code, but the slow path, and one fallback away from serving
-  // stale builds. Runs `npm run build:runtime` (the canonical compile — build:ari
-  // first, so workspace package .d.ts can't strand tsc) with the same
+  // stale builds. Runs `npm run build:runtime` (the canonical compile) with the same
   // backup → validate → rollback contract as the desktop build below.
   //
   // Freshness short-circuit: a gated update already SHIPS a validated, freshly

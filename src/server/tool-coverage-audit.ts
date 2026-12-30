@@ -1,5 +1,9 @@
 import type { ToolPolicy } from "../tool-policy/index.js";
 import type { ToolDefinition } from "../types.js";
+import { createLogger } from "../logger.js";
+import { ioClassOf } from "../tool-registry.js";
+
+const logger = createLogger("tool-coverage");
 
 /** Boot-time coverage audit — catch newly-registered tools that don't
  *  have a matching policy rule (would hit deny-by-default at runtime).
@@ -13,7 +17,6 @@ export async function reportToolCoverage(
   { allAgentTools, bridgeTools, toolPolicy }: { allAgentTools: ToolDefinition[]; bridgeTools: ToolDefinition[]; toolPolicy: ToolPolicy },
 ): Promise<void> {
   const { auditPolicyCoverage, printPolicyCoverageReport } = await import("../tool-policy/index.js");
-  const { auditKernelCoverage, printKernelCoverageReport } = await import("../ari-kernel/index.js");
   const seen = new Set<string>();
   const names: string[] = [];
   for (const t of [...allAgentTools, ...bridgeTools]) {
@@ -22,10 +25,10 @@ export async function reportToolCoverage(
     names.push(t.name);
   }
   printPolicyCoverageReport(auditPolicyCoverage(names, toolPolicy));
-  // Twin audit for AriKernel's TOOL_CLASS_MAP. Unmapped tools fail
-  // closed at runtime — surface the gap at boot so devs catch it before
-  // a user does. (The TOOL_CLASS_MAP × TOOL_RISK alignment invariant
-  // that used to be a runtime audit is now enforced at compile time
-  // via the single TOOLS record in src/tool-registry.ts.)
-  printKernelCoverageReport(auditKernelCoverage(names));
+  // A tool nobody classified is refused at every call (run-rules.ts), so a
+  // developer should see it here before a user does.
+  const unclassified = names.filter((name) => ioClassOf(name) === undefined);
+  if (unclassified.length > 0) {
+    logger.error(`  \x1b[31m✖\x1b[0m ${unclassified.length} of ${names.length} tools say nothing of what they reach, and every call to them is refused: ${unclassified.join(", ")}. Give each a row in src/tool-policy/.`);
+  }
 }

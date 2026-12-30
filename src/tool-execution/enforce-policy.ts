@@ -40,10 +40,6 @@ export { egressGuardGate, dataLineageGate, canaryEgressGate } from "./egress-gat
 // re-exported so the corrections tests keep their enforce-policy imports.
 export { formatUnknownToolCorrection, collectArgViolations } from "./arg-validation.js";
 import { lookupTool, validateArgs } from "./arg-validation.js";
-// ARI action derivation lives in its own module, ari-action-map.ts;
-// re-exported here so resolve-tool.ts + the ari-action-map / td11 tests keep
-// their `from "./enforce-policy.js"` imports.
-export { ARI_ACTION_MAP, deriveAriAction } from "./ari-action-map.js";
 import { learnedProtocolEnvelopeGate } from "./learned-protocol-envelope.js";
 import { isInternalArgKey, withoutInternalArgs } from "./internal-args.js";
 import { noteCallWords } from "./approval-context.js";
@@ -155,7 +151,6 @@ async function runPreDispatch(ctx: ToolCallContext): Promise<PhaseOutcome> {
       "rbac": "rbac",
       "tool-policy": "tool-policy",
       "threat": "threat",
-      "arikernel": "arikernel",
       "approval": "approval",
     };
     // A blocked verify-shaped shell command (running the project's build/type-check
@@ -309,9 +304,9 @@ async function securityAndValidationGates(ctx: ToolCallContext): Promise<PhaseOu
   if (outcome.kind !== "continue") return outcome;
   // SC-10: the data-lineage + canary + egress-guard cohort is enforced as one
   // aggregated gate — a payload denied by more than one of them reports every
-  // blocker together instead of one-per-turn. (When the KERNEL denied an egress
-  // tool upstream, ariKernelGate already ran this aggregate with the kernel
-  // verdict prepended and short-circuited before here.)
+  // blocker together instead of one-per-turn. (When the RUN RULES refused an egress
+  // tool upstream, runRulesGate already ran this aggregate with their verdict
+  // prepended and short-circuited before here.)
   outcome = egressAggregateGate(ctx);
   if (outcome.kind !== "continue") return outcome;
   // In a chat restricted after a leak, a covered call asks the owner, or is

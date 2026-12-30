@@ -7,7 +7,6 @@ import type { ToolPolicyRow } from "./tool-policies.types.js";
 
 export const TOOL_POLICIES_MEMORY: Record<string, ToolPolicyRow> = {
   // ── Retrieval / search ──
-  ari_retrieval:        { kernel: "internal",  risk: "safe", capabilities: ["sensitive-read"], tags: [], reads: ["session"] },
   // Lookups are local (FTS + the local embedder) and normally sub-second; a
   // measured 71 s stall was a hang that blocked the turn. 30 s, not 15 s: the
   // first search after a cold boot pays the ~16.5 s embedder load. Read-only,
@@ -15,7 +14,7 @@ export const TOOL_POLICIES_MEMORY: Record<string, ToolPolicyRow> = {
   search_past_sessions: { kernel: "retrieval", ariAction: "search", cutShort: "read", risk: "safe", capabilities: [], tags: ["voice-fast"], timeoutMs: 30_000, reads: ["session"], rules: [{ id: "allow-search-past-sessions", decision: "allow", reason: "Search prior chat sessions", priority: 50 }] },
   memory_search:        { kernel: "retrieval", ariAction: "search", cutShort: "read", risk: "safe", capabilities: ["sensitive-read"], tags: ["memory-search", "voice-fast"], essentialRank: 9, blurb: { say: "what do you know about my projects?", does: "Search long-term memory." }, timeoutMs: 30_000, reads: ["session"], loop: { discovery: true } },
   // Raw conversation-history paging from the canonical op store (recall-tool.ts).
-  // kernel "internal" (local read of ~/.lax op state, no ARI_ACTION_MAP needed).
+  // kernel "internal" (local read of ~/.lax op state).
   // It resolves session → op from the trusted session.
   recall:               { kernel: "internal", risk: "safe", capabilities: [], tags: [], reads: ["session"], rules: [{ id: "allow-recall", decision: "allow", reason: "Page raw messages of the agent's own op history (read-only)", priority: 50 }] },
 

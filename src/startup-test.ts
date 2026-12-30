@@ -162,33 +162,6 @@ async function testVoiceEngine(): Promise<StartupTestResult> {
   };
 }
 
-async function testAriKernel(): Promise<StartupTestResult> {
-  const start = Date.now();
-
-  // The kernel's audit dir is the signal it has run — kernel policies come
-  // from built-in presets, not a config file.
-  const auditDir = join(getLaxDir(), "audit");
-  const hasAudit = existsSync(auditDir);
-
-  if (hasAudit) {
-    return {
-      name: "ari_kernel",
-      status: "pass",
-      details: "Ari data found",
-      durationMs: Date.now() - start,
-      critical: false,
-    };
-  }
-
-  return {
-    name: "ari_kernel",
-    status: "warn",
-    details: "Ari not yet configured (will initialize on first use)",
-    durationMs: Date.now() - start,
-    critical: false,
-  };
-}
-
 export async function runStartupTests(): Promise<StartupTestResult[]> {
   const tests = [
     testDiskAccess(),
@@ -196,7 +169,6 @@ export async function runStartupTests(): Promise<StartupTestResult[]> {
     testAuthToken(),
     testProviderReachable(),
     testVoiceEngine(),
-    testAriKernel(),
   ];
 
   const results = await Promise.all(tests);

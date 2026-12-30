@@ -1,8 +1,7 @@
 // Pure decision helpers for shell-class tool blocks — split out of enforce-policy.
 // Both functions take a tool name + taint/args and return a message or null; no
 // side effects, no enforce-policy internals (only hasCapability). Pinned by
-// ari-taint-shell-contract.test.ts (the tainted-shell pre-gate against the live
-// kernel) and blocked-self-verify.test.ts.
+// tainted-shell-contract.test.ts and blocked-self-verify.test.ts.
 
 import { USER_HINTS, type ToolResult } from "../types.js";
 import { hasCapability } from "../tool-registry.js";
@@ -55,7 +54,7 @@ function shellCommandPayload(args: unknown): string {
  * No evidence → ALLOW. The mere sequence "web read → shell" is not exfil.
  *
  * WHY this is still safe: the LAX layer OWNS the tainted-shell decision (it
- * front-runs the kernel's coarse deny-tainted-shell). Real runtime-composed exfil
+ * decides on the bytes, not on the session having read something). Real runtime-composed exfil
  * that never puts the tainted bytes in the command TEXT (e.g. `cat secret | curl`)
  * is caught downstream by the payload-based egress / data-lineage / canary gates,
  * which scan the actual outbound bytes — not by temporal correlation here. Pure +

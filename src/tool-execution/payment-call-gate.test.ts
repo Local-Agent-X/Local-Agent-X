@@ -51,9 +51,8 @@ describe("a raw request to a payment company", () => {
 
   it("covers every tool that makes a raw request, by its own arguments", () => {
     const raw = Object.keys(TOOL_POLICIES).filter((name) => TOOL_POLICIES[name].output === "http-body" && typeof TOOL_POLICIES[name].ariAction === "object");
-    expect(raw.sort()).toEqual(["ari_http", "http_request"]);
-    expect(paymentCallReason("ari_http", { action: "post", url: "https://api.stripe.com/v1/refunds" })).toContain("Stripe");
-    expect(paymentCallReason("ari_http", { url: "https://api.stripe.com/v1/charges" })).toBeNull();
+    expect(raw.sort()).toEqual(["http_request"]);
+    expect(paymentCallReason("http_request", { url: "https://api.stripe.com/v1/charges" })).toBeNull();
     expect(paymentCallReason("web_fetch", { url: "https://stripe.com/pricing" })).toBeNull();
     expect(paymentCallReason("browser", { action: "navigate", url: "https://stripe.com" })).toBeNull();
   });

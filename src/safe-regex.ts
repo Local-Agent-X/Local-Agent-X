@@ -1,16 +1,14 @@
 /**
- * Safe Regex — ReDoS prevention (app adapter).
+ * Safe Regex — ReDoS prevention.
  *
- * `checkRegexSafety` is the SINGLE canonical implementation, owned by
- * @arikernel/policy-engine and re-exported here so the app and the kernel share
- * ONE checker. A previous fork (a parallel copy in this file) let a ReDoS fix
- * land in one place but not the other — don't reintroduce a second copy.
+ * `checkRegexSafety` (regex-safety/check.ts) is the one checker; import it from
+ * here.
  *
- * `safeRegex` and `safeRegexTest` are app-only wrappers (a throwing constructor
+ * `safeRegex` and `safeRegexTest` are wrappers (a throwing constructor
  * and a timeout-guarded test) layered on top of the shared checker.
  */
 
-import { checkRegexSafety } from "@arikernel/policy-engine";
+import { checkRegexSafety } from "./regex-safety/check.js";
 
 export { checkRegexSafety };
 

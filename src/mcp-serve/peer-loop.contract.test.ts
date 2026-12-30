@@ -34,7 +34,6 @@ import { mcpToolName } from "../mcp-client/tool-facts.js";
 import { isPeerMcpTool } from "../mcp-client/index.js";
 import { removeMcpServeBoundPort } from "../security/layer/mcp-serve-port.js";
 import { SecurityLayer } from "../security/index.js";
-import { startAriKernel, stopAriKernel } from "../ari-kernel/lifecycle.js";
 import { dispatchOne } from "../tool-execution/dispatch-one.test-helper.js";
 import { getApprovalManager } from "../approval-manager.js";
 import { clearSessionProfile, setSessionProfile } from "../autonomy/profile-store.js";
@@ -134,7 +133,6 @@ beforeAll(async () => {
   shared = mkdtempSync(join(tmpdir(), "lax-peer-loop-process-"));
   process.env.LAX_DATA_DIR = shared;
   process.env.LAX_AUDIT_KEY = "test-peer-loop-contract-key-0123456789";
-  await startAriKernel(join(shared, "ari-audit.db"), "workspace-assistant", true);
   setSecretLookup((name) => secrets.get(name));
   setSecretDestinationCheck(() => true);
 
@@ -162,7 +160,6 @@ afterAll(async () => {
   _resetPeerActivityForTest();
   setSecretLookup(null);
   setSecretDestinationCheck(null);
-  stopAriKernel();
   if (prevDataDir === undefined) delete process.env.LAX_DATA_DIR; else process.env.LAX_DATA_DIR = prevDataDir;
   if (prevKey === undefined) delete process.env.LAX_AUDIT_KEY; else process.env.LAX_AUDIT_KEY = prevKey;
   for (const d of [shared, a.dir, b.dir]) rmSync(d, { recursive: true, force: true });

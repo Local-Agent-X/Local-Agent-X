@@ -8,7 +8,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 // Seam: whatsapp_send (tool) → WhatsAppBridge (transport). Registration across
-// the registry / ARI class map / action map / policy is guarded by the coverage
+// the registry / class / action / policy is guarded by the coverage
 // + orphan tests; this guards the tool's own boundary logic — most importantly
 // that a proactive send is CONFINED to the owner number / allowed numbers, with
 // digit-normalized matching, and defaults to self-chat.

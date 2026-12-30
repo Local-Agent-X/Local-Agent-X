@@ -16,8 +16,8 @@ import { setOpLedger, setEnforcedPlanMode, _resetOpLedgers, _resetEnforcedPlanMo
 // routes sql_query through SecurityLayer and refuses an out-of-bounds caller
 // path. We run assertToolCallAllowed END-TO-END (not the narrowed security
 // pack) — that is the chain the tool executor calls, so it is the strongest
-// proof the gate is consulted. The chain's other packs (default/threat/
-// arikernel) tolerate undefined inputs, so the SecurityLayer pack is the only
+// proof the gate is consulted. The chain's other packs (default/threat)
+// tolerate undefined inputs, so the SecurityLayer pack is the only
 // gate that fires for these database-path calls.
 //
 // Mirrors layer-core.test.ts exactly: SecurityLayer(WORKSPACE, "common") so
@@ -210,11 +210,11 @@ describe("per-op instruction-ledger capability prohibitions", () => {
     }
   });
 
-  it("blocks class synonyms (ari_file), not just canonical names", async () => {
+  it("blocks class synonyms (edit_lines), not just canonical names", async () => {
     setOpLedger("op-1", { prohibitions: ["workspace-write"], obligations: [], phrases: ["don't edit any code"] });
     await expect(
       assertToolCallAllowed(
-        { id: "p-ari", name: "ari_file", args: { action: "write", path: "a.txt" } },
+        { id: "p-synonym", name: "edit_lines", args: { path: "a.txt", start_line: 1, end_line: 1, new_content: "x" } },
         opCtx("op-1"),
       ),
     ).rejects.toBeInstanceOf(ToolBlocked);
@@ -342,7 +342,7 @@ describe("enforced plan mode at pre-dispatch", () => {
 
   it("hard-denies workspace-write tools (canonical AND synonyms) while enforced", async () => {
     setEnforcedPlanMode("plan-sess", true);
-    for (const name of ["write", "edit", "edit_lines", "multi_edit", "delete_file", "ari_file"]) {
+    for (const name of ["write", "edit", "edit_lines", "multi_edit", "delete_file"]) {
       try {
         await assertToolCallAllowed({ id: `pm-${name}`, name, args: { action: "write", path: "a.txt", content: "x" } }, planCtx("plan-sess", "op-1"));
         throw new Error(`expected ToolBlocked for ${name}`);

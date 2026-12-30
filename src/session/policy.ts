@@ -24,7 +24,7 @@ export interface SessionPolicy {
 // A preset blocks CAPABILITY CLASSES, each judged for the call in hand
 // (hasCapability with its args), so every synonym is covered by its own policy
 // row — bash's process_* family, write's edit_lines / multi_edit / bulk_replace
-// / delete_file and ari_file, the document tools' write actions, every sender in
+// / delete_file, the document tools' write actions, every sender in
 // the egress class — and a spreadsheet read is not refused as a write.
 const PRESETS: Record<PolicyPreset, readonly CapabilityClass[]> = {
   "default": [],

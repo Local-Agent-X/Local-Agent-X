@@ -5,13 +5,13 @@
 // Everything that registers through a plugin (`setting`, `http_request`, the
 // memory, browser, agent and protocol families, …) was invisible to them, so
 // a plugin tool with no policy entry or kernel class would pass CI and hit
-// default-deny (policy) or fail-closed (kernel) the first time a user called
+// default-deny (policy) or fail-closed (run rules) the first time a user called
 // it. This test walks the catalog the way boot does and checks the two tables
 // whose absence blocks a tool outright. The failure message names the table
 // and the file to edit.
 //
-// Tables with their own forward checks, not repeated here: Ari action map
-// (ari-action-map.test.ts), offBoxFetch ⇒ egress
+// Tables with their own forward checks, not repeated here: a gated row's action
+// (run-rules.test.ts), offBoxFetch ⇒ egress
 // (capability-class-gates.test.ts), the write family (write-family-drift), the
 // stamps a body reads (`reads`, session-scoped-tools.test.ts), the kill-switch
 // a tool of a switched kind names (kill-switch-gates.test.ts), the publish
@@ -35,8 +35,7 @@ import { collectRuntimeTools } from "./runtime-tool-names.js";
 import { allTools } from "./registry-build.js";
 import { ToolPolicy, auditPolicyCoverage } from "../tool-policy/index.js";
 import { DEFAULT_POLICY } from "../tool-policy/default-rules.js";
-import { auditKernelCoverage } from "../ari-kernel/coverage.js";
-import { TOOL_PATH_ARGS } from "../tool-registry.js";
+import { ioClassOf, TOOL_PATH_ARGS } from "../tool-registry.js";
 import { TOOL_POLICIES } from "../tool-policy/tool-policies.data.js";
 import { matchGlob } from "../tool-policy/matchers.js";
 import { SECRET_ENV_TOOLS } from "./shell-secret-env.js";
@@ -86,12 +85,12 @@ describe("every runtime tool, plugins included, is fully registered", () => {
     ).toEqual([]);
   });
 
-  it("has a kernel class — a tool without one fails closed in the Ari gate", () => {
-    const report = auditKernelCoverage(names);
+  it("has a class on its row — the run rules refuse a tool without one", () => {
+    const missing = names.filter((name) => !ioClassOf(name));
     expect(
-      report.uncovered,
-      `no kernel class for: ${report.uncovered.join(", ")} — set \`kernel\` on its policy entry ` +
-        `(file / http / shell / database / retrieval / secret-vault, or "internal" to skip Ari)`,
+      missing,
+      `no class for: ${missing.join(", ")} — set \`kernel\` on its policy entry ` +
+        `(file / http / shell / database / retrieval / secret-vault, or "internal")`,
     ).toEqual([]);
   });
 });

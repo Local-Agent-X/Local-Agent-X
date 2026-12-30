@@ -1,6 +1,6 @@
 /**
  * A worker's leased run: what it arms around the turn loop once it holds the
- * op's lease (cancel tracker, heartbeat, Ari scope, wall clock), and the one
+ * op's lease (cancel tracker, heartbeat, run-rule scope, wall clock), and the one
  * place all of it is taken down again.
  *
  * Both halves are synchronous on purpose. The worker releases the lease in the

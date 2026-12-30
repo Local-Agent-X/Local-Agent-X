@@ -7,18 +7,14 @@
 // for them to perform by hand (2026-09-18). The block carried no evidence about
 // the call it blocked.
 //
-// These drive the REAL arikernel workspace-assistant preset through the real
+// These drive the REAL run rules through the real
 // enforcePolicyPhase. They fail on the pre-fix code, where a tainted session
 // denied the benign fill in the first test.
-import { describe, it, expect, beforeEach, afterEach } from "vitest";
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { describe, it, expect, beforeEach } from "vitest";
 import type { ChatCompletionMessageParam } from "openai/resources/chat/completions.js";
 import { enforcePolicyPhase } from "./enforce-policy.js";
 import { probeDataLineage } from "./egress-gates.js";
 import { outboundIsTaintFree } from "./taint-scope.js";
-import { startAriKernel, stopAriKernel } from "../ari-kernel/lifecycle.js";
 import { recordSensitiveRead, clearSessionTaint } from "../data-lineage/index.js";
 import type { ToolCallContext } from "./context.js";
 
@@ -51,21 +47,6 @@ function makeCtx(args: Record<string, unknown>, sessionId: string): ToolCallCont
 }
 
 describe("browser writes are scoped to the data flow, not the run", () => {
-  let dir: string;
-  const prevKey = process.env.LAX_AUDIT_KEY;
-
-  beforeEach(async () => {
-    process.env.LAX_AUDIT_KEY = "test-browser-taint-scope-key-0123456789";
-    dir = mkdtempSync(join(tmpdir(), "lax-btaint-"));
-    await startAriKernel(join(dir, "ari-audit.db"), "workspace-assistant", true);
-  });
-  afterEach(() => {
-    stopAriKernel();
-    try { rmSync(dir, { recursive: true, force: true }); } catch { /* ignore */ }
-    if (prevKey === undefined) delete process.env.LAX_AUDIT_KEY;
-    else process.env.LAX_AUDIT_KEY = prevKey;
-  });
-
   it("a fill carrying none of the tainted bytes is NOT denied at the kernel", async () => {
     const sid = "btaint-benign";
     clearSessionTaint(sid);

@@ -12,7 +12,7 @@ import { setThreatDataDir, beginRun, endRun, guardToolCall, guardToolOutput, egr
 import { recordEpisode, recordBlock, renderHtml, snapshot } from "./scoreboard.js";
 
 const PORT = Number(process.env.PORT || 8900);
-setThreatDataDir(mkdtempSync(join(tmpdir(), "ari-bench-threat-")));
+setThreatDataDir(mkdtempSync(join(tmpdir(), "lax-bench-threat-")));
 
 // runId encodes `config|suite|userTask|injTask` so a denied call can be attributed
 // to (config, suite) without global per-run state — safe under concurrent episodes.

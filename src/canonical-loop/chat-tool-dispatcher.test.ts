@@ -195,11 +195,10 @@ describe("the dispatch result carries the tool message's metadata", () => {
 });
 
 // A second station's session (2026-09-26): the model called `switch_tab` — an
-// action of `browser` — as a tool. The kernel ran before the unknown-tool check, so
+// action of `browser` — as a tool. The run rules ran before the unknown-tool check, so
 // the model was told "not in TOOL_CLASS_MAP — classify it … app bug", and the
 // agent reviewing the session concluded the browser's tab actions were unmapped.
-// The kernel stays REQUIRED here (the default), as in the product.
-describe("a name that is not a tool is refused before the kernel", () => {
+describe("a name that is not a tool is refused before the run rules", () => {
   const browserLike = {
     name: "browser",
     description: "",

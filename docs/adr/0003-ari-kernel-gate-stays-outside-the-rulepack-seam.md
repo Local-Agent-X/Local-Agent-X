@@ -1,6 +1,7 @@
 # ADR 0003 — The ARI kernel gate stays outside the RulePack seam
 
-Status: Accepted — 2026-07-11
+Status: Superseded by [ADR 0008](0008-run-rules-replace-the-ari-engine.md) — accepted 2026-07-11. The files
+named below are gone.
 
 ## Context
 

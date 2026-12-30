@@ -68,10 +68,6 @@ export const TOOL_POLICIES_NETWORK: Record<string, ToolPolicyRow> = {
     rateLimit: { maxCalls: 60, windowMs: 60_000, action: "block" },
     rules: [{ id: "allow-http-limited", decision: "allow", reason: "HTTP allowed (rate limited, SSRF-checked, content-wrapped)", priority: 40, constraints: { maxCallsPerSession: 60 } }],
   },
-  // The kernel's own HTTP tool: the same arbitrary request http_request makes,
-  // so the HTTP Requests switch covers it too.
-  // Its verb is the `action` arg; the kernel judges it like http_request's method.
-  ari_http: { kernel: "http", ariAction: { arg: "action", writes: ["post", "put", "patch", "delete"], whenAbsent: "get" }, risk: "network-write", capabilities: ["egress"], tags: [], output: "http-body", externalContent: true, offBoxFetch: true, destination: [{ to: "site", arg: "url", allowlisted: true }], reads: ["session"], killSwitch: "enableHttp" },
   // Reading a page is not an HTTP request in the switch's sense: no killSwitch.
   web_fetch: {
     kernel: "http", ariAction: "get", cutShort: "read", risk: "network-read", capabilities: ["egress"], tags: ["web-read"], essentialRank: 17, blurb: { say: "summarize https://example.com", does: "Fetch and read a web page." }, timeoutMs: 60_000, output: "http-body", externalContent: true, offBoxFetch: true,
@@ -168,7 +164,4 @@ export const TOOL_POLICIES_NETWORK: Record<string, ToolPolicyRow> = {
   },
   sql_explain:         { kernel: "database", ariAction: "query", risk: "safe", capabilities: [], tags: [], reads: ["session"] },
   sql_schema:          { kernel: "database", ariAction: "query", risk: "safe", capabilities: [], tags: [], reads: ["session"] },
-  ari_database:        { kernel: "internal", risk: "workspace-write", capabilities: ["sensitive-read"], tags: [], liveState: "fresh", reads: ["session"] },
-  ari_sqlite:          { kernel: "internal", risk: "workspace-write", capabilities: ["sensitive-read"], tags: [], reads: ["session"] },
-
 };

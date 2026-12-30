@@ -1,19 +1,13 @@
 /**
  * Unified tool registry — single source of truth for every tool the system
- * knows about. Closes DRY-AUDIT.md F2 (part 1) by collapsing the three
- * pre-existing registries (registry-build.ts allTools[], tool-search.ts
- * ToolRegistry class, packages/arikernel/tool-executors ExecutorRegistry)
- * into one indexed store.
+ * knows about, in one indexed store.
  *
  * Readers use the name-keyed lookup for prompt assembly, tool_search,
  * audience filtering, and dispatch (see src/tools/tool-search.ts re-export).
- * The ExecutorRegistry inside the arikernel package is the kernel's own
- * in-package store; each entry here still records its `toolClass`.
  *
  * MCP tools register here directly during boot (see bootstrap-tools.ts) —
  * no more catch-up dedup pass after buildToolRegistry().
  */
-import type { ToolClass } from "@arikernel/core";
 import { createHash } from "node:crypto";
 import type { ToolDefinition } from "../types.js";
 import { levenshtein } from "../edit-distance.js";
@@ -28,8 +22,6 @@ export interface RegisteredTool {
    * (MCPManager.getAllTools). A caller that shows a tool shows its description.
    */
   searchHint: string;
-  /** AriKernel tool class, when this tool participates in the kernel pipeline. */
-  toolClass?: ToolClass;
   /** MCP server that contributed this tool, when sourced from MCP. */
   mcpSource?: string;
   /** Hash-only identity of the executable implementation and its provenance. */
@@ -44,7 +36,6 @@ export interface RegisterOptions {
   defer?: boolean;
   tags?: string[];
   searchHint?: string;
-  toolClass?: ToolClass;
   mcpSource?: string;
   /** Canonical module/plugin/MCP provenance. Never contains executable code. */
   sourceFingerprint?: string;
@@ -92,7 +83,6 @@ export class UnifiedToolRegistry {
       defer: opts?.defer ?? false,
       tags: opts?.tags ?? [],
       searchHint: opts?.searchHint ?? "",
-      toolClass: opts?.toolClass,
       mcpSource: opts?.mcpSource,
       implementationFingerprint: implementationFingerprintFor(tool, opts),
       provenance: provenanceOf(opts),

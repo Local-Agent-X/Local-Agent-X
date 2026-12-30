@@ -1,5 +1,9 @@
 # Proposal: scope taint to the data flow, not the run
 
+> Written about the Ari engine, removed 2026-12-30
+> ([ADR 0008](../adr/0008-run-rules-replace-the-ari-engine.md)). The ruling stands;
+> the run rules (`src/tool-execution/run-rules.ts`) now apply it.
+
 Status: **implemented (2026-10-01).** Written 2026-09-18 after a live session
 was disarmed mid-task. LAX is now the one adjudicator of data flow: every
 egress-capable tool is cleared or refused on its own bytes
@@ -41,7 +45,7 @@ Two things were wrong. One is fixed; one is this proposal.
 ## The current rule
 
 `browser` write actions (`click, fill, select, type, evaluate, act`) map to ARI
-action `post` (`ari-action-map.ts:94`) — correct, a browser write is egress. Once
+action `post` — correct, a browser write is egress. Once
 the session carries a taint label, a kernel behavioral rule fires on the egress
 attempt and **quarantines the run**. The latch is session-wide and sticky: it
 does not ask whether *these bytes* came from the tainted source.

@@ -1,5 +1,8 @@
 # Local Agent X — production masterplan
 
+> "The kernel" in this plan is the Ari engine, removed 2026-12-30
+> ([ADR 0008](adr/0008-run-rules-replace-the-ari-engine.md)); the run rules do its part now.
+
 Written 2026-10-01 against `main` at `dc5b2c4`. This is the plan for getting LAX
 from "research-grade, active development" to a build that does what the README
 says, every time, on a fresh install. It is grounded in what the repository
@@ -52,7 +55,7 @@ Mechanisms that can leave a session degraded or stranded, as they stand today:
 | Mechanism | Where | What the user sees | Recovery today |
 |---|---|---|---|
 | Session taint latch (web/rag/email/sensitive read) | `src/data-lineage/`, `src/tool-execution/enforce-policy.ts` | shell / http / browser writes blocked for the rest of the session | "Declassify & retry" card (which did not render for one block class until `175aba5`); shell got a payload-evidence gate, browser/http only partially (`taint-scope.ts`) |
-| Kernel run-rule quarantine | `src/ari-kernel/quarantine.ts`, `src/tool-execution/run-rules-block.ts` | writes refused for the rest of the turn | nothing to click; next message starts clean, but two incidents on 2026-09-27/28 told the user to click a button that did nothing |
+| Run-rule restriction | `src/tool-execution/run-rules.ts`, `src/tool-execution/run-rules-block.ts` | writes refused for the rest of the turn | nothing to click; next message starts clean, but two incidents on 2026-09-27/28 told the user to click a button that did nothing |
 | Session policy preset / allowed-tools list | `src/session/policy.ts` | "Blocked by session policy" | only via API or settings; not surfaced on the block card |
 | Turn lock | `src/session/turn-lock.ts` | second message refused while a turn holds a committing tool call | cancel or wait; in-memory only |
 | Op lease / stale op | `src/canonical-loop/lease.ts`, `active-ops.ts` | session appears hung | janitor `recoverStaleOp`; the rollback runbook lists "stuck in running past lease" as a known incident class |
@@ -67,7 +70,7 @@ must work.*
 
 ### 1.3 Tools: registered is not the same as working
 
-- ~80 tools in the audience map, 47 policy entries, 27 Ari action-map entries.
+- ~80 tools in the audience map, 47 policy entries, 27 action-map entries.
   `src/tools/tool-reference-coverage.test.ts` proves every referenced name is
   registered (good, added in `d24744c` after `search_past_sessions` was not).
   Nothing proves a registered tool returns a non-error result on a fresh
@@ -181,7 +184,7 @@ Goal: a green `main` that cannot go red silently.
 3. **Branch protection + required checks.** PRs only.
 4. **Split CI into a fast lane and a full lane.** Fast lane under ten
    minutes on every PR: typecheck, source hygiene, docs map, the
-   `canonical-loop`, `tool-execution`, `tool-policy`, `ari-kernel`, and
+   `canonical-loop`, `tool-execution`, `tool-policy`, and
    `tools` test directories. Full lane on merge to `main` and nightly: the
    whole suite on both OSes, desktop tests, replay. Today everything runs on
    every push and takes up to an hour, which is why red is tolerated.
@@ -238,7 +241,7 @@ providers; a server restart is no longer the hidden reset.
 Goal: "registered" implies "proven on this install".
 
 1. **Tool conformance test**, build-time: every entry in `allTools` has its
-   policy entry, audience, Ari action, capability sets, timeout, and the
+   policy entry, audience, judged action, capability sets, timeout, and the
    session-scope flag if it takes `_sessionId`. `tool-reference-coverage`
    covers names; this covers the seven sites in AGENTS.md. Fails the fast
    lane.
@@ -342,7 +345,7 @@ they were:
 | Private content leaving for a new destination (email bodies, the user's own documents) | `src/tool-execution/private-content-gate.ts` (`227de1c`) | per session | approval card in an attended run; refused in an unattended run; nothing else reaches it |
 | Session policy preset (default / high-security / dev-mode / read-only) | `src/session/policy.ts`, `src/routes/security.ts` | per session | API only |
 | Plan mode (read-only turn) | `src/chat-ws/message-router.ts`, `plan-mode-chip` | per session | composer chip |
-| Session taint latch + kernel run rules | `src/tool-execution/enforce-policy.ts`, `src/ari-kernel/` | per session / per turn | nothing: no profile or setting reaches the kernel |
+| Session taint latch + run rules | `src/tool-execution/enforce-policy.ts`, `src/tool-execution/run-rules.ts` | per session / per turn | nothing: no profile or setting reaches the kernel |
 | Shell cage (guarded / host / docker) | `LAX_SANDBOX`, Settings | global | Settings |
 | `developer_mode` for `self_edit` | `src/settings-schema.ts` | global | Settings |
 
@@ -464,7 +467,7 @@ One line per closed item, newest first, with the commit that closed it.
 - **2026-11-28, Phase 0 item 4: the fast lane runs.** `.github/workflows/fast-lane.yml`
   on every push to `main` and every pull request: type-check, size caps,
   the codebase map, and the `canonical-loop`, `tool-execution`,
-  `tool-policy`, `ari-kernel` and `tools` tests (587 files in 93 s on a
+  `tool-policy` and `tools` tests (587 files in 93 s on a
   developer machine). The full lane (`security.yml`) now also runs nightly
   instead of weekly. The owner's call was the fast lane only: it is not a
   required check, and item 3's second half (pull requests for everyone,
@@ -534,7 +537,7 @@ One line per closed item, newest first, with the commit that closed it.
   The kernel now takes `RunStatePolicy.hostAdjudicatesDataFlow` (default off,
   on in LAX); LAX clears every egress tool through one predicate
   (`outboundIsTaintFree`), with an http request's URL now scanned as payload;
-  the dead foreign-taint rescue in `ari-kernel/evaluate.ts` is gone. A browser
+  the dead foreign-taint rescue in the engine is gone. A browser
   `evaluate` script is now scanned too (`873b487`, a hole the audit found).
   Proof: `outbound-taint-sequence.test.ts` runs ten calls in one run through
   the real kernel and fails with the old behaviour. Taint entries are now

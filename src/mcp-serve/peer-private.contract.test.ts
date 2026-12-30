@@ -34,7 +34,6 @@ import { parseRemoteMcpServer } from "../mcp-client/remote-config.js";
 import { getSecretsStoreSingleton, SecretsStore, setSecretsStoreSingleton } from "../secrets.js";
 import { removeMcpServeBoundPort } from "../security/layer/mcp-serve-port.js";
 import { SecurityLayer } from "../security/index.js";
-import { startAriKernel, stopAriKernel } from "../ari-kernel/lifecycle.js";
 import { dispatchOne } from "../tool-execution/dispatch-one.test-helper.js";
 import { recordPrivateReadFromResult } from "../tool-execution/private-read-record.js";
 import { ctx, EMAIL, readEmail, state, STATEMENT, verdict } from "../tool-execution/private-content.test-helper.js";
@@ -96,7 +95,6 @@ beforeAll(async () => {
   bDir = mkdtempSync(join(tmpdir(), "lax-peer-private-b-"));
   process.env.LAX_DATA_DIR = shared;
   process.env.LAX_AUDIT_KEY = "test-peer-private-contract-key-0123456789";
-  await startAriKernel(join(shared, "ari-audit.db"), "workspace-assistant", true);
   setSecretsStoreSingleton(new SecretsStore(join(shared, "vault")));
 
   // B: its home network listener, serving its real `ask`.
@@ -120,7 +118,6 @@ afterAll(async () => {
   mgr?.removeServer("office");
   await lan?.close();
   _resetPeerActivityForTest();
-  stopAriKernel();
   if (prevVault) setSecretsStoreSingleton(prevVault);
   if (prevDataDir === undefined) delete process.env.LAX_DATA_DIR; else process.env.LAX_DATA_DIR = prevDataDir;
   if (prevKey === undefined) delete process.env.LAX_AUDIT_KEY; else process.env.LAX_AUDIT_KEY = prevKey;

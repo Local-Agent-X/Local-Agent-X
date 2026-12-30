@@ -13,8 +13,7 @@
  * Bundled profiles ship as config/model-profiles/<id>.json (found the way
  * config/system-prompt.md is found, so dev and the installed app agree). A user
  * may add or override one under <data dir>/model-profiles/<id>.json; every
- * field is theirs to change except `kernelPolicy`, which has a tier-derived
- * floor and can only be tightened. The resolved profile carries a `profileId`
+ * field is theirs to change. The resolved profile carries a `profileId`
  * and a content hash so every trace and log entry names exactly which profile
  * it ran under.
  */
@@ -126,7 +125,6 @@ export const ModelProfileSchema = z.object({
     planner: z.string().nullable(),
     coder: z.string().nullable(),
   }).strict(),
-  kernelPolicy: z.string().min(1),
   /** Per-guard switches for harness pushes a strong model does not need. An
    *  absent entry takes the tier default (model-tiers.ts harnessGuardOn); a
    *  declared one records what was measured for this model.
@@ -146,16 +144,6 @@ export interface ResolvedModelProfile extends ModelProfile {
   profileHash: string;
   source: "bundled" | "user" | "bundled+user";
 }
-
-/** Kernel presets from loosest to strictest. A profile may name one at or
- *  above its tier's floor. Only one preset exists today; the floor is the
- *  invariant the next one lands under. */
-export const KERNEL_POLICY_STRICTNESS: readonly string[] = ["workspace-assistant", "strict"];
-export const KERNEL_POLICY_FLOOR_BY_TIER: Readonly<Record<ModelProfile["tier"], string>> = {
-  A: "workspace-assistant",
-  B: "workspace-assistant",
-  C: "workspace-assistant",
-};
 
 const TIER_TO_MODEL_TIER: Readonly<Record<ModelProfile["tier"], ModelTier>> = { A: "strong", B: "medium", C: "weak" };
 
@@ -200,12 +188,14 @@ function readJson(path: string): unknown {
   return JSON.parse(readFileSync(path, "utf8"));
 }
 
-function kernelPolicyBelowFloor(profile: ModelProfile): string | null {
-  const floor = KERNEL_POLICY_FLOOR_BY_TIER[profile.tier];
-  const rank = (p: string) => KERNEL_POLICY_STRICTNESS.indexOf(p);
-  if (rank(profile.kernelPolicy) < 0) return `unknown kernelPolicy "${profile.kernelPolicy}"`;
-  if (rank(profile.kernelPolicy) < rank(floor)) return `kernelPolicy "${profile.kernelPolicy}" is below the tier-${profile.tier} floor "${floor}"`;
-  return null;
+/** Fields a user's own file may still carry from an earlier version. The schema
+ *  is strict, so one left in would cost them the whole profile. */
+const RETIRED_FIELDS = ["kernelPolicy"];
+
+function readUserProfile(path: string): unknown {
+  const raw = readJson(path);
+  if (!isPlainObject(raw)) return raw;
+  return Object.fromEntries(Object.entries(raw).filter(([key]) => !RETIRED_FIELDS.includes(key)));
 }
 
 const cache = new Map<string, ResolvedModelProfile | null>();
@@ -239,9 +229,7 @@ function load(modelId: string): ResolvedModelProfile | null {
   let source: ResolvedModelProfile["source"] = "bundled";
   if (existsSync(userPath)) {
     try {
-      const candidate = ModelProfileSchema.parse(deepMerge(bundled ?? {}, readJson(userPath)));
-      const violation = kernelPolicyBelowFloor(candidate);
-      if (violation) throw new Error(violation);
+      const candidate = ModelProfileSchema.parse(deepMerge(bundled ?? {}, readUserProfile(userPath)));
       if (modelIdentity(candidate.id) !== modelIdentity(modelId)) throw new Error(`declares id "${candidate.id}"`);
       merged = candidate;
       source = bundled ? "bundled+user" : "user";
@@ -250,8 +238,6 @@ function load(modelId: string): ResolvedModelProfile | null {
     }
   }
   if (!merged) return null;
-  const floorViolation = kernelPolicyBelowFloor(merged);
-  if (floorViolation && source === "bundled") throw new Error(`bundled profile ${bundledPath}: ${floorViolation}`);
   return { ...merged, profileId: merged.id, profileHash: hashProfile(merged), source };
 }
 

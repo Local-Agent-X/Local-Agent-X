@@ -33,7 +33,7 @@ export const DEEDS: readonly Deed[] = [
   { doing: "run commands and programs on this computer", before: "running commands and programs on this computer", tools: ["bash", "process_start"] },
   { doing: "click and type in other apps or on a phone", before: "clicking and typing in other apps or on a phone", tools: ["computer", "android", "ios"] },
   { doing: "use the tools of an MCP server you connected", before: "using a tool of an MCP server you connected", tools: [], risk: "shell" },
-  { doing: "send requests to a service's API", before: "sending a request to a service's API", tools: ["http_request", "ari_http"] },
+  { doing: "send requests to a service's API", before: "sending a request to a service's API", tools: ["http_request"] },
   { doing: "move email", before: "moving email", tools: ["email_move"] },
   { doing: "run a helper script of its own that changes something", before: "running a helper script of its own that changes something", tools: ["helper_run"], agentOnly: true },
   { doing: "send email and chat messages", before: "sending email or chat messages", tools: ["email_send", "telegram_send", "whatsapp_send", "discord_send", "slack_send"] },

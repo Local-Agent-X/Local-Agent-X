@@ -3,7 +3,7 @@
  *
  * Same tripwire pattern as test/email-registration-funnel.test.ts: a finished,
  * fully tested tool is DEAD CODE until it is wired through the barrel, the
- * policy table, the ARI action map, and the capability classes — and nothing
+ * policy table, the action on the row, and the capability classes — and nothing
  * goes red when a wiring step is skipped, because the tool's own unit tests
  * stay green. Every block below asserts reachability through the REAL registry
  * the model is served from (`allTools` / `buildToolRegistry`), not a
@@ -30,8 +30,7 @@ import { TOOL_POLICIES_GLOBS } from "../src/tool-policy/tool-policies.globs.js";
 import { TOOL_POLICIES } from "../src/tool-policy/tool-policies.data.js";
 import { ToolPolicy } from "../src/tool-policy/index.js";
 import { DEFAULT_POLICY } from "../src/tool-policy/default-rules.js";
-import { ARI_ACTION_MAP } from "../src/tool-execution/ari-action-map.js";
-import { TOOLS, hasCapability } from "../src/tool-registry.js";
+import { ariActionOf, hasCapability, TOOLS } from "../src/tool-registry.js";
 import { isReadOnlyCall } from "../src/tools/plan-tools.js";
 import { localOnlyToolDecision } from "../src/local-only-policy.js";
 import { AUDIENCES_BY_TOOL } from "../src/tools/audience-map.js";
@@ -98,14 +97,13 @@ describe("app_rebuild — the tool-policy table", () => {
   });
 });
 
-describe("app_rebuild — the ARI action map", () => {
-  it('maps to "exec" — the ONLY schema-valid action for kernel class "shell"', () => {
-    // MUTATION: map it to "post" (or any http verb). SHELL_ACTIONS in
-    // packages/arikernel/core/src/types/actions.ts is ["exec"]; the kernel's
-    // toolCallRequestSchema.parse rejects anything else, and ariRequired mode
-    // turns that throw into a hard block on EVERY call — the image_search
-    // failure shape (2026-06-10).
-    expect(ARI_ACTION_MAP[NAME]).toBe("exec");
+describe("app_rebuild — the action on the row", () => {
+  it('maps to "exec" — the ONLY action the shell class has', () => {
+    // MUTATION: map it to "post" (or any http verb). IO_ACTIONS.shell
+    // (tool-execution/run-rules.ts) is ["exec"], and an action a class does not
+    // have is refused on EVERY call — the image_search failure shape
+    // (2026-06-10).
+    expect(ariActionOf(NAME, {})).toBe("exec");
   });
 });
 

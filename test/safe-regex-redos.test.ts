@@ -132,3 +132,49 @@ describe("checkRegexSafety — counted-quantifier ReDoS shapes are flagged unsaf
     expect(() => safeRegex("(a+){2,}")).toThrow();
   });
 });
+
+describe("checkRegexSafety — overlapping-alternation ReDoS (H9)", () => {
+  // REJECT: groups with overlapping alternation branches under a REPEATING
+  // quantifier. A counted form (`{n}`/`{n,m}`) repeats too — `(a|a){50}` hangs
+  // on a crafted input just like `(a|a)+` — so the checker fails closed on the
+  // whole class; only the non-repeating `?` is exempt (see ACCEPT list).
+  it.each([
+    ["(a|a)*", "identical literal branches"],
+    ["(a|ab)*", "branches sharing first char 'a'"],
+    ["([a-z]|[a-z0-9])*", "overlapping character classes"],
+    ["^([a-zA-Z]|[a-zA-Z0-9])*$", "canonical evil regex with anchors"],
+    ["(\\w|\\d)+", "shorthand classes (un-enumerable → fail closed)"],
+    ["(.|x)*", "dot branch overlaps everything"],
+    ["(ab|a)+", "prefix-overlapping branches under +"],
+    ["([0-9]|[0-9a-f]){2,}", "open-ended {n,} range over overlapping classes"],
+    ["(?:a|a)*", "non-capturing group with overlapping branches"],
+    ["(a|a){10}", "overlapping branches under a fixed count {10}"],
+    ["(a|a){1,3}", "overlapping branches under a bounded-but-repeating {1,3}"],
+  ])("rejects %s (%s)", (pattern) => {
+    expect(checkRegexSafety(pattern)).not.toBeNull();
+  });
+
+  // Keep existing nested-quantifier detection working (no regression).
+  it.each([["(a+)+"], ["(a*)*b"], ["(a|b+)*"]])("still rejects nested quantifier %s", (pattern) => {
+    expect(checkRegexSafety(pattern)).not.toBeNull();
+  });
+
+  // ACCEPT: legitimate, safe policy patterns (including real example-policy rules).
+  it.each([
+    ["^\\./src/", "real rule: anchored relative-path literal (code-assistant.yaml)"],
+    ["^\\./output/", "real rule: anchored relative-path literal (web-researcher.yaml)"],
+    ["^(npm test|npm run lint|tsc --noEmit)", "real rule: NON-quantified command alternation"],
+    ["evil\\.com", "simple literal"],
+    ["^/api/.*$", "anchored path with trailing .*"],
+    ["[a-zA-Z0-9]+", "single quantified character class (no alternation)"],
+    ["(a|b)*", "disjoint single-char alternation branches"],
+    ["(cat|dog)+", "disjoint literal branches (different first chars)"],
+    ["(foo|bar)*", "disjoint literal branches"],
+    ["(abc|xyz)*", "disjoint multi-char branches"],
+    ["(a|b)?", "disjoint branches, non-repeating '?'"],
+    ["^(GET|POST|DELETE)$", "anchored disjoint method alternation, unquantified"],
+    ["(?:a|b)*", "non-capturing group, disjoint branches"],
+  ])("accepts %s (%s)", (pattern) => {
+    expect(checkRegexSafety(pattern)).toBeNull();
+  });
+});

@@ -11,7 +11,6 @@ import { ThreatEngine } from "../threat/threat-engine.js";
 import { SecurityLayer } from "../security/index.js";
 import { dispatchOne } from "./dispatch-one.test-helper.js";
 import { createHttpRequestTool } from "../tools/http-request.js";
-import { startAriKernel, stopAriKernel } from "../ari-kernel/lifecycle.js";
 
 const SESSION = "refused-call-threat-test";
 // Build 2's download: a random-looking id the threat engine reads as a secret.
@@ -20,14 +19,12 @@ const ARTIFACT = "https://expo.dev/artifacts/eas/c5KZw55FZZLrKuBrdPoCA4Yp7cOfpPU
 let dir: string;
 const prevDir = process.env.LAX_DATA_DIR;
 const prevKey = process.env.LAX_AUDIT_KEY;
-beforeAll(async () => {
+beforeAll(() => {
   dir = mkdtempSync(join(tmpdir(), "lax-refused-call-"));
   process.env.LAX_DATA_DIR = dir;
   process.env.LAX_AUDIT_KEY = "test-refused-call-key-0123456789ab";
-  await startAriKernel(join(dir, "ari-audit.db"), "workspace-assistant", true);
 });
 afterAll(() => {
-  stopAriKernel();
   if (prevDir === undefined) delete process.env.LAX_DATA_DIR; else process.env.LAX_DATA_DIR = prevDir;
   if (prevKey === undefined) delete process.env.LAX_AUDIT_KEY; else process.env.LAX_AUDIT_KEY = prevKey;
   rmSync(dir, { recursive: true, force: true });

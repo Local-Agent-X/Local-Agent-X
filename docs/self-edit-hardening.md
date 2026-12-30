@@ -102,7 +102,6 @@ Key files:
 - `src/desktop-contract/child-env-policy.ts` — shared child-env policy data (allowlist + credential-deny tables); canonical for env scrubbing across MCP + self_edit
 - `src/autopilot/validate.ts` + `loop.ts` — autopilot's own per-round validation
 - `src/autopilot/boot-proof.ts` — end-of-shift bind+smoke boot proof for the run summary (#3)
-- `src/startup-integrity.ts` — boot integrity check + warn-only probe mode
 
 ## Pass 1 — SHIPPED (issues #1-dep, #2, #4, #5, #6, #8, partial #7)
 
@@ -113,8 +112,7 @@ Key files:
   subprocess is instructed (in `prompt.ts`) NOT to run installs itself.
 - **Probe hardening** — `gateBind` boots the probe against a disposable
   `LAX_DATA_DIR` (mkdtemp) with the parent token via `LAX_AUTH_TOKEN`; real
-  SQLite/memory/secrets untouched. Integrity downgraded from full skip
-  (`LAX_SKIP_INTEGRITY`) to logged warning (`LAX_INTEGRITY_WARN_ONLY`). Temp
+  SQLite/memory/secrets untouched. Temp
   dir removed in the sandbox `finally`.
 - **Smoke depth** — the chat ping passes only when the scripted model's reply
   comes back through the chat route; after it, `runSmokeAssertions` requires
@@ -175,7 +173,7 @@ suites green (12 tests). Shipped on branch `chore/self-edit-hardening-pass2`.
   precede the guard — the re-gate build is the first defense.
 - **#2 — Mid-run parent corruption.** `src/self-edit/parent-deps-guard.ts`
   fingerprints the parent `node_modules` (count + .package-lock.json/typescript/
-  @arikernel/@esbuild sentinels) before the subprocess and after; on mismatch it
+  @esbuild sentinels) before the subprocess and after; on mismatch it
   restores via `npm ci` and aborts. Enforces "parent node_modules unchanged
   across the run."
 - **#3 — Orphan sweep robustness.** `sweepOrphanWorktreeJunctions` now unlinks

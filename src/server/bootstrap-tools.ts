@@ -74,7 +74,6 @@ export async function bootstrapTools(deps: {
         defer: plugin.defer ?? true,
         tags: plugin.tags ?? [],
         searchHint: tool.description.slice(0, 80),
-        toolClass: plugin.toolClass,
         sourceFingerprint: createHash("sha256")
           .update(`builtin-plugin:${plugin.id}\n${String(plugin.register)}`)
           .digest("hex"),

@@ -20,7 +20,7 @@ const writeFamily = Object.entries(TOOL_POLICIES)
   .map(([name]) => name);
 
 // A call of the tool that writes `path`: a tool whose row reads the action
-// off an argument (ari_file: action "write") gets that action, so its
+// off an argument gets that action, so its
 // action-gated path specs count as the write they are.
 function writeCall(name: string, path: string): Record<string, unknown> {
   const spec = TOOL_POLICIES[name].ariAction;

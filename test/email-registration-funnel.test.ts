@@ -37,10 +37,9 @@ import { TOOL_POLICIES_ORCHESTRATION } from "../src/tool-policy/tool-policies.or
 import { TOOL_POLICIES_APPS } from "../src/tool-policy/tool-policies.apps.js";
 import { TOOL_POLICIES_GLOBS } from "../src/tool-policy/tool-policies.globs.js";
 import { TOOL_POLICIES } from "../src/tool-policy/tool-policies.data.js";
-import { ARI_ACTION_MAP } from "../src/tool-execution/ari-action-map.js";
 import { isExternalIngestingTool, clearExternalIngestion, hasExternalIngestion } from "../src/data-lineage/external.js";
 import { applyResultTaintPolicy, setPreExecuteTaintFloor } from "../src/tool-execution/sensitive-read-taint.js";
-import { hasCapability } from "../src/tool-registry.js";
+import { ariActionOf, hasCapability } from "../src/tool-registry.js";
 import { isReadOnlyCall } from "../src/tools/plan-tools.js";
 import { transportTools } from "../src/integrations/types.js";
 import { AUDIENCES_BY_TOOL } from "../src/tools/audience-map.js";
@@ -123,13 +122,12 @@ describe("C6 — the tool-policy table", () => {
   });
 });
 
-describe("C6 — the ARI action map", () => {
+describe("C6 — the action on the row", () => {
   it("maps both new tools to \"get\", like every other email read", () => {
-    // MUTATION: map either to "post". The arikernel workspace-assistant preset
-    // denies post/put/patch/delete under email/web taint (deny-tainted-http-write,
-    // prio 40) — a read mapped to "post" would start failing mid-session for no
+    // MUTATION: map either to "post". The run rules
+    // refuse post/put/patch/delete under web taint — a read mapped to "post" would start failing mid-session for no
     // reason the model can see.
-    for (const n of [...NEW_TOOLS, ...READ_SIBLINGS]) expect(ARI_ACTION_MAP[n], n).toBe("get");
+    for (const n of [...NEW_TOOLS, ...READ_SIBLINGS]) expect(ariActionOf(n, {}), n).toBe("get");
   });
 });
 
@@ -441,14 +439,14 @@ describe("C3 — the tool-policy table (the risk class IS the autonomy gate)", (
   });
 });
 
-describe("C3 — the ARI action map", () => {
-  it("maps them to HTTP WRITE verbs, so the tainted-write deny rule can see them", () => {
-    // MUTATION: map either to "get". The workspace-assistant preset denies
-    // post/put/patch/delete under EMAIL taint (deny-tainted-http-write, prio 40)
+describe("C3 — the action on the row", () => {
+  it("maps them to HTTP WRITE verbs, so the run rules can see them", () => {
+    // MUTATION: map either to "get". The run rules refuse
+    // post/put/patch/delete under EMAIL taint (run-rules.ts)
     // — that rule is the thing standing between "a message says delete my mail"
     // and the mail being deleted. A read verb makes the delete invisible to it.
-    expect(ARI_ACTION_MAP.email_delete).toBe("delete");
-    expect(ARI_ACTION_MAP.email_mark).toBe("post");
+    expect(ariActionOf("email_delete", {})).toBe("delete");
+    expect(ariActionOf("email_mark", {})).toBe("post");
   });
 });
 

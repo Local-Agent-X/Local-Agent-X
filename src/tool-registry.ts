@@ -5,13 +5,11 @@
 // rate-limit cap in ONE entry. This module owns the taxonomy TYPES and projects
 // the table's concrete-tool entries into TOOLS for the kernel/autonomy consumers:
 //
-//   kernel:  what defense pipeline runs at dispatch? (ari-kernel/evaluate.ts)
+//   kernel:  what does the tool reach? (tool-execution/run-rules.ts)
 //   risk:    what does the user lose if this fires without approval?
 //            (consumed by autonomy gate + approval-manager)
 //
-// TOOL_CLASS_MAP (ari-kernel/tool-class-map.ts) and TOOL_RISK (autonomy/risk.ts)
-// remain the derived projections downstream consumers import. Adding a tool is a
-// single edit to the table; a kernel tool missing a policy rule is caught by
+// Adding a tool is a single edit to the table; one missing a policy rule is caught by
 // auditPolicyCoverage at boot (and the orphan test), not papered over by a
 // silent risk-tier fallback.
 
@@ -54,15 +52,23 @@ export interface ToolEntry {
   risk: ToolRisk;
 }
 
-// Kernel classes that gate at dispatch (taint analysis, capability check,
-// audit log). "internal" runs entirely inside LAX state — dispatch skips
-// the kernel. See ari-kernel/tool-class-map.ts:shouldGateInKernel.
+// The classes that reach outside LAX's own state, so a call of theirs is judged
+// by its run (tool-execution/run-rules.ts reachesOutside). "internal" runs
+// entirely inside LAX state.
 export const GATED_KERNEL_CLASSES: ReadonlySet<KernelClass> = new Set<KernelClass>([
   "file", "http", "shell", "database", "retrieval", "secret-vault",
 ]);
 
 /** Concrete-tool taxonomy, projected from the unified policy table. */
 export const TOOLS: Record<string, ToolEntry> = deriveTools();
+
+/** What a tool reaches: its row's class, http for a connected MCP server's
+ *  tool (its arguments reach whatever that server talks to), or what an active
+ *  plugin tool declares. Undefined for a name nobody classified, which every
+ *  gate that asks refuses. */
+export function ioClassOf(name: string): KernelClass | undefined {
+  return TOOLS[name]?.kernel ?? (isMcpToolName(name) ? "http" : getActivePluginToolMetadata(name)?.kernel);
+}
 
 // Tool → caller-supplied file path arg(s). SecurityLayer routes each through
 // evaluateFileAccess so the file-access mode confines EVERY file sink — not just
@@ -71,9 +77,9 @@ export const TOOL_PATH_ARGS: Record<string, PathArgSpec[]> = derivePathArgs();
 
 // ── Capability classes (THE single source of truth for I/O-sink gating) ──
 //
-// Security gates must NOT key on literal tool NAMES: the ari_* bridge tools and
-// other synonyms (email_send, browser, clipboard_write, process_start, ari_file,
-// email_read, memory_search) are the SAME I/O sinks under names no gate
+// Security gates must NOT key on literal tool NAMES: synonyms
+// (email_send, browser, clipboard_write, process_start, edit_lines, email_read,
+// memory_search) are the SAME I/O sinks under names no gate
 // recognizes — so name-keyed gates let them bypass egress / sensitive-read /
 // worktree enforcement. Every gate keys on class membership instead, and the
 // membership is the tool's own policy row: egress, sensitive-read and shell are
@@ -263,14 +269,14 @@ export function isMcpServerTool(name: string): boolean {
 }
 
 /** A connected MCP server's tool that writes: every one the server did not
- *  mark read-only, the same reading ariActionOf gives the kernel. The
+ *  mark read-only, the same reading ariActionOf gives. The
  *  committing and mutation checks read it, since the tool has no row. */
 export function isMcpServerWrite(name: string): boolean {
   return isMcpServerTool(name) && mcpToolFacts(name)?.readOnly !== true;
 }
 
-/** The action the Ari kernel judges this call as; "exec" for a tool with no
- *  row (the kernel never sees an internal tool). A spec read off an argument
+/** The action the run rules judge this call as; "exec" for a tool with no
+ *  row (they never judge an internal tool). A spec read off an argument
  *  resolves against the call: a POST or a browser click is a write verb. A
  *  connected MCP server's tool is a write unless the server marked it
  *  read-only (mcp-client/tool-facts.ts); one the registry holds without

@@ -58,7 +58,7 @@ function serializeMcpContent(results: Array<{ role: string; content: unknown }>)
  *     └─ spawns: node src/mcp-bridge.js
  *           └─ HTTP POST /api/mcp/tools   (list)
  *           └─ HTTP POST /api/mcp/call    (execute)
- *                 └─ runs in main LAX process with Ari + policy + approval
+ *                 └─ runs in main LAX process with run rules + policy + approval
  */
 export const handleMcpRoutes: RouteHandler = async (method, url, req, res, ctx, _role) => {
   const json = (status: number, data: unknown) => jsonResponse(res, status, data, req);

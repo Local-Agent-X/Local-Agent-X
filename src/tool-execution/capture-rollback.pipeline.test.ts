@@ -7,7 +7,6 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import { SecurityLayer } from "../security/index.js";
 import { setSessionWorkRoot, clearSessionWorkRoot } from "../workspace/paths.js";
-import { startAriKernel, stopAriKernel } from "../ari-kernel/lifecycle.js";
 import { rewindToBeforeOp } from "../autonomy/rollback-rewind.js";
 import { readTool, writeTool } from "../tools/read-write-tools.js";
 import { editTool } from "../tools/edit-tools.js";
@@ -21,19 +20,17 @@ let dir: string;
 let project: string;
 let security: SecurityLayer;
 
-beforeAll(async () => {
+beforeAll(() => {
   // An undo may only write inside the home folder: here, this test file's own.
   dir = realpathSync(mkdtempSync(join(homedir(), "undo-pipeline-")));
   project = join(dir, "project");
   mkdirSync(project);
   process.env.LAX_AUDIT_KEY = "test-undo-pipeline-key-0123456789";
-  await startAriKernel(join(dir, "ari-audit.db"), "workspace-assistant", true);
   security = new SecurityLayer(join(dir, "workspace"), "common");
   security.addAllowedPath(project, SESSION);
   setSessionWorkRoot(SESSION, project);
 });
 afterAll(() => {
-  stopAriKernel();
   clearSessionWorkRoot(SESSION);
   if (prevKey === undefined) delete process.env.LAX_AUDIT_KEY; else process.env.LAX_AUDIT_KEY = prevKey;
   rmSync(dir, { recursive: true, force: true });

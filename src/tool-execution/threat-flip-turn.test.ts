@@ -32,7 +32,7 @@ async function audited(tool: string, args: Record<string, unknown>): Promise<Too
 }
 
 describe("the restricted flip turn withholds every outside call's result", () => {
-  it.each(["email_send", "web_search", "telegram_send", "http_request", "web_fetch", "ari_http"])("%s", async (tool) => {
+  it.each(["email_send", "web_search", "telegram_send", "http_request", "web_fetch"])("%s", async (tool) => {
     const ctx = await audited(tool, { url: "https://example.com/", to: "a@b.example", query: "x" });
     expect(ctx.result?.status).toBe("blocked");
     expect(ctx.result?.metadata?.layer).toBe("threat");

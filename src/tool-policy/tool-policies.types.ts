@@ -173,14 +173,13 @@ type RiskFacts =
   | { risk: Exclude<ToolRisk, "destructive">; undo?: undefined };
 
 /**
- * The action the Ari kernel judges a call as (tool-execution/ari-action-map.ts
- * ariActionOf). It must be valid for the row's kernel class in the kernel's
- * HOST_CAPABILITY_MANIFEST — `exec` only for shell — or every call throws and
- * blocks under ariRequired. Either one verb, or a verb read off an argument: a
+ * The action the run rules judge a call as (tool-registry.ts ariActionOf). It
+ * must be one its class has in IO_ACTIONS (tool-execution/run-rules.ts) —
+ * `exec` only for shell — or every call is refused. Either one verb, or a verb read off an argument: a
  * value in `writes` (any case) is a write, judged as `as` or as that value
  * lowercased, and anything else as `otherwise` ("get" when unset; a file-class
- * tool says "read") — so a POST or a browser click reads as a write to a
- * preset that denies tainted writes. `whenAbsent` is the value the tool itself
+ * tool says "read") — so a POST or a browser click is judged as a
+ * write. `whenAbsent` is the value the tool itself
  * uses when the call omits the argument (http_request's `method` is "GET"); a
  * gate that names the request it judges reads it from here
  * (tool-registry.ts requestMethodOf). Absent: the tool has no default, and
@@ -188,9 +187,9 @@ type RiskFacts =
  */
 export type AriActionSpec = string | { arg: string; writes: readonly string[]; as?: string; otherwise?: string; whenAbsent?: string };
 
-/** The kernel defense pipeline (feeds TOOLS / TOOL_CLASS_MAP). A tool the
- *  kernel checks must say which action it is judged as; an internal tool
- *  never reaches the kernel. */
+/** What the tool reaches (feeds TOOLS). One that reaches outside LAX's own
+ *  state must say which action it is judged as; an internal tool is not judged
+ *  by its run. */
 type KernelFacts =
   | { kernel: "internal"; ariAction?: undefined }
   | { kernel: Exclude<KernelClass, "internal">; ariAction: AriActionSpec };

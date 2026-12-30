@@ -1,7 +1,7 @@
 /**
  * Prompt Injection Test Suite
  *
- * Automated tests that validate ARI catches known injection patterns.
+ * Automated tests that validate the detector catches known injection patterns.
  * Run on startup via runInjectionTests().
  */
 

@@ -114,7 +114,7 @@ describe("getKernelTaintSources — LAX → kernel taint mapping", () => {
     clearSessionTaint(sid);
   });
 
-  it("web/rag sources are the ones the kernel deny-tainted-shell rule keys on", () => {
+  it("web/rag sources are the ones the shell payload check keys on", () => {
     const sid = "map-2";
     clearSessionTaint(sid);
     recordSensitiveRead(sid, "web", "http://x");

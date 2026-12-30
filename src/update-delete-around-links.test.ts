@@ -73,7 +73,7 @@ afterEach(() => {
 });
 
 describe.skipIf(!CAN_CREATE_DIRECTORY_LINK)("deleting a tree linked to the live install", () => {
-  const LINKS = ["node_modules", "desktop/node_modules", "packages/arikernel/node_modules"];
+  const LINKS = ["node_modules", "desktop/node_modules", "packages/api/node_modules"];
 
   /** A leftover extract holding a link at each place the updater puts one. */
   function linkedExtract(name = "extract-1"): { dir: string; links: string[] } {

@@ -1,7 +1,7 @@
 # tool-policy
 
 **Owns:** The default-deny per-tool policy table (kernel class, risk tier, allow/deny/confirm rules, rate limit, path args) and the unified pack evaluator that applies it.
-**Does not own:** Enforcement at dispatch → `src/tool-execution/`; the kernel → `src/ari-kernel/`; file/shell/network verdicts → `src/security/layer/`.
+**Does not own:** Enforcement at dispatch → `src/tool-execution/`; the run rules → `src/tool-execution/run-rules.ts`; file/shell/network verdicts → `src/security/layer/`.
 **Entry:** `index.ts` (`ToolPolicy`, `loadToolPolicy`, `auditPolicyCoverage`); `tool-policies.ts` derivations (`TOOLS`, default rules, rate limits); `evaluator.ts` runs the `packs/` in priority order.
 
 ## Invariants
@@ -15,7 +15,7 @@
 ## Coupled to
 | If you change | Also check | Guard |
 |---|---|---|
-| a fragment entry | `TOOLS` / `TOOL_PATH_ARGS` in `src/tool-registry.ts`, `TOOL_CLASS_MAP` in `src/ari-kernel/tool-class-map.ts` | `src/tool-policy-default.test.ts`, `src/tools/tool-registration-completeness.test.ts` |
+| a fragment entry | `TOOLS` / `TOOL_PATH_ARGS` / `ioClassOf` in `src/tool-registry.ts` | `src/tool-policy-default.test.ts`, `src/tools/tool-registration-completeness.test.ts` |
 | `capabilities` / `offBoxFetch` / a write `pathArgs` spec | every gate keyed on a capability class (`hasCapability`) | `src/tool-execution/capability-class-gates.test.ts` |
 | `risk`, `pathArgs`, `ariAction`, `destination`, `readOnlyUnless` (what plan mode permits: `isReadOnlyCall` in `src/tool-registry.ts`), `deniedIn` (`CONTEXT_RESTRICTED_TOOLS`), `wholeToolGrant` (`WHOLE_TOOL_GRANTS`), a `write` path spec (`CREATE_CLASS`) | plan mode, the security layer's context rule, the approval cache, the task-artifact pre-stat | `src/tools/plan-mode-read-only.test.ts` |
 | `readOnlyActions`, `answersQuestions`, or an action added to a family tool | what plan mode and a question turn allow (`isReadOnlyCall`; `allowedWhileAnswering` in `src/tool-execution/question-turn-gate.ts`) | `src/tools/family-read-actions.test.ts`, `src/tool-execution/question-turn-gate.test.ts` |

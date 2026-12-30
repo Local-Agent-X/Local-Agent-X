@@ -26,7 +26,7 @@ export interface ToolCallContext {
    *  turns, MCP bridge calls, and other ad-hoc dispatches — the trace
    *  emit-phase short-circuits when absent. */
   readonly runId?: string;
-  /** Canonical operation id used to isolate mutable ARI run state. */
+  /** Canonical operation id used to isolate the run rules' state. */
   readonly operationId?: string;
   readonly onEvent?: (event: ServerEvent) => void;
   readonly signal?: AbortSignal;

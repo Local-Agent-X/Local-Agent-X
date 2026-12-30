@@ -1,9 +1,8 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { classifyToolRisk } from "../autonomy/risk.js";
-import { kernelClassForTool } from "../ari-kernel/tool-class-map.js";
 import { isCommittingTool } from "../committing-tool-check.js";
 import { checkToolLoops, createLoopState, NO_PROGRESS_LIMIT, noteToolResults } from "../agent-guards/loop-detection.js";
-import { hasCapability } from "../tool-registry.js";
+import { hasCapability, ioClassOf } from "../tool-registry.js";
 import { isMutationTool, isProgressTool } from "../tool-mutation-check.js";
 import { ToolPolicy } from "../tool-policy/index.js";
 import { createToolSearchTool } from "../tools/tool-search.js";
@@ -91,7 +90,7 @@ describe("PluginToolSurface", () => {
     expect(secondFingerprint).not.toContain("b".repeat(64));
   });
 
-  it("classifies external tools conservatively for kernel, autonomy, capability, and replay", () => {
+  it("classifies external tools conservatively for io class, autonomy, capability, and replay", () => {
     const owner = "risk-plugin";
     const { surface } = setup(owner, ["external_action"]);
     const prepared = surface.prepare(owner, manifest(owner, ["external_action"]), {
@@ -99,7 +98,7 @@ describe("PluginToolSurface", () => {
     })!;
     surface.activate(prepared);
 
-    expect(kernelClassForTool("external_action")).toBe("shell");
+    expect(ioClassOf("external_action")).toBe("shell");
     expect(classifyToolRisk("external_action")).toBe("shell");
     expect(hasCapability("external_action", "shell")).toBe(true);
     expect(hasCapability("external_action", "egress")).toBe(false);
@@ -129,7 +128,7 @@ describe("PluginToolSurface", () => {
       status: "blocked", isError: true,
       metadata: expect.objectContaining({ layer: "plugin", plugin: owner }),
     }));
-    expect(kernelClassForTool("revocable_action")).toBeUndefined();
+    expect(ioClassOf("revocable_action")).toBeUndefined();
     expect(isMutationTool("revocable_action")).toBe(false);
     expect(isProgressTool("revocable_action")).toBe(false);
   });
@@ -329,7 +328,7 @@ describe("PluginToolSurface", () => {
     expect(live).toEqual([]);
     for (const [index, name] of names.entries()) {
       expect(registry.get(name)).toBeUndefined();
-      expect(kernelClassForTool(name)).toBeUndefined();
+      expect(ioClassOf(name)).toBeUndefined();
       expect(isCommittingTool(name)).toBe(false);
       expect(isMutationTool(name)).toBe(false);
       expect(isProgressTool(name)).toBe(false);

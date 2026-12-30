@@ -12,7 +12,6 @@ import { join } from "node:path";
 import { awaitIdle, resetCanonicalRuntime, resetScheduler } from "../canonical-loop/index.js";
 import { checkFiguresOnRequest, figureCheckOf } from "../canonical-loop/public/verification-pass.js";
 import { getApprovalManager } from "../approval-manager.js";
-import { startAriKernel, stopAriKernel } from "../ari-kernel/lifecycle.js";
 import { clearSessionProfile, setSessionProfile } from "../autonomy/profile-store.js";
 import { getLaxDir } from "../lax-data-dir.js";
 import type { Op } from "../ops/types.js";
@@ -60,7 +59,6 @@ beforeAll(async () => {
   // This file's own settings and secrets: the shared setup gave it a throwaway home.
   getOrInitSecretsStore(getLaxDir()).set("CUSTOM_API_KEY", "test-figures-model-key");
   saveSettings({ ...loadSettings(),provider: "custom", model: "figures-model", customBaseUrl: `http://127.0.0.1:${(model.address() as AddressInfo).port}/v1` });
-  await startAriKernel(join(dir, "ari-audit.db"), "workspace-assistant", true);
   security = new SecurityLayer(join(dir, "workspace"), "common");
   security.addAllowedPath(project, SESSION);
   setSessionWorkRoot(SESSION, project);
@@ -71,7 +69,6 @@ afterAll(async () => {
   await awaitIdle();
   resetCanonicalRuntime();
   resetScheduler();
-  stopAriKernel();
   clearSessionProfile(SESSION);
   clearSessionWorkRoot(SESSION);
   if (prevKey === undefined) delete process.env.LAX_AUDIT_KEY; else process.env.LAX_AUDIT_KEY = prevKey;

@@ -32,7 +32,6 @@ describe("isTrustedSend says what the outbound guard decided", () => {
     for (const url of ["https://api.trusted.example/v1", "https://evil.example/v1"]) {
       const passed = checkOutboundRequest({ url, method: "POST", body: SECRET }) === null;
       expect(isTrustedSend("http_request", { url, body: SECRET }), url).toBe(passed);
-      expect(isTrustedSend("ari_http", { url, body: SECRET }), url).toBe(passed);
     }
     expect(isTrustedSend("http_request", { url: "https://api.trusted.example/v1" })).toBe(true);
   });

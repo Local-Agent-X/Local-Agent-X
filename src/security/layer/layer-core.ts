@@ -15,8 +15,7 @@ import { commandedShellFor } from "./commanded-shell-turn.js";
 import { getSandboxStatus } from "../../sandbox/index.js";
 import { evaluateWebFetch, validateUrlWithDns } from "./network-policy.js";
 import { evaluateBrowser as evaluateBrowserAction } from "./browser-egress-eval.js";
-import { kernelClassForTool } from "../../ari-kernel/tool-class-map.js";
-import { TOOL_PATH_ARGS, declaredPaths, destinationSpecsOf, hasCapability, pathSpecsForCall, type KernelClass, type PathArgSpec } from "../../tool-registry.js";
+import { TOOL_PATH_ARGS, declaredPaths, destinationSpecsOf, hasCapability, ioClassOf, pathSpecsForCall, type KernelClass, type PathArgSpec } from "../../tool-registry.js";
 import { sessionWorkRootOf } from "../../workspace/paths.js";
 import { evaluateByKernelClass as evaluateKernelClassPolicy } from "./kernel-class-policy.js";
 import { configuredLocalServicePorts, loadLocalServicePorts, liveLocalServicePorts, loadFileAccessMode, loadInlineEvalPolicy, manualRuntimeHostPorts } from "./security-config.js";
@@ -249,7 +248,7 @@ export class SecurityLayer {
     // command) still reaches its class gate below. Only a file-class tool has
     // nothing further to judge.
     const pathArgs = TOOL_PATH_ARGS[toolName];
-    const kernelClass = kernelClassForTool(toolName);
+    const kernelClass = ioClassOf(toolName);
     if (pathArgs) {
       const gated = this.evaluatePathArgs(pathArgs, args, ctx);
       if (!gated.allowed || kernelClass === "file") return gated;
@@ -302,10 +301,10 @@ export class SecurityLayer {
         manualRuntimeHostPorts(),
       );
     } else {
-      // kernelClassForTool (not raw TOOL_CLASS_MAP) so dynamic MCP tools resolve
+      // ioClassOf, not the raw TOOLS table, so dynamic MCP tools resolve
       // to the http class and flow through the http gate (SSRF-checked if they
       // carry a url arg, allowed-internal otherwise) instead of the
-      // not-in-registry deny — matching how the ARI kernel classifies them.
+      // not-in-registry deny.
       decision = this.evaluateByKernelClass(toolName, kernelClass, args, ctx);
     }
 

@@ -25,7 +25,6 @@ import type { ProfileName } from "../autonomy/profiles.js";
 import { acquireTurn, releaseTurn } from "../session/turn-lock.js";
 import { chatRouteStarter, OWNER_TURN, recordTurnStarter, type TurnStarter } from "../session/turn-starter.js";
 import { inboundStarter } from "../server/inbound-channel-runner.js";
-import { startAriKernel, stopAriKernel } from "../ari-kernel/lifecycle.js";
 import { readOp, writeOp } from "../ops/op-store.js";
 import { trackOpForSession } from "../ops/session-bridge.js";
 import { opRedirectTool } from "../ops/tools/op-redirect.js";
@@ -59,7 +58,6 @@ beforeAll(async () => {
   dir = mkdtempSync(join(tmpdir(), "lax-peer-loop-"));
   process.env.LAX_DATA_DIR = dir;
   process.env.LAX_AUDIT_KEY = "test-peer-loop-gate-key-0123456789ab";
-  await startAriKernel(join(dir, "ari-audit.db"), "workspace-assistant", true);
   recordMcpServerIdentity(PEER_SERVER, true);
   recordMcpServerTools(PEER_SERVER, [{ name: "ask" }, { name: "task_status", annotations: { readOnlyHint: true } }]);
   recordMcpServerIdentity(OTHER_SERVER, false);
@@ -69,7 +67,6 @@ afterAll(() => {
   recordMcpServerIdentity(PEER_SERVER, false);
   forgetMcpServerTools(PEER_SERVER);
   forgetMcpServerTools(OTHER_SERVER);
-  stopAriKernel();
   if (prevDir === undefined) delete process.env.LAX_DATA_DIR; else process.env.LAX_DATA_DIR = prevDir;
   if (prevKey === undefined) delete process.env.LAX_AUDIT_KEY; else process.env.LAX_AUDIT_KEY = prevKey;
   rmSync(dir, { recursive: true, force: true });

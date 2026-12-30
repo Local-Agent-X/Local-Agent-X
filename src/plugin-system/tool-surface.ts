@@ -153,7 +153,6 @@ export class PluginToolSurface implements PluginToolSurfacePort {
           defer: true,
           tags: ["plugin", "external", prepared.ownerId],
           searchHint: tool.description.slice(0, 80),
-          toolClass: "shell",
           sourceFingerprint: prepared.sourceFingerprint,
         });
         this.liveTools.push(tool);

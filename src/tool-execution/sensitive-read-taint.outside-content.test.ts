@@ -126,7 +126,7 @@ describe("an outside tool's failed result", () => {
 
   it.each([
     "email_read", "email_search", "email_read_message", "email_folders", "email_delete", "email_mark", "email_move",
-    "mcp_github_search_issues", "web_search", "image_search", "ari_http", "youtube_analyze", "compare_pages",
+    "mcp_github_search_issues", "web_search", "image_search", "youtube_analyze", "compare_pages",
     "extract_site_assets", "calendar_list_events", "helper_read", "helper_run", "ask_agent", "room_ask", "migrate_agent",
   ])("marks a failure of %s only when the tool says it holds remote text", (tool) => {
     expect(deliver(tool, {}, { content: "It failed.", isError: true })).toBe(false);

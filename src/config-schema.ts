@@ -107,16 +107,6 @@ export const configSchema = z.object({
    *  (see sandbox/server-confine.ts). Env override: LAX_SERVER_SANDBOX=1/0. */
   serverSandbox: z.boolean().default(false),
 
-  // AriKernel kill-switch posture. true = if the kernel fails to start
-  // or evaluate, BLOCK the tool call (and refuse to boot the server on
-  // a hard wiring failure). false = fail-open through the kernel layer
-  // (other defense layers — session policy, SecurityLayer, default
-  // rules, threat engine — still defend). Defaults to true everywhere
-  // so the deepest gate is load-bearing on fresh installs. Override
-  // with LAX_ARI_REQUIRED=false ONLY for emergency debugging when the
-  // kernel is wedged.
-  ariRequired: z.boolean().default(true),
-
   // Service URLs
   ollamaUrl: z.string().default(DEFAULT_OLLAMA_URL),
   /** Ollama Cloud (Turbo) endpoint. When set + OLLAMA_CLOUD_API_KEY secret

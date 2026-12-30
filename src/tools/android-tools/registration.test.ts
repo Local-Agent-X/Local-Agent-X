@@ -1,16 +1,15 @@
 /**
  * Pins the three registration sites a new tool must hit in this repo (see
  * AGENTS.md / feedback_tool_registration_checklist): plugin registration,
- * the tool-policy table, and the ARI action map. Modeled on
+ * the tool-policy table, and the action on its row. Modeled on
  * browser-tools/registration.test.ts, scoped to what `android` actually has.
  */
 import { describe, expect, it } from "vitest";
 import { ANDROID_TOOL_NAME, ANDROID_TOOL_DESCRIPTION, ANDROID_TOOL_PARAMETERS } from "./description.js";
 import { createAndroidTools } from "./index.js";
 import { plugins } from "../plugins.js";
-import { deriveAriAction } from "../../tool-execution/ari-action-map.js";
 import { TOOL_POLICIES_APPS } from "../../tool-policy/tool-policies.apps.js";
-import { TOOLS } from "../../tool-registry.js";
+import { ariActionOf, TOOLS } from "../../tool-registry.js";
 
 const actionEnum = (ANDROID_TOOL_PARAMETERS.properties.action as { enum: string[] }).enum;
 
@@ -43,7 +42,7 @@ describe("android tool registration", () => {
   });
 
   it("6. maps to a schema-valid action for the shell kernel class", () => {
-    expect(deriveAriAction("android", { action: "tap" })).toBe("exec");
+    expect(ariActionOf("android", { action: "tap" })).toBe("exec");
   });
 
   it("7. install_apk's apk_path is declared as a gated path arg (file-access confinement), unconditionally so other actions aren't fail-closed out", () => {

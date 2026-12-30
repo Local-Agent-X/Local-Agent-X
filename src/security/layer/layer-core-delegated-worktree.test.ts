@@ -293,7 +293,7 @@ describe("delegated-shell containment gate (worktree AND confinement)", () => {
 // A scheduled job is a worker run (WORKER_CONTEXTS), like a delegated agent:
 // its missions folder is its work root (cron-runner.ts). It once had rules of
 // its own — shell refused outright, write/edit dropped by name while
-// edit_lines, multi_edit, bulk_replace and ari_file went through unchecked.
+// edit_lines, multi_edit and bulk_replace went through unchecked.
 // Now every gate decides it exactly as it decides a delegated agent.
 describe("a scheduled job is decided exactly as a delegated agent", () => {
   const SESSION = "cron-parity-1700000000000";
@@ -306,7 +306,6 @@ describe("a scheduled job is decided exactly as a delegated agent", () => {
     ["edit_lines", { path: SOURCE, start_line: 1, end_line: 1, new_content: "x" }],
     ["multi_edit", { path: SOURCE, edits: [] }],
     ["bulk_replace", { path: SOURCE, old_string: "a", new_string: "b" }],
-    ["ari_file", { action: "write", path: SOURCE, content: "x" }],
     ["write", { path: CONTENT, content: "x" }],
   ];
   const ISOLATION = {

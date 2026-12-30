@@ -1,7 +1,7 @@
 // Capability-class re-keying — proves the security gates key on CAPABILITY
-// CLASS, not literal canonical tool names. The master defect was that the
-// ari_* bridge tools and other synonyms (email_send, browser, clipboard_write,
-// process_start, ari_file, email_read, memory_search) are the same I/O sinks
+// CLASS, not literal canonical tool names. The master defect was that
+// synonyms (email_send, browser, clipboard_write, process_start, edit_lines,
+// email_read, memory_search) are the same I/O sinks
 // under names no gate recognized, so they bypassed egress / sensitive-read /
 // worktree enforcement. These tests assert that synonyms are now enforced
 // identically to their canonical equivalents.
@@ -16,7 +16,7 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { dataLineageGate, egressGuardGate, canaryEgressGate } from "./enforce-policy.js";
-import { hasCapability, pathSpecsForCall, CAPABILITY_CLASS_MEMBERS, TOOLS, validateCapabilitySets } from "../tool-registry.js";
+import { hasCapability, pathSpecsForCall, CAPABILITY_CLASS_MEMBERS, validateCapabilitySets } from "../tool-registry.js";
 import { TOOL_POLICIES } from "../tool-policy/tool-policies.js";
 import { getAllTools } from "../tools/registry-build.js";
 import { WORKTREE_REQUIRED_TOOLS } from "../security/layer/index.js";
@@ -28,7 +28,7 @@ import { makeCtx } from "./capability-class-gates.test-helper.js";
 
 describe("capability-class membership (single source of truth)", () => {
   it("egress class covers canonical http AND every synonym", () => {
-    for (const t of ["http_request", "web_fetch", "ari_http", "email_send", "clipboard_write", "process_start", "process_restart", "browser"]) {
+    for (const t of ["http_request", "web_fetch", "email_send", "clipboard_write", "process_start", "process_restart", "browser"]) {
       expect(hasCapability(t, "egress")).toBe(true);
     }
     // vault-only browser sub-tools are NOT egress (value never enters context).
@@ -44,7 +44,7 @@ describe("capability-class membership (single source of truth)", () => {
   });
 
   it("sensitive-read class covers canonical AND synonyms", () => {
-    for (const t of ["read", "bash", "sql_query", "ari_file", "email_read", "email_search", "memory_search", "grep", "glob", "ari_retrieval", "ari_database", "ari_sqlite"]) {
+    for (const t of ["read", "bash", "sql_query", "email_read", "email_search", "memory_search", "grep", "glob"]) {
       expect(hasCapability(t, "sensitive-read"), t).toBe(true);
     }
     expect(hasCapability("http_request", "sensitive-read")).toBe(false);
@@ -67,7 +67,7 @@ describe("capability-class membership (single source of truth)", () => {
     // (the same family resolve-tool's protected-files gate keys on). Left out
     // of the class, a workspace-write ban (op ledger or enforced plan mode)
     // blocked `edit` but not `edit_lines` — fail-open under another spelling.
-    for (const t of ["write", "edit", "ari_file", "edit_lines", "multi_edit", "bulk_replace", "delete_file", "restore_file"]) {
+    for (const t of ["write", "edit", "edit_lines", "multi_edit", "bulk_replace", "delete_file", "restore_file"]) {
       expect(hasCapability(t, "workspace-write"), t).toBe(true);
     }
     expect(hasCapability("read", "workspace-write")).toBe(false);
@@ -88,8 +88,6 @@ describe("capability-class membership (single source of truth)", () => {
   it("with the call's args the class answers for THAT call: a collapsed family's read writes nothing", () => {
     expect(hasCapability("spreadsheet", "workspace-write", { action: "write", file_path: "a.xlsx" })).toBe(true);
     expect(hasCapability("spreadsheet", "workspace-write", { action: "read", file_path: "a.xlsx" })).toBe(false);
-    expect(hasCapability("ari_file", "workspace-write", { action: "write", path: "a" })).toBe(true);
-    expect(hasCapability("ari_file", "workspace-write", { action: "read", path: "a" })).toBe(false);
     expect(hasCapability("document", "workspace-write", { action: "template", template_path: "t.docx", output_path: "o.docx" })).toBe(true);
     expect(hasCapability("write", "workspace-write", { path: "a" })).toBe(true);
     expect(pathSpecsForCall("spreadsheet", { action: "read" }).map((spec) => spec.action)).toEqual(["read"]);
@@ -97,7 +95,7 @@ describe("capability-class membership (single source of truth)", () => {
 
   it("WORKTREE_REQUIRED is the write and shell classes", () => {
     expect([...WORKTREE_REQUIRED_TOOLS].sort()).toEqual([...new Set([...CAPABILITY_CLASS_MEMBERS["workspace-write"], ...CAPABILITY_CLASS_MEMBERS.shell])].sort());
-    for (const t of ["write", "edit", "bash", "ari_file", "process_start", "process_restart", "app_serve_backend", "app_serve_frontend", "android"]) {
+    for (const t of ["write", "edit", "bash", "process_start", "process_restart", "app_serve_backend", "app_serve_frontend", "android"]) {
       expect(WORKTREE_REQUIRED_TOOLS.has(t), t).toBe(true);
     }
   });
@@ -111,7 +109,7 @@ describe("capability-class membership (single source of truth)", () => {
 
 describe("name-drift guard — class membership is each tool's own policy row", () => {
   // The ROOT cause behind H1/L1 (egress sinks left OUT of EGRESS_TOOLS → gates
-  // fail OPEN) and L2 (ari_sqlite_database vs ari_sqlite → policy projection
+  // fail OPEN) and L2 (a tool's row spelled another way → policy projection
   // fails CLOSED) was silent NAME DRIFT between hand-kept class lists and the
   // tools that exist. Membership is now read off the rows themselves, so a
   // class can only name a tool that has a row.
@@ -123,15 +121,6 @@ describe("name-drift guard — class membership is each tool's own policy row", 
     }
     const undeclared = Object.entries(TOOL_POLICIES).filter(([, row]) => row.kernel && !Array.isArray(row.capabilities)).map(([name]) => name);
     expect(undeclared, "tool rows without `capabilities`").toEqual([]);
-  });
-
-  it("ari_sqlite is the canonical SQLite-bridge spelling (regression: NOT ari_sqlite_database)", () => {
-    // Direct teeth for L2: registry/bridge/resolve-tool all spell it ari_sqlite;
-    // the policy table must agree or every ari_sqlite call fails closed.
-    expect(POLICY_KEYS.has("ari_sqlite")).toBe(true);
-    expect(POLICY_KEYS.has("ari_sqlite_database")).toBe(false);
-    expect(TOOLS.ari_sqlite).toBeDefined();
-    expect(hasCapability("ari_sqlite", "sensitive-read")).toBe(true);
   });
 
   it("the two HTTP-GET sinks left out of EGRESS_TOOLS are now egress AND registered (regression: H1/L1)", () => {
@@ -194,7 +183,7 @@ describe("dataLineageGate keys on egress class (not just http_request)", () => {
   });
 
   it("blocks ALL egress-class sinks when the session is tainted", () => {
-    for (const name of ["http_request", "ari_http", "email_send", "clipboard_write", "process_start", "browser"]) {
+    for (const name of ["http_request", "email_send", "clipboard_write", "process_start", "browser"]) {
       const ctx = makeCtx(name, {}, sessionId);
       const outcome = dataLineageGate(ctx);
       expect(outcome.kind).toBe("halt");

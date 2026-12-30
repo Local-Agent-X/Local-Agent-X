@@ -153,16 +153,4 @@ export const TOOL_POLICIES_CORE: Record<string, ToolPolicyRow> = {
   send_video:  { kernel: "file", ariAction: "read", risk: "safe", capabilities: ["egress"], tags: ["video"], blurb: { does: "Send/attach a video." }, offBoxFetch: true, destination: [{ to: "user", message: true }], category: "connector", pathArgs: [{ arg: "path", action: "read" }], rules: [{ id: "allow-send-video", decision: "allow", reason: "Sends a local video to the user over their own bridge (path-checked read)", priority: 50 }] },
   send_image:  { kernel: "file", ariAction: "read", risk: "safe", capabilities: ["egress"], tags: [], offBoxFetch: true, destination: [{ to: "user", message: true }], category: "connector", pathArgs: [{ arg: "path", action: "read" }], rules: [{ id: "allow-send-image", decision: "allow", reason: "Sends a local image to the user over their own bridge (path-checked read)", priority: 50 }] },
   send_file:   { kernel: "file", ariAction: "read", risk: "safe", capabilities: ["egress"], tags: [], offBoxFetch: true, destination: [{ to: "user", message: true }], runControl: true, pathArgs: [{ arg: "path", action: "read" }], rules: [{ id: "allow-send-file", decision: "allow", reason: "Stages a local document for the user's own device to fetch (path-checked read)", priority: 50 }] },
-  // The kernel file bridge opens the caller's `path` for its `action`; the
-  // action-conditional specs fail closed, so a call must name read or write.
-  // The ari_* bridges derive runId/principal from the trusted session
-  // (arikernel-bridge.ts), never from a model-supplied `_runId`. The bridge
-  // runs the kernel's own file executor, which is raw disk I/O: the dispatch
-  // gate judges it in the kernel like `read` and `write` (the bridge itself
-  // never asked the kernel's policy engine).
-  ari_file:    { kernel: "file", ariAction: { arg: "action", writes: ["write"], otherwise: "read" }, risk: "workspace-write", capabilities: ["sensitive-read"], tags: [], reads: ["session"], pathArgs: [
-    { arg: "path", action: "read",  forActions: ["read"] },
-    { arg: "path", action: "write", forActions: ["write"] },
-  ] },
-
 };

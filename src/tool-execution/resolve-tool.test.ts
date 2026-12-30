@@ -221,7 +221,7 @@ describe("protected-file anti-brick gate keys on the edit family, not a name lis
   it("blocks EVERY write-class file tool — including the multi_edit/edit_lines synonyms", async () => {
     // Pre-fix the gate was ["write","edit","delete_file"], so multi_edit and
     // edit_lines slipped through with identical blast radius. All five map to
-    // ARI action "write" and must be blocked.
+    // action "write" and must be blocked.
     for (const name of ["write", "edit", "multi_edit", "edit_lines", "delete_file"]) {
       const { ctx, outcome } = await resolveRaw(name, { path: PROTECTED });
       expect(outcome.kind, name).toBe("halt");

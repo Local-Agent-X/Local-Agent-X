@@ -24,7 +24,7 @@
 //      has the rule) — the file tools refuse those writes, and a shell must
 //      not walk around them.
 // Hermetic, write-everywhere-denied confinement remains docker mode / phase B
-// (whole-server). See ari-redteam-round5.md.
+// (whole-server).
 //
 // The "guarded" scope is the DEFAULT posture: items 2 and 3 (credential +
 // persistence denies) plus an ALLOWLISTED version of item 1 — network is

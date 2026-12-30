@@ -25,28 +25,16 @@ import { setIdleNudgeBroadcaster } from "../ops/idle-nudge.js";
 import { setFigureCheckBroadcaster } from "../canonical-loop/public/verification-pass.js";
 import { setAppTokensBroadcaster } from "../canonical-loop/public/app-tokens.js";
 import { GLOBAL_EVENT_TYPES } from "./process-relay-delivery.js";
-import { activeChats } from "./state.js";
+import { activeChats, bufferEvent } from "./state.js";
 import { broadcastAll, broadcastToSession } from "./broadcast.js";
-import type { ActiveChat } from "./state.js";
-import type { ServerEvent } from "../types.js";
 import { notifySessionEventObservers } from "./session-event-observers.js";
 
-// Buffer a replay event with the SAME 500→400 cap manager.onEvent enforces.
 // Bridge-originated streams (bg_op progress, idle-nudge) can run for many
-// minutes at a fast throttle; without the trim they grow the replay buffer
-// unboundedly and every trim is re-sent to each late subscriber. Keep this in
-// lockstep with manager.onEvent's cap.
-function pushCappedEvent(chat: ActiveChat, event: ServerEvent): void {
-  chat.events.push(event);
-  if (chat.events.length > 500) {
-    chat.events = chat.events.slice(-400);
-  }
-}
-
+// minutes at a fast throttle: bufferEvent's cap keeps the replay buffer bounded.
 export function wireBridgeBroadcasters(): void {
   setSessionBroadcaster((sessionId, event) => {
     const chat = activeChats.get(sessionId);
-    if (chat) pushCappedEvent(chat, event);
+    if (chat) bufferEvent(chat, event);
     if (GLOBAL_EVENT_TYPES.has(event.type)) {
       notifySessionEventObservers(sessionId, event);
       broadcastAll({ type: "event", sessionId, event });
@@ -57,7 +45,7 @@ export function wireBridgeBroadcasters(): void {
 
   setIdleNudgeBroadcaster((sessionId, event) => {
     const chat = activeChats.get(sessionId);
-    if (chat) pushCappedEvent(chat, event);
+    if (chat) bufferEvent(chat, event);
     broadcastToSession(sessionId, event);
   });
 

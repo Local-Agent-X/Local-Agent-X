@@ -11,6 +11,7 @@ import {
   activeChats,
   type ActiveChat,
   appendRun,
+  bufferEvent,
   clients,
   replaceRunLane,
 } from "./state.js";
@@ -203,13 +204,7 @@ export function buildManager(): ChatWsManager {
               chat.runBoundary = true;
             }
             if (!supersedeToolProgress(chat.events, event)) {
-              chat.events.push(event);
-              // Backstop only, now that stream deltas never land here — the
-              // non-stream event list stays small, and trimming it can no
-              // longer truncate the replayed text.
-              if (chat.events.length > 500) {
-                chat.events = chat.events.slice(-400);
-              }
+              bufferEvent(chat, event);
             }
           }
 

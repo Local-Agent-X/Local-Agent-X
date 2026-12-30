@@ -116,18 +116,35 @@
     if (!notices.some(n => n.id === notice.id)) notices.push(notice);
   }
 
+  function lastBlockId(e) {
+    const last = window._ChatBlocks.lastOwnBlock(e.blocks);
+    return last ? last.id : null;
+  }
+
   // A tool_start as the turn's tool list keeps it. afterBlock: the timeline
   // block the call came after (null: before any), so the row draws each run of
-  // calls between the text around it (chat-turn-flow.js); a replay sends its
-  // tool events after the text, so a replayed call sits at the end, as before.
+  // calls between the text around it (chat-turn-flow.js).
   // startedMs: when it started, for the running line's clock.
   function toolStartEntry(e, event, now) {
-    const lastBlock = e.blocks && e.blocks.length ? e.blocks[e.blocks.length - 1] : null;
     return {
       type: 'start', name: event.toolName, toolCallId: event.toolCallId, args: event.args, riskLevel: event.riskLevel,
-      afterBlock: lastBlock ? lastBlock.id : null,
+      afterBlock: lastBlockId(e),
       startedMs: typeof event.startedAt === 'number' ? event.startedAt : now,
     };
+  }
+
+  // Idempotent by call id. The same tool_start can reach the store more
+  // than once for a single dispatch (provider/transport replays, a
+  // resubscribed WS listener). A duplicate start would render a second
+  // tool card AND a second generate_image preview, so dedupe at the
+  // source of truth rather than papering over it downstream. One a
+  // replay tells again takes its place among the words told again.
+  function placeToolStart(e, event, now) {
+    const id = event.toolCallId;
+    const again = !!id && window._ChatBlocks.toldAgain(e, 'tool:' + id);
+    const held = id && e.toolEvents.find(t => t.type === 'start' && t.toolCallId === id);
+    if (!held) e.toolEvents.push(toolStartEntry(e, event, now));
+    else if (again) held.afterBlock = lastBlockId(e);
   }
 
   // What a finished turn took, for the line under its reply (chat-render-live.js).
@@ -251,9 +268,10 @@
           B.replaceBlockLane(e, 'text', e.content);
         } else if (typeof event.delta === 'string') {
           // The paragraph break is part of the appended text so the block
-          // timeline and the flat lane stay byte-identical.
+          // timeline and the flat lane stay byte-identical. A replayed delta
+          // with the boundary stamp has it already, or the server has none.
           let s = event.delta;
-          if (e.toolsSinceText && e.content && !e.content.endsWith('\n') && !s.startsWith('\n')) s = '\n\n' + s;
+          if (event.boundary !== true && e.toolsSinceText && e.content && !e.content.endsWith('\n') && !s.startsWith('\n')) s = '\n\n' + s;
           e.content += s;
           e.toolsSinceText = false;
           if (event.boundary === true) B.markBlockBoundary(e);
@@ -283,14 +301,7 @@
         e.lastContentMs = now;
         break;
       case 'tool_start':
-        // Idempotent by call id. The same tool_start can reach the store more
-        // than once for a single dispatch (provider/transport replays, a
-        // resubscribed WS listener). A duplicate start would render a second
-        // tool card AND a second generate_image preview, so dedupe at the
-        // source of truth rather than papering over it downstream.
-        if (!event.toolCallId || !e.toolEvents.some(t => t.type === 'start' && t.toolCallId === event.toolCallId)) {
-          e.toolEvents.push(toolStartEntry(e, event, now));
-        }
+        placeToolStart(e, event, now);
         e.toolsSinceText = true;
         B.markBlockBoundary(e);
         e.lastActivityMs = now;

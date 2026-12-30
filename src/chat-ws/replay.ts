@@ -46,12 +46,15 @@ function subscriberHoldsTurn(chat: ActiveChat, has: SubscriberHas): boolean {
  *   TIMELINE — a reconnecting client got "all thinking" then "all text",
  *   losing where each thinking phase and mid-turn inject actually happened.
  *   chat.runs preserves arrival order across lanes; replaying it as delta
- *   frames (boundary-stamped where a tool call split the text, since the
- *   buffered tool events replay AFTER the text, not interleaved) lets the
+ *   frames (boundary-stamped where a tool call split the text) lets the
  *   block-timeline client rebuild the exact live layout. A legacy client
  *   just appends the same bytes after the wipe and lands on identical lane
  *   text — run texts are exact accumulator slices, paragraph breaks
  *   included.
+ *
+ * - 2026-12-29: a tool's events replay at their place among the runs too.
+ *   After the text, every call a page missed was drawn at the end of the
+ *   reply. A page or phone that holds the call moves it to where it is told.
  *
  * Inject runs replay as `inject_consumed` frames carrying the message text
  * so a client whose local echo died (mid-turn reload) can materialize the
@@ -59,7 +62,7 @@ function subscriberHoldsTurn(chat: ActiveChat, has: SubscriberHas): boolean {
  *
  * Frame order: the turn's user_message, then chat_op_started events
  * (relative order preserved),
- * then the per-lane wipes, then the ordered runs, then the remaining
+ * then the per-lane wipes, then the ordered runs and tool events, then the remaining
  * buffered events in order. op_started precedes all stream text
  * chronologically, so it must replay before the wipes: the client wipes its
  * per-turn scratch on a done→streaming transition (reconnect onto a
@@ -115,8 +118,12 @@ export function replayBufferedEvents(ws: WebSocket, sessionId: string, has: Subs
   // seq: they are bracketed by the wipe and authoritative by position.
   if (chat.sawStream) send({ type: "stream", replace: true, text: "", seq: chat.textSeq });
   if (chat.sawReasoning) send({ type: "reasoning", replace: true, text: "", seq: chat.textSeq });
+  const told = new Set<ServerEvent>();
   for (const run of chat.runs) {
-    if (run.lane === "inject") {
+    if (run.lane === "tool") {
+      told.add(run.event);
+      sendFrame(ws, { type: "event", sessionId, event: run.event });
+    } else if (run.lane === "inject") {
       send({ type: "inject_consumed", injectId: run.injectId, message: run.text });
     } else {
       send(run.boundary
@@ -125,7 +132,7 @@ export function replayBufferedEvents(ws: WebSocket, sessionId: string, has: Subs
     }
   }
   for (const event of chat.events) {
-    if (event.type === "chat_op_started" || event.type === "user_message") continue;
+    if (event.type === "chat_op_started" || event.type === "user_message" || told.has(event)) continue;
     sendFrame(ws, { type: "event", sessionId, event });
   }
 }

@@ -4,11 +4,13 @@
  * A screenshot is the screen as it was when it was taken, and it is read again
  * on every step after. The model still needs more than the newest: it compares
  * two pages, a page before and after a change, the desktop and the phone. So
- * the newest KEPT pictures of each screen stay. A web page (the tab, its
- * address and its size) is a screen of its own, and the newest KEPT pages stay
- * with their pictures. Two monitors or two phones never replace each other,
- * and a part of a screen seen up close never replaces the whole of it. Where a
- * page is scrolled to is not told apart: those are pictures of the one page.
+ * the newest KEPT pictures of each screen stay. A web address (in its tab, at
+ * its size) is a screen of its own, and the newest KEPT pages stay, each with
+ * its newest KEPT addresses: a page whose query or hash changes at every step
+ * does not push out the page it is compared with. Two monitors or two phones
+ * never replace each other. A part of a screen seen up close makes older parts
+ * of it old, never the whole; a newer whole makes both old. Where a page is
+ * scrolled to is not told apart: those are pictures of the one address.
  * Only what an earlier step was sent can go: of two taken in one step the
  * model has seen neither yet.
  *
@@ -29,9 +31,12 @@
  *      every second step, 1k of text          606 /  756 /  603
  *      every third step, 2k of text           796 / 1080 /  912
  *      every sixth step, 3k of text           986 / 1407 / 1145
- *    With no cache at all (some local runtimes) the first is 4274 / 1828 /
- *    2037. Six costs a sixth more than never where screenshots are rare, and
- *    a third less, or half, where they fill the task: one number for all.
+ *    The cheaper a cached read, the less dropping saves. At 0.025x, the rest
+ *    at 1x, the first is 225 / 351 / 207 and the last 398 / 769 / 539; with no
+ *    cache at all (some local runtimes) the first is 4274 / 1828 / 2037. These
+ *    are pictures of 1,500 tokens; at 500, a browser's, the first is 314 / 325
+ *    / 266. So six costs up to a third more than never where screenshots are
+ *    rare, and saves up to half where they fill the task: one number for all.
  *
  * Both also go at half of what the provider takes in one request
  * (image-repair/limits.ts): past the whole, it refuses the request, and
@@ -55,7 +60,7 @@ import { IMAGE_LIMITS, imageWireForBaseURL, type WireImageLimits } from "../adap
 import { extractToolResultText, toolResultImages } from "./content-extract.js";
 import { providerRunning } from "./unreachable-provider.js";
 
-/** The newest pictures of a screen that stay, and the newest pages. */
+/** The newest pictures of a screen that stay, pages, and addresses of a page. */
 const KEPT = 3;
 /** How many old ones go together where the history is not rewritten for it. */
 const BATCH = 6;
@@ -86,11 +91,13 @@ export interface ScreenshotsLeftOut {
 interface Shot {
   id: string;
   screen: string;
-  /** A page: one of many that come and go. */
-  page: boolean;
+  /** The page a web address is on. */
+  page: string | undefined;
+  part: boolean;
   /** The assistant row whose call took it. */
   step: number;
-  /** How many newer whole pictures of its screen there are. */
+  /** How many newer pictures of its screen there are: of the whole, and for a
+   *  part also of parts. */
   newer: number;
   /** No longer among the newest. Never undone, not by going back to its page:
    *  a picture that went would come back. */
@@ -108,18 +115,19 @@ function noteToolNames(m: CanonicalMessage, names: Map<string, string>): void {
 const screenShown = (m: CanonicalMessage): Partial<ScreenShown> =>
   (m.content as { metadata?: { screen?: Partial<ScreenShown> } } | null | undefined)?.metadata?.screen ?? {};
 
-/** The screenshots still sent, and the newest pages, as the rows go by. */
+/** The screenshots still sent, and the web addresses seen, as the rows go by. */
 class ShotsInView {
   private shots: Shot[] = [];
-  /** The pages, newest last. */
-  private pages: string[] = [];
+  /** The newest picture of each web address, newest first. */
+  private addresses: Shot[] = [];
 
-  add(shot: Shot, part: boolean): void {
-    if (!part) for (const s of this.shots) if (s.screen === shot.screen) s.newer++;
-    if (shot.page) this.pages = [...this.pages.filter((p) => p !== shot.screen), shot.screen];
+  add(shot: Shot): void {
+    for (const s of this.shots) if (s.screen === shot.screen && (s.part || !shot.part)) s.newer++;
+    if (shot.page !== undefined) this.addresses = [shot, ...this.addresses.filter((a) => a.screen !== shot.screen)];
     this.shots.push(shot);
-    const recent = this.pages.slice(-KEPT);
-    for (const s of this.shots) if (s.newer >= KEPT || (s.page && !recent.includes(s.screen))) s.old = true;
+    const pages = [...new Set(this.addresses.map((a) => a.page))].slice(0, KEPT);
+    const recent = new Set(pages.flatMap((page) => this.addresses.filter((a) => a.page === page).slice(0, KEPT)).map((a) => a.screen));
+    for (const s of this.shots) if (s.newer >= KEPT || (s.page !== undefined && !recent.has(s.screen))) s.old = true;
   }
 
   /** The old ones whose step is before `step`: the request `step` answered
@@ -179,9 +187,9 @@ export function screenshotsLeftOut(messages: CanonicalMessage[], batch: Screensh
     if (kind) {
       const { id = "", part, page } = screenShown(m);
       inView.add({
-        id: m.messageId, screen: `${kind}|${id}`, page: page === true, step, newer: 0, old: false,
+        id: m.messageId, screen: `${kind}|${id}`, page: page?.id, part: part === true, step, newer: 0, old: false,
         pictures: pictures.length, bytes: pictures.reduce((n, p) => n + p.b64.length, 0),
-      }, part === true);
+      });
     }
     if (!kind && m.messageId !== through) return;
     const old = inView.sentAndOld(step);

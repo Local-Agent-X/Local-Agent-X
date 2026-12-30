@@ -15,7 +15,7 @@ import type { ChatCompletionMessageParam } from "openai/resources/chat/completio
 import type { CanonicalMessage } from "../contract-types.js";
 import type { LastTurnUsage } from "../op-usage.js";
 import { contextStatusForTokens, getContextStatus } from "../../context-manager/status.js";
-import { toolRoundPruneAtPercent, turnCompactionKeepLast, turnTailBudgetTokens } from "../../context-manager/compaction-policy.js";
+import { compactionTriggers, PRUNE_BATCH_MIN_RECLAIM_TOKENS, toolRoundPruneAtPercent, turnCompactionKeepLast, turnTailBudgetTokens } from "../../context-manager/compaction-policy.js";
 import { wholeCallCut, type ToolPairing } from "../../context-manager/whole-calls.js";
 import { messageTokens } from "../../context-manager/token-estimation.js";
 import type { AnthropicBillingLane } from "../../context-manager/effective-window.js";
@@ -265,6 +265,15 @@ function viewShape(opId: string | undefined, pin: PinnedSummary | null): string 
 const FITTED_SHARE = 0.7;
 const FITTED_SHARE_SIZE_UNSAID = 0.5;
 
+/** Whether a view freed of its old pictures is far enough under "Compact at" to
+ *  be worth the rewrite: a prune batch's floor, or a tenth of a small window.
+ *  One picture at a time landed just under the line and changed the history on
+ *  nearly every step (39 to 46 of a 200k Claude task, 2026-12-30). */
+function leavesRoom(lean: ReturnType<typeof getContextStatus>): boolean {
+  const line = (lean.maxTokens * compactionTriggers(lean.maxTokens).compactAt) / 100;
+  return line - lean.usedTokens >= Math.min(PRUNE_BATCH_MIN_RECLAIM_TOKENS, lean.maxTokens / 10);
+}
+
 /** opId → what the last view handed out was estimated at. A refusal counts THAT
  *  request, while the pass answering it starts from a view already rebuilt. */
 const lastViewEstimate = new Map<string, number>();
@@ -379,12 +388,14 @@ export async function compactHistory(
   const view = inView(pruned.messages);
   let status = sizeOf(view, !pruned.batchTaken);
   let rewritten = pruned.batchTaken;
-  // Before a summary is made to free room, the old pictures go: nothing the
-  // model still needs is in them.
+  // Old pictures go with any rewrite, and before a summary where that leaves
+  // room for the steps after it. Where it does not, the summary takes them.
+  const withWaiting = new Set([...leftOut, ...screenshots.waiting]);
   const freed = pictureTokens(view.filter((m) => screenshots.waiting.has(m.messageId)));
-  if (freed > 0 && (rewritten || forced || status.shouldCompact)) {
-    leftOut = new Set([...leftOut, ...screenshots.waiting]);
-    status = contextStatusForTokens(status.usedTokens - freed, model, transport);
+  const lean = freed > 0 ? contextStatusForTokens(status.usedTokens - freed, model, transport) : status;
+  if (freed > 0 && (rewritten || forced || (status.shouldCompact && leavesRoom(lean)))) {
+    leftOut = withWaiting;
+    status = lean;
     rewritten = true;
   }
   const done = (out: CanonicalMessage[], compacted: boolean, outShape: string | undefined): CompactHistoryResult => {
@@ -409,13 +420,20 @@ export async function compactHistory(
   // guaranteed a refused send and a forced retry every time the breaker was
   // open (two-bucket, 2026-09-17).
   if (gate.skip && !status.forceCompact) return asItStands();
+  // The view must still shrink when it was past the critical band with them.
+  status = { ...lean, forceCompact: status.forceCompact };
+  const sent = leftOut;
+  leftOut = withWaiting;
   const next = await summarizeHead({ rows: pruned.messages, view, pin, status, forced, gate, model, opId, baselineTokens, sessionBacked, transport, leftOut });
   // Dropping history is not always enough: one step's results can outgrow the
   // window alone, and then the view is still refused whatever was summarized.
   const mustFit = forcing?.refused !== undefined || status.forceCompact;
   const shrunk = next?.messages ?? view;
   const fitted = mustFit ? fitToWindow(shrunk, view, status, forcing?.refused, baselineTokens, opId, stored, leftOut) : shrunk;
-  if (!next && fitted === view) return asItStands();
+  if (!next && fitted === view) {
+    leftOut = sent;
+    return asItStands();
+  }
   rewritten = true;
   const pinned = next?.pinned && opId ? pinnedSummary(opId, messages) : null;
   const matchable = opId !== undefined && (next ? pinned !== null : true);

@@ -140,12 +140,13 @@ import type { BlockLayer } from "./types/tool-block.js";
 /** Which screen a screenshot shows
  *  (canonical-loop/turn-loop/supersede-screenshots.ts reads it). */
 export interface ScreenShown {
-  /** Pictures of one screen have one id: a monitor, a device, a web page. */
+  /** Pictures of one screen have one id: a monitor, a device, a web address. */
   id: string;
   /** Only a part of that screen, up close. */
   part?: true;
-  /** One of many screens that come and go: a web page. */
-  page?: true;
+  /** For a web address, the page it is on: one page can have many (its query
+   *  and hash), and pages come and go. */
+  page?: { id: string };
   /** The file view_image shows the picture from again, when it was saved. */
   path?: string;
 }

@@ -68,7 +68,7 @@ export interface ScreenshotImage {
   b64: string;
   path: string;
   question: string;
-  /** The page it shows: tab, address and size. */
+  /** What it shows: tab, address and size. */
   screen: ScreenShown;
 }
 
@@ -120,16 +120,18 @@ async function encodeInlineJpeg(buffer: Buffer): Promise<{ b64: string } | { err
 const tabs = new WeakMap<Page, number>();
 let tabCount = 0;
 
-/** Which page a picture shows. The same address in another tab, or in a
- *  device-emulation context (a page of its own, of another size), is another
- *  one. The address is hashed: only whether two are the same matters, and it
- *  can be long. */
+/** Which web address a picture shows, and which page that is on: the address
+ *  without its query and hash. The same one in another tab, or in a
+ *  device-emulation context (a tab of its own, of another size), is another.
+ *  Addresses are hashed: only whether two are the same matters, and one can be
+ *  long or carry a credential. */
 function pageShown(page: Page, url: string, path: string): ScreenShown {
   const tab = tabs.get(page) ?? ++tabCount;
   tabs.set(page, tab);
   const size = page.viewportSize?.();
-  const address = createHash("sha256").update(url).digest("hex").slice(0, 16);
-  return { id: `tab ${tab} ${size ? `${size.width}x${size.height} ` : ""}${address}`, page: true, path };
+  const named = (address: string) =>
+    `tab ${tab} ${size ? `${size.width}x${size.height} ` : ""}${createHash("sha256").update(address).digest("hex").slice(0, 16)}`;
+  return { id: named(url), page: { id: named(url.split(/[?#]/)[0]) }, path };
 }
 
 export async function screenshotAsBase64(page: Page, engine: string): Promise<ScreenshotResult> {

@@ -41,11 +41,16 @@ describe("the screen a screenshot names", () => {
     const shown = async (page: ReturnType<typeof tab>) => (await screenshotAsBase64(page as unknown as Page, "chromium")).image?.screen;
     const desktop = tab(1280), phone = tab(390);
     const first = await shown(desktop);
-    expect(first).toEqual({ id: expect.any(String), page: true, path: expect.stringContaining("browser-screenshot-") });
+    expect(first).toEqual({ id: expect.any(String), page: { id: expect.any(String) }, path: expect.stringContaining("browser-screenshot-") });
     expect(first?.id).not.toContain("acme"); // an address can carry a credential
     expect((await shown(desktop))?.id).toBe(first?.id);
     expect((await shown(phone))?.id).not.toBe(first?.id);
     desktop.at = "https://acme.test/b";
     expect((await shown(desktop))?.id).not.toBe(first?.id);
+    expect((await shown(desktop))?.page).not.toEqual(first?.page);
+    desktop.at = "https://acme.test/a?tab=2#open"; // another address of the same page
+    expect((await shown(desktop))?.id).not.toBe(first?.id);
+    expect((await shown(desktop))?.page).toEqual(first?.page);
+    expect((await shown(phone))?.page).not.toEqual(first?.page);
   });
 });

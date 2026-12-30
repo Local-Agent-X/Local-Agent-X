@@ -1,7 +1,8 @@
 /**
- * Long tasks in random order, on every provider: several screens and pages,
- * parallel calls, files opened, large output, turns with no reply row, prune
- * batches and restarts. What the model needs is worked out here a second time,
+ * A long task in random order: several screens and pages, parallel calls,
+ * files opened, large output, turns with no reply row, prune batches and
+ * restarts. One provider that drops six at a time, about ten seconds; what is
+ * each provider's own is in supersede-screenshots.providers.test.ts. What the model needs is worked out here a second time,
  * from the pictures taken, and each request is read for it.
  */
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
@@ -9,7 +10,6 @@ import { setAriRequired } from "../../ari-kernel/state.js";
 import { toolRoundPruneAtPercent } from "../../context-manager/compaction-policy.js";
 import { getContextStatus } from "../../context-manager/status.js";
 import { isElidedToolResult } from "../../harness-text.js";
-import { PROVIDER_IDS, type ProviderId } from "../../providers/provider-ids.js";
 import type { ScreenShown } from "../../types.js";
 import type { TurnInput } from "../adapter-contract.js";
 import { extractToolResultText } from "./content-extract.js";
@@ -18,14 +18,13 @@ import { allowComputerControl, bytesOf, MODEL_OF, PictureOp, type PictureCall } 
 import { _resetScreenshotPins } from "./supersede-screenshots.js";
 
 const STEPS = 110;
-const CLAUDE: readonly ProviderId[] = ["anthropic", "anthropic-api"];
 /** Output a step may return, in characters: enough of them make a prune batch pay. */
 const OUTPUT = 32_000;
 
-interface Taken { name: string; step: number; screen: string; page: boolean; part: boolean }
+interface Taken { name: string; step: number; screen: string; page: string | undefined; part: boolean }
 
 const SCREENS: { tool: string; screen: ScreenShown }[] = [
-  ...[0, 1, 2, 3, 4].map((n) => ({ tool: "browser", screen: { id: `tab 1 page ${n}`, page: true as const, path: `C:/uploads/${n}.png` } })),
+  ...["a", "b", "c", "d", "d?x", "d#y", "d#z"].map((at) => ({ tool: "browser", screen: { id: at, page: { id: at[0] }, path: `C:/uploads/${at}.png` } })),
   { tool: "screen_capture", screen: { id: "monitor 0" } },
   { tool: "computer", screen: { id: "monitor 0" } },
   { tool: "computer", screen: { id: "monitor 0", part: true } },
@@ -34,16 +33,16 @@ const SCREENS: { tool: string; screen: ScreenShown }[] = [
 ];
 
 /** What the next request must carry: what the last step took, the three newest
- *  whole pictures of each screen, and of pages only the three newest. */
+ *  whole pictures of each screen and the three newest parts of it, and of pages
+ *  only the three newest, each with three addresses. */
 function needed(taken: Taken[], step: number): string[] {
-  const pages: string[] = [];
-  for (const t of [...taken].reverse()) if (t.page && !pages.includes(t.screen)) pages.push(t.screen);
   return taken.filter((t, i) => {
     if (t.step === step) return true;
-    const newer = taken.slice(i + 1).filter((o) => o.screen === t.screen && !o.part).length;
+    const since = taken.slice(i + 1);
     // A page left for three others and come back to starts over: its earlier pictures may have gone.
-    const since = new Set(taken.slice(i + 1).filter((o) => o.page && o.screen !== t.screen).map((o) => o.screen));
-    return newer < 3 && (!t.page || (pages.indexOf(t.screen) < 3 && since.size < 3));
+    const pages = new Set(since.filter((o) => o.page && o.page !== t.page).map((o) => o.page));
+    const addresses = new Set(since.filter((o) => o.page === t.page && o.screen !== t.screen).map((o) => o.screen));
+    return since.filter((o) => o.screen === t.screen && (t.part || !o.part)).length < 3 && (!t.page || (pages.size < 3 && addresses.size < 3));
   }).map((t) => t.name);
 }
 
@@ -54,8 +53,9 @@ afterAll(() => setAriRequired(true));
 beforeEach(() => { _resetScreenshotPins(); _resetPrunedBoundaries(); });
 
 describe("a long task in random order", () => {
-  it.each(PROVIDER_IDS.map((p, i) => [p, i + 1] as const))("%s, order %i: nothing needed is lost, what went stays gone, and requests repeat", async (provider, seed) => {
-    let state = seed * 7919;
+  it("nothing needed is lost, what went stays gone, and requests repeat", async () => {
+    const provider = "codex";
+    let state = 7919;
     const random = () => (state = (state * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff;
     const task = new PictureOp(provider);
     // Each step is measured past the prune's line and short of the summary's.
@@ -66,7 +66,7 @@ describe("a long task in random order", () => {
     const seen = { batches: 0, prunes: 0, restarts: 0, rewritten: 0 };
     let before: TurnInput | null = null;
     for (let step = 0; step < STEPS; step++) {
-      const at = `${provider} step ${step}`;
+      const at = `step ${step}`;
       if (step > 0 && random() < 0.1) task.silentTurn();
       else {
         const calls: PictureCall[] = Array.from({ length: random() < 0.25 ? 3 : 1 }, (_, i) => {
@@ -75,7 +75,7 @@ describe("a long task in random order", () => {
           if (kind < 0.12) return { tool: "view_image", picture: `file ${name}` };
           if (kind < 0.35) return { tool: "screen_capture", chars: Math.floor(random() * OUTPUT) };
           const { tool, screen } = SCREENS[Math.floor(random() * SCREENS.length)];
-          taken.push({ name, step, screen: screen.id, page: screen.page === true, part: screen.part === true });
+          taken.push({ name, step, screen: screen.id, page: screen.page?.id, part: screen.part === true });
           return { tool, screen, picture: name, ...(random() < 0.3 ? { chars: 2_000 } : {}) };
         });
         await task.step(...calls);
@@ -93,9 +93,8 @@ describe("a long task in random order", () => {
       if (pruned) seen.prunes++;
       if (went.length > 0) {
         seen.batches++;
-        // Without a rewrite the others give up at least six together, and Claude
-        // none before half the pictures it takes in one request.
-        if (!pruned) expect(went.length, at).toBeGreaterThanOrEqual(CLAUDE.includes(provider) ? 50 : 6);
+        // Without a rewrite at least six go together.
+        if (!pruned) expect(went.length, at).toBeGreaterThanOrEqual(6);
       }
       if (before && !restarted && !pruned && went.length === 0) {
         // The last row can be a line of the harness's own the next is merged into.

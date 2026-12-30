@@ -5,7 +5,7 @@ import { appHeldSecretRefusal, type SecretsStore } from "../secrets.js";
 import type { ServerEvent } from "../types.js";
 import { gateSecretDestinations, referencedSecretNames } from "../secret-destination-gate.js";
 import { ok, err, blocked } from "./result-helpers.js";
-import { checkOutboundRequest } from "./http-egress-guard.js";
+import { checkOutboundRequest, READ_METHODS } from "./http-egress-guard.js";
 import { vouchedFor } from "../browser/site-provenance.js";
 import { userGaveSecret } from "../security/secrets/index.js";
 import { formatMissingPageLeads, gatherMissingPageLeads, isMissingPageStatus } from "./missing-page-leads.js";
@@ -32,7 +32,7 @@ export function createHttpRequestTool(secrets?: SecretsStore): ToolDefinition {
     compactDescription: "Make an HTTP request to any API (any method, headers, body). Inject stored secrets in header values with {{SECRET_NAME}}, e.g. \"Authorization\": \"Bearer {{GITHUB_TOKEN}}\"; call request_secret first if it isn't stored.",
     effect: (args) => {
       const method = String(args.method || "GET").toUpperCase();
-      if (["GET", "HEAD", "OPTIONS"].includes(method)) return { class: "read-only" };
+      if (READ_METHODS.has(method)) return { class: "read-only" };
       const headers = args.headers && typeof args.headers === "object"
         ? args.headers as Record<string, unknown>
         : {};
@@ -147,7 +147,7 @@ export function createHttpRequestTool(secrets?: SecretsStore): ToolDefinition {
         headers["Idempotency-Key"] = String(args.idempotency_key);
       }
 
-      const sendsBody = Boolean(bodyStr) && method !== "GET" && method !== "HEAD";
+      const sendsBody = Boolean(bodyStr) && !READ_METHODS.has(method);
       if (sendsBody && !Object.keys(headers).some((key) => key.toLowerCase() === "content-type")) {
         headers["Content-Type"] = "application/json";
       }

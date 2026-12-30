@@ -71,6 +71,8 @@ Writes to memory are checked too: secrets are masked and planted instructions re
 - Settings → Security → Account numbers (`dataEgressGuard` in `~/.lax/security.json`):
   the account-number check, on by default. `LAX_DATA_EGRESS_GUARD=1` or `=0` holds it on
   or off.
+- `LAX_AUDIT_RETENTION_DAYS`: how many days of the signed trail (`~/.lax/audit/`) are
+  kept, 30 by default; `0` keeps them all.
 
 ## See also
 

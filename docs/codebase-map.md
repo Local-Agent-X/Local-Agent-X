@@ -13,7 +13,7 @@ code lines (comments and blank lines are free; tiers, not raw counts, so trivial
 *Oversized*: non-test files over 350 code lines and functions (`file#function`) over 100 of
 their own — the source-hygiene caps; each is held at its size in `.code-size-ratchet`.
 
-**Totals:** 86 top-level dirs · 86 live · 0 with no live importer · 2917 non-test source files · 13 oversized · 364 nearing the size cap.
+**Totals:** 86 top-level dirs · 86 live · 0 with no live importer · 2919 non-test source files · 13 oversized · 364 nearing the size cap.
 
 ## Live directories (by how wired-in they are)
 
@@ -36,8 +36,8 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 | `src/broker-transport/` | 64 | 60 | XL | 1 |
 | `src/local-runtimes/` | 58 | 38 | XL |  |
 | `src/tool-policy/` | 56 | 22 | L |  |
+| `src/threat/` | 51 | 18 | L |  |
 | `src/agent-store/` | 50 | 9 | M |  |
-| `src/threat/` | 50 | 17 | L |  |
 | `src/autonomy/` | 45 | 9 | M |  |
 | `src/auth/` | 44 | 15 | L |  |
 | `src/desktop-contract/` | 44 | 16 | M |  |
@@ -45,7 +45,7 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 | `src/agents/` | 40 | 52 | XL |  |
 | `src/inbox/` | 40 | 10 | L |  |
 | `src/app-runtime/` | 38 | 20 | L |  |
-| `src/server/` *(entrypoint)* | 35 | 96 | XL |  |
+| `src/server/` *(entrypoint)* | 35 | 97 | XL |  |
 | `src/net/` | 34 | 15 | L |  |
 | `src/protocols/` | 32 | 54 | XL |  |
 | `src/agent-request/` | 31 | 21 | L |  |
@@ -402,6 +402,7 @@ job. Comments are free: never cut them to fit.
 - `src/agent-request/prepare-request/build-system-prompt.ts#buildSystemPromptWithTelemetry` — 100+ own code lines (cap 100)
 - `src/canonical-loop/adapters/anthropic/stream-consume.ts#streamConsume` — 100+ own code lines (cap 100)
 - `src/security/layer/shell-policy.ts#evaluateShellCommand` — 100+ own code lines (cap 100)
+- `src/server/background-jobs/index.ts#startBackgroundJobs` — 100+ own code lines (cap 100)
 - `src/server/index.ts#startServer` — 100+ own code lines (cap 100)
 - `src/server/voice-ws.ts#runVoiceTurn` — 100+ own code lines (cap 100)
 - `src/agency/handler-tools.ts#createHandlerTools` — 90+ own code lines (cap 100)
@@ -455,7 +456,6 @@ job. Comments are free: never cut them to fit.
 - `src/screen-stream/signaling-machine.ts#signalingReducer` — 90+ own code lines (cap 100)
 - `src/security/layer/network-policy.ts#evaluateWebFetch` — 90+ own code lines (cap 100)
 - `src/server/background-jobs/cron-runner.ts#cronService.onExecute:callback` — 90+ own code lines (cap 100)
-- `src/server/background-jobs/index.ts#startBackgroundJobs` — 90+ own code lines (cap 100)
 - `src/server/handler-events.ts#agentRunDriver` — 90+ own code lines (cap 100)
 - `src/server/inbound-channel-runner.ts#runInboundChannelTurn` — 90+ own code lines (cap 100)
 - `src/sync/push-files.ts#copyToSync` — 90+ own code lines (cap 100)

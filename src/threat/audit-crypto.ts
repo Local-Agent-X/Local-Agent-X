@@ -209,6 +209,11 @@ export function currentAuditDate(): string {
   return new Date().toISOString().slice(0, 10);
 }
 
+/** The first of the last `days` days, today included, as a daily-file date. */
+export function firstOfLastDays(days: number): string {
+  return new Date(Date.now() - (days - 1) * 86_400_000).toISOString().slice(0, 10);
+}
+
 // ── hmac-v1 era marker ───────────────────────────────────────────────
 // Once a single hmac-v1 entry has ever been written, the audit dir is in the
 // "hmac-v1 era" and verify() MUST refuse to fall back to the unkeyed legacy

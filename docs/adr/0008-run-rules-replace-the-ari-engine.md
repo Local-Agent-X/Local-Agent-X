@@ -80,22 +80,24 @@ tests but never ran in the app: "denied, then asks for more", because grants wer
 directly, and the strict preset's limit of three refusals, because the app always
 started the default preset.
 
-Three things have less cover than before:
+The matching found three gaps, closed the same day:
 
-- **Old call records are no longer cleared.** The engine purged its own after 30 days
-  (`LAX_AUDIT_RETENTION_DAYS`, which now does nothing). The signed trail in
-  `~/.lax/audit/` holds every call and is never trimmed.
-- **A GET or HEAD with a body** is refused by `src/tools/http-egress-guard.ts`, and an
-  unknown HTTP method by `src/tools/http-request.ts`. No test names either refusal.
-- **Writing through a linked folder that leads out of the workspace** is tested for
-  reads, for deletes and for a worktree, not for an ordinary write.
+- **Old call records were no longer cleared.** The engine purged its own after 30 days.
+  `src/threat/audit-retention.ts` now does it for the whole signed trail, a day at a
+  time so the days left still verify, and writes the clearing on the trail first.
+- **A body on a reading method, and an unknown method,** were refused with no test. The
+  test (`src/tools/http-request-methods.test.ts`) showed OPTIONS judged as reading yet
+  sent with a body; every method judged as reading is now refused one.
+- **Writing through a linked folder that leads out of the workspace** was refused with
+  no test. `src/security/layer/layer-core-document-confinement.test.ts` now tries it
+  for every path argument of every tool.
 
 ## Consequences
 
 - The refusal's layer is `run-rules`. Stored chats that say `arikernel` still
   render, and keep their card.
 - `~/.lax/ari-audit.db` is no longer written. An existing one is left alone.
-- `ariRequired`, `LAX_ARI_REQUIRED`, `LAX_INTEGRITY_WARN_ONLY` and
-  `LAX_AUDIT_RETENTION_DAYS` mean nothing now. An old settings file that has the key still loads.
+- `ariRequired`, `LAX_ARI_REQUIRED` and `LAX_INTEGRITY_WARN_ONLY` mean nothing
+  now. An old settings file that has the key still loads.
 - This is still not a boundary against a compromised process. That needs the
   tools to run as a less trusted process, which is separate work.

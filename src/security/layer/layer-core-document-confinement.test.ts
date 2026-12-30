@@ -1,7 +1,8 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
+import { CAN_CREATE_DIRECTORY_LINK } from "../../symlink-capabilities.test-helper.js";
 import { TOOL_PATH_ARGS } from "../../tool-registry.js";
 import { evaluateFileAccess } from "./file-access.js";
 import { SecurityLayer } from "./layer-core.js";
@@ -109,6 +110,37 @@ describe("structured-document file-access confinement (TOOL_PATH_ARGS)", () => {
           expect(evaluate(JSON.stringify([resolve(ws, "in.bin"), 5])).allowed, `${toolName}.${spec.arg} json non-string`).toBe(false);
         }
       }
+    }
+  });
+
+  // The path reads as inside the workspace; the folder it goes through does not
+  // lead there. Neither the file nor its parent exists yet, as for a new file.
+  it.skipIf(!CAN_CREATE_DIRECTORY_LINK)("every TOOL_PATH_ARGS arg blocks a path through a linked folder that leads outside", () => {
+    const outside = realpathSync(mkdtempSync(join(tmpdir(), "lax-link-target-")));
+    const link = join(ws, "linked");
+    symlinkSync(outside, link, process.platform === "win32" ? "junction" : "dir");
+    try {
+      const sec = new SecurityLayer(WORKSPACE, "workspace");
+      const allowed = (path: string, toolName: string, spec: (typeof TOOL_PATH_ARGS)[string][number]) =>
+        sec.evaluate({ toolName, args: { ...(spec.forActions ? { action: spec.forActions[0] } : {}), [spec.arg]: spec.each ? [{ [spec.each]: path }] : path }, sessionId: "t" }).allowed;
+      const through: string[] = [];
+      let writes = 0;
+      for (const [toolName, specs] of Object.entries(TOOL_PATH_ARGS)) {
+        for (const spec of specs) {
+          if (spec.action !== "read") writes++;
+          for (const path of [join(link, "new.txt"), join(link, "made", "new.txt"), "workspace/linked/new.txt"]) {
+            if (allowed(path, toolName, spec)) through.push(`${toolName}.${spec.arg} (${spec.action}) ${path}`);
+          }
+        }
+      }
+      expect(through).toEqual([]);
+      expect(writes).toBeGreaterThan(10);
+      // The same call to a real folder goes, so it is the link that was refused.
+      const write = TOOL_PATH_ARGS.write[0];
+      expect(allowed(join(ws, "made", "new.txt"), "write", write)).toBe(true);
+    } finally {
+      rmSync(link, { recursive: false, force: true });
+      rmSync(outside, { recursive: true, force: true });
     }
   });
 

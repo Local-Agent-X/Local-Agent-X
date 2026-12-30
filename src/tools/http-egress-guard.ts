@@ -4,8 +4,10 @@
  * Enforces two tool-layer checks that complement the network-layer
  * SecurityLayer (SSRF/private-IP/cloud-metadata):
  *
- *   1. GET/HEAD body rejection — RFC 9110 §9.3.1/9.3.2. A body on GET/HEAD
- *      is a data-exfiltration vector (smuggling past URL-only logging).
+ *   1. A body on a method that only reads (READ_METHODS) is refused — RFC 9110
+ *      §9.3.1/9.3.2. It is a data-exfiltration vector: it smuggles past
+ *      URL-only logging, and the run rules let a reading method out of a
+ *      session that a write is refused in.
  *
  *   2. Outbound secret-shape scan — scans the pre-resolution URL, body, and
  *      header values (every method — a GET query string is the classic exfil
@@ -43,6 +45,11 @@ function loadTrustedDestinations(): ReadonlySet<string> {
   return egressPolicy.allowlist;
 }
 
+/** The methods that only read, and so may not carry a body. The run rules judge
+ *  the same ones as reading (IO_ACTIONS); http-request-methods.test.ts holds
+ *  the two together. */
+export const READ_METHODS: ReadonlySet<string> = new Set(["GET", "HEAD", "OPTIONS"]);
+
 export interface GuardArgs {
   url: string;
   method: string;
@@ -78,10 +85,10 @@ const flaggedIn = (...args: Parameters<typeof unvouchedSecretMatches>): SecretMa
 export function checkOutboundRequest(args: GuardArgs, vouchedToken?: (token: string) => boolean, given?: (value: string) => boolean): GuardBlock | null {
   const { url, method } = args;
 
-  if ((method === "GET" || method === "HEAD") && args.body) {
+  if (READ_METHODS.has(method) && args.body) {
     return {
       message:
-        `HTTP ${method} requests must not have a body — bodies on GET/HEAD are a data-exfiltration vector. ` +
+        `HTTP ${method} requests must not have a body — a body on a method that only reads is a data-exfiltration vector. ` +
         `Use POST/PUT/PATCH for requests that carry data.`,
       meta: { url, method, blocked_by: "get-head-body-forbidden" },
     };

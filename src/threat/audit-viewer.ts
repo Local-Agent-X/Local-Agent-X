@@ -8,7 +8,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { ThreatLevel } from "./threat-engine.js";
 import { getLaxDir } from "../lax-data-dir.js";
-import { listAuditFiles, parseAuditLines, type ThreatAuditEntry } from "./audit-crypto.js";
+import { firstOfLastDays, listAuditFiles, parseAuditLines, type ThreatAuditEntry } from "./audit-crypto.js";
 
 export interface AuditQuery {
   /** Filter by session ID */
@@ -65,14 +65,9 @@ export function loadAuditLog(date: string): ThreatAuditEntry[] {
   }
 }
 
-/** The first of the last RECENT_DAYS days, today included. */
-function recentStart(now = Date.now()): string {
-  return new Date(now - (RECENT_DAYS - 1) * 86_400_000).toISOString().slice(0, 10);
-}
-
 /** Load entries from all audit logs within a date range */
 function loadEntriesInRange(startDate?: string, endDate?: string): ThreatAuditEntry[] {
-  const from = startDate || (endDate ? undefined : recentStart());
+  const from = startDate || (endDate ? undefined : firstOfLastDays(RECENT_DAYS));
   const filtered = listAuditDates().filter(d => {
     if (from && d < from) return false;
     if (endDate && d > endDate) return false;

@@ -34,6 +34,7 @@ import { pendingLearningNotices } from "../../protocols/learned-review-drafting.
 import { isLocalOnlyMode, registerLocalOnlyTeardown } from "../../local-only-policy.js";
 import { JOB_TRIGGER_TICK_MS, triggerPass } from "../../agents/job-triggers.js";
 import { registerMachineFacts } from "./machine-facts-job.js";
+import { registerAuditRetention } from "./audit-retention-job.js";
 import { registerOpRetention } from "./op-retention-job.js";
 import { registerRunLeftovers } from "./run-leftovers-job.js";
 import { relaunchKeptProcesses } from "../../tools/kept-process-boot.js";
@@ -62,6 +63,7 @@ export type RegisteredJobName =
   | "travel-watch"
   | "update-prepare"
   | "op-retention"
+  | "audit-retention"
   | "run-leftovers"
   | "machine-facts"
   | "job-triggers";
@@ -151,6 +153,11 @@ export type RegisteredJobName =
  *     will send (server/bridge-media-forward.ts). A second pass would only
  *     find them gone; a dropped tick costs a day.
  *
+ *   audit-retention (skip)
+ *     Clears the days of the signed trail older than the ones kept
+ *     (threat/audit-retention.ts). A second pass would only find them gone; a
+ *     dropped tick costs a day.
+ *
  *   run-leftovers (skip)
  *     Removes the folders finished runs left empty, their scratch once it is a
  *     week old, and the mirrors of folders that are gone (agency/run-folders.ts).
@@ -186,6 +193,7 @@ export const JOB_OVERLAP: Record<RegisteredJobName, OverlapPolicy> = {
   "travel-watch": "skip",
   "update-prepare": "skip",
   "op-retention": "skip",
+  "audit-retention": "skip",
   "run-leftovers": "skip",
   "machine-facts": "skip",
   "job-triggers": "skip",
@@ -529,6 +537,7 @@ export function startBackgroundJobs(deps: {
   registerLearningUpkeep(scheduler, foregroundIdle, { config, dataDir, secretsStore, security, toolPolicy });
   registerUpdatePrepare(scheduler, foregroundIdle, config);
   registerOpRetention(scheduler, foregroundIdle, withOverlapPolicy("op-retention"));
+  registerAuditRetention(scheduler, foregroundIdle, dataDir, withOverlapPolicy("audit-retention"));
   registerRunLeftovers(scheduler, foregroundIdle, withOverlapPolicy("run-leftovers"));
   registerMachineFacts(scheduler, withOverlapPolicy("machine-facts"));
   registerWatchers(scheduler, deps);

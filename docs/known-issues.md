@@ -7,7 +7,7 @@ against source. Remove an entry when its fix lands.
 > the follow-up tracker on GitHub holds the externally visible ones.
 
 Six of the original seven were fixed on 2026-06-04 (stale comments in
-self-edit-sandbox / the former Ari engine / catalog / resampler; its dangling
+self-edit-sandbox / a since-removed policy engine / catalog / resampler; its dangling
 `LICENSE.md` metadata; sovits torch pin — which turned out to be a real
 cu126/2.5.1 wheel mismatch, now unified to 2.6.0; and `LAX_FORCE_CPU_TORCH` is
 now honored by the sovits installers). The items below remain.

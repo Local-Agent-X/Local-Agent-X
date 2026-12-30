@@ -9,9 +9,8 @@ in a scratch folder) and its source on GitHub; nothing here is from memory.
 ## The question
 
 Before building a Linux network-namespace helper and a Windows cage by hand,
-can LAX vendor Anthropic's sandbox runtime (`srt`) as its one cage, the way
-`arikernel` was vendored at the time, and get macOS, Linux and Windows from one maintained
-upstream?
+can LAX vendor Anthropic's sandbox runtime (`srt`) as its one cage, and get
+macOS, Linux and Windows from one maintained upstream?
 
 ## What srt is (verified)
 

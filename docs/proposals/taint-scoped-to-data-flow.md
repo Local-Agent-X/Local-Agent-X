@@ -1,18 +1,18 @@
 # Proposal: scope taint to the data flow, not the run
 
-> Written about the Ari engine, removed 2026-12-30
-> ([ADR 0008](../adr/0008-run-rules-replace-the-ari-engine.md)). The ruling stands;
-> the run rules (`src/tool-execution/run-rules.ts`) now apply it.
+> Written when a separate policy engine judged runs. It was removed 2026-12-30
+> ([ADR 0008](../adr/0008-run-rules-replace-the-ari-engine.md)). The ruling stands,
+> and the run rules (`src/tool-execution/run-rules.ts`) apply it. "The engine" below
+> is the removed one.
 
 Status: **implemented (2026-10-01).** Written 2026-09-18 after a live session
 was disarmed mid-task. LAX is now the one adjudicator of data flow: every
 egress-capable tool is cleared or refused on its own bytes
 (`outboundIsTaintFree` in `src/tool-execution/taint-scope.ts`, the URL of an
-http request included), and the kernel runs with
-`RunStatePolicy.hostAdjudicatesDataFlow`, so it neither merges the run's taint
-into later calls nor runs the data-flow sequence rules or post-read GET
-heuristics. `src/tool-execution/outbound-taint-sequence.test.ts` drives the
-case below as a sequence through the real kernel. Taint entries are
+http request included), and the run rules are handed only the labels that check
+could not clear. They neither carry the run's taint into later calls nor judge a
+call by the order of the ones before it. `src/tool-execution/outbound-taint-sequence.test.ts` drives the
+case below as a sequence through the real dispatcher. Taint entries are
 fingerprinted over their whole content up to 64 KB. Kept on purpose: payloads
 under the 24-character evidence window keep the block (they cannot be proven
 absent), and an entry larger than 64 KB keeps the presence floor.
@@ -24,7 +24,7 @@ scope the work; some messages contained token-like content, which tainted the
 session. From that point every browser *write* was denied:
 
 ```
-BLOCKED by ARI kernel: blocked in ariRequired mode:
+BLOCKED by the policy engine:
 Tool call denied: Action 'http.post' denied:
 behavioral rule triggered by egress attempt. Run has been quarantined.
 ```
@@ -42,11 +42,11 @@ Two things were wrong. One is fixed; one is this proposal.
 - **Open (this document):** the block itself is scoped to the RUN, not to the
   data. Clearing it requires a human, every time, for the rest of the session.
 
-## The current rule
+## The rule at the time
 
-`browser` write actions (`click, fill, select, type, evaluate, act`) map to ARI
+`browser` write actions (`click, fill, select, type, evaluate, act`) map to the
 action `post` — correct, a browser write is egress. Once
-the session carries a taint label, a kernel behavioral rule fires on the egress
+the session carries a taint label, an engine rule fires on the egress
 attempt and **quarantines the run**. The latch is session-wide and sticky: it
 does not ask whether *these bytes* came from the tainted source.
 
@@ -56,7 +56,7 @@ The repo already states the better principle. The threat engine's design is
 *temporal signals SCORE, data-flow BLOCKS* — block when tainted bytes actually
 reach a sink. And `enforce-policy.ts:106-125` already implements exactly that
 for shell: it adjudicates payload evidence itself, and when there is none it
-STRIPS the taint label before the kernel sees the call, with the comment:
+STRIPS the taint label before the engine sees the call, with the comment:
 
 > the whole-run brick this chunk removes
 
@@ -65,7 +65,7 @@ the blunt one.
 
 The asymmetry is the bug. A `fill` whose value is a string the user typed, on a
 host unrelated to the tainted source, is not an exfiltration — and today it is
-indistinguishable, to the kernel, from pasting a stolen token into an attacker's
+indistinguishable, to the engine, from pasting a stolen token into an attacker's
 form.
 
 ## Proposed rule
@@ -76,13 +76,13 @@ Give browser writes the same payload-evidence gate shell has:
    per capability class — `fill`/`type` value, `select` value, `evaluate` script).
 2. Ask `checkEgressTaintWithPayload(sessionId, text)` — the existing data-flow
    check — whether those specific bytes derive from a tainted source.
-3. **Evidence present** → block here, before `ariEvaluate`, as a `data-lineage`
+3. **Evidence present** → block here, before the engine is asked, as a `data-lineage`
    blocker carrying `clearable: "declassify"`. The user gets the card.
 4. **No evidence** → strip the taint labels for this call only, exactly as the
-   shell path does, and let the kernel evaluate everything else (grants,
+   shell path does, and let the engine evaluate everything else (grants,
    approvals, host allowlist) unchanged.
 
-The kernel keeps every non-taint power it has. Genuine exfiltration still dies
+The engine keeps every non-taint power it has. Genuine exfiltration still dies
 at step 3 — and dies *earlier* than today, with a better message.
 
 ## What this deliberately does NOT do
@@ -122,4 +122,4 @@ That is the status quo as of 175aba52, and it is a defensible place to stop.
 ## Decision needed
 
 Ship the narrowing, or keep the latch now that the card works? This changes what
-the kernel blocks, so it is not mine to decide.
+the engine blocks, so it is not mine to decide.

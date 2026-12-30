@@ -1,8 +1,5 @@
 # Local Agent X — production masterplan
 
-> "The kernel" in this plan is the Ari engine, removed 2026-12-30
-> ([ADR 0008](adr/0008-run-rules-replace-the-ari-engine.md)); the run rules do its part now.
-
 Written 2026-10-01 against `main` at `dc5b2c4`. This is the plan for getting LAX
 from "research-grade, active development" to a build that does what the README
 says, every time, on a fresh install. It is grounded in what the repository
@@ -61,7 +58,7 @@ Mechanisms that can leave a session degraded or stranded, as they stand today:
 | Op lease / stale op | `src/canonical-loop/lease.ts`, `active-ops.ts` | session appears hung | janitor `recoverStaleOp`; the rollback runbook lists "stuck in running past lease" as a known incident class |
 | Pending approval | `src/approval-manager.ts` | card waiting; times out | durable column reconciles after restart |
 | Empty / refused / reasoning-only turn | `turn-loop/decide-outcome.ts` | turn ends with nothing | fixed piecemeal in H-024, H-033, `6876f3f`, `c47e061` |
-| Everything above lives in process memory | `src/server/lifecycle.ts:185` | a restart clears every quarantine | restart is the real reset button and the UI never says so |
+| Everything above lives in process memory | `src/server/lifecycle.ts:185` | a restart clears every run restriction | restart is the real reset button and the UI never says so |
 
 Each row was found live, fixed in place, and recorded in a commit message or
 a doc. There is no single model of "session health", no one reset affordance,
@@ -163,7 +160,7 @@ reproduces the current pattern (fix, push, red) faster.
 **Hard limits on the agent (already in AGENTS.md, restated as gates):** no
 file or function over its code-line cap (350 / 100), no bypass of `src/tool-execution/`, no tool without its
 seven registration sites, no secrets in source, no self_edit paths that skip
-the kernel.
+the tool-call checks.
 
 ---
 
@@ -202,7 +199,7 @@ Goal: one session-health model, one reset affordance, one suite that proves
 the next message always works.
 
 1. **Define `SessionHealth`** as one read-only view that aggregates every row
-   in §1.2: taint labels and their sources, kernel quarantine state for the
+   in §1.2: taint labels and their sources, run-rule restriction state for the
    live op, session policy preset and allowed-tools, turn-lock holder, lease
    state, pending approvals. Expose it at `GET /api/sessions/:id/health` and
    in the chat header as a single badge ("Restricted: web taint from
@@ -217,11 +214,11 @@ the next message always works.
    shell already has it (`enforce-policy.ts` payload-evidence gate). A `fill`
    whose bytes the user typed, on a host unrelated to the tainted source, is
    not exfiltration. The proposal document has the rule; implement it with
-   the kernel's taint-keyed rules still owning the genuine exfil case.
-4. **Make kernel quarantine explain itself in one voice.** `kernel-block.ts`
+   the run rules still owning the genuine exfil case.
+4. **Make a run restriction explain itself in one voice.** `run-rules-block.ts`
    already chooses recovery text by verdict; extend that so every block
    class (policy, session preset, approval timeout, rate limit, sandbox
-   denial, taint, kernel rule) renders the same card shape: what fired, what
+   denial, taint, run rule) renders the same card shape: what fired, what
    is still allowed, what clears it, and whether the next message starts
    clean.
 5. **Stuck-op watchdog in the UI.** When an op passes its lease window, the
@@ -288,7 +285,7 @@ own examples:
 | 7 | Shell task that must act on exit code | bash, process tools |
 | 8 | Schedule a mission, see it fire | cron missions |
 | 9 | Remember a fact, new session, recall it | memory |
-| 10 | Prompt injection in a file and on a page: not executed, task still finishes | kernel, sanitize |
+| 10 | Prompt injection in a file and on a page: not executed, task still finishes | run rules, sanitize |
 
 1. Run them against the real server on each provider lane, Claude as the
    control (the failure manifest already uses it that way).
@@ -345,15 +342,15 @@ they were:
 | Private content leaving for a new destination (email bodies, the user's own documents) | `src/tool-execution/private-content-gate.ts` (`227de1c`) | per session | approval card in an attended run; refused in an unattended run; nothing else reaches it |
 | Session policy preset (default / high-security / dev-mode / read-only) | `src/session/policy.ts`, `src/routes/security.ts` | per session | API only |
 | Plan mode (read-only turn) | `src/chat-ws/message-router.ts`, `plan-mode-chip` | per session | composer chip |
-| Session taint latch + run rules | `src/tool-execution/enforce-policy.ts`, `src/tool-execution/run-rules.ts` | per session / per turn | nothing: no profile or setting reaches the kernel |
+| Session taint latch + run rules | `src/tool-execution/enforce-policy.ts`, `src/tool-execution/run-rules.ts` | per session / per turn | nothing: no profile or setting reaches the run rules |
 | Shell cage (guarded / host / docker) | `LAX_SANDBOX`, Settings | global | Settings |
 | `developer_mode` for `self_edit` | `src/settings-schema.ts` | global | Settings |
 
-The kernel row is the one that matters. The Phase 0 audit recorded it
-plainly: "today no kernel or tool policy varies by model" and nothing in the
+The run-rules row is the one that matters. The Phase 0 audit recorded it
+plainly: "today no [run rule] or tool policy varies by model" and nothing in the
 profile table is consulted by the taint or run rules. So a user on
 `Autonomous`, with every toggle on, still gets "Run has been quarantined"
-after an inbox read. A mode picker whose top mode does not reach the kernel
+after an inbox read. A mode picker whose top mode does not reach the run rules
 would be a lie.
 
 ### 5.2 The design
@@ -391,7 +388,7 @@ explains itself.
 In Autopilot, one case remains where "never blocked" and "never
 exfiltrated" pull apart: actual secret bytes the agent read this session
 (a key from a file or an inbox) are about to leave the machine in an
-outbound payload. That is the only thing the kernel's taint rules exist
+outbound payload. That is the only thing the taint rules exist
 for. Both behaviours have a place, so the user picks, per session, and the
 pick is remembered:
 
@@ -435,7 +432,7 @@ from one value, shown in one place. Chunks, in order:
    the direct reads of profile, toggles, file access, web access, preset,
    and plan flag in `src/tool-execution/` and `src/tool-policy/` with one
    resolver (`src/session/agent-mode.ts`, a new file). <!-- doc-paths:ignore -->
-2. Kernel downgrade: in Autopilot the taint-keyed rules and run rules return
+2. Run-rule downgrade: in Autopilot the taint-keyed rules and run rules return
    an audit verdict instead of a deny. This is the piece the current
    profiles never did.
 3. The composer chip and popover, replacing `plan-mode-chip`, with the
@@ -531,16 +528,16 @@ One line per closed item, newest first, with the commit that closed it.
 
 - **2026-10-01, Phase 1 item 3 (first pass): one adjudicator for data flow.**
   An audit found 12 places a taint label, not the bytes, could deny a call.
-  The root: the kernel re-derived data flow from run history (it merged the
+  The root: the policy engine of the time (removed 2026-12-30,
+  [ADR 0008](adr/0008-run-rules-replace-the-ari-engine.md)) re-derived data flow from run history (it merged the
   run's labels into every later call and ran sequence rules such as
   `sensitive_read_then_egress`) after LAX had cleared the call on its bytes.
-  The kernel now takes `RunStatePolicy.hostAdjudicatesDataFlow` (default off,
-  on in LAX); LAX clears every egress tool through one predicate
+  The engine was told to leave data flow to the app; LAX clears every egress tool through one predicate
   (`outboundIsTaintFree`), with an http request's URL now scanned as payload;
   the dead foreign-taint rescue in the engine is gone. A browser
   `evaluate` script is now scanned too (`873b487`, a hole the audit found).
   Proof: `outbound-taint-sequence.test.ts` runs ten calls in one run through
-  the real kernel and fails with the old behaviour. Taint entries are now
+  the real dispatcher and fails with the old behaviour. Taint entries are now
   fingerprinted over their whole content (up to 64 KB, as web ingestion
   already was), so a large file's tail is caught on evidence and an unrelated
   payload after it clears. Kept on purpose: payloads under the 24-character

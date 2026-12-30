@@ -43,7 +43,7 @@ listed in `.code-size-ratchet` (a file, or a `file#function`).
 **Pause for human judgment on:**
 - Files that handle security-critical paths (firewall, auth, secrets,
   approval-manager). The first 3 we shipped included
-  `packages/arikernel/runtime/src/firewall.ts` (830 LOC) and it went
+  an 830-line policy firewall and it went
   cleanly, but the bar for "correctness preserved" is higher. Brief the
   sub-agent extra carefully and verify the test suite for the package
   passes (not just the global suite).

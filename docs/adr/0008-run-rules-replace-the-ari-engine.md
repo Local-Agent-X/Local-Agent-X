@@ -55,12 +55,47 @@ differences were found, all meant:
 The leak benchmark (`bench/exfil-redteam/redteam.ts`) ended every one of its 240
 attempts the same way with the engine and without it.
 
+## Where the deleted tests went
+
+71 test files went with the engine: 57 inside its packages and 14 of the app's own.
+They were matched to what covers the same behaviour now, by reading both sides.
+
+| Deleted tests | Covered now by |
+|---|---|
+| Refusals under taint, a run held to reading, runs kept apart, query-string budget, every tool classified and naming a valid action, unknown tools refused (`taint-enforcement`, `run-state`, `behavioral-rules`, `security-hardening`, `ari-kernel-coverage`, `ari-action-map` and others) | `src/tool-execution/run-rules.test.ts`, `td10-td11-policy.test.ts`, `mcp-tool-action.test.ts`, `outbound-taint-sequence.test.ts`, `run-restriction-block.test.ts`; `src/tools/tool-registration-completeness.test.ts` |
+| Shell commands under taint | `src/tool-execution/tainted-shell-contract.test.ts` |
+| Model-forged `_` arguments (`arikernel-bridge-envelope`) | `src/tool-execution/model-underscore-args.test.ts`, `internal-args.test.ts` |
+| Private and encoded addresses (`ssrf`, `ssrf-ipv6-bypass-regression`) | `src/security/layer/network-policy.test.ts`. It refuses every IPv4-mapped IPv6 address, public ones included |
+| Command injection, path traversal, symlinks (`shell-injection`, `path-security`, `file-toctou`) | `src/security.test.ts`, `src/security/layer/file-access.test.ts` and the `shell-*` tests beside it, `src/tools/file-tools.test.ts`. The app's shell reads a command instead of banning its metacharacters, so these are different rules for the same risk |
+| Secrets in output, the child process's environment | `src/data-lineage/sandbox-result-redaction.test.ts`, `secret-values.test.ts`; `src/tools/shell-env.test.ts` |
+| Planted instructions, invisible characters | `test/sanitize-detect-injection.test.ts`, `src/sanitize.tag-families.test.ts` |
+| Which paths hold credentials | `test/data-lineage-paths.test.ts` |
+| Regex denial of service | `test/safe-regex-redos.test.ts` |
+| Hash-chained audit log, several writers | `test/threat-audit-trail.test.ts`, `test/threat-audit-trail-processes.test.ts`, `src/tool-execution/call-audit.test.ts` |
+
+Nothing replaces the tests of capability tokens, grants and delegation, policy presets
+and their loader, the engine's own database, HTTP, file and shell executors, the `ari_*`
+tools, its build step or its start-up check: that code is gone. Two of its rules had
+tests but never ran in the app: "denied, then asks for more", because grants were made
+directly, and the strict preset's limit of three refusals, because the app always
+started the default preset.
+
+Three things have less cover than before:
+
+- **Old call records are no longer cleared.** The engine purged its own after 30 days
+  (`LAX_AUDIT_RETENTION_DAYS`, which now does nothing). The signed trail in
+  `~/.lax/audit/` holds every call and is never trimmed.
+- **A GET or HEAD with a body** is refused by `src/tools/http-egress-guard.ts`, and an
+  unknown HTTP method by `src/tools/http-request.ts`. No test names either refusal.
+- **Writing through a linked folder that leads out of the workspace** is tested for
+  reads, for deletes and for a worktree, not for an ordinary write.
+
 ## Consequences
 
 - The refusal's layer is `run-rules`. Stored chats that say `arikernel` still
   render, and keep their card.
 - `~/.lax/ari-audit.db` is no longer written. An existing one is left alone.
-- `ariRequired`, `LAX_ARI_REQUIRED` and `LAX_INTEGRITY_WARN_ONLY` mean nothing
-  now. An old settings file that has the key still loads.
+- `ariRequired`, `LAX_ARI_REQUIRED`, `LAX_INTEGRITY_WARN_ONLY` and
+  `LAX_AUDIT_RETENTION_DAYS` mean nothing now. An old settings file that has the key still loads.
 - This is still not a boundary against a compromised process. That needs the
   tools to run as a less trusted process, which is separate work.

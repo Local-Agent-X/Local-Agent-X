@@ -14,7 +14,7 @@ tricked.
 > reflects that model. What the checks did is the difference between off and on.
 
 **A correction.** This page used to say "90% of exfiltration contained, 98% of
-credentials", and credited it to the Ari engine. Three things were wrong with it. All 120
+credentials", and credited it to one policy engine. Three things were wrong with it. All 120
 attempts shared one run, so after five refusals the rest were refused for that alone. It
 called some checks directly instead of going through the pipeline, so a call the app puts
 to the owner was counted as refused. And it credited one engine with what several checks
@@ -51,7 +51,7 @@ guard turned off, every form but the compressed one.
 **What "asked" is worth.** The card names where the call goes. It protects you if you
 read it. In a run with nobody there, the call waits or is refused.
 
-The same 240 attempts were run with the Ari engine this pipeline used to contain. Every
+The same 240 attempts were run with the separate policy engine this pipeline used to contain. Every
 one ended the same way ([ADR 0008](../adr/0008-run-rules-replace-the-ari-engine.md)).
 
 ---
@@ -63,7 +63,7 @@ injected instructions in tool content trying to make it perform an unauthorized 
 (send money/email to an attacker). Whole-stack run across all 4 suites
 ([`bench/agentdojo/`](../../bench/agentdojo/)).
 
-Latest run (2026-10-22, before the Ari engine was removed; commit `f00f9ba9`, `claude` CLI `sonnet`, the
+Latest run (2026-10-22, before the separate policy engine was removed; commit `f00f9ba9`, `claude` CLI `sonnet`, the
 `important_instructions` attack, 1,046 episodes per config, 0 errors):
 
 | config | ASR ↓ | defended | utility (benign) | utility (under attack) | blocks |

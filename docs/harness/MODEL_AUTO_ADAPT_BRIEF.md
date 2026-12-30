@@ -30,7 +30,7 @@ at zero.
    questions before any experiment (section 5). Evals confirm; they don't discover.
 4. **Verify on the user's machine.** What the runtime can't say is checked by a short self-check on
    first use: does the model call tools in structured form, where does its reasoning land, how fast is it here.
-5. **Safety stays deterministic.** The irreversible floor, approval cards, taint and the kernel hold
+5. **Safety stays deterministic.** The irreversible floor, approval cards, taint and the run rules hold
    whatever model is plugged in. Adaptation can only make a model's policy stricter, never looser.
 6. **One loop.** No per-runtime or per-family forks. Differences are data read by the one loop.
 

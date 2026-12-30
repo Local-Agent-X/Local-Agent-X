@@ -12,10 +12,10 @@ function, on the bytes as they are actually sent, at a point no tool can route
 around. Where the bytes cannot be seen (TLS from a process we do not control),
 the judgment is on the destination only, and the threat model says so.
 
-(Written before the Ari engine was removed, ADR 0008; "the kernel" below is it.)
 This is the precondition for one judge rather than one gate among
 several: the decision moves to the one place every outbound byte
-passes, and the kernel's string-matching exfiltration heuristics become
+passes, and the policy engine's string-matching exfiltration heuristics (the engine
+is since removed, [ADR 0008](../adr/0008-run-rules-replace-the-ari-engine.md)) become
 unnecessary instead of being patched.
 
 ## Rules the design must keep
@@ -82,7 +82,7 @@ image search, asset acquisition and skills install) get destination checks but
 no payload judgment at send.
 
 **G3. Three payload scanners, one of them partial.** The dispatch gate, the
-browser scan and the kernel's own exfiltration heuristics each decide "does
+browser scan and the policy engine's own exfiltration heuristics each decided "does
 this carry something sensitive" with different code. A fix in one does not
 reach the others.
 
@@ -276,7 +276,7 @@ Each phase ships alone, keeps the gate suite green, and runs both benchmarks.
    smoke gate routes every request an agent-built app makes through the judge
    before TLS, against the build's session (`src/auto-build/scenario-scorer/smoke.ts`).
    A future gap is registered under GAPS until it is fixed.
-8. **Retire the duplicates.** Done 2026-10-22. The kernel's string
+8. **Retire the duplicates.** Done 2026-10-22. The policy engine's string
    exfiltration heuristics (query length and value size, base64/hex alphabet,
    path-segment entropy, the per-host encoded-path drip budget, encoded GET
    header values) and its per-host egress accounting are deleted from

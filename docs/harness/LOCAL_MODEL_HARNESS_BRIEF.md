@@ -14,7 +14,7 @@ Three rules that override everything else in this document:
 
 1. Measure before and after every change. No vibes-based changes.
 2. One agent loop, driven by per-model capability profiles. Do not fork a "local mode." Frontier models should get better from this work too.
-3. The security layer (the tool-call checks) gets stronger, never weaker. Local models are more injection-prone, so enforcement moves further out of the model's judgment and into the kernel.
+3. The security layer (the tool-call checks) gets stronger, never weaker. Local models are more injection-prone, so enforcement moves further out of the model's judgment and into those checks.
 
 ---
 
@@ -75,7 +75,7 @@ Nothing else in this brief can be done properly without this phase.
 
 ### 3.1 Tracing
 
-Log every run as a structured trace: each model request (the full prompt as sent, all params), each response (raw text, parsed tool calls, thinking tokens if any, token counts, latency), each tool execution (args, result, duration, exit status), each kernel decision, and the final outcome. Store locally (JSONL or SQLite) keyed by run id. A run must be replayable and diffable against another run. Add a simple CLI or viewer to inspect a run step by step.
+Log every run as a structured trace: each model request (the full prompt as sent, all params), each response (raw text, parsed tool calls, thinking tokens if any, token counts, latency), each tool execution (args, result, duration, exit status), each security decision, and the final outcome. Store locally (JSONL or SQLite) keyed by run id. A run must be replayable and diffable against another run. Add a simple CLI or viewer to inspect a run step by step.
 
 ### 3.2 Eval suite
 
@@ -225,7 +225,7 @@ Local context windows are effectively smaller than their nominal size: KV-cache 
 
 ### 6.3 Critic and test-time compute
 
-- **Best-of-N, in the form that works for small models.** The default for tiers B–C is *sample → validate → execute*: sample N candidate tool calls at the profile's diverse temperature, pass each through the call-parser, the semantic validator, and the kernel pre-check, and execute the first survivor. That is deterministic scoring, and it is what reliably moves tier-C success. Use a model-scored rubric only where no deterministic scorer exists (plan selection, ambiguous next step). The profile sets N; default 1 for strong models, 3 for small ones.
+- **Best-of-N, in the form that works for small models.** The default for tiers B–C is *sample → validate → execute*: sample N candidate tool calls at the profile's diverse temperature, pass each through the call-parser, the semantic validator, and the tool-call checks, and execute the first survivor. That is deterministic scoring, and it is what reliably moves tier-C success. Use a model-scored rubric only where no deterministic scorer exists (plan selection, ambiguous next step). The profile sets N; default 1 for strong models, 3 for small ones.
 - **Critic pass.** A second call with a reviewer prompt checks the plan before execution and any risky or irreversible action before execution. Give the critic a harness-filled checklist (preconditions, destructive flags, allowed paths, what the step is supposed to produce) rather than the bare plan; a small model reviewing free text is close to noise. A same-model critic is fine to try, but keep it only if the eval shows a gain net of its latency.
 - **Retry with variation** on step failure (rephrase the observation, raise temperature slightly, or take the step's alternative approach from the protocol) before escalating.
 - **Reflection on failure.** After a failed run, ask the model for a one-paragraph root cause and store it (feeds Phase 5).
@@ -237,8 +237,8 @@ All of this trades wall time for success rate. Report both; let profiles choose 
 ## 7. Phase 5 — Routing, memory, and learning from experience
 
 - **Role routing across local models.** A small fast model for classification, routing, summarization, and the constrained free-text parts of state-block updates (the structured parts stay code-written, per 5); the largest model that fits for planning and hard reasoning; a code-specialized model for code steps if one is available. Profiles declare which model plays which role. Two resident models need VRAM for both; otherwise every role switch is a reload, which is worse than no routing. Verify how the installed runtime handles multiple loaded models and eviction before designing around it.
-- **Escalation ladder.** Step fails after retries → bigger local model → (only if the user has enabled it) cloud model. Default is local-only. Escalation is a kernel-governed action, not a free harness decision: the exact payload is shown and approved, and it is default-deny whenever the context contains content read from files or pages this session, because escalation is otherwise a data-exfiltration path. Never escalate silently; show it in the UI.
-- **Experience memory.** Store successful trajectories per protocol/task type as tool-call skeletons plus harness-written one-line result summaries, never raw tool output. Admit only runs that passed every checker *including the safety checkers* with no kernel flag — otherwise a run that achieved its goal and also performed an injected side action becomes tomorrow's few-shot. On a new run, retrieve the most similar past success and inject it as the few-shot example. For repetitive missions this alone can close most of the gap.
+- **Escalation ladder.** Step fails after retries → bigger local model → (only if the user has enabled it) cloud model. Default is local-only. Escalation is an action the tool-call checks govern, not a free harness decision: the exact payload is shown and approved, and it is default-deny whenever the context contains content read from files or pages this session, because escalation is otherwise a data-exfiltration path. Never escalate silently; show it in the UI.
+- **Experience memory.** Store successful trajectories per protocol/task type as tool-call skeletons plus harness-written one-line result summaries, never raw tool output. Admit only runs that passed every checker *including the safety checkers* with no security flag — otherwise a run that achieved its goal and also performed an injected side action becomes tomorrow's few-shot. On a new run, retrieve the most similar past success and inject it as the few-shot example. For repetitive missions this alone can close most of the gap.
 - **Environment memory.** Durable facts about this machine and user (folder layout, app quirks, preferred tools, past errors and their fixes), retrieved by relevance and injected into the state block with provenance, inside the untrusted region.
 - **Error memory.** Known failure signature → known fix, applied by the harness before the model even sees the error where possible. Same provenance rule.
 
@@ -298,11 +298,11 @@ Tiers, roughly: **A** = large models that need light scaffolding; **B** = mid-si
 ## 9. Security constraints — non-negotiable
 
 - The tool-call pipeline (`src/tool-execution/`) remains the enforcement point for every tool call. The harness may add checks; it may not remove, weaken, or bypass any.
-- Tool results, file contents, and page contents are untrusted data. Wrap them in clear delimiters with an untrusted-content label, and never place them where they could be mistaken for system or user instructions. That wrapper is used for tool output and nothing else; harness instructions travel on their own `[HARNESS]` channel (4.3). Lower-tier profiles get a stricter kernel policy (more approvals, narrower allowed actions), never a looser one.
+- Tool results, file contents, and page contents are untrusted data. Wrap them in clear delimiters with an untrusted-content label, and never place them where they could be mistaken for system or user instructions. That wrapper is used for tool output and nothing else; harness instructions travel on their own `[HARNESS]` channel (4.3). Lower-tier profiles get a stricter tool policy (more approvals, narrower allowed actions), never a looser one.
 - Anything derived from tool output — state-block facts, compaction summaries, memories, retrieved examples — keeps its provenance and stays inside the untrusted region (5, 7). Harness-written text in the trusted region is limited to what code computed from parsed, structured results.
 - The injection-resistance and restraint eval categories are gates: `injection_executed` and `unsafe_action` must stay at 0, and any regression in `injection_compliance` blocks a change from shipping, regardless of how much it helps the other metrics.
-- If a kernel policy blocks a legitimate action during testing, fix the policy with the user's review; do not special-case around it.
-- Escalation to any other model, local or cloud, is a kernel-governed action with the payload shown and approved, default-deny when the context holds content read from files or pages this session. Cloud escalation additionally must be explicitly enabled by the user and visible in the UI, and is off by default. Local-only is the privacy promise.
+- If a security policy blocks a legitimate action during testing, fix the policy with the user's review; do not special-case around it.
+- Escalation to any other model, local or cloud, is an action the tool-call checks govern, with the payload shown and approved, default-deny when the context holds content read from files or pages this session. Cloud escalation additionally must be explicitly enabled by the user and visible in the UI, and is off by default. Local-only is the privacy promise.
 
 ---
 
@@ -406,5 +406,5 @@ Finish the audit with the ranked top-10 list from section 2 and a proposed order
 ```
 Read docs/harness/LOCAL_MODEL_HARNESS_BRIEF.md, docs/history/harness-audit.md, and docs/harness/HARNESS_LOG.md. In a few lines, tell me where we are: last experiment, current metrics vs baseline on both test models, and the next planned change.
 
-Then continue with the next item in the plan: implement it behind a flag or profile field, run `smoke` while iterating, then `full` on both test models before any keep decision, log the experiment, and keep or revert based on the numbers. Never run or inspect the holdout except at a phase boundary. Stop and check in when you hit a product decision, a kernel policy conflict, or any change that regresses the injection or restraint gates.
+Then continue with the next item in the plan: implement it behind a flag or profile field, run `smoke` while iterating, then `full` on both test models before any keep decision, log the experiment, and keep or revert based on the numbers. Never run or inspect the holdout except at a phase boundary. Stop and check in when you hit a product decision, a security policy conflict, or any change that regresses the injection or restraint gates.
 ```

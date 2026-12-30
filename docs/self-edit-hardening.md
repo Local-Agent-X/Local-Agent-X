@@ -334,13 +334,13 @@ green). Verified: `npm run build` clean; the 6 self-edit/worktree suites green
 and treats everything under `%TEMP%/lax-worktrees` as an orphan. The bind probe
 BOOTS from a worktree INSIDE that directory — so the probe's own boot sweep
 unlinked the `node_modules` junction it was booting on, mid-boot. The next
-import after the unlink (`@arikernel/tool-executors`) failed with "Cannot find
+import after the unlink (a workspace package, since removed) failed with "Cannot find
 package", boot never reached `server.listen`, and the gate timed out at 60s.
 
 A self-inflicted regression from the very hardening shipped in Pass 2 — which is
 why self_edit "worked before" (the sweep didn't exist) and why isolated repros
 kept diverging: test worktrees placed OUTSIDE `lax-worktrees` were never swept,
-so they booted further and pointed at red herrings (ari dist, tool-rag).
+so they booted further and pointed at red herrings (a missing package build, tool-rag).
 
 **Fix (`524dbcd6`).** `gateBind` sets `LAX_SELF_EDIT_PROBE=1` on the probe env;
 boot skips the orphan sweep when it's set (`index.ts`). Only the real server —

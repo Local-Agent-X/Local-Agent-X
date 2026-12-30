@@ -2,9 +2,9 @@
  * What Send now does to the tool calls of a step (agent-loop/step-interrupt.ts).
  *
  * A call is ended only when its policy row says that does no harm (`cutShort`)
- * and the row's other facts agree for this very call: it only reads, and it
- * commits nothing. Every other call, one nothing is known of included, runs to
- * its end. A tool that waits on work going on elsewhere (a shell command, a
+ * and the row's other facts agree for this very call: it only reads, commits
+ * nothing, and is not paid for each time. Every other call, one nothing is known
+ * of included, runs to its end. A tool that waits on work going on elsewhere (a shell command, a
  * worker) can end the wait itself ({@link endWaitWith}). Calls the step had not
  * begun are not begun. Each call keeps its one result, which says so.
  *
@@ -14,6 +14,7 @@
  */
 import { AsyncLocalStorage } from "node:async_hooks";
 import { injectIdsToRead } from "../agent-loop/inject-queue.js";
+import { resolveServiceKey } from "../auth/service-key.js";
 import { whileRunning } from "../agent-loop/step-interrupt.js";
 import { isCommittingCall } from "../committing-tool-check.js";
 import { drainsQueue } from "../session/turn-order.js";
@@ -27,7 +28,9 @@ type CutShort = "read" | "wait";
 
 /** How this call may be ended early, or undefined: it may not. */
 export function cutShortOf(name: string, args: Record<string, unknown>): CutShort | undefined {
-  const kind = policyRowOf(name)?.cutShort;
+  const row = policyRowOf(name);
+  if (row?.paidWithKey && resolveServiceKey(row.paidWithKey)) return undefined;
+  const kind = row?.cutShort;
   return kind && isReadOnlyCall(name, args) && !isCommittingCall(name, args) ? kind : undefined;
 }
 

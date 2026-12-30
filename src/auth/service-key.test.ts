@@ -2,7 +2,7 @@
 // first and the environment second: a key the user saved is never ignored.
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { setSecretsStoreSingleton, type SecretsStore } from "../secrets.js";
-import { resolveServiceKey } from "./resolve.js";
+import { resolveServiceKey } from "./service-key.js";
 
 const NAME = "LAX_TEST_SERVICE_KEY";
 

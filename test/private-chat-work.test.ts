@@ -16,8 +16,8 @@ const dir = vi.hoisted(() => {
 });
 vi.mock("../src/auth/resolve.js", () => ({
   resolveCredential: async () => ({ credential: "sk-test", source: "test" }),
-  resolveServiceKey: () => "sk-test",
 }));
+vi.mock("../src/auth/service-key.js", () => ({ resolveServiceKey: () => "sk-test" }));
 
 import { mockJsonRequest, mockResponse } from "./helpers/http-mocks.js";
 import { prepareAgentRequest } from "../src/agent-request/index.js";

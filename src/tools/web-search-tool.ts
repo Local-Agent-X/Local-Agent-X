@@ -5,7 +5,7 @@ import { htmlToText } from "../app-renderer/sanitize.js";
 // public hosts, but a provider redirect is still a redirect.
 import { BROWSER_USER_AGENT, canonicalFetch, EgressRedirectBlocked, egressBlockedResult, type CanonicalFetchOptions } from "./web-egress.js";
 import { wrapExternalContent } from "../sanitize.js";
-import { resolveServiceKey } from "../auth/resolve.js";
+import { resolveServiceKey } from "../auth/service-key.js";
 
 interface SearchResult { title: string; url: string; snippet: string }
 

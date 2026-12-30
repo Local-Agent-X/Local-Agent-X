@@ -296,6 +296,9 @@ interface ToolPolicyRowFacts {
    *  another agent) never declares it, whatever its risk. Absent: the call runs
    *  to its end, and the message is read after it. */
   cutShort?: "read" | "wait";
+  /** With this service key saved, a call is a request its owner pays for. Send
+   *  now does not end one: made again, it would be paid for twice. */
+  paidWithKey?: string;
   /** A successful result's picture is this screen as it was at the call: a
    *  newer picture of the same screen, from any tool that names it, shows it
    *  now, so only the newest stays in the model's view

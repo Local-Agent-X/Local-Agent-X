@@ -2,7 +2,7 @@ import type { ToolDefinition, ToolResult } from "../types.js";
 import { BROWSER_USER_AGENT, EgressRedirectBlocked } from "./web-egress.js";
 import { DDG_DID_NOT_RUN, fetchDuckDuckGo, providerFetch, providerJson, providerWords, searchBlocked } from "./web-search-tool.js";
 import { wrapExternalContent } from "../sanitize.js";
-import { resolveServiceKey } from "../auth/resolve.js";
+import { resolveServiceKey } from "../auth/service-key.js";
 
 /**
  * image_search — find DIRECT image URLs on the web so the agent can embed them

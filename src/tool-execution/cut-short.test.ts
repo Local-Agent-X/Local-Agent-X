@@ -1,6 +1,9 @@
 // Send now, for the tool calls of a step, through the real batch runner every
 // provider's calls go through (chat-tool-dispatcher.ts).
-import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
+import { readdirSync, readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { interruptStep } from "../agent-loop/step-interrupt.js";
 import { setAriRequired } from "../ari-kernel/state.js";
 import { makeChatToolDispatcher } from "../canonical-loop/index.js";
@@ -176,6 +179,27 @@ describe("which calls may be cut short", () => {
         || row.memoryWrite || row.writesFiles || row.asksUser || row.changesApp || row.schedulesWork || row.startsBuild || row.publish || row.stepListOnly;
     });
     expect(wrong).toEqual([]);
+  });
+
+  it("not one that is paid for each time it is made: ended and made again, it would be paid for twice", () => {
+    vi.stubEnv("BRAVE_API_KEY", "");
+    for (const name of ["web_search", "image_search"]) expect(cutShortOf(name, {})).toBe("read");
+    vi.stubEnv("BRAVE_API_KEY", "a key");
+    for (const name of ["web_search", "image_search"]) expect(cutShortOf(name, {})).toBeUndefined();
+    expect(cutShortOf("web_fetch", {})).toBe("read");
+    vi.unstubAllEnvs();
+  });
+
+  it("every tool that uses a service's key says so on its row", () => {
+    const root = join(dirname(fileURLToPath(import.meta.url)), "..", "tools");
+    const files = readdirSync(root, { recursive: true, encoding: "utf8" }).filter((p) => p.endsWith(".ts") && !p.endsWith(".test.ts"));
+    const found = files.flatMap((p) => {
+      const text = readFileSync(join(root, p), "utf8");
+      const keys = [...text.matchAll(/resolveServiceKey\("(\w+)"\)/g)].map((m) => m[1]);
+      return keys.length === 0 ? [] : [...text.matchAll(/\bname: "(\w+)"/g)].map((m) => m[1]).filter((name) => policyRowOf(name)).map((name) => ({ name, key: keys[0] }));
+    });
+    expect(found.map((t) => t.name).sort()).toEqual(expect.arrayContaining(["image_search", "web_search"]));
+    expect(found.filter((t) => policyRowOf(t.name)!.paidWithKey !== t.key)).toEqual([]);
   });
 
   it("never one that sends, writes, buys, asks or hands work on, whatever its risk says", () => {

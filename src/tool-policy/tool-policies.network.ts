@@ -87,12 +87,12 @@ export const TOOL_POLICIES_NETWORK: Record<string, ToolPolicyRow> = {
   // Both ship the model's query off-box and read what comes back: the same
   // tier as web_fetch, not the local-read tier.
   web_search: {
-    kernel: "http", ariAction: "get", cutShort: "read", risk: "network-read", capabilities: ["egress"], tags: ["web-search", "voice-fast"], essentialRank: 18, blurb: { say: "search the web for the latest on X", does: "Search the web." }, timeoutMs: 15_000, externalContent: true, offBoxFetch: true, destination: [{ to: "service", name: "the web search engine" }],
+    kernel: "http", ariAction: "get", cutShort: "read", paidWithKey: "BRAVE_API_KEY", risk: "network-read", capabilities: ["egress"], tags: ["web-search", "voice-fast"], essentialRank: 18, blurb: { say: "search the web for the latest on X", does: "Search the web." }, timeoutMs: 15_000, externalContent: true, offBoxFetch: true, destination: [{ to: "service", name: "the web search engine" }],
     loop: { discovery: true, searchKey: "query" }, category: "research",
     prompt: "Use web_search to find URLs, then web_fetch to read specific pages.",
     rules: [{ id: "allow-web-search", decision: "allow", reason: "Web search", priority: 50 }],
   },
-  image_search:        { kernel: "http", ariAction: "get", cutShort: "read", risk: "network-read", capabilities: ["egress"], tags: ["image"], externalContent: true, offBoxFetch: true, destination: [{ to: "service", name: "the web search engine" }], category: "research", rules: [{ id: "allow-image-search", decision: "allow", reason: "Web image search (read-only)", priority: 50 }] },
+  image_search:        { kernel: "http", ariAction: "get", cutShort: "read", paidWithKey: "BRAVE_API_KEY", risk: "network-read", capabilities: ["egress"], tags: ["image"], externalContent: true, offBoxFetch: true, destination: [{ to: "service", name: "the web search engine" }], category: "research", rules: [{ id: "allow-image-search", decision: "allow", reason: "Web image search (read-only)", priority: 50 }] },
   youtube_analyze:     { kernel: "http", ariAction: "get", risk: "network-read", capabilities: ["egress"], tags: [], externalContent: true, offBoxFetch: true, destination: [{ to: "site", arg: "url" }], category: "research", reach: { kind: "indirect-network", why: "yt-dlp fetches outside the egress guard, so a loopback URL proves nothing" } },
   // Downloads land on disk under output_dir, which the tool confines to the
   // workspace itself (asset-tools.ts workspaceOutputDir); declared here too so

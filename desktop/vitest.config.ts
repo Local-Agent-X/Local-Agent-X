@@ -24,6 +24,8 @@ export default defineConfig({
 		include: ["src/**/*.test.ts"],
 		// Intentionally empty: do NOT inherit the root setupFiles — see header.
 		setupFiles: [],
+		// Before the files run side by side, or two of them unpack Electron at once.
+		globalSetup: ["./vitest.electron.ts"],
 		pool: "forks",
 		isolate: true,
 	},

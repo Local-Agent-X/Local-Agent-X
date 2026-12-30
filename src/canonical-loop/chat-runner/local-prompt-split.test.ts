@@ -16,11 +16,11 @@ import { describe, it, expect } from "vitest";
 import { HEAD_SECTION_IDS, NOTICE_SECTION_IDS, TRAILING_SECTION_IDS, localPromptSplit, recalledContextText, splitPromptForStablePrefix, trailingRowText } from "./local-prompt-split.js";
 import { PROVIDER_IDS, type ProviderId } from "../../providers/provider-ids.js";
 import { RECALLED_CONTEXT_CLOSE, RECALLED_CONTEXT_OPEN } from "../../harness-text.js";
-import type { RenderedPromptSection } from "../../context/system-prompt-builder.js";
+import { renderPromptSection, type RenderedPromptSection } from "../../context/system-prompt-builder.js";
 
-/** The split reads id and text only; the measurement is irrelevant to it. */
+/** A section as the builder renders one. */
 function section(id: string, text: string, type: "static" | "dynamic" = "dynamic"): RenderedPromptSection {
-  return { id, label: id, type, policy: "required", text } as unknown as RenderedPromptSection;
+  return renderPromptSection({ id, label: id, type, policy: "required", spentOn: "system_prompt", text });
 }
 
 /** Every `id: "…"` and every `["id", "Label", …]` tuple in the files that add sections. */

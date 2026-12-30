@@ -11,17 +11,15 @@
  * action under way stops (the input driver checks the signal between key
  * presses and mouse moves, waits end early, and its result says the user
  * spoke: USER_SPOKE in input-tools.ts), and the actions not yet
- * started are answered as not done. The words then reach the model as the
+ * started are answered as not done (tool-execution/cut-short.ts). The words then reach the model as the
  * next step's input (inject-drain.ts).
  *
  * Only drive turns: there every tool drives the screen or the orb, and an
  * action that is wrong now is worse than one left undone. An ordinary chat's
  * batch (file writes, commands) is not cut midway.
  */
-import type { ChatCompletionMessageParam } from "openai/resources/chat/completions.js";
 import { hasInjects } from "../agent-loop/inject-queue.js";
 import { USER_SPOKE } from "../tools/input-driver.js";
-import { toolMessage } from "../tool-execution/tool-message-carry.js";
 import { isDriveTurn } from "./turn-surface.js";
 
 /** How often a running action checks whether the user has spoken. */
@@ -59,9 +57,4 @@ export function bargeIn(sessionId: string | undefined, signal: AbortSignal | und
     heard: () => heard,
     dispose: () => clearInterval(timer),
   };
-}
-
-/** The answer for each call the user's words came before. */
-export function notDoneResults(calls: ReadonlyArray<{ id: string }>): ChatCompletionMessageParam[] {
-  return calls.map((c) => toolMessage(c.id, { content: NOT_DONE_TEXT, isError: true }));
 }

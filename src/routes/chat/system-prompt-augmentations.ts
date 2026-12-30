@@ -54,6 +54,7 @@ export async function augmentSystemPrompt(
     label: "Security Canary",
     type: "dynamic",
     policy: "required",
+    spentOn: "system_prompt",
     text: threatEngine.getCanaryBlock(),
   });
 
@@ -75,6 +76,7 @@ export async function augmentSystemPrompt(
         label: "Parallel Context",
         type: "dynamic",
         policy: "required",
+        spentOn: "system_prompt",
         text: parallelContext,
       });
     }
@@ -115,6 +117,7 @@ export async function augmentSystemPrompt(
         label: "Tool Call Required",
         type: "dynamic",
         policy: "required",
+        spentOn: "system_prompt",
         text: toolCallRequired,
       });
       logger.info(`[chat] Layer 4 prose-degeneracy nudge injected (streak=${proseStreak}) for sess=${sessionId.slice(0, 16)}`);

@@ -18,7 +18,7 @@
 // program opens its command, output and Stop (side-overview-detail.js).
 //
 // Pure HTML: overviewHtml(view), overviewDocHtml(doc). External deps at call
-// time: esc, md, apiJson, apiPost (shared.js), activeChat, isTerminalStatus,
+// time: esc, md, apiJson, apiFetch, apiPost (shared.js), activeChat, isTerminalStatus,
 // formatTokens, jobElapsedLabel (chat-agent-feeds*.js), overviewContextHtml,
 // overviewProcessHtml (side-overview-detail.js).
 
@@ -28,7 +28,7 @@ var OVERVIEW_DOCS_TTL_MS = 15000;
 var OVERVIEW_DOC_ORDER = ['spec/plan.md', 'spec/product.md', 'spec/constitution.md', 'spec/ledger.md', 'spec/build-state.md'];
 
 // `doc` and `file` ({ path, line, endLine, data }) take the panel in place of
-// the Overview. `context` ({ breakdown }), `process` ({ id, detail }) and
+// the Overview. `context` ({ status, opened, meter, asked, answered, failed }), `process` ({ id, detail }) and
 // `contents` (true) drop down under their row, each opened and closed by it.
 var overviewState = { chatId: '', docs: [], docsAt: 0, doc: null, process: null, context: null, file: null, contents: false, timer: 0, processes: [] };
 
@@ -114,7 +114,7 @@ function overviewHtml(view) {
       }).join('')
     : '<div class="overview-muted">No plan or spec in this chat\'s project yet</div>';
   var c = v.context;
-  var context = overviewDropHtml('<div class="overview-open" data-overview-context title="What the context is spent on">' + (c && c.maxTokens
+  var context = overviewDropHtml('<div class="overview-open" data-overview-context role="button" tabindex="0" aria-expanded="' + !!o.context + '" title="What the context is spent on">' + (c && c.maxTokens
     ? '<div class="overview-row"><span>' + Math.round(c.percentage || 0) + '% used</span><span class="overview-muted">' +
         esc(formatTokens(c.usedTokens || 0)) + ' / ' + esc(formatTokens(c.maxTokens)) + overviewChevron() + '</span></div>' +
       '<div class="overview-bar"><i style="width:' + Math.min(100, Math.max(0, Math.round(c.percentage || 0))) + '%"></i></div>'
@@ -178,6 +178,7 @@ async function overviewLoadProcesses() {
 function overviewRefresh() {
   if (overviewState.doc || overviewState.file) return;
   if (overviewState.process) overviewLoadProcess();
+  if (overviewState.context && overviewState.context.meter !== (window.lastContextStatus || null)) overviewLoadContext();
   overviewLoadProcesses().then(renderOverview);
 }
 
@@ -194,16 +195,45 @@ async function overviewLoadProcess() {
   renderOverview();
 }
 
-async function overviewOpenContext() {
+function overviewOpenContext() {
   overviewState.doc = null;
   overviewState.file = null;
-  var open = { breakdown: null };
-  overviewState.context = open;
+  overviewState.context = { status: null, opened: {}, meter: null, asked: 0, answered: 0, failed: 0 };
   renderOverview();
-  var status = window.lastContextStatus || null;
-  var q = '?session=' + encodeURIComponent(overviewChatId()) + (status && status.maxTokens ? '&window=' + encodeURIComponent(status.maxTokens) : '');
-  try { open.breakdown = await apiJson('/api/session-folder/context' + q); } catch (e) { open.breakdown = { parts: [], tools: [], messages: 0 }; }
-  if (overviewState.context === open) renderOverview();
+  return overviewLoadContext();
+}
+
+// The open Context detail's numbers, read again when the meter has moved.
+// Answers may cross: one asked before the one on screen is dropped. A question
+// that failed (`failed`: the last one that did) takes no numbers off the screen
+// and keeps none from it, and opening the Overview again asks once more. A chat
+// the server does not hold yet (404: nothing was sent in it) has no reading,
+// which is no fault.
+async function overviewLoadContext() {
+  var open = overviewState.context;
+  var turn = ++open.asked;
+  open.meter = window.lastContextStatus || null;
+  var status;
+  try {
+    var res = await apiFetch('/api/sessions/' + encodeURIComponent(overviewChatId()) + '/context?detail=1');
+    status = res.status === 404 ? { known: false } : await res.json();
+  } catch (e) { status = null; }
+  if (overviewState.context !== open || turn < open.answered) return;
+  if (status && typeof status.known === 'boolean') {
+    open.answered = turn;
+    open.status = status;
+  } else {
+    open.failed = Math.max(open.failed, turn);
+    open.status = open.answered ? open.status : { known: false, failed: true };
+  }
+  renderOverview();
+  if (open.meter !== (window.lastContextStatus || null)) overviewLoadContext();
+}
+
+function overviewToggleContext() {
+  if (!overviewState.context) { overviewOpenContext(); return; }
+  overviewState.context = null;
+  renderOverview();
 }
 
 async function overviewStopProcess(id) {
@@ -266,7 +296,7 @@ function renderOverview() {
   if (overviewState.file) { body._html = ''; body.innerHTML = overviewFileHtml(overviewState.file.data, overviewState.file); return; }
   var st = overviewState;
   var open = {
-    context: st.context ? overviewContextHtml(window.lastContextStatus || null, st.context.breakdown) : '',
+    context: st.context ? overviewContextHtml(st.context.status, st.context.opened) : '',
     contents: st.contents ? overviewContentsHtml(overviewUserMessages()) : '',
     processId: st.process ? st.process.id : '',
     process: st.process ? overviewProcessHtml(st.process.detail, Date.now()) : '',
@@ -277,7 +307,15 @@ function renderOverview() {
   var html = overviewHtml({ open: open, asked: document.querySelectorAll('#messages .msg.user').length, changes: changes, work: overviewWork(feeds, Date.now(), overviewTurn(overviewChatId())), docs: overviewState.docs, context: window.lastContextStatus || null, processes: overviewChatId() === overviewState.chatId ? overviewState.processes : [] });
   // The 2-second refresh redraws only when something changed, so an open
   // dropdown keeps its scroll and a selection in it survives.
-  if (body._html !== html) { body._html = html; body.innerHTML = html; }
+  if (body._html === html) return;
+  // The row the keyboard is on is drawn anew: it stays the one in focus.
+  var at = body.contains(document.activeElement) ? document.activeElement : null;
+  var again = !at ? '' : at.hasAttribute('data-overview-context') ? '[data-overview-context]'
+    : at.hasAttribute('data-overview-part') ? '[data-overview-part="' + at.getAttribute('data-overview-part') + '"]' : '';
+  body._html = html;
+  body.innerHTML = html;
+  var row = again && body.querySelector(again);
+  if (row) row.focus({ preventScroll: true });
 }
 
 // Pure: the document a live chat event asks to be opened, or ''.
@@ -311,6 +349,7 @@ window.laxOverview = {
   showContext: function () { overviewShowPanel(); overviewCloseDetail(); overviewOpenContext(); },
   refresh: function () { if (overviewState.timer) overviewRefresh(); },
   onTabShown: function () {
+    if (overviewState.context && overviewState.context.failed > overviewState.context.answered) overviewLoadContext();
     overviewLoadDocs(false).then(overviewRefresh);
     renderOverview();
     if (!overviewState.timer) overviewState.timer = setInterval(overviewRefresh, OVERVIEW_REFRESH_MS);
@@ -341,10 +380,16 @@ if (typeof document !== 'undefined') {
     if (t.closest('[data-overview-back]')) { overviewCloseDetail(); renderOverview(); return; }
     var stop = t.closest('[data-overview-stop]');
     if (stop) { stop.disabled = true; overviewStopProcess(stop.getAttribute('data-overview-stop')); return; }
-    if (t.closest('[data-overview-context]')) {
-      if (overviewState.context) { overviewState.context = null; renderOverview(); } else overviewOpenContext();
+    if (t.closest('[data-overview-context]')) { overviewToggleContext(); return; }
+    var part = t.closest('[data-overview-part]');
+    if (part && overviewState.context) {
+      var partId = part.getAttribute('data-overview-part');
+      overviewState.context.opened[partId] = !overviewState.context.opened[partId];
+      renderOverview();
       return;
     }
+    // A click elsewhere closes it; not one on the meter that opens it.
+    if (overviewState.context && !t.closest('#overview-content') && !t.closest('#context-bar')) overviewToggleContext();
     if (t.closest('[data-overview-contents]')) { overviewState.contents = !overviewState.contents; renderOverview(); return; }
     var jump = t.closest('[data-overview-jump]');
     if (jump) {
@@ -364,5 +409,12 @@ if (typeof document !== 'undefined') {
     }
     var job = t.closest('[data-overview-job]');
     if (job && typeof openClaimJob === 'function') openClaimJob(job.getAttribute('data-overview-job'));
+  });
+  document.addEventListener('keydown', function (e) {
+    var t = e.target && e.target.closest ? e.target : null;
+    if (!t || e.defaultPrevented) return;
+    if ((e.key === 'Enter' || e.key === ' ') && t.matches('[data-overview-context]')) { e.preventDefault(); overviewToggleContext(); return; }
+    // Escape in a field is that field's.
+    if (e.key === 'Escape' && overviewState.context && !t.closest('input, textarea, select, [contenteditable="true"]')) { e.preventDefault(); overviewToggleContext(); }
   });
 }

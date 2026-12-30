@@ -22,6 +22,7 @@ import { fromInbox } from "./deferred-call.js";
 import { hasBegun } from "./side-effect-journal.js";
 import { isReadOnlyCall, policyRowOf } from "../tool-registry.js";
 import type { ToolResult } from "../types.js";
+import { NOT_DONE_TEXT } from "../drive-mode/barge-in.js";
 import { declined } from "../tools/result-helpers.js";
 
 type CutShort = "read" | "wait";
@@ -41,16 +42,20 @@ const ENDED: Record<CutShort, string> = {
 const cutShortResult = (kind: CutShort): ToolResult =>
   declined(`${ENDED[kind]} Read their message first; the same call may be made again if it is still needed.`, { cutShort: true });
 
-/** Why a step begins no more calls: the user's message is to be read, or a
- *  command moved to the background for another reason. */
-type EndOfStep = "message" | "command";
+/** Why a step begins no more calls: the user's message is to be read, a command
+ *  moved to the background for another reason, or the user spoke in Handler mode
+ *  (drive-mode/barge-in.ts). */
+type EndOfStep = "message" | "command" | "spoke";
 const NOT_BEGUN: Record<EndOfStep, string> = {
   message: "Not run: the user wanted their message read before this call began, so nothing was done. Read their message first; the call may be made again if it still fits.",
   command: "Not run: a command before it in this step moved to the background and has not ended, so nothing was done. If this call needs what that command does, make it again once process_status says the command ended well; if not, make it again now.",
+  spoke: NOT_DONE_TEXT,
 };
+/** Added for a message a command moved for: that one is not done either. */
+const STILL_RUNS = " A command before it in this step moved to the background and has not ended: if this call needs what that command does, make it again only once process_status says the command ended well.";
 
 /** One batch of calls. `chat`: whose turn makes them, when it is a chat's own. */
-export interface Step { chat?: string; canCut: boolean; ended?: EndOfStep; dispose(): void }
+export interface Step { chat?: string; canCut: boolean; ended?: EndOfStep; commandRuns?: boolean; dispose(): void }
 
 /** A provider that runs the tools itself makes each call of its step a batch of
  *  its own (the MCP bridge), so what ended the step is kept by chat: the message
@@ -65,7 +70,7 @@ export function beginStep(sessionId: string | undefined, operationId: string | u
   const step: Step = { chat: sessionId, canCut: !!operationId, dispose: whileRunning(sessionId, () => { if (operationId) step.ended = "message"; return null; }) };
   if (!operationId) {
     const message = movedFor.get(sessionId);
-    if (message !== undefined && injectIdsToRead(sessionId).includes(message)) step.ended = "message";
+    if (message !== undefined && injectIdsToRead(sessionId).includes(message)) { step.ended = "message"; step.commandRuns = true; }
     else movedFor.delete(sessionId);
   }
   return step;
@@ -76,7 +81,8 @@ export function beginStep(sessionId: string | undefined, operationId: string | u
  *  one begun before a restart has a result, or an end nobody knows, to tell. */
 export function notBegun(ctx: { step?: Step; operationId?: string; tc: { id: string } }): ToolResult | undefined {
   const ended = ctx.step?.ended;
-  return ended && !fromInbox(ctx) && !hasBegun(ctx.operationId, ctx.tc.id) ? declined(NOT_BEGUN[ended], { cutShort: true }) : undefined;
+  if (!ended || fromInbox(ctx) || hasBegun(ctx.operationId, ctx.tc.id)) return undefined;
+  return declined(NOT_BEGUN[ended] + (ended === "message" && ctx.step?.commandRuns ? STILL_RUNS : ""), { cutShort: true });
 }
 
 /** A command that moved is not done. Read from its result, so that one a
@@ -84,6 +90,7 @@ export function notBegun(ctx: { step?: Step; operationId?: string; tc: { id: str
 function endAfterMove(step: Step, result: ToolResult): void {
   if (result.metadata?.moved_to_background !== true) return;
   const forMessage = result.metadata.moved_because === "send-now";
+  step.commandRuns = true;
   step.ended ??= forMessage ? "message" : "command";
   if (!forMessage || !step.chat || step.canCut) return;
   const [message] = injectIdsToRead(step.chat);

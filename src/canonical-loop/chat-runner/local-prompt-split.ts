@@ -30,6 +30,7 @@ import type { RenderedPromptSection } from "../../context/system-prompt-builder.
 import type { PreparedAgentRequest } from "../../agent-request/types.js";
 import { modelStablePrefix } from "../../local-runtimes/model-profile.js";
 import { RECALLED_CONTEXT_CLOSE, RECALLED_CONTEXT_OPEN } from "../../harness-text.js";
+import { measurePromptSection, type PromptSectionTelemetry } from "../../prompt-telemetry.js";
 import { pinMemoryContext } from "./local-memory-pin.js";
 
 /** Rebuilt per op from per-turn inputs; each one changes across messages. */
@@ -177,7 +178,8 @@ export function localPromptSplit(prepared: SplitInput, sessionId: string): Split
     let changes = "";
     if (at >= 0) {
       const pinned = pinMemoryContext(sessionId, sections[at].text);
-      sections[at] = { ...sections[at], text: pinned.head };
+      const { id, type, measurement } = sections[at];
+      if (pinned.head !== sections[at].text) sections[at] = { ...sections[at], text: pinned.head, measurement: measurePromptSection(id, type, pinned.head, measurement.spentOn) };
       changes = pinned.changes;
     }
     split = splitPromptForStablePrefix(sections);
@@ -185,6 +187,13 @@ export function localPromptSplit(prepared: SplitInput, sessionId: string): Split
   }
   splits.set(prepared, split);
   return split;
+}
+
+/** The prompt's sections as this request sends them: the memory context is the
+ *  one the chat's head holds, not the one just built. */
+export function sentSections(split: SplitPrompt | null, sections: readonly PromptSectionTelemetry[]): PromptSectionTelemetry[] {
+  const head = new Map(split?.headSections.map((s) => [s.id, s.measurement]));
+  return sections.map((s) => head.get(s.id) ?? s);
 }
 
 /**
@@ -210,6 +219,11 @@ export function recalledContextText(tail: string): string | null {
 export function trailingRowText(split: Pick<SplitPrompt, "tail" | "notices">): string | null {
   const parts = [recalledContextText(split.tail), split.notices.trim()].filter(Boolean);
   return parts.length > 0 ? parts.join("\n\n") : null;
+}
+
+/** How the id of an op's own trailing row starts: the chat's earlier ones are other ops'. */
+export function recallRowIdPrefix(opId: string): string {
+  return `rc-${opId}-`;
 }
 
 export function splitPromptForStablePrefix(sections: readonly RenderedPromptSection[]): SplitPrompt {

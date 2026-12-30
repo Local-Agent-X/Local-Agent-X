@@ -505,6 +505,21 @@ describe("what is remembered of a message that leaves the chat no row", () => {
     expect(phone.events("message_accepted")).toHaveLength(2); // each time it was sent
   });
 
+  it("a device with a new link hears that such a command was taken in, as does one that sends it again", async () => {
+    const phone = device();
+    await phone.send({ type: "subscribe" });
+    await phone.send({ type: "chat", message: "/approve go on", clientMessageId: "m-1" });
+    await settled();
+    const heard = phone.events("inject_consumed");
+    expect(heard).toEqual([{ type: "inject_consumed", injectId: "m-1" }]);
+    const relinked = device();
+    await relinked.send({ type: "subscribe" });
+    expect(relinked.events("inject_consumed")).toEqual(heard);
+    await relinked.send({ type: "chat", message: "/approve go on", clientMessageId: "m-1" });
+    expect(relinked.events("inject_consumed")).toHaveLength(2);
+    expect(approvals.given).toBe(1);
+  });
+
   it("a second copy of a queued message is in hand as long as the first, and is not queued later", async () => {
     run.during = async () => {
       const phone = device();

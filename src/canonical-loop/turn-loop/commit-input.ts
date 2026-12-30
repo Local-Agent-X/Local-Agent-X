@@ -19,6 +19,7 @@ import type { ProviderStateEnvelope, RedirectInstruction, ToolCallSummary } from
 import type { Op } from "../../ops/types.js";
 import type { DecideOutcomeResult } from "./decide-outcome.js";
 import type { ModelCall } from "./model-call.js";
+import { roundSpend } from "./round-spend.js";
 import type { MiddlewareDirective } from "./types.js";
 
 /** What a turn that reached its commit has to say for itself. */
@@ -66,6 +67,7 @@ export function commitTurnInput(turn: CommittableTurn): CommitTurnInput {
     modelMs: call.modelMs,
     toolDispatchMs: turn.toolDispatchMs,
     trace: call.result.trace,
+    contextSpend: (rows) => roundSpend(turn.op, turn.input, rows, call.result.trace?.request),
     learnedOutcome: outcome.terminalOutcome ?? undefined,
     learningSessionId: turn.learningSessionId ?? undefined,
     // A middleware abort's note is the op's failure reason (commitTurn stamps it at the failed transition).

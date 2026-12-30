@@ -50,6 +50,7 @@ export function registerWorkerRunnerForServer(deps: WorkerRunnerDeps): void {
           label: "App Builder Worker",
           type: "static",
           policy: "required",
+          spentOn: "system_prompt",
           text: workerPrompt,
         })],
         tools: workerTools,

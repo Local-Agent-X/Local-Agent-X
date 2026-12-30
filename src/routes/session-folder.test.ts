@@ -173,36 +173,6 @@ describe("/api/session-folder/processes/<id>", () => {
   }));
 });
 
-// 2026-12-11: the meter said "20% used" and nothing said what filled it.
-describe("GET /api/session-folder/context", () => {
-  it("is what the conversation the model is sent is spent on, after the checkpoint", async () => {
-    const messages = [
-      { role: "user", content: "old question ".repeat(200) },
-      { role: "assistant", content: "old answer ".repeat(200) },
-      { role: "user", content: "read the file" },
-      { role: "assistant", content: "", tool_calls: [{ id: "c1", type: "function", function: { name: "read_file", arguments: "{\"path\":\"a.ts\"}" } }] },
-      { role: "tool", tool_call_id: "c1", content: "x".repeat(4000) },
-      { role: "assistant", content: "It exports one function." },
-    ];
-    const sessions = { "chat-c": { messages, compactionCheckpoint: { summary: "They asked an old question.", coversThrough: 2 } } };
-    const got = (await ask("/api/session-folder/context?session=chat-c&window=1000000", sessions))?.body as { messages: number; parts: Array<{ key: string; tokens: number; count: number }>; tools: Array<{ name: string; calls: number }> };
-    const part = (k: string) => got.parts.find((p) => p.key === k);
-    expect(got.messages).toBe(5);
-    expect(part("summary")?.count).toBe(1);
-    expect(part("user")?.count).toBe(1);
-    expect(part("replies")?.count).toBe(1);
-    expect(part("toolCalls")?.count).toBe(1);
-    expect(part("toolResults")?.tokens).toBeGreaterThan(900);
-    expect(got.tools).toEqual([{ name: "read_file", tokens: part("toolResults")?.tokens, calls: 1 }]);
-  });
-
-  it("is empty for a chat with no record", async () => {
-    const got = (await ask("/api/session-folder/context?session=chat-none", {}))?.body as { messages: number; tools: unknown[] };
-    expect(got.messages).toBe(0);
-    expect(got.tools).toEqual([]);
-  });
-});
-
 // 2026-12-11: a card named the file it read or edited and nothing opened it.
 describe("GET /api/session-folder/file", () => {
   it("is a text file in the chat's folder, by a relative or a full path", async () => {

@@ -13,27 +13,27 @@ code lines (comments and blank lines are free; tiers, not raw counts, so trivial
 *Oversized*: non-test files over 350 code lines and functions (`file#function`) over 100 of
 their own — the source-hygiene caps; each is held at its size in `.code-size-ratchet`.
 
-**Totals:** 86 top-level dirs · 86 live · 0 with no live importer · 2914 non-test source files · 13 oversized · 366 nearing the size cap.
+**Totals:** 86 top-level dirs · 86 live · 0 with no live importer · 2918 non-test source files · 13 oversized · 367 nearing the size cap.
 
 ## Live directories (by how wired-in they are)
 
 | Directory | Importers | Files | Size | Oversized |
 |---|--:|--:|:--:|--:|
-| `src/ops/` | 268 | 41 | XL |  |
+| `src/ops/` | 269 | 41 | XL |  |
 | `src/security/` | 259 | 95 | XL | 2 |
-| `src/session/` | 233 | 32 | L |  |
+| `src/session/` | 234 | 32 | L |  |
 | `src/tools/` | 227 | 337 | XL | 3 |
-| `src/tool-execution/` | 173 | 135 | XL | 1 |
-| `src/canonical-loop/` | 131 | 369 | XL |  |
+| `src/tool-execution/` | 172 | 135 | XL | 1 |
+| `src/canonical-loop/` | 131 | 371 | XL |  |
 | `src/providers/` | 120 | 33 | L |  |
-| `src/util/` | 117 | 6 | S |  |
+| `src/util/` | 118 | 6 | S |  |
 | `src/workspace/` | 117 | 4 | M |  |
 | `src/memory/` | 112 | 185 | XL | 1 |
 | `src/data-lineage/` | 85 | 18 | L |  |
 | `src/browser/` | 82 | 143 | XL | 1 |
 | `src/agency/` | 75 | 67 | XL |  |
-| `src/chat-ws/` | 74 | 29 | L |  |
-| `src/broker-transport/` | 64 | 59 | XL | 1 |
+| `src/chat-ws/` | 75 | 30 | L |  |
+| `src/broker-transport/` | 64 | 60 | XL | 1 |
 | `src/local-runtimes/` | 58 | 38 | XL |  |
 | `src/tool-policy/` | 57 | 22 | L |  |
 | `src/agent-store/` | 50 | 9 | M |  |
@@ -41,7 +41,7 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 | `src/auth/` | 44 | 15 | L |  |
 | `src/autonomy/` | 44 | 9 | M |  |
 | `src/desktop-contract/` | 44 | 16 | M |  |
-| `src/context-manager/` | 41 | 22 | L |  |
+| `src/context-manager/` | 42 | 22 | L |  |
 | `src/agents/` | 40 | 52 | XL |  |
 | `src/inbox/` | 40 | 10 | L |  |
 | `src/app-runtime/` | 39 | 20 | L |  |
@@ -60,12 +60,12 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 | `src/self-edit/` | 20 | 22 | L | 1 |
 | `src/orchestrator/` | 19 | 24 | L |  |
 | `src/cognition/` | 18 | 34 | XL |  |
-| `src/mcp-client/` | 17 | 31 | XL | 1 |
+| `src/mcp-client/` | 18 | 31 | XL | 1 |
+| `src/drive-mode/` | 17 | 8 | M |  |
 | `src/routes/` | 17 | 167 | XL | 2 |
 | `src/anthropic-client/` | 16 | 28 | L |  |
 | `src/app-renderer/` | 16 | 8 | M |  |
 | `src/auto-build/` | 16 | 113 | XL |  |
-| `src/drive-mode/` | 16 | 8 | M |  |
 | `src/messaging-bridge/` | 16 | 6 | M |  |
 | `src/sync/` | 15 | 30 | L |  |
 | `src/app-scaffold/` | 12 | 7 | M |  |
@@ -401,13 +401,13 @@ job. Comments are free: never cut them to fit.
 - `src/tools/process-tools-defs.ts` — 280+ code lines (cap 350)
 - `src/tools/shell-sightings.ts` — 280+ code lines (cap 350)
 - `src/tools/ui-automation-win.ts` — 280+ code lines (cap 350)
+- `src/agent-request/prepare-request/build-system-prompt.ts#buildSystemPromptWithTelemetry` — 100+ own code lines (cap 100)
 - `src/canonical-loop/adapters/anthropic/stream-consume.ts#streamConsume` — 100+ own code lines (cap 100)
 - `src/security/layer/shell-policy.ts#evaluateShellCommand` — 100+ own code lines (cap 100)
 - `src/server/index.ts#startServer` — 100+ own code lines (cap 100)
 - `src/server/voice-ws.ts#runVoiceTurn` — 100+ own code lines (cap 100)
 - `src/agency/handler-tools.ts#createHandlerTools` — 90+ own code lines (cap 100)
 - `src/agent-request/prepare-request.ts#buildAgentRequest` — 90+ own code lines (cap 100)
-- `src/agent-request/prepare-request/build-system-prompt.ts#buildSystemPromptWithTelemetry` — 90+ own code lines (cap 100)
 - `src/agent-request/resolve-provider.ts#resolveProvider` — 90+ own code lines (cap 100)
 - `src/agents/tools.ts#createAgentTools` — 90+ own code lines (cap 100)
 - `src/anthropic-client/stream-cli.ts#streamViaColdSpawn` — 90+ own code lines (cap 100)
@@ -644,6 +644,7 @@ job. Comments are free: never cut them to fit.
 - `src/protocols/variables.ts#createVariableTools` — 60+ own code lines (cap 100)
 - `src/publish-operation.ts#shellOperations` — 60+ own code lines (cap 100)
 - `src/response-classifier.ts#classifyCodexResponse` — 60+ own code lines (cap 100)
+- `src/routes/chat/system-prompt-augmentations.ts#augmentSystemPrompt` — 60+ own code lines (cap 100)
 - `src/routes/settings/diagnostics.ts#handleDiagnosticsRoutes` — 60+ own code lines (cap 100)
 - `src/routes/settings/plugins.ts#handlePluginsRoutes` — 60+ own code lines (cap 100)
 - `src/routes/settings/preferences.ts#handleSidebarPinRoutes` — 60+ own code lines (cap 100)

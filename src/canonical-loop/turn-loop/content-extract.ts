@@ -22,6 +22,16 @@ export function toolResultPayload(content: unknown): unknown {
   return c.result !== undefined ? c.result : c.text;
 }
 
+/** The pictures a tool_result row carries to the model: a tool that shows one
+ *  (a screenshot, image_read) has them in its result, beside the text. */
+export function toolResultImages(content: unknown): Array<{ mime: string; b64: string }> {
+  const images = (toolResultPayload(content) as { images?: unknown } | null | undefined)?.images;
+  if (!Array.isArray(images)) return [];
+  return images.filter((x): x is { mime: string; b64: string } =>
+    !!x && typeof x === "object" && typeof (x as { mime?: unknown }).mime === "string" && typeof (x as { b64?: unknown }).b64 === "string",
+  );
+}
+
 /** The dispatch status the turn loop recorded on a tool_result row
  *  (dispatch-tools.ts); undefined for a row re-seeded from session history,
  *  which carries only its text. */

@@ -262,7 +262,7 @@ describe("stableSystemPrefixLength", () => {
     id: string,
     type: "static" | "dynamic",
     text: string,
-  ) => renderPromptSection({ id, label: id, type, policy: "required", text });
+  ) => renderPromptSection({ id, label: id, type, policy: "required", spentOn: "system_prompt", text });
 
   it("equals the byte length of the concatenated leading static sections", () => {
     const sections = [

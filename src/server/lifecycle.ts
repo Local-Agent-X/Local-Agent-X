@@ -30,7 +30,7 @@ import type { RequestHandler } from "./request-handler.js";
 import type { AgentOriginDeps } from "./agent-origin.js";
 import { agentOriginPorts } from "../security/layer/agent-origin-port.js";
 import { createLogger } from "../logger.js";
-import { messageAnswered } from "../chat-ws/received-messages.js";
+import { answeredEvents, messageAnswered } from "../chat-ws/received-messages.js";
 import { liveQuickCommandDeps, runQuickCommand } from "../drive-mode/quick-commands.js";
 import { startTurnSurface } from "../drive-mode/turn-surface.js";
 import { APP_TURN, ownerTurn } from "../session/turn-starter.js";
@@ -131,7 +131,12 @@ export function wireWsChat(deps: {
     // A turn is a drive turn only when Handler mode's orb said it.
     const endTurnSurface = startTurnSurface(sessionId);
     // Drive mode's one-word commands ("down", "pause") are a key press, not a turn.
-    if (!attachments?.length && await runQuickCommand(sessionId, message, liveQuickCommandDeps(buildCtx(), (line) => logger.info(line)))) { messageAnswered(sessionId, meta ?? {}); endTurnSurface(); return; }
+    if (!attachments?.length && await runQuickCommand(sessionId, message, liveQuickCommandDeps(buildCtx(), (line) => logger.info(line)))) {
+      for (const event of answeredEvents(meta ?? {})) chatWs.emit(sessionId, event);
+      messageAnswered(sessionId, meta ?? {});
+      endTurnSurface();
+      return;
+    }
     // Direct call into the same chat-turn logic the /api/chat route uses.
     // The previous implementation here did `fetch http://127.0.0.1:<port>/api/chat`
     // and drained the SSE body, paying the HTTP entry cost twice (TCP localhost,

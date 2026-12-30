@@ -89,7 +89,7 @@ function makeArgs(ctx: unknown) {
       apiKey: "k", model: "grok", provider: "xai",
       systemPrompt: "sys", cleanHistory: [] as unknown[],
       renderedPromptSections: [renderPromptSection({
-        id: "core", label: "Core", type: "static", policy: "required", text: "sys",
+        id: "core", label: "Core", type: "static", policy: "required", spentOn: "system_prompt", text: "sys",
       })],
       promptTelemetry: createPromptTelemetry({
         profile: "full", provider: "xai", model: "grok", prompt: "sys",

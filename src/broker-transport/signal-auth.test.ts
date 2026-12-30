@@ -90,6 +90,14 @@ describe("signal auth — a pairing from before pinning", () => {
     expect(warnings).toEqual([]);
   });
 
+  it("a scan proved after a Disconnect nobody confirmed settles that the phone is linked; an unproved answer does not", () => {
+    const { auth, state } = harness({ pairingSecret: SECRET, disconnectUnconfirmed: true });
+    expect(auth.checkAnswer("O", "A", phoneAuth("O", "A"))).toBe(true);
+    expect(state().disconnectUnconfirmed).toBe(true);
+    expect(auth.checkAnswer("O", "A", phoneAuth("O", "A", { secret: SECRET }))).toBe(true);
+    expect(state().disconnectUnconfirmed).toBeUndefined();
+  });
+
   it("a proof that fails against a QR still open is still warned about", () => {
     const { auth } = harness({ pairingSecret: SECRET });
     warnings.length = 0;

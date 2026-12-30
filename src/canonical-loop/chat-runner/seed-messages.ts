@@ -16,6 +16,7 @@ import type { PreparedAgentRequest } from "../../agent-request/types.js";
 import type { OpMessageRow } from "../types.js";
 import type { SentMessageIds } from "../../broker-transport/vendor/message-ids.js";
 import { appendOpMessage } from "../store.js";
+import { recallRowIdPrefix } from "./local-prompt-split.js";
 import { SEEDED_HISTORY_PREFIX, USER_MESSAGE_PREFIX } from "../public/message-ids.js";
 import { messageRoleToCanonicalRole, extractTextContent } from "./message-convert.js";
 import { searchesOn } from "../../providers/provider-search-history.js";
@@ -169,7 +170,7 @@ export function seedOpMessages(opId: string, prepared: SeededConversation, curre
   if (!recalledContext) return;
   seqInTurn += 1;
   appendOpMessage({
-    messageId: `rc-${opId}-${turnIdx}-${seqInTurn}-${randomUUID().slice(0, 6)}`,
+    messageId: `${recallRowIdPrefix(opId)}${turnIdx}-${seqInTurn}-${randomUUID().slice(0, 6)}`,
     opId,
     turnIdx,
     seqInTurn,

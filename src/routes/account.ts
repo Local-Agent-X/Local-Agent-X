@@ -34,9 +34,8 @@ export const handleAccountRoutes: RouteHandler = async (method, url, req, res) =
     return true;
   }
   if (method === "POST" && url.pathname === "/api/account/pair/unpair") {
-    await manager.unpair(); // revoke the server-side pairing, then drop presence
-    stopBrokerPresence();
-    jsonResponse(res, 200, { ok: true }, req);
+    const error = await manager.unpair(); // revokes the server-side pairing; the manager's onUnpaired drops presence
+    jsonResponse(res, error === null ? 200 : 502, error === null ? { ok: true } : { ok: false, error }, req);
     return true;
   }
   if (method === "POST" && url.pathname === "/api/account/signout") {

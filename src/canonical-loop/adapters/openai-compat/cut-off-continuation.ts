@@ -72,6 +72,8 @@ export function continuationRow(carry: { thinking: string; text: string }): Chat
   return { role: "assistant", content: carry.text, ...(reasoning ? { reasoning } : {}) } as unknown as ChatCompletionMessageParam;
 }
 
+const replyTokens = (r: StreamOnceResult): number => estimateTokens(r.assembledThinking) + estimateTokens(r.assembledText);
+
 /** What the turn has so far plus one continuation leg: the texts and thinking
  *  joined, the leg's own stop, tool calls and prompt usage, output summed. */
 export function mergeLeg(sofar: StreamOnceResult, leg: StreamOnceResult): StreamOnceResult {
@@ -82,6 +84,7 @@ export function mergeLeg(sofar: StreamOnceResult, leg: StreamOnceResult): Stream
     assembledText: text,
     rawText: text,
     assembledThinking: [sofar.assembledThinking, leg.assembledThinking].filter((s) => s.length > 0).join("\n\n"),
+    carriedReplyTokens: replyTokens(sofar),
     usageCompletionTokens: sum(sofar.usageCompletionTokens, leg.usageCompletionTokens),
     ...(sofar.firstTokenMs !== undefined ? { firstTokenMs: sofar.firstTokenMs } : {}),
   };
@@ -104,7 +107,7 @@ export async function continueCutOffReply(args: ContinueCutOffArgs): Promise<{ r
   let legs = 0;
   while (legs < CUT_OFF_CONTINUATION_LEGS && !args.isAborted() && (isContinuableCut(result) || isReasoningOnlyStop(result))) {
     const carry = { thinking: result.assembledThinking, text: result.assembledText };
-    const maxTokens = args.cap(estimateTokens(carry.thinking) + estimateTokens(carry.text));
+    const maxTokens = args.cap(replyTokens(result));
     if (maxTokens === undefined) break;
     const leg = await args.run({ ...args.req, messages: [...args.req.messages, continuationRow(carry)], maxTokens });
     result = mergeLeg(result, leg);

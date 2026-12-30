@@ -11,7 +11,7 @@ import { renderPromptSection, type RenderedPromptSection } from "../context/syst
 import { buildVoicePromptSplit } from "./voice-prompt-plan.js";
 
 function section(id: string, type: "static" | "dynamic", text: string): RenderedPromptSection {
-  return renderPromptSection({ id, label: id, type, policy: "required", text });
+  return renderPromptSection({ id, label: id, type, policy: "required", spentOn: "system_prompt", text });
 }
 
 const TAIL = "\n\n## Voice mode\nshort spoken replies";

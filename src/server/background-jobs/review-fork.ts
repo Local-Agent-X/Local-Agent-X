@@ -121,6 +121,7 @@ export async function runReviewFork(request: ReviewForkRequest, deps: ReviewFork
       label: request.section.label,
       type: "static",
       policy: "required",
+      spentOn: "system_prompt",
       text: request.systemPrompt,
     })],
     tools: request.tools,

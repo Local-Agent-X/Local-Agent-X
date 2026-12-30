@@ -8,7 +8,7 @@ import type { Op, OpVisibility } from "../../ops/types.js";
 import type { CanonicalChatContext } from "../chat-runner.js";
 import { seedOpMessages } from "./seed-messages.js";
 import { failUnsubmittedOp } from "../unsubmitted-op.js";
-import { localPromptSplit, trailingRowText } from "./local-prompt-split.js";
+import { localPromptSplit, sentSections, trailingRowText } from "./local-prompt-split.js";
 import { remeasurePromptTelemetry } from "../../prompt-telemetry.js";
 import { foldSystemRowsIntoPrompt } from "./message-convert.js";
 import { appendSystemPromptSection } from "../../context/system-prompt-builder.js";
@@ -54,6 +54,7 @@ export async function createChatOp(ctx: CanonicalChatContext): Promise<CreatedCh
     label: "System History",
     type: "dynamic",
     policy: "required",
+    spentOn: "summary",
     text: systemHistory,
   });
   const resolvedTarget = await preflightCapabilityAwarePrompt(ctx.prepared, ctx.sessionId);
@@ -74,8 +75,11 @@ export async function createChatOp(ctx: CanonicalChatContext): Promise<CreatedCh
     authSource: ctx.prepared.authSource,
     budget: { maxIterations: ctx.prepared.maxIterations || 30, maxWallTimeMs: wallClockMs },
   });
+  // On a local wire the prompt's per-op sections are a row of the
+  // conversation, not of this request (local-prompt-split.ts).
+  const split = localPromptSplit(ctx.prepared, ctx.sessionId);
   if (ctx.prepared.promptTelemetry) {
-    contextPack.promptTelemetry = ctx.prepared.promptTelemetry;
+    contextPack.promptTelemetry = { ...ctx.prepared.promptTelemetry, sections: sentSections(split, ctx.prepared.promptTelemetry.sections) };
   }
 
   const op: Op = {
@@ -111,10 +115,7 @@ export async function createChatOp(ctx: CanonicalChatContext): Promise<CreatedCh
   writeOp(op);
   // The chat is on a new turn: its claims on files are current again (ADR 0007).
   try { touchHolders(ctx.sessionId, op.id); } catch { /* coordination never fails a turn */ }
-  // On a local wire the prompt's per-op sections are a row of the
-  // conversation, not of this request (local-prompt-split.ts).
   try {
-    const split = localPromptSplit(ctx.prepared, ctx.sessionId);
     seedOpMessages(op.id, ctx.prepared, ctx.message, split ? trailingRowText(split) : null, ctx.sentIds, ctx.sentBy);
   } catch (e) {
     failUnsubmittedOp(op.id);

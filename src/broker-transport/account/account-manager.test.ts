@@ -1,7 +1,7 @@
 import { describe, it, expect } from "vitest";
 import { AgentxosAccountManager, type AccountApi, type AccountManagerDeps } from "./account-manager.js";
 import type { AccountState } from "./storage.js";
-import { AgentxosApiClient, parseQrPayload, type DeviceCodePoll, type PairingEntry, type StartedDeviceCode } from "../vendor/index.js";
+import { AgentxosApiClient, ApiError, parseQrPayload, type DeviceCodePoll, type PairingEntry, type StartedDeviceCode } from "../vendor/index.js";
 
 const STARTED: StartedDeviceCode = {
   deviceCode: "dc", userCode: "ABCD2345", userCodeDisplay: "ABCD-2345",
@@ -257,6 +257,80 @@ describe("AgentxosAccountManager — pairing", () => {
     expect(getState()?.pairedPhoneId).toBeUndefined();
   });
 
+  it("a Disconnect the account site did not take keeps the pairing, and says so", async () => {
+    let refusal: ApiError | null = new ApiError(403, "forbidden", "not yours");
+    const { manager, getState } = harness({ pairings: () => [PAIRING()], revokePairing: async () => { if (refusal) throw refusal; } });
+    await manager.startLogin();
+    const why = await manager.unpair();
+    expect(why).toMatch(/was not disconnected \(not yours\)/);
+    expect(manager.status()).toMatchObject({ paired: true, disconnectUnconfirmed: false, error: why });
+    refusal = null;
+    expect(await manager.unpair()).toBeNull();
+    expect(getState()?.pairedPhoneId).toBeUndefined();
+  });
+
+  it("a Disconnect that never reached the site's list says the phone is still connected", async () => {
+    let down = false;
+    const { manager } = harness({ pairings: () => { if (down) throw new ApiError(0, "network_error", "no route"); return [PAIRING()]; } });
+    await manager.startLogin();
+    down = true;
+    expect(await manager.unpair()).toMatch(/was not disconnected \(no route\)/);
+    expect(manager.status().disconnectUnconfirmed).toBe(false);
+  });
+
+  // The site may have taken the pairing away, so nobody is told the phone is still connected.
+  describe("a Disconnect whose end is not known", () => {
+    const unconfirmed = /could not be confirmed that the phone was disconnected \(.+\)\. Try again\./;
+
+    it("one row revoked, then an older one refused: says so, and trying again finishes it", async () => {
+      let older = true;
+      const { manager, getState, revoked } = harness({ pairings: TWO, revokePairing: async (_t, id, reason) => {
+        if (reason === "replaced" || (id === "p-s24" && older)) throw new ApiError(503, "http_503", "busy");
+      } });
+      await manager.startLogin();
+      expect(await manager.unpair()).toMatch(unconfirmed);
+      expect([...revoked]).toEqual(["p-s10"]);
+      expect(manager.status()).toMatchObject({ paired: true, disconnectUnconfirmed: true });
+      older = false;
+      expect(await manager.unpair()).toBeNull();
+      expect(manager.status()).toMatchObject({ paired: false, disconnectUnconfirmed: false, error: null });
+      expect(getState()).toMatchObject({ sessionToken: "TOK" });
+    });
+
+    for (const [name, lost] of Object.entries({
+      "no answer": new ApiError(0, "network_error", "fetch failed"),
+      "an answer that cannot be read": new ApiError(0, "unreadable_answer", "cut off"),
+      "a server error": new ApiError(503, "http_503", "busy"),
+    })) {
+      it(`the revoke got ${name}: says so until a try finishes, even when the next cannot reach the site`, async () => {
+        let gone = false;
+        let down = false;
+        const { manager } = harness({
+          pairings: () => { if (down) throw new ApiError(0, "network_error", "no route"); return gone ? [] : [PAIRING()]; },
+          revokePairing: async () => { gone = true; throw lost; },
+        });
+        await manager.startLogin();
+        expect(await manager.unpair()).toMatch(unconfirmed);
+        down = true;
+        expect(await manager.unpair()).toMatch(unconfirmed);
+        expect(manager.status().disconnectUnconfirmed).toBe(true);
+        down = false;
+        expect(await manager.unpair()).toBeNull();
+        expect(manager.status()).toMatchObject({ paired: false, disconnectUnconfirmed: false });
+      });
+    }
+
+    it("is over once a phone pairs again", async () => {
+      let rows = [PAIRING()];
+      const { manager } = harness({ pairings: () => rows, revokePairing: async () => { throw new ApiError(0, "network_error", "fetch failed"); } });
+      await manager.startLogin();
+      await manager.unpair();
+      rows = [PAIRING({ pairingId: "p2", phoneDeviceId: "phone-new", createdAt: 5 })];
+      await manager.startPairing({ force: true });
+      expect(manager.status()).toMatchObject({ paired: true, pairedPhoneId: "phone-new", disconnectUnconfirmed: false });
+    });
+  });
+
   it("signing in adopts this desktop's newest pairing, not the first listed", async () => {
     const { manager, getState } = harness({ pairings: () => [
       PAIRING({ pairingId: "p-july", phoneDeviceId: "phone-s24", createdAt: 1 }),
@@ -309,7 +383,7 @@ describe("AgentxosAccountManager — pairing", () => {
     await manager.startLogin();
     await manager.startPairing({ force: true });
     expect(challengeCount()).toBe(0);
-    expect(manager.status().error).toMatch(/Couldn't remove an old phone's pairing before showing the code \(agentxos 503\)\. Try again\./);
+    expect(manager.status().error).toMatch(/could not be confirmed that an old phone's pairing was removed, so no code is shown \(agentxos 503\)\. Try again\./);
   });
 
   it("the same phone scanning again, or nothing scanning, revokes nothing", async () => {
@@ -339,7 +413,7 @@ describe("AgentxosAccountManager — pairing", () => {
     await manager.startLogin();
     await manager.startPairing({ force: true });
     expect(getState()?.pairedPhoneId).toBe("phone-s10");
-    expect(manager.status().error).toMatch(/old phone's pairing could not be removed \(agentxos 503\)\. Disconnect phone, then pair again/);
+    expect(manager.status().error).toMatch(/could not be confirmed that the old phone's pairing was removed \(agentxos 503\)\. Disconnect phone, then pair again/);
   });
 
   it("unforced startPairing while paired stays a no-op", async () => {

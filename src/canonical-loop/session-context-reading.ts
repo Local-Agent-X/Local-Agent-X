@@ -14,8 +14,13 @@
  * that nothing stays on disk. It names the provider and model it was measured
  * on, so a chat moved to another model is never shown it; it holds no
  * percentage, which is worked out for the model's window when it is asked for.
+ *
+ * With it goes what that round's request was made of, estimated
+ * (context-manager/context-breakdown.ts): counts by kind. The names of the
+ * tools whose results they are stay in memory; they are the chat's to tell.
  */
 import { join } from "node:path";
+import type { ContextSpend } from "../context-manager/context-breakdown.js";
 import type { AnthropicBillingLane } from "../context-manager/effective-window.js";
 import { OP_TYPE } from "../ops/op-types.js";
 import type { Op } from "../ops/types.js";
@@ -41,6 +46,8 @@ export interface SessionContextReading extends MeasuredRound {
   askedProvider: string | undefined;
   askedModel: string | undefined;
   measuredAt: number;
+  /** What the round's request was made of; absent when that was not worked out. */
+  spend?: ContextSpend;
   /** Set once its turn is in the chat. */
   readTo?: ReadTo;
 }
@@ -58,7 +65,7 @@ const saved = createJsonStore<{ readings: Record<string, SessionContextReading> 
 
 /** Keep a committed round's measurement for its chat. Only a chat's own turns:
  *  a worker carries the chat's id and measures a conversation of its own. */
-export function recordSessionContextReading(op: Op, round: MeasuredRound): void {
+export function recordSessionContextReading(op: Op, round: MeasuredRound, spend?: () => ContextSpend | null): void {
   const sessionId = op.canonical?.sessionId ?? op.sessionId;
   if (!sessionId || op.type !== OP_TYPE.chatTurn) return;
   readings.delete(sessionId); // re-inserted last: the oldest is dropped first
@@ -69,8 +76,20 @@ export function recordSessionContextReading(op: Op, round: MeasuredRound): void 
     askedProvider: op.contextPack?.routing?.preferredProvider,
     askedModel: op.model,
     measuredAt: Date.now(),
+    ...spentIn(op, spend),
   });
   if (readings.size > MAX_SESSIONS) readings.delete(readings.keys().next().value!);
+}
+
+/** Beside the measurement, never in its way: this runs inside the turn's commit. */
+function spentIn(op: Op, spend: (() => ContextSpend | null) | undefined): Pick<SessionContextReading, "spend"> {
+  try {
+    const parts = spend?.();
+    return parts ? { spend: parts } : {};
+  } catch (e) {
+    logger.warn(`what ${op.id}'s round was spent on is not known: ${(e as Error).message}`);
+    return {};
+  }
 }
 
 /** The turn's rows are in the chat, which is about to be saved: what it measured is of that conversation, and is kept. */
@@ -86,7 +105,7 @@ export function keepSessionContextReading(session: Session): void {
     if (isPrivate.has(session.id)) return dropSaved(session.id);
     saved.mutate((draft) => {
       const others = Object.entries(draft.readings).filter(([id]) => id !== session.id && !isPrivate.has(id));
-      draft.readings = Object.fromEntries([...others, [session.id, reading]].slice(-MAX_SESSIONS));
+      draft.readings = Object.fromEntries([...others, [session.id, countsOnly(reading)]].slice(-MAX_SESSIONS));
     });
   } catch (e) {
     logger.warn(`not kept for after a restart: ${(e as Error).message}`);
@@ -108,7 +127,19 @@ function isStillThere({ rows, lastId, covered }: ReadTo, { messages, compactionC
 function savedReading(sessionId: string): SessionContextReading | null {
   const entries = saved.load().readings;
   const reading: unknown = Object.hasOwn(entries, sessionId) ? entries[sessionId] : null;
-  return isSavedReading(reading) ? reading : null;
+  if (!isSavedReading(reading)) return null;
+  const { spend, ...measured } = reading;
+  return isSpend(spend) ? { ...measured, spend } : measured;
+}
+
+function countsOnly({ spend, ...reading }: SessionContextReading): SessionContextReading {
+  return spend ? { ...reading, spend: { parts: spend.parts, messages: spend.messages } } : reading;
+}
+
+function isSpend(value: unknown): value is ContextSpend {
+  const { parts, messages } = (value ?? {}) as { parts?: unknown; messages?: unknown };
+  const counts = (o: unknown): boolean => typeof o === "object" && o !== null && Object.values(o).every((n) => Number.isFinite(n) && (n as number) >= 0);
+  return counts(parts) && typeof messages === "object" && messages !== null && Object.values(messages).every(counts);
 }
 
 function isSavedReading(value: unknown): value is SessionContextReading {

@@ -203,7 +203,7 @@ describe("prompt telemetry", () => {
       prompt: basePrompt + appended,
       tools: [{ name: "read", description: "Read", parameters: {} }],
       historyMessageCount: 5,
-      appendedSection: { id: "chat-augmentations", type: "dynamic", text: appended },
+      appendedSection: { id: "chat-augmentations", type: "dynamic", text: appended, spentOn: "system_prompt" },
     });
 
     expect(telemetry.characters).toBe((basePrompt + appended).length);

@@ -16,6 +16,10 @@ const logger = createLogger("prompt-telemetry");
 
 type PromptTelemetryTool = Pick<ToolDefinition, "name" | "description" | "parameters">;
 
+/** What a prompt section's tokens count as when a chat shows what its context
+ *  is spent on (context-manager/context-breakdown.ts). */
+export type PromptSpend = "system_prompt" | "memory" | "skills" | "summary";
+
 export interface PromptSectionTelemetry {
   id: string;
   type: "static" | "dynamic";
@@ -26,6 +30,8 @@ export interface PromptSectionTelemetry {
    *  changed between turns, and resolves to the text in prompt-captures/ when
    *  LAX_PROMPT_CAPTURE=1 (prompt-capture.ts). */
   sha256: string;
+  /** Absent on an op recorded before sections said it. */
+  spentOn?: PromptSpend;
 }
 
 export interface PromptDegradationTelemetry {
@@ -77,6 +83,7 @@ export function measurePromptSection(
   id: string,
   type: PromptSectionTelemetry["type"],
   text: string,
+  spentOn?: PromptSpend,
 ): PromptSectionTelemetry {
   const sha256 = createHash("sha256").update(text).digest("hex");
   capturePromptSection(sha256, text);
@@ -87,6 +94,7 @@ export function measurePromptSection(
     utf8Bytes: Buffer.byteLength(text, "utf8"),
     estimatedTokens: estimateTokens(text),
     sha256,
+    ...(spentOn ? { spentOn } : {}),
   };
 }
 
@@ -127,6 +135,13 @@ function toolSchemaPayloadOnTheWire(
   return toProviderToolSchemaPayload(format, tools, {
     mapAnthropicOAuthName: toOAuthWireName,
   });
+}
+
+/** About what one tool's schema costs a request, or null when this format does
+ *  not send it. */
+export function toolTokensOnTheWire(format: ToolSchemaFormat, tool: PromptTelemetryTool): number | null {
+  const payload = toolSchemaPayloadOnTheWire(format, [tool]);
+  return payload === null ? null : estimateTokens(JSON.stringify(payload));
 }
 
 export function createPromptTelemetry(input: {
@@ -197,7 +212,7 @@ export function remeasurePromptTelemetry(input: {
   toolSchemaFormat?: ToolSchemaFormat;
   historyMessageCount?: number;
   sections?: PromptSectionTelemetry[];
-  appendedSection?: { id: string; type: PromptSectionTelemetry["type"]; text: string };
+  appendedSection?: { id: string; type: PromptSectionTelemetry["type"]; text: string; spentOn: PromptSpend };
   degradation?: PromptDegradationTelemetry;
 }): PromptTelemetry {
   const baselineSections = input.sections ?? input.baseline.sections;
@@ -206,6 +221,7 @@ export function remeasurePromptTelemetry(input: {
         input.appendedSection.id,
         input.appendedSection.type,
         input.appendedSection.text,
+        input.appendedSection.spentOn,
       )]
     : baselineSections;
 

@@ -118,6 +118,7 @@ export async function runAutopilotRound(
         label: "Autopilot Round",
         type: "static",
         policy: "required",
+        spentOn: "system_prompt",
         text: systemPrompt,
       })],
       tools,

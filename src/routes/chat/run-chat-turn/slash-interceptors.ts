@@ -5,7 +5,7 @@ import { isUserChat, sendAppMessageWhenIdle } from "../../../chat-ws/app-message
 import { roomStore } from "../../../rooms/room-store.js";
 import { acceptanceOnce } from "./acceptance.js";
 import { sayToChat } from "./say-to-chat.js";
-import { messageAnswered } from "../../../chat-ws/received-messages.js";
+import { answeredEvents, messageAnswered } from "../../../chat-ws/received-messages.js";
 import { parseSentMessageIds } from "../../../broker-transport/vendor/message-ids.js";
 import { sentByStarter } from "../../../session/sent-by-starter.js";
 
@@ -47,7 +47,17 @@ export async function answeredOutsideTurn(args: RunChatTurnArgs, message: string
     if (await takeRoomMessage(ctx, sessionId, message, () => (sseSink ? sseSink(done) : emitToChat(done)), parseSentMessageIds(args), ...(by ? [by] : []))) return true;
   }
   if (args.slashCommands === false) return false;
-  const { handled } = await handleApproveInTurn(message, sessionId, { sseSink, channel, emitToChat });
+  // Before the answer, which stands under it.
+  let toldTaken = false;
+  const tellTaken = () => {
+    if (toldTaken) return;
+    toldTaken = true;
+    accept();
+    for (const event of answeredEvents(args)) ctx.chatWs.emit(sessionId, event);
+  };
+  const { handled } = await handleApproveInTurn(message, sessionId, {
+    sseSink: sseSink && ((event) => { tellTaken(); sseSink(event); }), channel, emitToChat: (event) => { tellTaken(); emitToChat(event); },
+  });
   // It leaves the chat no row; a room's message does, and can be taken back.
   if (handled) messageAnswered(sessionId, args);
   return handled;

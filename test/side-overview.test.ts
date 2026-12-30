@@ -5,7 +5,7 @@
 // work. A build wrote its spec and plan and the owner had no way to read them
 // but to ask (2026-11-25). Pure producers, loaded via a Function factory like
 // the chat-agent-feeds-*.test.ts files.
-import { describe, it, expect, beforeAll } from "vitest";
+import { describe, it, expect, beforeAll, beforeEach } from "vitest";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
@@ -20,8 +20,7 @@ let api: {
   overviewHtml: (view: { work?: Work; docs?: { path: string }[]; context?: Rec | null; processes?: { id: string; command: string }[]; changes?: Rec; asked?: number }) => string;
   overviewDocHtml: (doc: { path: string; text: string | null }) => string;
   overviewDocToOpen: (ev: Rec | null) => string;
-  overviewContextParts: (status: Rec | null, breakdown: Rec | null) => { total: number; measured: boolean; rows: { key: string; tokens: number; count: number; share: number }[] };
-  overviewContextHtml: (status: Rec | null, breakdown: Rec | null) => string;
+  overviewContextHtml: (status: Rec | null, opened: Record<string, boolean>) => string;
   overviewProcessHtml: (p: Rec | null, now: number) => string;
   overviewFileHtml: (f: Rec | null, req: Rec) => string;
   overviewContentsHtml: (items: Rec[]) => string;
@@ -36,7 +35,7 @@ beforeAll(() => {
     readFileSync(join(here, "../public/js/side-overview-detail.js"), "utf8") + "\n" +
     readFileSync(join(here, "../public/js/side-overview.js"), "utf8");
   // eslint-disable-next-line no-new-func
-  api = new Function("md", src + "\nreturn { overviewWork, overviewSortDocs, overviewHtml, overviewDocHtml, overviewDocToOpen, overviewContextParts, overviewContextHtml, overviewProcessHtml, overviewFileHtml, overviewContentsHtml };")((t: string) => `<p>${t}</p>`);
+  api = new Function("md", src + "\nreturn { overviewWork, overviewSortDocs, overviewHtml, overviewDocHtml, overviewDocToOpen, overviewContextHtml, overviewProcessHtml, overviewFileHtml, overviewContentsHtml };")((t: string) => `<p>${t}</p>`);
 });
 
 const NOW = 1_700_000_000_000;
@@ -119,35 +118,229 @@ describe("Background lists the programs the chat started", () => {
 });
 
 // 2026-12-11: "20% used" said nothing of what filled it, and a Background row
-// showed a cut-off command that opened nothing.
+// showed a cut-off command that opened nothing. 2026-12-29: the same parts,
+// numbers and words as the phone's context sheet, from the same endpoint.
 describe("Context detail", () => {
-  const breakdown = { messages: 12, parts: [
-    { key: "summary", tokens: 0, count: 0 }, { key: "user", tokens: 2_000, count: 4 }, { key: "replies", tokens: 3_000, count: 4 },
-    { key: "toolCalls", tokens: 1_000, count: 6 }, { key: "toolResults", tokens: 14_000, count: 6 },
-  ], tools: [{ name: "read_file", tokens: 10_000, calls: 4 }, { name: "bash", tokens: 4_000, calls: 2 }] };
+  const status = {
+    known: true, percentage: 20, usedTokens: 100_000, maxTokens: 500_000,
+    breakdown: [
+      { id: "tool_results", label: "Tool results", tokens: 60_000 }, { id: "messages", label: "Messages", tokens: 24_000 },
+      { id: "tools", label: "Built-in tools", tokens: 15_800 }, { id: "something_new", label: "Something <new>", tokens: 200 },
+    ],
+    detail: {
+      messages: [{ id: "replies", label: "Replies", tokens: 20_000, count: 4 }, { id: "user", label: "Your messages", tokens: 4_000, count: 5 }],
+      tool_results: Array.from({ length: 10 }, (_, i) => ({ id: `tool_${i}`, label: `tool_${i}`, tokens: 6_000, count: 2 })),
+    },
+  };
+  const text = (e: Element) => e.textContent!.replace(/\s+/g, " ").trim();
 
-  it("is the conversation's parts, and the instructions and tools as the rest of the measured total", () => {
-    const view = api.overviewContextParts({ usedTokens: 100_000, maxTokens: 500_000, percentage: 20 }, breakdown);
-    expect(view.total).toBe(100_000);
-    expect(view.rows.map((r) => [r.key, r.tokens, r.share])).toEqual([
-      ["base", 80_000, 80], ["user", 2_000, 2], ["replies", 3_000, 3], ["toolCalls", 1_000, 1], ["toolResults", 14_000, 14],
+  it("is the total, the parts of the window to one decimal, and the free space last", () => {
+    const el = toEl(api.overviewContextHtml(status, {}));
+    expect(text(el.querySelector(".overview-ctx-total")!)).toBe("20% used, 100.0k of 500.0k tokens");
+    expect([...el.querySelectorAll(".overview-ctx-parts > li")].map(text)).toEqual([
+      "Tool results60.0k tokens12.0%", "Messages24.0k tokens4.8%", "Built-in tools15.8k tokens3.2%", "Something <new>200 tokens0.0%", "Free space400.0k tokens80.0%",
     ]);
+    expect(el.textContent).toContain("Parts are estimated.");
   });
 
-  it("never shows a negative rest when the estimate runs over the measurement, or makes one up unmeasured", () => {
-    expect(api.overviewContextParts({ usedTokens: 10_000 }, breakdown).rows.find((r) => r.key === "base")).toBeUndefined();
-    const unmeasured = api.overviewContextParts(null, breakdown);
-    expect(unmeasured.measured).toBe(false);
-    expect(unmeasured.total).toBe(20_000);
+  it("draws the bar in the same parts, and says it in words to a screen reader", () => {
+    const bar = toEl(api.overviewContextHtml(status, {})).querySelector(".overview-ctx-bar")!;
+    expect([...bar.querySelectorAll("i")].map((i) => [i.getAttribute("data-ctx-part"), (i as HTMLElement).style.width])).toEqual([
+      ["tool_results", "12.00%"], ["messages", "4.80%"], ["tools", "3.16%"], ["something_new", "0.04%"],
+    ]);
+    expect(bar.getAttribute("role")).toBe("img");
+    expect(bar.getAttribute("aria-label")).toBe("20% used, 100.0k of 500.0k tokens");
   });
 
-  it("renders the parts and the tools that take the most, to drop down under its row", () => {
-    const el = toEl(api.overviewContextHtml({ usedTokens: 100_000, maxTokens: 500_000, percentage: 20 }, breakdown));
-    expect(el.querySelector("[data-overview-back]")).toBeNull();
-    expect(el.textContent).toContain("Instructions and tools");
-    expect(el.textContent).toContain("Tool results");
-    expect([...el.querySelectorAll(".overview-tool-name")].map((e) => e.textContent)).toEqual(["read_file", "bash"]);
-    expect(toEl(api.overviewContextHtml(null, null)).textContent).toContain("Reading this chat");
+  it("opens a part's finer split under it, the tools that take the most and the rest as one line", () => {
+    const closed = toEl(api.overviewContextHtml(status, {}));
+    expect([...closed.querySelectorAll("[data-overview-part]")].map((b) => [b.tagName, b.getAttribute("data-overview-part"), b.getAttribute("aria-expanded")]))
+      .toEqual([["BUTTON", "tool_results", "false"], ["BUTTON", "messages", "false"]]);
+    expect(closed.querySelector(".overview-ctx-finer")).toBeNull();
+    const el = toEl(api.overviewContextHtml(status, { tool_results: true }));
+    expect(el.querySelector('[data-overview-part="tool_results"]')!.getAttribute("aria-expanded")).toBe("true");
+    const finer = [...el.querySelectorAll(".overview-ctx-finer li")].map(text);
+    expect(finer).toHaveLength(9);
+    expect(finer[0]).toBe("tool_0×26.0k tokens1.2%");
+    expect(finer[8]).toBe("2 more×412.0k tokens2.4%");
+  });
+
+  it("is the total alone without the parts, and says so when nothing is known", () => {
+    const el = toEl(api.overviewContextHtml({ known: true, percentage: 5, usedTokens: 25_000, maxTokens: 500_000 }, {}));
+    expect(text(el)).toBe("5% used, 25.0k of 500.0k tokens");
+    expect(el.querySelectorAll(".overview-ctx-bar i")).toHaveLength(1);
+    expect(toEl(api.overviewContextHtml(null, {})).textContent).toContain("Reading this chat");
+    expect(toEl(api.overviewContextHtml({ known: false }, {})).textContent).toContain("Not measured yet");
+    expect(toEl(api.overviewContextHtml({ known: false, failed: true }, {})).textContent).toContain("Could not read");
+  });
+
+  it("has a color of its own for every part the server names, in both themes", () => {
+    const css = readFileSync(join(here, "../public/css/app.css"), "utf8");
+    const owner = readFileSync(join(here, "../src/context-manager/context-breakdown.ts"), "utf8");
+    const ids = [...owner.slice(owner.indexOf("const PART_LABELS"), owner.indexOf("export type ContextPartId")).matchAll(/^ {2}(\w+): "/gm)].map((m) => m[1]);
+    expect(ids).toHaveLength(8);
+    for (const theme of ["\n", '[data-theme="light"] ']) {
+      const colors = ids.map((id) => css.split(`${theme}.ctx-part[data-ctx-part=${id}]{--part:`)[1]?.slice(0, 7));
+      expect(new Set(colors).size).toBe(8);
+      expect(colors.every((c) => /^#[0-9a-f]{6}$/.test(c ?? ""))).toBe(true);
+    }
+  });
+});
+
+// The page as it runs: the row, the meter and the keyboard.
+describe("the Context row", () => {
+  const win = window as unknown as Record<string, unknown> & { laxOverview: { showContext: () => void; onChatChanged: () => void; refresh: () => void; onTabShown: () => void; onTabHidden: () => void } };
+  const known = { known: true, percentage: 20, usedTokens: 100_000, maxTokens: 500_000, breakdown: [{ id: "messages", label: "Messages", tokens: 100_000 }], detail: { messages: [{ id: "user", label: "Your messages", tokens: 100_000, count: 1 }], tool_results: [] } };
+  const asked: string[] = [];
+  /** The endpoint's next answers, one a question; the known one when none is set. */
+  const answers: Array<Promise<{ status: number; body: unknown }>> = [];
+  const contextAsks = () => asked.filter((p) => p.includes("/context"));
+  const shown = () => document.querySelector(".overview-drop")!.textContent;
+  const row = () => document.querySelector<HTMLElement>("[data-overview-context]")!;
+  const isOpen = () => document.querySelector(".overview-ctx-total") !== null;
+  const press = (el: Element, key: string) => el.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }));
+  const settle = () => new Promise((r) => setTimeout(r, 0));
+
+  beforeAll(() => {
+    document.body.innerHTML = '<div id="context-bar"><button id="meter"></button></div><textarea id="msg-input"></textarea><p id="chat"></p><div id="overview-content"></div>';
+    win.activeChat = { id: "chat-1" };
+    win.lastContextStatus = known;
+    win.apiFetch = async (path: string) => {
+      asked.push(path);
+      const { status, body } = path.includes("/context") ? await (answers.shift() ?? { status: 200, body: known }) : { status: 200, body: { docs: [], processes: [] } };
+      return { status, ok: status < 400, json: async () => body };
+    };
+    win.apiJson = async (path: string) => (await (win.apiFetch as (p: string) => Promise<{ json: () => Promise<unknown> }>)(path)).json();
+  });
+  beforeEach(() => { win.laxOverview.onChatChanged(); win.laxOverview.onTabShown(); win.laxOverview.onTabHidden(); asked.length = 0; answers.length = 0; });
+
+  it("opens by a click, Enter and Space, asks the phone's endpoint, and keeps the keyboard on it", async () => {
+    for (const open of [() => row().click(), () => press(row(), "Enter"), () => press(row(), " ")]) {
+      row().focus();
+      expect(row().getAttribute("aria-expanded")).toBe("false");
+      open();
+      await settle();
+      expect(isOpen()).toBe(true);
+      expect(asked.filter((p) => p.includes("/context"))).toEqual(["/api/sessions/chat-1/context?detail=1"]);
+      expect(row().getAttribute("aria-expanded")).toBe("true");
+      expect(document.activeElement).toBe(row());
+      row().click();
+      expect(isOpen()).toBe(false);
+      asked.length = 0;
+    }
+  });
+
+  it("closes on Escape outside a field, a click elsewhere and another chat, and stays for its own parts", async () => {
+    const open = async () => { win.laxOverview.showContext(); await settle(); expect(isOpen()).toBe(true); };
+    await open();
+    document.querySelector<HTMLElement>('[data-overview-part="messages"]')!.click();
+    expect(document.querySelector(".overview-ctx-finer")!.textContent).toContain("Your messages");
+    document.getElementById("meter")!.click();
+    press(document.getElementById("msg-input")!, "Escape");
+    expect(isOpen()).toBe(true);
+    press(document.getElementById("meter")!, "Escape");
+    expect(isOpen()).toBe(false);
+    await open();
+    document.getElementById("chat")!.click();
+    expect(isOpen()).toBe(false);
+    await open();
+    win.laxOverview.onChatChanged();
+    win.laxOverview.onTabShown();
+    win.laxOverview.onTabHidden();
+    expect(isOpen()).toBe(false);
+  });
+
+  it("reads the numbers again once the meter moved, and not before", async () => {
+    win.laxOverview.onTabShown();
+    win.laxOverview.showContext();
+    await settle();
+    asked.length = 0;
+    win.laxOverview.refresh();
+    expect(asked.filter((p) => p.includes("/context"))).toHaveLength(0);
+    win.lastContextStatus = { ...known, usedTokens: 120_000 };
+    win.laxOverview.refresh();
+    expect(asked.filter((p) => p.includes("/context"))).toHaveLength(1);
+    await settle();
+    win.laxOverview.onTabHidden();
+  });
+
+  it("keeps the newer answer when an older one arrives after it", async () => {
+    const late: Array<(tokens: number) => void> = [];
+    const answer = () => new Promise<{ status: number; body: unknown }>((r) => late.push((usedTokens) => r({ status: 200, body: { ...known, usedTokens } })));
+    answers.push(answer(), answer());
+    win.laxOverview.onTabShown();
+    win.laxOverview.showContext();
+    win.lastContextStatus = { ...known, usedTokens: 140_000 };
+    win.laxOverview.refresh();
+    expect(contextAsks()).toHaveLength(2);
+    late[1](140_000);
+    await settle();
+    late[0](100_000);
+    await settle();
+    expect(shown()).toContain("140.0k of");
+    win.laxOverview.onTabHidden();
+  });
+
+  it("asks again when the meter moved while it was answered", async () => {
+    let late = (_: { status: number; body: unknown }) => {};
+    answers.push(new Promise((r) => { late = r; }));
+    win.laxOverview.showContext();
+    win.lastContextStatus = { ...known, usedTokens: 160_000 };
+    answers.push(Promise.resolve({ status: 200, body: { ...known, usedTokens: 160_000 } }));
+    late({ status: 200, body: known });
+    await settle();
+    expect(contextAsks()).toHaveLength(2);
+    expect(shown()).toContain("160.0k of");
+  });
+
+  it("says a chat not saved yet is not measured, and only a fault is one", async () => {
+    answers.push(Promise.resolve({ status: 404, body: { error: "Session not found: chat-1" } }));
+    win.laxOverview.showContext();
+    await settle();
+    expect(shown()).toContain("Not measured yet");
+    for (const fault of [async () => ({ status: 500, body: { error: "x" } }), async () => { throw new Error("offline"); }]) {
+      answers.push(fault());
+      win.laxOverview.showContext();
+      await settle();
+      expect(shown()).toContain("Could not read");
+    }
+  });
+
+  it("shows the good answer when the newest question failed, whichever came first, and tries again on reopening", async () => {
+    for (const order of [[1, 0], [0, 1]]) {
+      const late: Array<(a: { status: number; body: unknown }) => void> = [];
+      const answer = () => new Promise<{ status: number; body: unknown }>((r) => late.push(r));
+      win.lastContextStatus = known;
+      answers.push(answer(), answer());
+      win.laxOverview.onTabShown();
+      win.laxOverview.showContext();
+      win.lastContextStatus = { ...known, usedTokens: 170_000 };
+      win.laxOverview.refresh();
+      asked.length = 0;
+      answers.push(Promise.resolve({ status: 500, body: {} }), Promise.resolve({ status: 200, body: { ...known, usedTokens: 170_000 } }));
+      for (const i of order) { late[i](i === 1 ? { status: 500, body: {} } : { status: 200, body: known }); await settle(); }
+      expect(shown()).toContain("100.0k of");
+      while (contextAsks().length < 2) { win.laxOverview.onTabShown(); await settle(); }
+      expect(shown()).toContain("170.0k of");
+      win.laxOverview.onTabHidden();
+      asked.length = 0;
+    }
+  });
+
+  it("tries a failed read again when the Overview is opened again", async () => {
+    answers.push(Promise.resolve({ status: 500, body: {} }));
+    win.laxOverview.showContext();
+    await settle();
+    expect(shown()).toContain("Could not read");
+    win.laxOverview.onTabShown();
+    await settle();
+    win.laxOverview.onTabHidden();
+    expect(isOpen()).toBe(true);
+    expect(contextAsks()).toHaveLength(2);
+    win.laxOverview.onTabShown();
+    await settle();
+    win.laxOverview.onTabHidden();
+    expect(contextAsks()).toHaveLength(2);
   });
 });
 

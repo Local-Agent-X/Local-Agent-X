@@ -143,6 +143,7 @@ export function basePromptSections(prompt: string): PromptSection[] {
     return {
       id, label: part.heading || "System Prompt", type: "static", priority,
       policy: priority === "safety" || priority === "identity" ? "required" : "degradable",
+      spentOn: "system_prompt",
       build: () => part.text,
     };
   });

@@ -118,6 +118,14 @@
         // 2) paired → done. Done closes now; a fresh QR-scan pair auto-closes 2s later.
         //    "Disconnect phone" REVOKES the server-side pairing (sign-out alone leaves it
         //    live, which is why a re-login re-adopts it) — confirm-gated, it's permanent.
+        if (s.paired && s.disconnecting) {
+          bodyEl.innerHTML =
+            "<h1>Disconnecting…</h1>" +
+            "<p>Waiting for the account site to confirm. This takes at most half a minute.</p>" +
+            '<div class="row"><button class="btn" id="done">Close</button></div>';
+          document.getElementById("done").onclick = () => window.close();
+          return;
+        }
         if (s.paired) {
           const justPaired = sawPairing && !autoClosing;
           const unpairUi = confirmingUnpair
@@ -126,15 +134,19 @@
               '<button class="btn ghost" id="unpairNo">Cancel</button></div>'
             : '<div class="row" style="margin-top:16px"><button class="btn ghost" id="unpair">Disconnect phone</button></div>';
           bodyEl.innerHTML =
-            '<h1><span class="ok">✓ Connected</span></h1>' +
-            "<p>This computer is paired with your phone and reachable through the agentxos broker." +
-            (justPaired ? " Closing this window…" : " You can close this window.") + "</p>" +
-            // Verified = the phone's key is pinned, so a connection the broker forged is
-            // refused (src/broker-transport/signal-auth.ts). An older pairing still works;
-            // a fresh scan with an up-to-date phone app pins the key.
-            (s.phoneVerified
-              ? '<p class="muted"><span class="ok">Verified.</span> Every connection is checked against your phone\'s own key.</p>'
-              : '<p class="muted">Not verified yet. Show the pairing QR and scan it with the latest phone app, so this computer can check that every connection really comes from your phone. Nothing disconnects in the meantime.</p>') +
+            (s.disconnectUnconfirmed
+              // The last Disconnect may have gone through: neither is claimed.
+              ? "<h1>Disconnect not confirmed</h1>" +
+                "<p>The phone may or may not still be linked to this computer. Disconnect it again to finish.</p>"
+              : '<h1><span class="ok">✓ Connected</span></h1>' +
+              "<p>This computer is paired with your phone and reachable through the agentxos broker." +
+              (justPaired ? " Closing this window…" : " You can close this window.") + "</p>" +
+              // Verified = the phone's key is pinned, so a connection the broker forged is
+              // refused (src/broker-transport/signal-auth.ts). An older pairing still works;
+              // a fresh scan with an up-to-date phone app pins the key.
+              (s.phoneVerified
+                ? '<p class="muted"><span class="ok">Verified.</span> Every connection is checked against your phone\'s own key.</p>'
+                : '<p class="muted">Not verified yet. Show the pairing QR and scan it with the latest phone app, so this computer can check that every connection really comes from your phone. Nothing disconnects in the meantime.</p>')) +
             '<p class="muted">Phone never scanned a code? Show the pairing QR to link it. This computer works with one phone at a time: a different phone that scans the code replaces this one.</p>' +
             '<div class="row"><button class="btn" id="done">Done</button>' +
             '<button class="btn ghost" id="repair">Show pairing QR</button>' +
@@ -147,7 +159,7 @@
           };
           document.getElementById("out").onclick = () => trigger("/api/account/signout");
           if (confirmingUnpair) {
-            document.getElementById("unpairYes").onclick = () => { confirmingUnpair = false; sawPairing = false; trigger("/api/account/pair/unpair"); };
+            document.getElementById("unpairYes").onclick = () => { confirmingUnpair = false; sawPairing = false; trigger("/api/account/pair/unpair"); render({ ...s, disconnecting: true, error: null }); };
             document.getElementById("unpairNo").onclick = () => { confirmingUnpair = false; render(s); };
           } else {
             document.getElementById("unpair").onclick = () => {

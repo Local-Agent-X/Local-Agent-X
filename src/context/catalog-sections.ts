@@ -44,12 +44,12 @@ export function catalogSections(opts: CatalogInputs): PromptSection[] {
   if (catalogApplies(opts)) {
     const memoryDir = opts.memoryDir;
     out.push({
-      id: "project-catalog", label: "Project Catalog", type: "static", policy: "degradable", priority: "navigation",
+      id: "project-catalog", label: "Project Catalog", type: "static", policy: "degradable", spentOn: "memory", priority: "navigation",
       build: () => snapshotForSession(opts.sessionId, "project-catalog", () => currentCatalog(memoryDir)),
     });
   }
   out.push({
-    id: "integrations", label: "Connected APIs", type: "static", policy: "degradable", priority: "navigation",
+    id: "integrations", label: "Connected APIs", type: "static", policy: "degradable", spentOn: "system_prompt", priority: "navigation",
     build: () => snapshotForSession(opts.sessionId, "integrations", async () => opts.integrationsContext ?? ""),
   });
   return out;
@@ -79,7 +79,7 @@ export function linesChangedSince(label: string, frozen: string, current: string
  */
 export function catalogSinceSection(opts: CatalogInputs): PromptSection {
   return {
-    id: "catalog-since", label: "Catalog Changes", type: "dynamic", policy: "degradable", priority: "navigation",
+    id: "catalog-since", label: "Catalog Changes", type: "dynamic", policy: "degradable", spentOn: "system_prompt", priority: "navigation",
     shouldInclude: () => !!opts.sessionId,
     build: async () => {
       const parts: string[] = [];

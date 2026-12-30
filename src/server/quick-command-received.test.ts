@@ -14,10 +14,12 @@ import { wireWsChat } from "./lifecycle.js";
 
 it("a quick command is in hand no longer once it ran, and is known when sent again", async () => {
   let handler!: ChatHandler;
-  wireWsChat({ chatWs: { onChat: (h: ChatHandler) => { handler = h; } } as never, buildCtx: () => ({}) as never });
+  const told = vi.fn();
+  wireWsChat({ chatWs: { onChat: (h: ChatHandler) => { handler = h; }, emit: told } as never, buildCtx: () => ({}) as never });
   expect(receiveMessage("drive-1", { clientMessageId: "m-1" })).toBe(true);
   await handler("drive-1", "down", [], { clientMessageId: "m-1", typed: true });
   expect(pressed).toEqual(["down"]);
+  expect(told.mock.calls).toEqual([["drive-1", { type: "inject_consumed", injectId: "m-1" }]]);
   expect(isInHand("drive-1", ["m-1"])).toBe(false);
   expect(receiveMessage("drive-1", { clientMessageId: "m-1" })).toBe(false);
 });

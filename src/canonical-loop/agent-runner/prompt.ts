@@ -31,6 +31,7 @@ export async function prepareCanonicalAgentPrompt(
       label: "System History",
       type: "dynamic",
       policy: "required",
+      spentOn: "summary",
       text: folded.slice(options.systemPrompt.length),
     });
   }

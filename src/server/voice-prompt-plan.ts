@@ -44,6 +44,7 @@ export function buildVoicePromptSplit(
     label: "Voice Mode",
     type: "static",
     policy: "required",
+    spentOn: "system_prompt",
     text: voiceTail,
   });
 

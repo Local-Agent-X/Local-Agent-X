@@ -21,6 +21,7 @@ import { streamOnce } from "./openai-compat/stream-once.js";
 import { chatTransportName } from "./openai-compat/chat-transport.js";
 import { THINKING_BUDGET_CLOSE } from "./openai-compat/cut-off-continuation.js";
 import { LOCAL_DEFAULT_MAX_TOKENS } from "./openai-compat/local-cap.js";
+import { estimateTokens } from "../../context-manager/token-estimation.js";
 import type { AdapterReport, TurnInput } from "../adapter-contract.js";
 import type { StreamOnceResult } from "./openai-compat/types.js";
 
@@ -71,6 +72,8 @@ describe("a cut-off reply on a discovered Ollama runtime", () => {
     expect(result.terminalReason).toBeUndefined();
     expect(result.modelStop).toBe("continue");
     expect(result.providerState.providerPayload).toMatchObject({ cutOffContinuations: 1, stopReason: "tool_calls", usageOutputTokens: 16_474 });
+    // The prompt it counts held the cut reply too, which a reading of the chat's context goes by.
+    expect(result.trace!.request.carriedReplyTokens).toBe(estimateTokens("the header bytes are 0x42 everywhere, so"));
     expect(reports.filter(r => r.kind === "stream_chunk")).toHaveLength(0);
   });
 

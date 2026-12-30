@@ -7,7 +7,7 @@
  */
 
 import { createRequire } from "node:module";
-import { measurePromptSection, type PromptSectionTelemetry } from "../prompt-telemetry.js";
+import { measurePromptSection, type PromptSectionTelemetry, type PromptSpend } from "../prompt-telemetry.js";
 import { basePartSlug, basePromptSections } from "../config-loader.js";
 import { ONE_STEP_AWAY_PART, oneStepAwayText, promptPartForAgent, promptPartInMode, promptPriorityInMode } from "./prompt-mode.js";
 import { recallReflexSection } from "./recall-reflex-section.js";
@@ -75,6 +75,8 @@ export interface PromptSection {
   label: string;
   type: "static" | "dynamic";
   policy: "required" | "degradable";
+  /** What its tokens count as when a chat shows what its context is spent on. */
+  spentOn: PromptSpend;
   priority?: PromptPriority;
   build: () => string | Promise<string>;
   shouldInclude?: () => boolean;
@@ -101,10 +103,12 @@ export interface SectionAwareSystemPrompt {
   renderedPromptSections: RenderedPromptSection[];
 }
 
+type SectionText = Pick<PromptSection, "id" | "label" | "type" | "policy" | "spentOn" | "priority"> & { text: string };
+
 export function renderPromptSection(
-  section: Pick<PromptSection, "id" | "label" | "type" | "policy" | "priority"> & { text: string },
+  { spentOn, ...section }: SectionText,
 ): RenderedPromptSection {
-  return { ...section, measurement: measurePromptSection(section.id, section.type, section.text) };
+  return { ...section, measurement: measurePromptSection(section.id, section.type, section.text, spentOn) };
 }
 
 export function requiredPromptPlan(
@@ -113,12 +117,12 @@ export function requiredPromptPlan(
   text: string,
   type: PromptSection["type"] = "static",
 ): RenderedPromptSection[] {
-  return [renderPromptSection({ id, label, type, policy: "required", text })];
+  return [renderPromptSection({ id, label, type, policy: "required", spentOn: "system_prompt", text })];
 }
 
 export function appendSystemPromptSection(
   target: SectionAwareSystemPrompt,
-  section: Pick<PromptSection, "id" | "label" | "type" | "policy" | "priority"> & { text: string },
+  section: SectionText,
 ): void {
   if (!section.text) return;
   if (target.renderedPromptSections.some((candidate) => candidate.id === section.id)) {
@@ -174,7 +178,7 @@ export class SystemPromptBuilder {
         policy: section.policy,
         ...(section.priority ? { priority: section.priority } : {}),
         text: content,
-        measurement: measurePromptSection(section.id, section.type, content),
+        measurement: measurePromptSection(section.id, section.type, content, section.spentOn),
       });
     }
 
@@ -210,7 +214,7 @@ function addBasePromptParts(builder: SystemPromptBuilder, basePrompt: string, mo
   if (mode === "code") {
     builder.addSection({
       id: `core-identity/${ONE_STEP_AWAY_PART}`, label: "One step away", type: "static",
-      priority: "facts", policy: "degradable", build: oneStepAwayText,
+      priority: "facts", policy: "degradable", spentOn: "system_prompt", build: oneStepAwayText,
     });
   }
 }
@@ -231,7 +235,7 @@ function addBasePromptParts(builder: SystemPromptBuilder, basePrompt: string, mo
  */
 function runtimeContextSection(sessionId: string | undefined): PromptSection {
   return {
-    id: "runtime-context", label: "Runtime", type: "static", policy: "required", priority: "safety",
+    id: "runtime-context", label: "Runtime", type: "static", policy: "required", spentOn: "system_prompt", priority: "safety",
     build: () => runtimeSection(process.platform, process.platform === "win32" ? resolveWindowsShell().kind : null, workspaceRoot(), platformRoot(), sessionWorkRootOf(sessionId)),
   };
 }
@@ -247,7 +251,7 @@ function runtimeContextSection(sessionId: string | undefined): PromptSection {
  */
 function machineFactsSection(sessionId: string | undefined, mode: ChatMode): PromptSection {
   return {
-    id: "machine-facts", label: "This Machine", type: "static", policy: "degradable", priority: "facts",
+    id: "machine-facts", label: "This Machine", type: "static", policy: "degradable", spentOn: "system_prompt", priority: "facts",
     shouldInclude: () => mode === "code",
     build: () => snapshotForSession(sessionId, "machine-facts", async () => {
       const { machineFactsText } = await import("../machine-facts/index.js");
@@ -264,7 +268,7 @@ function machineFactsSection(sessionId: string | undefined, mode: ChatMode): Pro
  */
 function machineFactsSinceSection(sessionId: string | undefined, mode: ChatMode): PromptSection {
   return {
-    id: "machine-facts-since", label: "This Machine (new)", type: "dynamic", policy: "degradable", priority: "facts",
+    id: "machine-facts-since", label: "This Machine (new)", type: "dynamic", policy: "degradable", spentOn: "system_prompt", priority: "facts",
     shouldInclude: () => mode === "code" && !!sessionId,
     build: async () => {
       const { machineFactsText, machineFactsSinceText } = await import("../machine-facts/index.js");
@@ -283,7 +287,7 @@ function machineFactsSinceSection(sessionId: string | undefined, mode: ChatMode)
  */
 function appManifestSection(sessionId: string | undefined, mode: ChatMode, agentHolds?: AgentHolds): PromptSection {
   return {
-    id: "app-manifest", label: "App Map", type: "static", policy: "degradable", priority: "navigation",
+    id: "app-manifest", label: "App Map", type: "static", policy: "degradable", spentOn: "system_prompt", priority: "navigation",
     // A personal agent that builds no apps has no use for the map of them.
     shouldInclude: () => mode !== "code" && (!agentHolds || promptPartForAgent("apps-pages", agentHolds)),
     build: () => snapshotForSession(sessionId, "app-manifest", async () => {
@@ -306,7 +310,7 @@ function addRecalledMemorySections(
 ): void {
   if (opts.contextBlock) {
     builder.addSection({
-      id: "context-block", label: "Memory Context", type: "dynamic", policy: "degradable", priority: "facts",
+      id: "context-block", label: "Memory Context", type: "dynamic", policy: "degradable", spentOn: "memory", priority: "facts",
       build: () => asRecalledData("context-block", opts.contextBlock!),
       shouldInclude: () => opts.contextBlock!.length > 0,
     });
@@ -318,7 +322,7 @@ function addRecalledMemorySections(
   // (canonical-loop/chat-runner/local-prompt-split.ts).
   if (opts.contextBlockVolatile) {
     builder.addSection({
-      id: "context-block-volatile", label: "Memory Context (this message)", type: "dynamic", policy: "degradable", priority: "facts",
+      id: "context-block-volatile", label: "Memory Context (this message)", type: "dynamic", policy: "degradable", spentOn: "memory", priority: "facts",
       build: () => asRecalledData("context-block", opts.contextBlockVolatile!),
       shouldInclude: () => opts.contextBlockVolatile!.length > 0,
     });
@@ -326,7 +330,7 @@ function addRecalledMemorySections(
 
   if (opts.relevantMemories) {
     builder.addSection({
-      id: "relevant-memories", label: "Relevant Memories", type: "dynamic", policy: "degradable", priority: "facts",
+      id: "relevant-memories", label: "Relevant Memories", type: "dynamic", policy: "degradable", spentOn: "memory", priority: "facts",
       build: () => asRecalledData("relevant-memories", opts.relevantMemories!),
       shouldInclude: () => opts.relevantMemories!.length > 0,
     });
@@ -334,7 +338,7 @@ function addRecalledMemorySections(
 
   if (opts.smartContext) {
     builder.addSection({
-      id: "smart-context", label: "Related Sessions", type: "dynamic", policy: "degradable", priority: "facts",
+      id: "smart-context", label: "Related Sessions", type: "dynamic", policy: "degradable", spentOn: "memory", priority: "facts",
       build: () => asRecalledData("smart-context", opts.smartContext!),
       shouldInclude: () => opts.smartContext!.length > 0,
     });
@@ -342,7 +346,7 @@ function addRecalledMemorySections(
 
   if (opts.memoryContext) {
     builder.addSection({
-      id: "memory-orchestrator", label: "Memory Orchestrator", type: "dynamic", policy: "degradable", priority: "facts",
+      id: "memory-orchestrator", label: "Memory Orchestrator", type: "dynamic", policy: "degradable", spentOn: "memory", priority: "facts",
       build: () => asRecalledData("memory-orchestrator", opts.memoryContext!),
       shouldInclude: () => opts.memoryContext!.length > 0,
     });
@@ -406,7 +410,7 @@ export function createSystemPromptBuilder(opts: {
   // sign (live log, 2026-09-25). Tiny, required, ahead of everything degradable.
   if (opts.identityNames) {
     builder.addSection({
-      id: "identity-names", label: "Identity", type: "static", policy: "required", priority: "safety",
+      id: "identity-names", label: "Identity", type: "static", policy: "required", spentOn: "system_prompt", priority: "safety",
       build: () => opts.identityNames!,
     });
   }
@@ -419,18 +423,18 @@ export function createSystemPromptBuilder(opts: {
   // ALLOWED. Injected verbatim, never shed, and re-read every build so a rule
   // edit governs the very next message.
   builder.addSection({
-    id: "agent-rules", label: "Rules", type: "static", policy: "required", priority: "safety",
+    id: "agent-rules", label: "Rules", type: "static", policy: "required", spentOn: "system_prompt", priority: "safety",
     build: readAgentRulesSection,
   });
 
   builder.addSection({
-    id: "provider-hint", label: "Provider", type: "static", policy: "required", priority: "safety",
+    id: "provider-hint", label: "Provider", type: "static", policy: "required", spentOn: "system_prompt", priority: "safety",
     build: () => opts.providerHint,
   });
 
   if (opts.toolPromptSection) {
     builder.addSection({
-      id: "tool-guidance", label: "Tool Guidance", type: "static", policy: "required", priority: "safety",
+      id: "tool-guidance", label: "Tool Guidance", type: "static", policy: "required", spentOn: "system_prompt", priority: "safety",
       build: () => opts.toolPromptSection!,
       shouldInclude: () => opts.toolPromptSection!.length > 0,
     });
@@ -454,7 +458,7 @@ export function createSystemPromptBuilder(opts: {
 
   if (opts.notificationHint) {
     builder.addSection({
-      id: "notifications", label: "Notifications", type: "dynamic", policy: "required", priority: "safety",
+      id: "notifications", label: "Notifications", type: "dynamic", policy: "required", spentOn: "memory", priority: "safety",
       build: () => opts.notificationHint!,
       shouldInclude: () => opts.notificationHint!.length > 0,
     });
@@ -467,7 +471,7 @@ export function createSystemPromptBuilder(opts: {
   // sender identity on top for the messenger bridges.
   if (opts.channelContext) {
     builder.addSection({
-      id: "channel-context", label: "Channel Context", type: "dynamic", policy: "required", priority: "safety",
+      id: "channel-context", label: "Channel Context", type: "dynamic", policy: "required", spentOn: "system_prompt", priority: "safety",
       build: () => opts.channelContext!,
       shouldInclude: () => opts.channelContext!.length > 0,
     });
@@ -475,7 +479,7 @@ export function createSystemPromptBuilder(opts: {
 
   if (opts.bridgeContext) {
     builder.addSection({
-      id: "bridge-context", label: "Bridge Context", type: "dynamic", policy: "required", priority: "safety",
+      id: "bridge-context", label: "Bridge Context", type: "dynamic", policy: "required", spentOn: "system_prompt", priority: "safety",
       build: () => opts.bridgeContext!,
       shouldInclude: () => opts.bridgeContext!.length > 0,
     });
@@ -483,7 +487,7 @@ export function createSystemPromptBuilder(opts: {
 
   if (opts.canaryBlock) {
     builder.addSection({
-      id: "canary", label: "Security Canary", type: "dynamic", policy: "required", priority: "safety",
+      id: "canary", label: "Security Canary", type: "dynamic", policy: "required", spentOn: "system_prompt", priority: "safety",
       build: () => opts.canaryBlock!,
       shouldInclude: () => opts.canaryBlock!.length > 0,
     });

@@ -66,6 +66,7 @@ export function getAccountManager(): AgentxosAccountManager {
     now: () => Date.now(),
     // When a pairing is established, activate broker presence immediately (no restart).
     onPaired: (state) => maybeStartBrokerPresence(state),
+    onUnpaired: stopBrokerPresence,
   });
   return manager;
 }

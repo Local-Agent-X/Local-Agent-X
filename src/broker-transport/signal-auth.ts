@@ -76,8 +76,10 @@ export function createSignalAuthenticator(deps: SignalAuthDeps): SignalAuthentic
         offerSdp,
         answerSdp,
       };
+      // The secret is of a QR shown since any Disconnect (phone-disconnect.ts drops an older
+      // one), so the scan also settles that the phone is linked.
       if (auth?.pair && state.pairingSecret && provesScan(state.pairingSecret, input, auth)) {
-        deps.updateState({ pinnedPhone: { deviceId: state.pairedPhoneId, key: auth.pair.key }, pairingSecret: undefined });
+        deps.updateState({ pinnedPhone: { deviceId: state.pairedPhoneId, key: auth.pair.key }, pairingSecret: undefined, disconnectUnconfirmed: undefined });
         logger.info(`[broker-transport] pinned the signing key of phone ${state.pairedPhoneId}`);
         return true;
       }

@@ -1839,8 +1839,42 @@ body:not(.agents-panel-open) .side-panel-tab .agent-count,.side-panel-tab:not(.a
 .msg-jumped .msg-body{outline:2px solid var(--accent);outline-offset:4px;border-radius:6px;transition:outline-color 1s}
 .overview-open{border-radius:4px;margin:0 -6px;padding-left:6px;padding-right:6px}
 .overview-open:hover{background:color-mix(in srgb, var(--accent) 8%, transparent)}
-.overview-part{margin-bottom:8px}
-.overview-bar-thin{height:3px;margin-top:3px}
+/* What the context is spent on. A part keeps its color wherever it stands in the
+   list; the row beside it always names it, so the color is never alone. */
+.ctx-part{background:var(--part,var(--accent))}
+.ctx-part[data-ctx-part=messages]{--part:#338ced}
+.ctx-part[data-ctx-part=tool_results]{--part:#e76624}
+.ctx-part[data-ctx-part=system_prompt]{--part:#00a888}
+.ctx-part[data-ctx-part=tools]{--part:#d28e05}
+.ctx-part[data-ctx-part=connected_tools]{--part:#e24d8b}
+.ctx-part[data-ctx-part=memory]{--part:#0aac23}
+.ctx-part[data-ctx-part=skills]{--part:#9887ef}
+.ctx-part[data-ctx-part=summary]{--part:#eb6263}
+.ctx-part[data-ctx-part=free]{--part:var(--surface-2)}
+[data-theme="light"] .ctx-part[data-ctx-part=messages]{--part:#257de0}
+[data-theme="light"] .ctx-part[data-ctx-part=tool_results]{--part:#f47230}
+[data-theme="light"] .ctx-part[data-ctx-part=system_prompt]{--part:#00b894}
+[data-theme="light"] .ctx-part[data-ctx-part=tools]{--part:#f2a600}
+[data-theme="light"] .ctx-part[data-ctx-part=connected_tools]{--part:#ee7fac}
+[data-theme="light"] .ctx-part[data-ctx-part=memory]{--part:#008a17}
+[data-theme="light"] .ctx-part[data-ctx-part=skills]{--part:#6a4ce2}
+[data-theme="light"] .ctx-part[data-ctx-part=summary]{--part:#ec4647}
+.overview-ctx-total{font-size:.82rem;color:var(--text);font-variant-numeric:tabular-nums}
+.overview-ctx-bar{display:flex;gap:2px;height:8px;border-radius:4px;background:var(--surface-2);overflow:hidden;margin:8px 0}
+.overview-ctx-bar i{display:block;flex-shrink:0;min-width:2px;height:100%}
+.overview-ctx-parts,.overview-ctx-finer{list-style:none}
+.overview-ctx-row,.overview-ctx-finer .overview-row{flex-wrap:wrap;row-gap:0}
+.overview-ctx-row{width:100%;padding:4px 0;background:none;border:none;font-family:inherit;text-align:left}
+button.overview-ctx-row{cursor:pointer;border-radius:4px}
+button.overview-ctx-row:hover{background:var(--hover)}
+[data-overview-context]:focus-visible,button.overview-ctx-row:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+.overview-ctx-row .overview-chevron{margin-left:0}
+.ctx-swatch{width:8px;height:8px;border-radius:2px;flex-shrink:0;box-shadow:inset 0 0 0 1px color-mix(in srgb, var(--text) 15%, transparent)}
+.overview-ctx-figures{display:flex;align-items:center;gap:8px;margin-left:auto}
+.overview-ctx-share{min-width:40px;text-align:right;font-size:.72rem;font-variant-numeric:tabular-nums;flex-shrink:0}
+.overview-ctx-finer{padding:0 0 4px 16px}
+.overview-ctx-name{overflow-wrap:anywhere;font-size:.74rem}
+.overview-ctx-row .overview-muted,.overview-ctx-finer .overview-muted{white-space:nowrap}
 .overview-count{font-size:.68rem;color:var(--muted)}
 .overview-tool-name{font-family:var(--mono);font-size:.72rem;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .overview-fact{margin-left:0 !important;min-width:84px}

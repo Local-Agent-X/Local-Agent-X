@@ -26,7 +26,7 @@ import { egressPayload } from "./egress-payload.js";
  * secret-shaped content is refused outright below, the same way the shell gate
  * refuses one.
  */
-const UNTRUSTED_CONTENT_SOURCES: ReadonlySet<string> = new Set(["web", "rag", "credential"]);
+export const UNTRUSTED_CONTENT_SOURCES: ReadonlySet<string> = new Set(["web", "rag", "credential"]);
 
 /**
  * May the kernel judge this outbound call WITHOUT the session's

@@ -69,6 +69,15 @@ describe("Send now over the chat socket", () => {
     expect(a.events("send_now_result")).toEqual([{ type: "send_now_result", injectId: "i1", state: "after_step", step: "x".repeat(60) }]);
   });
 
+  it("says that a step must end first without naming one nobody has words for", async () => {
+    running();
+    runs(() => "");
+    const a = await tab();
+    pushInject(CHAT, "hello", "i1");
+    await a.say(sendNow("i1"));
+    expect(a.events("send_now_result")).toEqual([{ type: "send_now_result", injectId: "i1", state: "after_step" }]);
+  });
+
   it("does not offer what another agent queued, which no tab shows, but the owner's behind it", async () => {
     running();
     queue(CHAT, "a task from another chat", "theirs");

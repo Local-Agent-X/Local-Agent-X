@@ -54,10 +54,12 @@ describe("Send now while calls run", () => {
     }
   });
 
-  it("lets a call finish that nothing is known of, and names it", async () => {
-    const r = await step([tool("send_the_parcel", [], slow(900))], { at: 200 });
-    expect(r.mustFinish).toEqual(["send the parcel"]);
-    expect(r.text[0]).toContain("finished by itself");
+  it("lets a call finish that nothing is known of, and says it by its row's words for people, never by its own name", async () => {
+    for (const [name, words] of [["send_the_parcel", ""], ["write", "Create or overwrite a file"]]) {
+      const r = await step([tool(name, [], slow(900))], { at: 200 });
+      expect(r.mustFinish).toEqual([words]);
+      expect(r.text[0]).toContain("finished by itself");
+    }
   });
 
   it("cuts what is safe of several at once, waits for the rest, and begins no more: one result each, in order", async () => {
@@ -67,7 +69,7 @@ describe("Send now while calls run", () => {
       tool("web_search", ran, slow(), conc), tool("order_lunch", ran, slow(1200), conc), tool("post_letter", ran, slow(1200)),
     ], { at: 300 });
     expect(ran.sort()).toEqual(["order_lunch", "web_search"]);
-    expect(r.mustFinish).toEqual(["order lunch"]);
+    expect(r.mustFinish).toEqual([""]);
     expect(r.ids).toEqual(r.asked);
     expect(r.status).toEqual(["cancelled", "ok", "cancelled"]);
     expect(r.text[1]).toContain("finished by itself");

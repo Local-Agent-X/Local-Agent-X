@@ -131,7 +131,7 @@ async function runCuttable(...[step, call, run, waits]: [...Parameters<typeof ru
   const over = whileRunning(step.chat, () => {
     if (kind) cut.abort(new Error("the user wanted their message read now"));
     else if (waits.size > 0) for (const end of [...waits]) end();
-    else return call.name.replace(/_+/g, " ").trim();
+    else return policyRowOf(call.name)?.blurb?.does.replace(/\.$/, "") ?? "";
     return null;
   });
   try {

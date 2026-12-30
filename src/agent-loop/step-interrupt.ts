@@ -7,7 +7,8 @@
  * the turn goes on, and its next step reads the message.
  */
 
-/** Ends it now and answers null, or names what must finish first. */
+/** Ends it now and answers null, or says what must finish first, in words for a
+ *  person: "" when there are none. */
 export type EndNow = () => string | null;
 interface Running { end: EndNow; isReply: boolean }
 
@@ -26,10 +27,10 @@ export function whileRunning(sessionId: string, end: EndNow, isReply = false): (
   };
 }
 
-/** End what runs for the chat. Answers the names of what must finish. */
+/** End what runs for the chat. Answers what must finish, each as {@link EndNow} says it. */
 export function interruptStep(sessionId: string): string[] {
   const all = [...running.get(sessionId) ?? []];
-  const mustFinish = all.filter((r) => !r.isReply).map((r) => r.end()).filter((name): name is string => name !== null);
+  const mustFinish = all.filter((r) => !r.isReply).map((r) => r.end()).filter((what): what is string => what !== null);
   if (mustFinish.length === 0) for (const reply of all.filter((r) => r.isReply)) reply.end();
   return mustFinish;
 }

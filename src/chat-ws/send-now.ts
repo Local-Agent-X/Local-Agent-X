@@ -23,7 +23,7 @@ import { sendParkedTurnsNow } from "./inject-router.js";
 import { sendableNow } from "./send-now-offer.js";
 
 const logger = createLogger("chat-ws");
-/** The most of a step's name a client shows. */
+/** The most of a step's words a client shows. */
 const STEP_NAME_MAX = 60;
 
 export function handleSendNow(sessionId: string, injectId: unknown): void {
@@ -44,10 +44,11 @@ export function handleSendNow(sessionId: string, injectId: unknown): void {
   }
   // A call waiting on a card was answered in words, as when a message comes.
   getApprovalManager().denyPendingForSession(sessionId);
-  const [mustFinish] = interruptStep(sessionId);
+  const mustFinish = interruptStep(sessionId);
+  const step = mustFinish.find((what) => what !== "")?.slice(0, STEP_NAME_MAX);
   sendParkedTurnsNow(listOpsForSession(sessionId));
-  logger.info(`[ws-chat] send now sess=${sessionId} id=${injectId.slice(0, 8)} ${mustFinish ? `after ${mustFinish}` : "step interrupted"}`);
-  broadcastToSession(sessionId, mustFinish
-    ? { type: "send_now_result", injectId, state: "after_step", step: mustFinish.slice(0, STEP_NAME_MAX) }
+  logger.info(`[ws-chat] send now sess=${sessionId} id=${injectId.slice(0, 8)} ${mustFinish.length > 0 ? `after ${step ?? "the step"}` : "step interrupted"}`);
+  broadcastToSession(sessionId, mustFinish.length > 0
+    ? { type: "send_now_result", injectId, state: "after_step", ...(step ? { step } : {}) }
     : { type: "send_now_result", injectId, state: "interrupting" });
 }

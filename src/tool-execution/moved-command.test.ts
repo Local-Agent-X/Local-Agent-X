@@ -51,7 +51,10 @@ describe("a command of a step moves to the background", () => {
     await wait(900);
     expect(log).toEqual(["start 1", "end 1"]);
     expect(r.text[0]).toContain("still running");
-    for (const text of r.text.slice(1)) expect(text).toMatch(/Not run: the user wanted their message read.*nothing was done/);
+    for (const text of r.text.slice(1)) {
+      expect(text).toMatch(/Not run: the user wanted their message read.*nothing was done/);
+      expect(text).toMatch(/moved to the background and has not ended.*process_status/);
+    }
     expect(r.status.slice(1)).toEqual(["cancelled", "cancelled"]);
   }, 15_000);
 

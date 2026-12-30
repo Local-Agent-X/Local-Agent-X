@@ -233,6 +233,7 @@ const STAYS: Record<string, string[]> = {
     "src/cost-tracker.ts (disk)",
     "src/db-migrations.ts (disk)",
     "src/demo-recorder.ts (disk)",
+    "src/restart-notify.ts (disk)",
     "src/safe-delete.ts (disk)",
     "src/secrets.ts (disk)",
     "src/tool-execution/tool-usage-telemetry.ts (disk)",

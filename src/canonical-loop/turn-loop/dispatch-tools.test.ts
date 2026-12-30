@@ -14,7 +14,7 @@
 //   - each summary row carries the arg-aware committing verdict (both lanes),
 //     which is the only moment args are in scope to compute it.
 
-import { describe, it, expect, beforeAll, afterAll, afterEach } from "vitest";
+import { describe, it, expect, afterAll, afterEach } from "vitest";
 import { existsSync, rmSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
@@ -33,7 +33,6 @@ import {
   type ToolDispatchResult,
 } from "../tool-dispatch.js";
 import { getBus, eventsChannel } from "../bus.js";
-import { setAriRequired } from "../../ari-kernel/state.js";
 import { unifiedRegistry } from "../../tools/registry.js";
 import { err } from "../../tools/result-helpers.js";
 import type { CanonicalEvent } from "../types.js";
@@ -104,9 +103,7 @@ function collectEvents(opId: string): { events: CanonicalEvent[]; stop: () => vo
 }
 
 describe("dispatchTools batch lane through the real executeToolCalls batcher", () => {
-  beforeAll(() => setAriRequired(false));
   afterAll(() => {
-    setAriRequired(true);
     for (const id of trackedOpIds) {
       const dir = join(OPS_BASE, id);
       if (existsSync(dir)) {

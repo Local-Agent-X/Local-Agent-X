@@ -47,7 +47,7 @@ import { evictWorker, enqueueOp, pumpScheduler } from "./scheduler.js";
 import { resolveExpiredPendingApproval } from "./control-api-approvals.js";
 import { rehydrateRecoveredRuntime } from "./runtime.js";
 import { trackOpForSession } from "../ops/session-bridge.js";
-import { releaseAriKernelScope } from "../ari-kernel/index.js";
+import { releaseRunRules } from "../tool-execution/run-rules.js";
 import type { CanonicalLane } from "./types.js";
 import { reconcilePublishedTurnCommitsForRecovery } from "./checkpoint.js";
 import { checkProcessExecutionRecoveryOwnership } from "./process-execution-claim.js";
@@ -181,7 +181,7 @@ function finishRecoveredOp(
   // Drop the scheduler's claim on the (dead) worker so the replacement launch
   // is not blocked by the lane cap. Idempotent; no-op when there was no lease.
   evictWorker(opId);
-  releaseAriKernelScope(opId);
+  releaseRunRules(opId);
   if (leaseOwner) {
     emit(opId, "lease_lost", { workerId: leaseOwner, reason: "expired" });
   }

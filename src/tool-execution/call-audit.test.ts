@@ -14,14 +14,10 @@ import { registerRedactedSecretValue, unregisterRedactedSecretValue } from "../s
 import { argsForRecord } from "./call-audit.js";
 import { dispatchOne } from "./dispatch-one.test-helper.js";
 import { executeToolCalls } from "./execute-tool.js";
-import { withStubTools } from "./stub-tool-policy.test-helper.js";
+import { classifyStubTools, withStubTools } from "./stub-tool-policy.test-helper.js";
 import { markDryRunSession } from "./resolve-tool.js";
 
-// The kernel refuses a name no table classifies, as these stubs are.
-vi.mock("../ari-kernel/index.js", async (original) => ({
-  ...(await original<typeof import("../ari-kernel/index.js")>()),
-  ariEvaluate: vi.fn(async () => ({ allowed: true, reason: "stubbed" })),
-}));
+classifyStubTools(["probe_ok", "probe_fail", "probe_throw"]);
 
 let dir: string;
 const before = { dir: process.env.LAX_DATA_DIR, key: process.env.LAX_AUDIT_KEY };

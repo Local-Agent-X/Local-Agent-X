@@ -30,7 +30,6 @@ const { selfEditTool } = await import("./tool.js");
 const { setSetting } = await import("../settings.js");
 const { executeToolCalls } = await import("../tool-execution/execute-tool.js");
 const { dispatchApprovedCall } = await import("../tool-execution/approved-call.js");
-const { setAriRequired } = await import("../ari-kernel/state.js");
 const { registerAutopilotSession, unregisterAutopilotSession } = await import("../autopilot/registry.js");
 
 const TASK = "src/routes/settings.ts returns 500 when the theme flips";
@@ -39,11 +38,9 @@ let worktree: string;
 let callSeq = 0;
 
 beforeAll(() => {
-  setAriRequired(false);
   worktree = mkdtempSync(join(tmpdir(), "self-edit-devmode-"));
 });
 afterAll(() => {
-  setAriRequired(true);
   rmSync(worktree, { recursive: true, force: true });
 });
 afterEach(() => {

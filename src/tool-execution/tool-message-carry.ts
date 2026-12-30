@@ -12,7 +12,7 @@ import type { ChatCompletionMessageParam } from "openai/resources/chat/completio
 // win32's basename splits on both separators: a path written on Windows still
 // loses its folders when the message is read on Linux, or after a sync.
 import { win32 } from "node:path";
-import type { KernelQuarantine, ToolBlockRecord, ToolResult, ToolResultStatus } from "../types.js";
+import type { RunRestriction, ToolBlockRecord, ToolResult, ToolResultStatus } from "../types.js";
 import { isBlockLayer } from "../types.js";
 import { BLOCKED_WITHOUT_RECOVERY, parseStatusHeader, renderToolResultForModel, statusOf } from "../tools/result-helpers.js";
 import { isReferenceField, redact, redactReference } from "../security/secrets/index.js";
@@ -59,8 +59,8 @@ export function blockRecordOf(result: ToolResult): ToolBlockRecord | undefined {
     : port ? ("allow-local-port" as const)
     : host && md.clearable === "allow-host" ? ("allow-host" as const)
     : md.clearable === "threat-consent" ? ("threat-consent" as const) : undefined;
-  const quarantine = md.quarantine && typeof md.quarantine === "object" ? (md.quarantine as KernelQuarantine) : undefined;
-  const kernel = layer === "arikernel" || layers?.includes("arikernel") === true || quarantine !== undefined;
+  const quarantine = md.quarantine && typeof md.quarantine === "object" ? (md.quarantine as RunRestriction) : undefined;
+  const byRunRules = layer === "run-rules" || layers?.includes("run-rules") === true || quarantine !== undefined;
   const scope = clearable === "declassify" ? ("session-memory" as const) : quarantine ? ("operation" as const) : undefined;
   return {
     layer,
@@ -76,7 +76,7 @@ export function blockRecordOf(result: ToolResult): ToolBlockRecord | undefined {
     ...(typeof md.deferredTo === "string" && md.deferredTo ? { deferredTo: md.deferredTo } : {}),
     notice: clearable === "declassify" ? "declassify-card" : clearable === "allow-host" ? "allow-host-card"
       : clearable === "allow-local-port" ? "allow-local-port-card"
-      : clearable === "threat-consent" ? "threat-consent-card" : kernel ? "kernel-notice" : "none",
+      : clearable === "threat-consent" ? "threat-consent-card" : byRunRules ? "kernel-notice" : "none",
   };
 }
 

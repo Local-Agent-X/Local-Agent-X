@@ -2,7 +2,7 @@
 // personal agent's draft before answering it. Only the user may; a change
 // reaches every tab; Approve then runs the edited call through the real
 // pipeline, and the answer is counted for that agent as approved after a change.
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { mkdtempSync, mkdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -13,7 +13,6 @@ import type { ToolDefinition } from "../types.js";
 import { inboxStore } from "../inbox/index.js";
 import { inboxApprovalRequest } from "../inbox/approvals.js";
 import { approvalRecordOf } from "../agents/approval-record.js";
-import { setAriRequired } from "../ari-kernel/state.js";
 import { _setAgentBindingsForTest, createAgentBindingStore, setBoundAgentSource } from "../session/agent-binding.js";
 import { handleInboxRoutes } from "./inbox.js";
 
@@ -21,8 +20,6 @@ let dir: string;
 let shellRuns: string[];
 const prev = process.env.LAX_DATA_DIR;
 const RUN = "agent-run-steve-route";
-beforeAll(() => setAriRequired(false));
-afterAll(() => setAriRequired(true));
 beforeEach(() => {
   dir = mkdtempSync(join(tmpdir(), "lax-inbox-draft-route-"));
   mkdirSync(join(dir, "workspace"));

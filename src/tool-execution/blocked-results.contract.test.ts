@@ -14,10 +14,12 @@ import { STAGE_RECOVERY } from "./stage-recovery.js";
 import { dispatchOne } from "./dispatch-one.test-helper.js";
 import { toolMessage, toolMessageResult } from "./tool-message-carry.js";
 import { _clearDedupCacheForTests } from "./dedup-cache.js";
-import { setAriRequired } from "../ari-kernel/state.js";
 import { RBACManager } from "../rbac.js";
 import { ThreatEngine } from "../threat/threat-engine.js";
 import type { ToolDefinition, ToolResult } from "../types.js";
+import { classifyStubTools } from "./stub-tool-policy.test-helper.js";
+
+classifyStubTools(["refuser"]);
 
 // Compile-time half of the contract: tsc (the build) fails if any line stops
 // being an error.
@@ -81,7 +83,6 @@ describe("the recovery reaches the model", () => {
     let rbac: RBACManager;
     let restricted: ThreatEngine;
     beforeAll(() => {
-      setAriRequired(false);
       _clearDedupCacheForTests();
       tmpRoot = mkdtempSync(join(tmpdir(), "blocked-contract-"));
       rbac = new RBACManager(join(tmpRoot, "rbac"), "contract-operator-token");
@@ -89,7 +90,6 @@ describe("the recovery reaches the model", () => {
       restricted.scorer.record("canary_tripped", 100, "contract: confirmed breach latch");
     });
     afterAll(() => {
-      setAriRequired(true);
       rmSync(tmpRoot, { recursive: true, force: true });
     });
 

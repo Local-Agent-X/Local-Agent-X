@@ -1,4 +1,4 @@
-// The block record and the kernel run state behind it. Split out of types.ts
+// The block record and the run restriction behind it. Split out of types.ts
 // (same as server-events.ts) and re-exported from there so every
 // consumer keeps its `../types.js` import.
 
@@ -11,7 +11,9 @@
  */
 export const BLOCK_LAYERS = [
   // The pre-dispatch stages (tool-execution/enforce-policy.ts).
-  "session-policy", "security", "rbac", "tool-policy", "threat", "arikernel", "approval",
+  "session-policy", "security", "rbac", "tool-policy", "threat", "approval",
+  // What the run has read and how often it was refused (tool-execution/run-rules.ts).
+  "run-rules",
   "tainted-shell", "hook", "circuit-breaker", "rate-limit",
   // The resolve phase and the runner.
   "plan-mode", "question-turn", "protected-files", "autopilot", "sandbox", "heap-guard",
@@ -24,6 +26,9 @@ export const BLOCK_LAYERS = [
   "browser-agent-site", "browser-agent-commit",
   "android-sdk", "ask-user", "input-driver", "antivirus", "operator-only", "job-authority", "app-build",
   "dedup-cache", "plugin",
+  /** Only in chats stored before 2026-12-30, when an embedded policy engine
+   *  made the run-rules decision; they still draw their notice. */
+  "arikernel",
   /** Not a refusal: show_unblock_control re-surfacing a block's control on an
    *  ok result, so the chat renders the same notice. */
   "quarantine-notice",
@@ -40,27 +45,23 @@ export function isBlockLayer(value: unknown): value is BlockLayer {
 }
 
 /**
- * The kernel run-state behind a blocked call, as the ARI wrapper reads it off
- * the firewall scope after a deny (src/ari-kernel/quarantine.ts). Scoped to the
- * canonical operation: the scope is built per op and discarded with it, so
- * nothing here outlives the turn.
+ * A run held to reading after repeated refusals, as the run rules report it
+ * (tool-execution/run-rules.ts). It belongs to one run and ends with it.
  */
-export interface KernelQuarantine {
-  /** "behavioral_rule": a sequence rule refused THIS call and the run goes on.
-   *  "threshold": this call's denial reached the denied-action limit and the
-   *  run is now restricted. "external": a host-side alert restricted it.
-   *  "restricted": a later call refused because the run was already restricted. */
-  trigger: "behavioral_rule" | "threshold" | "external" | "restricted";
+export interface RunRestriction {
+  /** "threshold": this refusal is the one that did it. "restricted": it already
+   *  was. "behavioral_rule" and "external" are only in stored chats. */
+  trigger: "threshold" | "restricted" | "behavioral_rule" | "external";
+  /** The rule a stored refusal names; no rule here has a name today. */
   rule?: string;
   reason: string;
-  /** When the run entered restricted mode; absent while it has not. */
+  /** When the run was held to reading. */
   restrictedAt?: string;
-  /** The kernel's denied-action counter at the time of this call. */
+  /** Refusals in this run, this one included. */
   deniedActions: number;
-  /** Denials that restrict the run; with deniedActions, where the run stands. */
+  /** Refusals that hold a run to reading. */
   threshold?: number;
-  /** The file path the matched sensitive-read event named, when the rule was
-   *  sensitive_read_then_egress. */
+  /** Only in stored chats: the path a sequence rule matched. */
   matchedPath?: string;
 }
 
@@ -96,7 +97,7 @@ export interface ToolBlockRecord {
   host?: string;
   /** The port to allow, with clearable "allow-local-port". */
   port?: string;
-  quarantine?: KernelQuarantine;
+  quarantine?: RunRestriction;
   /** Where the block state lives and what ends it. */
   scope?: "operation" | "session-memory";
   /** The inbox item the call is parked in, waiting for the user's yes

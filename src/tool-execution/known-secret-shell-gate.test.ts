@@ -8,7 +8,6 @@
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import { executeToolCalls } from "./execute-tool.js";
 import { knownSecretShellBlock, knownSecretShellBlockReason } from "./shell-block-guidance.js";
-import { setAriRequired } from "../ari-kernel/state.js";
 import { registerRedactedSecretValue, unregisterRedactedSecretValue, scanForSecrets, vaultSecretSource } from "../security/secrets/index.js";
 import type { ToolDefinition, ToolResult } from "../types.js";
 
@@ -104,8 +103,8 @@ describe("bash through the real dispatcher", () => {
   } as unknown as ToolDefinition;
   const toolMap = new Map([["bash", bash]]);
 
-  beforeAll(() => { setAriRequired(false); registerRedactedSecretValue(STORED); });
-  afterAll(() => { setAriRequired(true); unregisterRedactedSecretValue(STORED); });
+  beforeAll(() => { registerRedactedSecretValue(STORED); });
+  afterAll(() => { unregisterRedactedSecretValue(STORED); });
 
   async function run(command: string): Promise<string> {
     const msgs = await executeToolCalls(

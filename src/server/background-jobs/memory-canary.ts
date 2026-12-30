@@ -1,5 +1,5 @@
 import { executeToolCalls } from "../../tool-execution/index.js";
-import { releaseAriKernelScope } from "../../ari-kernel/index.js";
+import { releaseRunRules } from "../../tool-execution/run-rules.js";
 import type { SecurityLayer } from "../../security/index.js";
 import type { ToolDefinition } from "../../types.js";
 import type { ToolPolicy } from "../../tool-policy/index.js";
@@ -79,7 +79,7 @@ export function makeRunMemoryCanary(deps: {
       ));
       return toolText(msgs);
     } finally {
-      releaseAriKernelScope(callId);
+      releaseRunRules(callId);
     }
   };
 

@@ -1,7 +1,6 @@
 import { appendFileSync, existsSync, readFileSync } from "node:fs";
 import { dispatchOne } from "../../src/tool-execution/dispatch-one.test-helper.js";
 import { _setSideEffectJournalHookForTests } from "../../src/tool-execution/side-effect-journal.js";
-import { setAriRequired } from "../../src/ari-kernel/state.js";
 import type { ToolDefinition, ToolResult } from "../../src/types.js";
 
 const [action, ledgerPath, opId, toolCallId, effectClass, crashPhase] = process.argv.slice(2);
@@ -18,7 +17,6 @@ if (crashPhase) {
   });
 }
 
-setAriRequired(false);
 
 function rows(): Array<{ opId: string; key?: string }> {
   if (!existsSync(ledgerPath)) return [];

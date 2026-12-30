@@ -11,7 +11,7 @@
 // as "locked until you click Declassify" for quarantines no declassify could
 // touch).
 
-import type { KernelQuarantine } from "../types.js";
+import type { RunRestriction as KernelQuarantine } from "../types.js";
 import { getFirewall } from "./state.js";
 
 /** Rules whose match REQUIRES the web/rag/email taint labels LAX hands the

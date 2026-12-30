@@ -11,7 +11,6 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { ChatCompletionMessageParam } from "openai/resources/chat/completions.js";
 import { executeToolCalls } from "./execute-tool.js";
-import { setAriRequired } from "../ari-kernel/state.js";
 import { registerAutopilotSession, unregisterAutopilotSession } from "../autopilot/registry.js";
 import type { ToolDefinition } from "../types.js";
 
@@ -19,11 +18,9 @@ const SESSION = "underscore-args-session";
 let dir: string;
 
 beforeAll(() => {
-  setAriRequired(false);
   dir = mkdtempSync(join(tmpdir(), "underscore-args-"));
 });
 afterAll(() => {
-  setAriRequired(true);
   rmSync(dir, { recursive: true, force: true });
 });
 afterEach(() => unregisterAutopilotSession(SESSION));

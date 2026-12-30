@@ -33,7 +33,7 @@ import {
   getBus, eventsChannel, readOpMessages, type CanonicalEvent,
 } from "../canonical-loop/index.js";
 import { startAriKernel, stopAriKernel } from "../ari-kernel/lifecycle.js";
-import { readKernelQuarantine } from "../ari-kernel/quarantine.js";
+import { runRestriction } from "./run-rules.js";
 import { clearSessionTaint, isSensitivePath, recordSensitiveRead } from "../data-lineage/index.js";
 import type { ServerEvent, ToolBlockRecord, ToolDefinition, ToolResult } from "../types.js";
 
@@ -127,7 +127,7 @@ describe("a kernel quarantine, through the chat lane's dispatcher", () => {
       }]);
       expect(out.toolSummary.map((s) => s.resultStatus)).toEqual(["ok"]);
       expect(toolEnd(ui, "post-query")?.status).toBe("ok");
-      expect(readKernelQuarantine(opId, false)).toBeNull();
+      expect(runRestriction(opId)).toBeNull();
     } finally { stop(); }
   });
 
@@ -146,7 +146,7 @@ describe("a kernel quarantine, through the chat lane's dispatcher", () => {
       // The kernel refused it on the labels LAX kept (the payload is not
       // clean), and data-lineage names the evidence: one aggregate, both layers.
       expect(md.layer).toBe("egress-aggregate");
-      expect(md.layers).toEqual(expect.arrayContaining(["arikernel", "data-lineage"]));
+      expect(md.layers).toEqual(expect.arrayContaining(["run-rules", "data-lineage"]));
       // The block is session taint the user can clear, so the control is offered.
       expect(md.clearable).toBe("declassify");
 
@@ -162,7 +162,7 @@ describe("a kernel quarantine, through the chat lane's dispatcher", () => {
 
       // Only that call was refused: the run is not restricted, and the next
       // call in the same op runs.
-      expect(readKernelQuarantine(opId, false)).toBeNull();
+      expect(runRestriction(opId)).toBeNull();
       const after = await dispatchTools(opId, 7, [{ toolCallId: "sh", tool: "bash", args: { command: "echo ok" } }]);
       expect(after.toolSummary.map((s) => s.resultStatus)).toEqual(["ok"]);
     } finally { stop(); clearSessionTaint(`s-${opId}`); }
@@ -179,7 +179,7 @@ describe("a kernel quarantine, through the chat lane's dispatcher", () => {
         const out = await dispatchTools(opId, 1 + i, [{ toolCallId: `p${i}`, tool: "http_request", args: { url: QUERY_URL, method: "POST", headers: AUTH, body: JSON.stringify({ note: LEAKED }) } }]);
         expect(out.toolSummary[0].resultStatus).toBe("blocked");
       }
-      expect(readKernelQuarantine(opId, false)?.trigger).toBe("restricted");
+      expect(runRestriction(opId)?.trigger).toBe("restricted");
       const out = await dispatchTools(opId, 8, [{ toolCallId: "sh", tool: "bash", args: { command: "echo ok" } }]);
 
       // Before: raw two-line text, no header → parsed as "ok" everywhere downstream.
@@ -192,9 +192,9 @@ describe("a kernel quarantine, through the chat lane's dispatcher", () => {
       expect(end?.status).toBe("blocked");
       expect(end?.metadata?.trigger).toBe("restricted");
       expect(end?.metadata?.clearable).toBeUndefined();
-      expect(String(end?.metadata?.recovery)).toMatch(/restricted mode since/);
+      expect(String(end?.metadata?.recovery)).toMatch(/held to reading since/);
       // The restriction is the op's: another op's scope is clean.
-      expect(readKernelQuarantine(freshOpId(), false)).toBeNull();
+      expect(runRestriction(freshOpId())).toBeNull();
     } finally { stop(); clearSessionTaint(`s-${opId}`); }
   });
 
@@ -210,7 +210,7 @@ describe("a kernel quarantine, through the chat lane's dispatcher", () => {
       const out = await dispatchTools(opId, 2, [{ toolCallId: "p", tool: "http_request", args: { url: QUERY_URL, method: "POST", headers: AUTH, body: "{}" } }]);
       expect(out.toolSummary[0].resultStatus).toBe("ok");
       expect(toolEnd(ui, "p")?.status).toBe("ok");
-      expect(readKernelQuarantine(opId, false)).toBeNull();
+      expect(runRestriction(opId)).toBeNull();
     } finally { stop(); }
   });
 
@@ -224,7 +224,7 @@ describe("a kernel quarantine, through the chat lane's dispatcher", () => {
       await dispatchTools(opId, 2, [{ toolCallId: "w", tool: "write", args: { path: env, content: "X=1" } }]);
       const out = await dispatchTools(opId, 2, [{ toolCallId: "p", tool: "http_request", args: { url: QUERY_URL, method: "POST", headers: AUTH, body: "{}" } }]);
       expect(out.toolSummary[0].resultStatus).toBe("ok");
-      expect(readKernelQuarantine(opId, false)).toBeNull();
+      expect(runRestriction(opId)).toBeNull();
     } finally { stop(); }
   });
 });

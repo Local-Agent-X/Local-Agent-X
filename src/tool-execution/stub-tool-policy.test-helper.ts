@@ -7,10 +7,21 @@
 // their real rules.
 import { ToolPolicy, stampedDefaultPolicy } from "../tool-policy/index.js";
 import { policyRowOf } from "../tool-registry.js";
+import { TOOL_CLASS_MAP } from "../ari-kernel/tool-class-map.js";
+
+/** Say what the tools a test made up can reach: nothing outside the app. An
+ *  unclassified name is refused by the run rules (run-rules.ts), as it should
+ *  be. A name with a policy row keeps its own class. */
+export function classifyStubTools(toolNames: Iterable<string>): void {
+  for (const name of toolNames) {
+    if (!policyRowOf(name)) TOOL_CLASS_MAP[name] = "internal";
+  }
+}
 
 export function withStubTools(toolNames: Iterable<string>): ToolPolicy {
   const base = stampedDefaultPolicy();
   const stubs = [...toolNames].filter((name) => !policyRowOf(name));
+  classifyStubTools(stubs);
   return new ToolPolicy({
     ...base,
     rules: [

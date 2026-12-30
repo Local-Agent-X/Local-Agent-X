@@ -15,7 +15,6 @@ import { hasCapability, TOOL_PATH_ARGS } from "../tool-registry.js";
 import { collectRuntimeTools } from "../tools/runtime-tool-names.js";
 import { editTool } from "../tools/edit-tools.js";
 import { writeTool } from "../tools/read-write-tools.js";
-import { setAriRequired } from "../ari-kernel/state.js";
 import { SecurityLayer } from "../security/index.js";
 import { dispatchOne } from "./dispatch-one.test-helper.js";
 import { heldSecretsWritten, heldSecretWriteGate, writesText } from "./held-secret-write-gate.js";
@@ -204,7 +203,6 @@ describe("the gate in the pipeline", () => {
     const file = join(dir, "a.txt");
     writeFileSync(file, "key = TODO\n");
     registerRedactedSecretValue(STORED, VAULT);
-    setAriRequired(false);
     try {
       const result = await dispatchOne(
         { id: "1", name: "edit", args: { path: file, old_string: "TODO", new_string: STORED } },
@@ -214,7 +212,6 @@ describe("the gate in the pipeline", () => {
       expect(result.content).toMatch(/stored secrets/);
       expect(readFileSync(file, "utf-8")).toBe("key = TODO\n");
     } finally {
-      setAriRequired(true);
       rmSync(dir, { recursive: true, force: true });
     }
   });

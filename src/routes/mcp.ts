@@ -105,10 +105,10 @@ export const handleMcpRoutes: RouteHandler = async (method, url, req, res, ctx, 
       } catch { /* registry optional */ }
 
       // Run through the same path as other agent tool calls: security, policy,
-      // RBAC, Ari all apply. Caller role is operator (MCP bridge is trusted —
+      // RBAC, run rules all apply. Caller role is operator (MCP bridge is trusted —
       // only reachable on localhost, authed via LAX auth token).
       const { executeToolCalls } = await import("../tool-execution/index.js");
-      const { releaseAriKernelScope } = await import("../ari-kernel/index.js");
+      const { releaseRunRules } = await import("../tool-execution/run-rules.js");
       const toolMap = new Map(ctx.allAgentTools.map(t => [t.name, t]));
       // A tool that judges its task by what the user said (self_edit's intent
       // gate) gets the running turn's own record of it. Nothing in the
@@ -139,7 +139,7 @@ export const handleMcpRoutes: RouteHandler = async (method, url, req, res, ctx, 
           "api", // trusted route origin; body.sessionId never affects privilege classification
         );
       } finally {
-        releaseAriKernelScope(callId);
+        releaseRunRules(callId);
       }
 
       const content = serializeMcpContent(results as Array<{ role: string; content: unknown }>);

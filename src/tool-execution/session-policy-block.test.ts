@@ -3,9 +3,8 @@
 // log and the reloaded chat recorded the refused call as "ok", the same bug the
 // kernel deny had until kernelDenyResult. terminate() no longer accepts a raw
 // refusal at all; this pins the one gate in enforce-policy that sent one.
-import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 
-import { setAriRequired } from "../ari-kernel/state.js";
 import { clearSessionPolicy, setSessionPolicy } from "../session/policy.js";
 import { parseResultHeader } from "../tools/result-helpers.js";
 import type { ToolBlockRecord, ToolDefinition } from "../types.js";
@@ -21,8 +20,6 @@ const write: ToolDefinition = {
   execute: async () => ({ content: "WROTE" }),
 } as unknown as ToolDefinition;
 
-beforeAll(() => setAriRequired(false));
-afterAll(() => setAriRequired(true));
 afterEach(() => clearSessionPolicy(SID));
 
 describe("a session-policy refusal reads as blocked", () => {

@@ -11,7 +11,7 @@ import { wireSessionBridge } from "./session-bridge-wiring.js";
 import { reportToolCoverage } from "./tool-coverage-audit.js";
 import { bindChatRemoval, eraseChatsErasedElsewhere } from "../session/remove.js";
 import { createRequestHandler } from "./request-handler.js";
-import { createHttpServer, setupVoiceWs, wireWsChat, startConfigWatcher, logStartup, registerShutdown, bootstrapCanonicalLoop, startSecurityKernel, startCallerListeners } from "./lifecycle.js";
+import { createHttpServer, setupVoiceWs, wireWsChat, startConfigWatcher, logStartup, registerShutdown, bootstrapCanonicalLoop, recordStartOnTrail, startCallerListeners } from "./lifecycle.js";
 import { runMigrations } from "../db-migrations.js";
 import { registerHandlerEvents } from "./handler-events.js";
 import { startBackgroundJobs } from "./background-jobs.js";
@@ -296,9 +296,7 @@ export async function startServer(config: LAXConfig) {
   phaseSync("startConfigWatcher", () => startConfigWatcher(dataDir));
   phaseSync("bootstrapCanonicalLoop", () => bootstrapCanonicalLoop(getRuntimeConfig, buildWsCtx));
 
-  // Security guardian is a boot precondition — must be up before we accept
-  // a single request. When ariRequired, a failure here exits the process.
-  await phase("startSecurityKernel", () => startSecurityKernel({ config, dataDir }));
+  phaseSync("recordStartOnTrail", () => recordStartOnTrail(dataDir));
   await phase("startCallerListeners", () => startCallerListeners({ config, publicDir, getCtx: buildWsCtx }));
   let jobScheduler: import("./scheduler.js").JobScheduler | undefined;
   server.listen(config.port, "127.0.0.1", () => {

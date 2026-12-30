@@ -1,11 +1,13 @@
-import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 import { readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { opDir } from "../ops/event-log.js";
-import { setAriRequired } from "../ari-kernel/state.js";
 import type { ToolDefinition, ToolResult } from "../types.js";
 import { dispatchOne } from "./dispatch-one.test-helper.js";
 import { hasAmbiguousSideEffects } from "./side-effect-journal.js";
+import { classifyStubTools } from "./stub-tool-policy.test-helper.js";
+
+classifyStubTools(["journal_mutation"]);
 
 const opIds: string[] = [];
 let seq = 0;
@@ -51,8 +53,6 @@ function journalFile(operationId: string): string {
   return join(dir, files[0]);
 }
 
-beforeAll(() => setAriRequired(false));
-afterAll(() => setAriRequired(true));
 afterEach(() => {
   while (opIds.length > 0) rmSync(opDir(opIds.pop()!), { recursive: true, force: true });
 });

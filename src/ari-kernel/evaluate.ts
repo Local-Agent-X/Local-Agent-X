@@ -7,7 +7,7 @@ import { isAriRequired } from "./state.js";
 import { kernelClassForTool } from "./tool-class-map.js";
 import { lookupHostGrantId } from "./grants.js";
 import { ensureAriKernelScope, refreshAriKernelScope } from "./lifecycle.js";
-import type { KernelQuarantine } from "../types.js";
+import type { RunRestriction as KernelQuarantine } from "../types.js";
 import { readKernelQuarantine } from "./quarantine.js";
 import { ariActionOf, isMcpServerTool, policyRowOf } from "../tool-registry.js";
 
@@ -36,7 +36,7 @@ export async function ariEvaluate(
   const restrictedBefore = readKernelQuarantine(scopeId, false) !== null;
   if (!firewall) {
     if (isAriRequired()) {
-      return { allowed: false, reason: "[Ari] required but not active — tool call blocked", userHint: USER_HINTS.kernel };
+      return { allowed: false, reason: "[Ari] required but not active — tool call blocked", userHint: USER_HINTS.runRules };
     }
     return { allowed: true, reason: "AriKernel not active" };
   }
@@ -50,7 +50,7 @@ export async function ariEvaluate(
     return {
       allowed: false,
       reason: `[Ari] ${toolName} not in TOOL_CLASS_MAP — fail-closed. Classify it (file/http/shell/database/retrieval/secret-vault/internal) in src/ari-kernel/tool-class-map.ts.`,
-      userHint: USER_HINTS.kernel,
+      userHint: USER_HINTS.runRules,
     };
   }
 
@@ -92,7 +92,7 @@ export async function ariEvaluate(
       return quarantineReason(withQuarantine({
         allowed: false,
         reason: `[Ari] ${detail}`,
-        userHint: USER_HINTS.kernel,
+        userHint: USER_HINTS.runRules,
       }, scopeId, restrictedBefore), detail);
     }
     if (!judged.result.success) {
@@ -100,7 +100,7 @@ export async function ariEvaluate(
       return withQuarantine({
         allowed: false,
         reason: `[Ari] ${reason}`,
-        userHint: USER_HINTS.kernel,
+        userHint: USER_HINTS.runRules,
       }, scopeId, restrictedBefore);
     }
 
@@ -121,7 +121,7 @@ export async function ariEvaluate(
     return quarantineReason(withQuarantine({
       allowed: false,
       reason: `[Ari] evaluation error, blocked in ariRequired mode: ${detail}`,
-      userHint: USER_HINTS.kernel,
+      userHint: USER_HINTS.runRules,
     }, scopeId, restrictedBefore), detail);
   }
 }

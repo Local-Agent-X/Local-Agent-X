@@ -13,6 +13,7 @@ import { assertToolCallAllowed, ToolBlocked } from "./pre-dispatch.js";
 import { enforcePolicyPhase } from "./enforce-policy.js";
 import { blockRecordOf, toolMessage, toolMessageResult } from "./tool-message-carry.js";
 import { startAriKernel, stopAriKernel } from "../ari-kernel/lifecycle.js";
+import { judgeByRun, releaseRunRules, REFUSALS_BEFORE_RESTRICTED } from "./run-rules.js";
 import type { ToolCallContext } from "./context.js";
 
 let savedLaxDir: string | undefined;
@@ -34,7 +35,7 @@ afterAll(() => {
   if (prevKey === undefined) delete process.env.LAX_AUDIT_KEY; else process.env.LAX_AUDIT_KEY = prevKey;
   rmSync(laxDir, { recursive: true, force: true });
 });
-afterEach(() => { stopAriKernel(); });
+afterEach(() => { stopAriKernel(); releaseRunRules("run-held-to-reading"); });
 
 const toolStub = (name: string) => ({ name, description: "", parameters: {}, execute: async () => ({ content: "" }) });
 
@@ -104,10 +105,12 @@ describe("strict web access refusals carry the allow-host action", () => {
     expect(blockRecordOf(ctx.result!)?.notice).toBe("allow-host-card");
   });
 
-  it("when the kernel co-denies, the aggregate still offers the host as the way out", async () => {
-    // No kernel started: the required-but-inactive deny joins the security
-    // blocker in one aggregate. The security probe must not drop the action.
-    const ctx = makeCtx("http_request", { url: "https://api.other.example/v1", method: "GET" });
+  it("when the run rules co-deny, the aggregate still offers the host as the way out", async () => {
+    // A run held to reading refuses the write and joins the security blocker
+    // in one aggregate. The security probe must not drop the action.
+    const runId = "run-held-to-reading";
+    const ctx = { ...makeCtx("http_request", { url: "https://api.other.example/v1", method: "POST", body: "{}" }), runId };
+    for (let i = 0; i < REFUSALS_BEFORE_RESTRICTED; i++) judgeByRun({ toolName: "http_request", args: ctx.args, taintLabels: ["web"], runId });
     await enforcePolicyPhase(ctx);
     expect(ctx.allowed).toBe(false);
     expect(ctx.result?.metadata?.layer).toBe("egress-aggregate");

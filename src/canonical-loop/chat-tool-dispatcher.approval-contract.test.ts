@@ -1,7 +1,6 @@
-import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 import { rmSync } from "node:fs";
 
-import { setAriRequired } from "../ari-kernel/state.js";
 import { getApprovalManager } from "../approval-manager.js";
 import { AGENT_IN_COMMAND, clearSessionProfile, loadProfileName, saveProfileName, setSessionProfile } from "../autonomy/profile-store.js";
 import { listInbox } from "../inbox/index.js";
@@ -95,7 +94,6 @@ function approvalEvents(events: ServerEvent[]): ServerEvent[] {
   );
 }
 
-beforeAll(() => setAriRequired(false));
 
 afterEach(() => {
   for (const sessionId of sessions.splice(0)) {
@@ -107,7 +105,6 @@ afterEach(() => {
   }
 });
 
-afterAll(() => setAriRequired(true));
 
 describe("canonical dispatcher approval contract", () => {
   it("keeps caller-started work, unrecorded chats and pinned job profiles outside Agent in Command", () => {

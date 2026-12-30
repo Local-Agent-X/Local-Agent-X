@@ -3,13 +3,12 @@
 // with the reason, pinned. The calls are parked by the run that made them, a
 // chat, a scheduled job or an agent's, with the operation id a real one has:
 // two review holds keyed on it once used up a yes that no test had.
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { dispatchApprovedCall, type ApprovedCallDeps } from "./approved-call.js";
 import { executeToolCalls } from "./execute-tool.js";
-import { setAriRequired } from "../ari-kernel/state.js";
 import { saveProfileName } from "../autonomy/profile-store.js";
 import { FLOOR_LINES } from "./owner-yes.js";
 import { activeChats, type ActiveChat } from "../chat-ws/state.js";
@@ -66,8 +65,6 @@ const RUNS = { chat: "local", job: "cron", agent: "delegated" } as const satisfi
 type Run = keyof typeof RUNS;
 const EVERY_RUN = Object.keys(RUNS) as Run[];
 
-beforeAll(() => setAriRequired(false));
-afterAll(() => setAriRequired(true));
 beforeEach(() => {
   dir = mkdtempSync(join(tmpdir(), "lax-every-gate-"));
   mkdirSync(join(dir, "workspace"));
@@ -250,7 +247,7 @@ const GATES: Record<string, "later" | "asks" | "rule" | "agent"> = {
   "dedup-check.ts dedup-cache": "agent",
   "run-sandboxed.ts stale-read-guard": "asks",
   "own-server-change-gate.ts approval": "rule",
-  "kernel-block.ts arikernel": "rule",
+  "run-rules-block.ts run-rules": "rule",
   "resolve-tool.ts autopilot": "rule",
   "resolve-tool.ts plan-mode": "rule",
   "resolve-tool.ts protected-files": "rule",
@@ -264,7 +261,7 @@ const GATES: Record<string, "later" | "asks" | "rule" | "agent"> = {
   "enforce-policy.ts hook": "rule",
   "enforce-policy.ts security": "rule",
   "enforce-policy.ts session-policy": "rule",
-  "enforce-policy.ts tainted-shell": "rule",
+  "run-rules-gate.ts tainted-shell": "rule",
   "held-secret-write-gate.ts security": "rule",
   "worktree-paths.ts sandbox": "rule",
   "learned-protocol-envelope.ts learned-protocol-envelope": "rule",

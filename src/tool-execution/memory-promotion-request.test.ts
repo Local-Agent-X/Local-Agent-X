@@ -8,7 +8,6 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { ChatCompletionMessageParam } from "openai/resources/chat/completions.js";
 import { getApprovalManager } from "../approval-manager.js";
-import { setAriRequired } from "../ari-kernel/state.js";
 import { clearSessionProfile, setSessionProfile } from "../autonomy/profile-store.js";
 import { clearExternalIngestion, recordExternalIngestion } from "../data-lineage/external.js";
 import { MemoryIndex } from "../memory/index.js";
@@ -49,8 +48,8 @@ function reset(): void {
   getApprovalManager().clearSession(SESSION);
   takeTypedMidTurn(OP);
 }
-beforeEach(() => { setAriRequired(false); reset(); setSessionProfile(SESSION, "Power"); });
-afterEach(() => { reset(); clearSessionProfile(SESSION); setAriRequired(true); });
+beforeEach(() => { reset(); setSessionProfile(SESSION, "Power"); });
+afterEach(() => { reset(); clearSessionProfile(SESSION); });
 
 interface Asked { chat?: ChatCompletionMessageParam[]; tainted?: boolean; runId?: string; callContext?: string }
 

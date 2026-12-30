@@ -105,8 +105,22 @@ describe("the security-block notice is on the row, not in the collapsed group", 
       },
     ]);
     const notice = body.querySelector(".kernel-block-notice")!;
-    expect(notice.textContent).toMatch(/paused this turn/);
+    expect(notice.textContent).toMatch(/this turn was paused/);
     expect(notice.textContent).toMatch(/next message starts clean/);
+    expect(notice.querySelector("button")).toBeNull();
+  });
+
+  it("a run held to reading, as the run rules report it, reads the same and has nothing to click", () => {
+    const body = render([
+      { type: "start", name: "bash", toolCallId: "r", args: { command: "echo ok" } },
+      {
+        type: "end", name: "bash", toolCallId: "r", status: "blocked", result: "[blocked, layer=\"run-rules\", trigger=\"restricted\"]\n...",
+        metadata: { layer: "run-rules", trigger: "restricted", scope: "operation", quarantine: { trigger: "restricted", reason: "5 calls were refused", restrictedAt: "2026-12-30T02:51:15.277Z", deniedActions: 5 } },
+      },
+    ]);
+    const notice = body.querySelector(".kernel-block-notice")!;
+    expect(notice.textContent).toMatch(/this turn was paused/);
+    expect(notice.textContent).toContain("It refused bash");
     expect(notice.querySelector("button")).toBeNull();
   });
 

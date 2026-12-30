@@ -32,7 +32,7 @@ vi.mock("undici", async (importActual) => {
 const { executeToolCalls } = await import("./execute-tool.js");
 const { createHttpRequestTool } = await import("../tools/http-request.js");
 const { startAriKernel, stopAriKernel } = await import("../ari-kernel/lifecycle.js");
-const { getFirewallForTest } = await import("../ari-kernel/state.js");
+const { runRestriction } = await import("./run-rules.js");
 const { clearSessionTaint, checkEgressTaint } = await import("../data-lineage/index.js");
 const { unregisterRedactedSecretValue } = await import("../security/secrets/index.js");
 import type { ToolDefinition } from "../types.js";
@@ -117,9 +117,7 @@ describe("replay: secrets GET (with find) → authored POST to the same host", (
     expect(out).toContain('"ok": true');
     expect(out).not.toMatch(/blocked/i);
     expect(undiciMock.posts).toHaveLength(1);
-    const fw = getFirewallForTest(operationId) as unknown as { isRestricted?: boolean; quarantineInfo?: unknown } | null;
-    expect(fw?.isRestricted).toBe(false);
-    expect(fw?.quarantineInfo ?? null).toBeNull();
+    expect(runRestriction(operationId)).toBeNull();
   });
 
   it("a POST that embeds one of the fetched values is refused before it leaves, and the value is not echoed", async () => {

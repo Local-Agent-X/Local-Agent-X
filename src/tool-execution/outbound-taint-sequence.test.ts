@@ -13,7 +13,7 @@ import { join } from "node:path";
 import { dispatchTools } from "../canonical-loop/public/test-surface.js";
 import { makeChatToolDispatcher, registerToolDispatcherForOp, unregisterToolDispatcherForOp, unregisterToolsForOp } from "../canonical-loop/index.js";
 import { startAriKernel, stopAriKernel } from "../ari-kernel/lifecycle.js";
-import { readKernelQuarantine } from "../ari-kernel/quarantine.js";
+import { runRestriction } from "./run-rules.js";
 import { clearSessionTaint, recordSensitiveRead } from "../data-lineage/index.js";
 import type { ToolDefinition, ToolResult } from "../types.js";
 
@@ -92,7 +92,7 @@ describe("outbound calls after a tainted read are judged one by one, on their by
       expect(await call(opId, 8, "browser", fill)).toBe("ok");
       expect(await call(opId, 9, "http_request", post)).toBe("ok");
       expect(await call(opId, 10, "bash", { command: "git status" })).toBe("ok");
-      expect(readKernelQuarantine(opId, false)).toBeNull();
+      expect(runRestriction(opId)).toBeNull();
     } finally { clearSessionTaint(`s-${opId}`); }
   });
 });

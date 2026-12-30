@@ -112,6 +112,7 @@ const MASKS: Record<string, readonly string[]> = {
   "src/server/voice-tool-steps.ts": ["redactEventCredentials"],
   "src/session/display-copy.ts": ["redactCredentials", "redactLeaves"],
   "src/session/stored-offer.ts": ["redactKnownSecrets", "redactLeaves"],
+  "src/threat/audit-trail.ts": ["redactCredentials", "redactKnownSecrets"],
   "src/tool-execution/dotenv-view.ts": ["redact"],
   "src/tool-execution/mask-over-value.ts": ["maskSecretValues"],
   "src/tool-execution/tool-message-carry.ts": ["redact", "redactKnownSecrets", "redactReference"],

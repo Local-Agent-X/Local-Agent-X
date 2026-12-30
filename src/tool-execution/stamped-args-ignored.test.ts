@@ -17,7 +17,6 @@ process.env.LAX_DATA_DIR = dir;
 const { MemoryIndex } = await import("../memory/index.js");
 const { createMemoryTools } = await import("../memory/tools.js");
 const { dispatchOne } = await import("./dispatch-one.test-helper.js");
-const { setAriRequired } = await import("../ari-kernel/state.js");
 const { ToolPolicy } = await import("../tool-policy/index.js");
 const { getApprovalManager } = await import("../approval-manager.js");
 const { _clearDedupCacheForTests } = await import("./dedup-cache.js");
@@ -26,14 +25,12 @@ import type { ServerEvent, ToolDefinition } from "../types.js";
 let memory: InstanceType<typeof MemoryIndex>;
 let n = 0;
 beforeAll(() => {
-  setAriRequired(false);
   mkdirSync(join(dir, "memory", "bank", "entities"), { recursive: true });
   memory = new MemoryIndex(dir, { minScore: -1 });
 });
 beforeEach(() => _clearDedupCacheForTests());
 afterEach(() => vi.restoreAllMocks());
 afterAll(() => {
-  setAriRequired(true);
   memory.close();
   if (prevDataDir === undefined) delete process.env.LAX_DATA_DIR; else process.env.LAX_DATA_DIR = prevDataDir;
   rmSync(dir, { recursive: true, force: true });

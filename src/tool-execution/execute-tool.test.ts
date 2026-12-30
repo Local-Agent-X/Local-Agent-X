@@ -30,7 +30,6 @@ import { executeToolCalls } from "./execute-tool.js";
 import { dispatchOne } from "./dispatch-one.test-helper.js";
 import { setHeapStatsForTests } from "./heap-guard.js";
 import { _clearDedupCacheForTests, dedupRecord } from "./dedup-cache.js";
-import { setAriRequired } from "../ari-kernel/state.js";
 import { clearSessionTaint, getTaintSummary } from "../data-lineage/index.js";
 import { clearSessionProfile, setSessionProfile } from "../autonomy/profile-store.js";
 import { setUnconfinedHostAcknowledgement } from "../sandbox/index.js";
@@ -69,8 +68,6 @@ function makeTracked(
 }
 
 describe("batcher gate-atomicity (R4-09: no egress + sensitive-read co-batch)", () => {
-  beforeAll(() => setAriRequired(false));
-  afterAll(() => setAriRequired(true));
 
   let seq = 0;
   function freshSession(): string { return `r4-09-${seq++}`; }
@@ -230,8 +227,6 @@ describe("batcher gate-atomicity (R4-09: no egress + sensitive-read co-batch)", 
 // serialized both; provider replays 400'd on the duplicate id. The invariant:
 // a dedup-hit call yields exactly ONE tool message and ONE tool_end.
 describe("dedup hit emits the tool result exactly once (TD-4)", () => {
-  beforeAll(() => setAriRequired(false));
-  afterAll(() => setAriRequired(true));
   beforeEach(() => _clearDedupCacheForTests());
 
   // A stub whose execute() would surface DISTINCT content — so if a dedup
@@ -298,8 +293,6 @@ describe("dedup hit emits the tool result exactly once (TD-4)", () => {
 // the tool message must report the status it carries (tool-message-carry.ts),
 // like the canonical dispatcher does.
 describe("a single call's envelope reports the real status (TD-7)", () => {
-  beforeAll(() => setAriRequired(false));
-  afterAll(() => setAriRequired(true));
   beforeEach(() => _clearDedupCacheForTests());
 
   function resultTool(name: string, result: ToolResult): ToolDefinition {
@@ -374,7 +367,6 @@ describe("canonical unattended shell capability gate", () => {
   let seq = 0;
 
   beforeAll(() => {
-    setAriRequired(false);
     previousDataDir = process.env.LAX_DATA_DIR;
     previousMode = process.env.LAX_SANDBOX;
     dataDir = mkdtempSync(join(tmpdir(), "lax-shell-pipeline-"));
@@ -383,7 +375,6 @@ describe("canonical unattended shell capability gate", () => {
   });
 
   afterAll(() => {
-    setAriRequired(true);
     if (previousDataDir === undefined) delete process.env.LAX_DATA_DIR; else process.env.LAX_DATA_DIR = previousDataDir;
     if (previousMode === undefined) delete process.env.LAX_SANDBOX; else process.env.LAX_SANDBOX = previousMode;
     rmSync(dataDir, { recursive: true, force: true });
@@ -481,7 +472,6 @@ describe("heap guard + parallel batch width (C11)", () => {
   let savedWidthEnv: string | undefined;
 
   beforeAll(() => {
-    setAriRequired(false);
     // The knobs are read per batch — pin them so a runner env carrying its
     // own LAX_HEAP_GUARD_RATIO / LAX_MAX_PARALLEL_TOOLS can't skew the ratios
     // and width these tests assert.
@@ -491,7 +481,6 @@ describe("heap guard + parallel batch width (C11)", () => {
     process.env.LAX_MAX_PARALLEL_TOOLS = String(WIDTH);
   });
   afterAll(() => {
-    setAriRequired(true);
     if (savedRatioEnv === undefined) delete process.env.LAX_HEAP_GUARD_RATIO; else process.env.LAX_HEAP_GUARD_RATIO = savedRatioEnv;
     if (savedWidthEnv === undefined) delete process.env.LAX_MAX_PARALLEL_TOOLS; else process.env.LAX_MAX_PARALLEL_TOOLS = savedWidthEnv;
   });

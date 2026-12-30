@@ -17,7 +17,7 @@
 | `HOST_CAPABILITY_MANIFEST` (`manifest.ts`) / `grants.ts` | each policy row's `ariAction` | `src/tool-execution/ari-action-map.test.ts` |
 | `tool-class-map.ts` | `src/tool-execution/enforce-policy.ts`, `src/security/layer/layer-core.ts` | `test/ari-kernel-coverage.test.ts` |
 | `lifecycle.ts` | `src/server/lifecycle.ts` | `lifecycle-refresh.test.ts` |
-| `quarantine.ts` (`TAINT_KEYED_KERNEL_RULES`) | `src/tool-execution/kernel-block.ts` | `src/tool-execution/kernel-quarantine-block.test.ts` |
+| `quarantine.ts` (`TAINT_KEYED_KERNEL_RULES`) | `src/tool-execution/run-rules-block.ts` | `src/tool-execution/kernel-quarantine-block.test.ts` |
 
 ## Tests
 `npx vitest run src/ari-kernel test/ari-kernel-coverage.test.ts` (PowerShell on Windows)

@@ -5,13 +5,7 @@ import { reasonsOf } from "./standing-asks.js";
 // re-screened validation/security chain), so the test proves ORDERING:
 // a PreToolUse rewrite must re-run pre-dispatch + schema validation on the
 // NEW args before anything executes.
-vi.mock("../ari-kernel/index.js", () => ({
-  shouldGateInKernel: vi.fn(() => false),
-  shouldObserveInKernel: vi.fn(() => false),
-  isAriActive: vi.fn(() => false),
-  ariEvaluate: vi.fn(),
-  ariObserve: vi.fn(),
-}));
+vi.mock("./run-rules-gate.js", () => ({ runRulesGate: vi.fn(() => ({ kind: "continue" })) }));
 vi.mock("../session/policy.js", () => ({ checkSessionPolicy: vi.fn(() => null) }));
 vi.mock("../data-lineage/index.js", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../data-lineage/index.js")>();
@@ -21,7 +15,6 @@ vi.mock("../tool-registry.js", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../tool-registry.js")>();
   return { ...actual, hasCapability: vi.fn(() => false) };
 });
-vi.mock("./ari-action-map.js", () => ({ ARI_ACTION_MAP: {}, deriveAriAction: vi.fn(() => "read") }));
 vi.mock("./egress-gates.js", () => ({
   egressAggregateGate: vi.fn(() => ({ kind: "continue" })),
   egressGuardGate: vi.fn(),

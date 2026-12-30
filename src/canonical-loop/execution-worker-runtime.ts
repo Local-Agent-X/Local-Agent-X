@@ -1,5 +1,3 @@
-import { join } from "node:path";
-import { startAriKernel } from "../ari-kernel/index.js";
 import { getRuntimeConfig } from "../config.js";
 import { getLaxDir } from "../lax-data-dir.js";
 import { readOp } from "../ops/op-store.js";
@@ -98,14 +96,6 @@ export async function runClaimedExecutionWorker(
     heartbeat.unref?.();
     const config = getRuntimeConfig();
     adoptServerIdentity(config);
-    const kernelActive = await startAriKernel(
-      join(getLaxDir(), "ari-audit.db"),
-      undefined,
-      config.ariRequired,
-    );
-    if (!kernelActive && config.ariRequired) {
-      throw new Error("Ari is unavailable in the execution worker");
-    }
     if (!process.env.LAX_SCOPED_RUNTIME_CREDENTIAL_FILE) {
       getOrInitSecretsStore(getLaxDir());
     }

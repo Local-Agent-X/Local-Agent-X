@@ -52,7 +52,7 @@ Mechanisms that can leave a session degraded or stranded, as they stand today:
 | Mechanism | Where | What the user sees | Recovery today |
 |---|---|---|---|
 | Session taint latch (web/rag/email/sensitive read) | `src/data-lineage/`, `src/tool-execution/enforce-policy.ts` | shell / http / browser writes blocked for the rest of the session | "Declassify & retry" card (which did not render for one block class until `175aba5`); shell got a payload-evidence gate, browser/http only partially (`taint-scope.ts`) |
-| Kernel run-rule quarantine | `src/ari-kernel/quarantine.ts`, `src/tool-execution/kernel-block.ts` | writes refused for the rest of the turn | nothing to click; next message starts clean, but two incidents on 2026-09-27/28 told the user to click a button that did nothing |
+| Kernel run-rule quarantine | `src/ari-kernel/quarantine.ts`, `src/tool-execution/run-rules-block.ts` | writes refused for the rest of the turn | nothing to click; next message starts clean, but two incidents on 2026-09-27/28 told the user to click a button that did nothing |
 | Session policy preset / allowed-tools list | `src/session/policy.ts` | "Blocked by session policy" | only via API or settings; not surfaced on the block card |
 | Turn lock | `src/session/turn-lock.ts` | second message refused while a turn holds a committing tool call | cancel or wait; in-memory only |
 | Op lease / stale op | `src/canonical-loop/lease.ts`, `active-ops.ts` | session appears hung | janitor `recoverStaleOp`; the rollback runbook lists "stuck in running past lease" as a known incident class |

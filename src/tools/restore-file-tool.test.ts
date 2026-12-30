@@ -13,13 +13,12 @@
  * restore_file re-enrolls the restored path (the protections return with the
  * bytes) — asserted against the real shell-path-guard both ways.
  */
-import { describe, it, expect, beforeAll, afterAll, beforeEach, afterEach } from "vitest";
+import { describe, it, expect, afterAll, beforeEach, afterEach } from "vitest";
 import { mkdtempSync, rmSync, writeFileSync, existsSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import { executeToolCalls } from "../tool-execution/execute-tool.js";
 import { dedupRecord, dedupLookup } from "../tool-execution/dedup-cache.js";
-import { setAriRequired } from "../ari-kernel/state.js";
 import { SecurityLayer } from "../security/index.js";
 import { stampedDefaultPolicy, ToolPolicy } from "../tool-policy/index.js";
 import { evaluateShellCommandAndPaths } from "../security/layer/shell-path-guard.js";
@@ -39,9 +38,7 @@ const toolMap = new Map<string, ToolDefinition>([
   [restoreFileTool.name, restoreFileTool],
 ]);
 
-beforeAll(() => setAriRequired(false));
 afterAll(() => {
-  setAriRequired(true);
   if (prevEnv === undefined) delete process.env.LAX_DATA_DIR;
   else process.env.LAX_DATA_DIR = prevEnv;
 });

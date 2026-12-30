@@ -4,7 +4,6 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Readable } from "node:stream";
 
-import { setAriRequired } from "../ari-kernel/state.js";
 import { getRuntimeConfig, loadConfig, setRuntimeConfig } from "../config.js";
 import { setUnconfinedHostAcknowledgement } from "../sandbox/index.js";
 import { appendOpMessage } from "../canonical-loop/index.js";
@@ -62,7 +61,6 @@ describe("MCP call-context provenance", () => {
   let previousRuntime: ReturnType<typeof getRuntimeConfig>;
 
   beforeAll(() => {
-    setAriRequired(false);
     previousDataDir = process.env.LAX_DATA_DIR;
     previousMode = process.env.LAX_SANDBOX;
     previousRuntime = getRuntimeConfig();
@@ -74,7 +72,6 @@ describe("MCP call-context provenance", () => {
   });
 
   afterAll(() => {
-    setAriRequired(true);
     setRuntimeConfig(previousRuntime);
     if (previousDataDir === undefined) delete process.env.LAX_DATA_DIR; else process.env.LAX_DATA_DIR = previousDataDir;
     if (previousMode === undefined) delete process.env.LAX_SANDBOX; else process.env.LAX_SANDBOX = previousMode;
@@ -122,8 +119,6 @@ describe("MCP call-context provenance", () => {
 describe("the user's words reach a tool that judges its task by them, from the running turn and nowhere else", () => {
   let seq = 0;
 
-  beforeAll(() => setAriRequired(false));
-  afterAll(() => setAriRequired(true));
 
   // self_edit behind its real intent gate, without the edit itself.
   const selfEdit = {

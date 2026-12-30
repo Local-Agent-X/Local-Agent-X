@@ -28,7 +28,6 @@ import { platformRoot } from "../platform-root.js";
 import { toolsWhere } from "../tool-registry.js";
 import { searchBase } from "../tools/glob-tool.js";
 import { searchRoot } from "../tools/grep-tool.js";
-import { setAriRequired } from "../ari-kernel/state.js";
 import { startAppBuildTool } from "../auto-build/app-build-tool.js";
 import type { BuildPlanKickoff } from "../auto-build/kickoff.js";
 import { readAppBuildWorkflow } from "../auto-build/workflow-state.js";
@@ -149,7 +148,6 @@ describe("app-build trusted session stamping (canonical dispatch seam)", () => {
   let previousFeatureFlag: string | undefined;
 
   beforeAll(() => {
-    setAriRequired(false);
     previousDataDir = process.env.LAX_DATA_DIR;
     previousFeatureFlag = process.env[FEATURE_FLAG_ENV];
     dataDir = mkdtempSync(join(tmpdir(), "app-build-dispatch-"));
@@ -158,7 +156,6 @@ describe("app-build trusted session stamping (canonical dispatch seam)", () => {
   });
 
   afterAll(() => {
-    setAriRequired(true);
     if (previousDataDir === undefined) delete process.env.LAX_DATA_DIR;
     else process.env.LAX_DATA_DIR = previousDataDir;
     if (previousFeatureFlag === undefined) delete process.env[FEATURE_FLAG_ENV];

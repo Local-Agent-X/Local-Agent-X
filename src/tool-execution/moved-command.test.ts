@@ -2,9 +2,8 @@
 // earlier one did. A shell command that moves to the background is not done, so
 // what the step had not begun is not begun (review 2026-12-29: `cat out.txt`
 // ran, and failed, while the build that writes it still went on).
-import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 import { _resetInjectQueues, drainInjects, pushInject } from "../agent-loop/inject-queue.js";
-import { setAriRequired } from "../ari-kernel/state.js";
 import { makeChatToolDispatcher } from "../canonical-loop/index.js";
 import { writeOp } from "../ops/op-store.js";
 import { holdForSendNow, sendNow } from "../tools/shell-handoff.js";
@@ -40,8 +39,6 @@ async function step(tools: ToolDefinition[], calls: string[], opId = `op-moved-$
 }
 
 describe("a command of a step moves to the background", () => {
-  beforeAll(() => setAriRequired(false));
-  afterAll(() => setAriRequired(true));
   afterEach(() => _resetInjectQueues());
 
   it("because a message waited when it began: the commands after it are not begun", async () => {

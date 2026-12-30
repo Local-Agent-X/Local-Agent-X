@@ -1,8 +1,7 @@
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { setAriRequired } from "../../ari-kernel/state.js";
 import { AGENT_IN_COMMAND, saveProfileName } from "../../autonomy/profile-store.js";
 import { DEFAULT_PROFILE, PROFILE_NAMES } from "../../autonomy/profiles.js";
 import { _clearDedupCacheForTests } from "../../tool-execution/dedup-cache.js";
@@ -16,8 +15,6 @@ import { getMemoryCanaryStatus, makeRunMemoryCanary } from "./memory-canary.js";
 let dir: string;
 let memory: MemoryIndex;
 
-beforeAll(() => setAriRequired(false));
-afterAll(() => setAriRequired(true));
 
 beforeEach(() => {
   _clearDedupCacheForTests();

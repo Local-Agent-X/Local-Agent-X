@@ -13,7 +13,7 @@ code lines (comments and blank lines are free; tiers, not raw counts, so trivial
 *Oversized*: non-test files over 350 code lines and functions (`file#function`) over 100 of
 their own — the source-hygiene caps; each is held at its size in `.code-size-ratchet`.
 
-**Totals:** 86 top-level dirs · 86 live · 0 with no live importer · 2914 non-test source files · 13 oversized · 365 nearing the size cap.
+**Totals:** 86 top-level dirs · 86 live · 0 with no live importer · 2915 non-test source files · 13 oversized · 363 nearing the size cap.
 
 ## Live directories (by how wired-in they are)
 
@@ -23,7 +23,7 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 | `src/security/` | 260 | 95 | XL | 2 |
 | `src/session/` | 233 | 32 | L |  |
 | `src/tools/` | 228 | 337 | XL | 3 |
-| `src/tool-execution/` | 173 | 137 | XL | 1 |
+| `src/tool-execution/` | 175 | 138 | XL | 1 |
 | `src/canonical-loop/` | 131 | 369 | XL |  |
 | `src/providers/` | 120 | 33 | L |  |
 | `src/workspace/` | 118 | 4 | M |  |
@@ -68,7 +68,6 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 | `src/drive-mode/` | 16 | 8 | M |  |
 | `src/messaging-bridge/` | 16 | 6 | M |  |
 | `src/sync/` | 15 | 30 | L |  |
-| `src/ari-kernel/` | 13 | 12 | M |  |
 | `src/app-scaffold/` | 12 | 7 | M |  |
 | `src/calendar/` | 11 | 10 | M |  |
 | `src/codex-client/` | 11 | 8 | M |  |
@@ -88,6 +87,7 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 | `src/credentials/` | 6 | 1 | S |  |
 | `src/language-intel/` | 6 | 8 | M |  |
 | `src/webrtc/` | 6 | 1 | S |  |
+| `src/ari-kernel/` | 5 | 12 | M |  |
 | `src/llm-dispatch/` | 5 | 7 | M |  |
 | `src/mcp-serve/` | 5 | 29 | L |  |
 | `src/discord-bridge/` | 4 | 4 | M |  |
@@ -389,7 +389,6 @@ job. Comments are free: never cut them to fit.
 - `src/screen-stream/session.ts` — 280+ code lines (cap 350)
 - `src/server/bootstrap-services.ts` — 280+ code lines (cap 350)
 - `src/test-suite.ts` — 280+ code lines (cap 350)
-- `src/tool-execution/enforce-policy.ts` — 280+ code lines (cap 350)
 - `src/tool-execution/pre-dispatch.ts` — 280+ code lines (cap 350)
 - `src/tools/build-app-spawn.ts` — 280+ code lines (cap 350)
 - `src/tools/http-egress-guard.ts` — 280+ code lines (cap 350)
@@ -618,7 +617,6 @@ job. Comments are free: never cut them to fit.
 - `src/canonical-loop/adapters/gemini-native.ts#consume` — 60+ own code lines (cap 100)
 - `src/canonical-loop/chat-runner/message-convert.ts#opMessageRowToChatParam` — 60+ own code lines (cap 100)
 - `src/canonical-loop/chat-runner/register-adapter.ts#registerAdapterForChat` — 60+ own code lines (cap 100)
-- `src/canonical-loop/execution-worker-runtime.ts#runClaimedExecutionWorker` — 60+ own code lines (cap 100)
 - `src/canonical-loop/middlewares/host.ts#buildCanonicalLoopContext` — 60+ own code lines (cap 100)
 - `src/canonical-loop/recovery.ts#finishRecoveredOp` — 60+ own code lines (cap 100)
 - `src/canonical-loop/turn-loop/build-verify.ts#runBuildVerifyGate` — 60+ own code lines (cap 100)

@@ -4,7 +4,7 @@
 // runs (routes/inbox.ts): Approve dispatches the stored call once through the
 // pipeline, Decline closes it, read / dismiss / resolve apply and broadcast,
 // and a refusal comes back as the top-level error frame the phone reads.
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { mkdtempSync, mkdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -21,7 +21,6 @@ const { setInboxAnswerer } = await import("./inbox-frames.js");
 const { actOnInbox, mutateInbox, rateFromInbox } = await import("../routes/inbox.js");
 const { inboxStore } = await import("../inbox/index.js");
 const { inboxApprovalRequest } = await import("../inbox/approvals.js");
-const { setAriRequired } = await import("../ari-kernel/state.js");
 const { parseInboxSnapshot, parseControlError, parseInboxUpdate } = await import("../broker-transport/vendor/protocol.js");
 
 const bash = {
@@ -31,8 +30,7 @@ const bash = {
 
 let broadcastAll: ReturnType<typeof vi.fn>;
 
-beforeAll(() => setAriRequired(false));
-afterAll(() => { setAriRequired(true); setInboxAnswerer(null); });
+afterAll(() => { setInboxAnswerer(null); });
 beforeEach(() => {
   dir = mkdtempSync(join(tmpdir(), "lax-inbox-ws-"));
   mkdirSync(join(dir, "workspace"));

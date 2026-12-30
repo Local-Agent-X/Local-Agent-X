@@ -10,7 +10,7 @@
 //
 // The state is per run, in memory, and ends with the run (releaseRunRules).
 
-import { USER_HINTS, type KernelQuarantine } from "../types.js";
+import { USER_HINTS, type RunRestriction } from "../types.js";
 import { ariActionOf, declaredPaths, pathSpecsForCall, type KernelClass } from "../tool-registry.js";
 import { kernelClassForTool } from "../ari-kernel/tool-class-map.js";
 import { isSensitivePath } from "../data-lineage/index.js";
@@ -18,7 +18,6 @@ import { resolveAgentPath } from "../workspace/paths.js";
 import { UNTRUSTED_CONTENT_SOURCES } from "./taint-scope.js";
 
 type GatedIoClass = Exclude<KernelClass, "internal">;
-type RunRestriction = KernelQuarantine;
 
 /** Refusals that hold the rest of a run to reading. */
 export const REFUSALS_BEFORE_RESTRICTED = 5;
@@ -53,6 +52,8 @@ export interface JudgedCall {
   /** The session's taint, less what the payload checks cleared for this call. */
   taintLabels: readonly string[];
   runId?: string;
+  /** Whose folder a relative path is read from. */
+  sessionId?: string;
 }
 
 interface RunState {
@@ -99,7 +100,7 @@ function refuse(state: RunState, reason: string): RunRuleVerdict {
   state.refusals++;
   if (!already && state.refusals >= REFUSALS_BEFORE_RESTRICTED) state.restrictedAt = new Date().toISOString();
   const restriction = restrictionOf(state, already ? "restricted" : "threshold");
-  return { allowed: false, reason, userHint: USER_HINTS.kernel, ...(restriction ? { restriction } : {}) };
+  return { allowed: false, reason, userHint: USER_HINTS.runRules, ...(restriction ? { restriction } : {}) };
 }
 
 /** The refusal of a restricted run's call, or null when it only reads. */
@@ -116,21 +117,28 @@ function restrictedRefusal(state: RunState, args: Record<string, unknown>, io: G
   return `this run is held to reading, and may no longer fetch addresses that carry a query string (${state.queryFetches} so far)`;
 }
 
-const readsCredentialFile = (toolName: string, args: Record<string, unknown>): boolean =>
+const readsCredentialFile = ({ toolName, args, sessionId }: JudgedCall): boolean =>
   pathSpecsForCall(toolName, args).some((spec) =>
-    (declaredPaths(args, spec) ?? []).some((path) => isSensitivePath(resolveAgentPath(path))));
+    (declaredPaths(args, spec) ?? []).some((path) => isSensitivePath(resolveAgentPath(path, sessionId))));
+
+/** Is this call judged here at all? A tool that stays inside the app is not;
+ *  one nobody classified is, and is refused. */
+export function reachesOutside(toolName: string): boolean {
+  return kernelClassForTool(toolName) !== "internal";
+}
 
 /** May this run make this call? */
-export function judgeByRun({ toolName, args, taintLabels, runId }: JudgedCall): RunRuleVerdict {
+export function judgeByRun(call: JudgedCall): RunRuleVerdict {
+  const { toolName, args, taintLabels, runId } = call;
   const io = kernelClassForTool(toolName);
   if (io === undefined) {
-    return { allowed: false, reason: `${toolName} is not classified, so nothing says what it can reach. Give it a row in src/tool-policy/.`, userHint: USER_HINTS.kernel };
+    return { allowed: false, reason: `${toolName} is not classified, so nothing says what it can reach. Give it a row in src/tool-policy/.`, userHint: USER_HINTS.runRules };
   }
   if (io === "internal") return { allowed: true, reason: "reaches nothing outside the app" };
   const action = ariActionOf(toolName, args);
   const known = IO_ACTIONS[io];
   if (!known.reads.includes(action) && !known.changes.includes(action)) {
-    return { allowed: false, reason: `${toolName} names the action "${action}", which no ${io} tool has. Correct its row in src/tool-policy/.`, userHint: USER_HINTS.kernel };
+    return { allowed: false, reason: `${toolName} names the action "${action}", which no ${io} tool has. Correct its row in src/tool-policy/.`, userHint: USER_HINTS.runRules };
   }
 
   const state = stateOf(runId);
@@ -143,6 +151,6 @@ export function judgeByRun({ toolName, args, taintLabels, runId }: JudgedCall): 
     return refuse(state, "this session has read outside or sensitive content, and this outbound write was not proven free of it");
   }
 
-  if (io === "file" && action === "read" && !state.readCredentialFile) state.readCredentialFile = readsCredentialFile(toolName, args);
+  if (io === "file" && action === "read" && !state.readCredentialFile) state.readCredentialFile = readsCredentialFile(call);
   return { allowed: true, reason: "allowed by the run rules" };
 }

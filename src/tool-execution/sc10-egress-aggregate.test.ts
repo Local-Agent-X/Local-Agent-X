@@ -109,12 +109,12 @@ describe("SC-10 · kernel↔aggregate seam — a tainted POST surfaces the taint
     // The aggregate names every enforcing layer.
     const layers = result!.metadata?.layers as string[] | undefined;
     expect(result!.metadata?.layer).toBe("egress-aggregate");
-    expect(layers).toEqual(expect.arrayContaining(["arikernel", "data-lineage", "egress-guard"]));
+    expect(layers).toEqual(expect.arrayContaining(["run-rules", "data-lineage", "egress-guard"]));
 
     // BOTH blockers are present in the single model-visible message, each tagged
     // with its layer — the whole chain is resolvable in one turn.
     const content = String(result!.content);
-    expect(content).toContain("[arikernel]");
+    expect(content).toContain("[run-rules]");
     expect(content).toContain("[data-lineage]");
     expect(content).toContain("[egress-guard]");
     // Taint blocker → the Declassify & retry button on this card. Asserting the
@@ -130,7 +130,7 @@ describe("SC-10 · kernel↔aggregate seam — a tainted POST surfaces the taint
 
     // The structured blockers array carries the same per-layer breakdown.
     const blockers = result!.metadata?.blockers as Array<{ layer: string }> | undefined;
-    expect(blockers?.map((b) => b.layer)).toEqual(expect.arrayContaining(["arikernel", "data-lineage", "egress-guard"]));
+    expect(blockers?.map((b) => b.layer)).toEqual(expect.arrayContaining(["run-rules", "data-lineage", "egress-guard"]));
 
     // ...and the envelope SAYS the user can clear it, which is what makes the
     // card render. The message above has always named the button; the UI keyed

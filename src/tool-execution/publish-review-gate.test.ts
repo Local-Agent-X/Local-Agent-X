@@ -6,7 +6,7 @@
  * real ones are pinned in publish-review/change-set.test.ts and
  * canonical-loop/publish-review-submit.test.ts.
  */
-import { describe, it, expect, afterEach, afterAll, beforeAll, vi } from "vitest";
+import { describe, it, expect, afterEach, afterAll, vi } from "vitest";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -35,7 +35,6 @@ const { withTimeout } = await import("./tool-timeout.js");
 const { getSharedAuditTrail } = await import("../threat/audit-trail.js");
 const { USER_HINTS } = await import("../security-types.js");
 const { dispatchOne } = await import("./dispatch-one.test-helper.js");
-const { setAriRequired } = await import("../ari-kernel/state.js");
 const { openPublishFollowUps } = await import("../inbox/publish-follow-ups.js");
 const { inboxStore } = await import("../inbox/index.js");
 const { yesTo } = await import("./owner-yes.js");
@@ -641,8 +640,6 @@ describe("rememberPublishFollowUps — what shipped with findings stays until cl
 });
 
 describe("a push over AMBER findings, dispatched like any model call", () => {
-  beforeAll(() => setAriRequired(false));
-  afterAll(() => setAriRequired(true));
 
   async function push(repoRoot: string, pushed: ToolResult) {
     const f = fake(AMBER, `fp-dispatched-${repoRoot}`);

@@ -14,8 +14,8 @@ const read = (rel: string) => readFileSync(join(root, rel), "utf-8");
 
 const RECOVERY_SOURCES = [
   "src/tool-execution/egress-gates.ts",
-  "src/tool-execution/enforce-policy.ts",
-  "src/tool-execution/kernel-block.ts",
+  "src/tool-execution/run-rules-gate.ts",
+  "src/tool-execution/run-rules-block.ts",
 ];
 
 describe("taint recovery guidance", () => {

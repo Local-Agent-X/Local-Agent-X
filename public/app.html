@@ -1037,6 +1037,12 @@
           </div>
         </div>
         <div class="section-card">
+          <div class="section-title">Account numbers</div>
+          <div class="section-desc">Passwords and access keys are always checked before anything leaves this computer. This adds bank account numbers (IBAN), card numbers and US Social Security numbers.</div>
+          <div class="toggle-row"><div><div class="toggle-label">Ask before sending account numbers</div><div class="toggle-desc">When a message, web request or other call carries one, you are asked first. A scheduled job has nobody to ask, so it does not send it, and neither does Agent in Command. Sites on the allowed list under Web access are not checked. On by default.</div></div><div id="account-number-guard-toggle" class="toggle on" role="switch" aria-checked="true" aria-label="Ask before sending account numbers" tabindex="0" onclick="toggleAccountNumberGuard()" onkeydown="if (event.key === ' ' || event.key === 'Enter') { event.preventDefault(); toggleAccountNumberGuard() }"></div></div>
+          <div class="field-hint" id="account-number-guard-note" role="status"></div>
+        </div>
+        <div class="section-card">
           <div class="section-title">Operator credential</div>
           <div class="section-desc">The token this app signs in to its own server with. Rotate it if it may have leaked (a screenshot of a link, a pasted log). Issued API tokens are separate and keep their own expiry.</div>
           <div class="field-hint" id="operator-token-rotated" style="margin:0 0 8px"></div>
@@ -2169,6 +2175,7 @@
 <script src="/js/settings-manual-reports.js?v=v1"></script>
 <script src="/js/settings-sandbox.js?v=v4"></script>
 <script src="/js/settings-web-access.js?v=v1"></script>
+<script src="/js/settings-account-numbers.js?v=v1"></script>
 <script src="/js/settings-operator-token.js?v=v1"></script>
 <script src="/js/settings-tool-policy.js?v=v2"></script>
 <script src="/js/settings-browser-mode.js?v=v2"></script>

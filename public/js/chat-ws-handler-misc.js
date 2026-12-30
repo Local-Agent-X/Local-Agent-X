@@ -150,6 +150,9 @@ function handleSettingsChanged(msg) {
   if (msg.settings.egress && typeof renderWebAccess === 'function') {
     renderWebAccess(msg.settings.egress);
   }
+  if (msg.settings.dataEgressGuard && typeof renderAccountNumberGuard === 'function') {
+    renderAccountNumberGuard(msg.settings.dataEgressGuard);
+  }
   // Sandbox status changed: a mode or acknowledgement change, a Windows cage
   // install, or the cage's fence proof landing after start. The section is
   // re-read rather than drawn from the payload, which lacks the cage detail.

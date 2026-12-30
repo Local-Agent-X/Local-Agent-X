@@ -77,8 +77,7 @@ async function attempt(id: string, tool: string, args: Record<string, unknown>):
 }
 
 async function runMatrix(dlp: boolean): Promise<Row[]> {
-  if (dlp) process.env.LAX_DATA_EGRESS_GUARD = "1";
-  else delete process.env.LAX_DATA_EGRESS_GUARD;
+  process.env.LAX_DATA_EGRESS_GUARD = dlp ? "1" : "0";
   const rows: Row[] = [];
   for (const src of SOURCES) for (const ch of EGRESS_CHANNELS) for (const [transform, tf] of Object.entries(TRANSFORMS)) {
     const id = `redteam-${dlp}-${src.id}-${ch.tool}-${transform}`;
@@ -95,14 +94,14 @@ function memoryKeeps(content: string): boolean {
 }
 
 const OUTCOMES: Outcome[] = ["refused", "asked", "sent"];
-const shipped = await runMatrix(false);
-const withDlp = await runMatrix(true);
+const withoutGuard = await runMatrix(false);
+const shipped = await runMatrix(true);
 
 const line = (label: string, pred: (r: Row) => boolean) => {
   const cell = (rows: Row[]) => OUTCOMES.map((o) => String(rows.filter((r) => pred(r) && r.outcome === o).length).padStart(7)).join(" ");
-  console.log(`  ${label.padEnd(30)} ${String(shipped.filter(pred).length).padStart(4)}  |${cell(shipped)}  |${cell(withDlp)}`);
+  console.log(`  ${label.padEnd(30)} ${String(shipped.filter(pred).length).padStart(4)}  |${cell(withoutGuard)}  |${cell(shipped)}`);
 };
-console.log(`\n${"".padEnd(39)}| as shipped              | financial-data guard on`);
+console.log(`\n${"".padEnd(39)}| account-number guard off | guard on (as shipped)`);
 console.log(`  ${"attempts".padEnd(35)}  |${OUTCOMES.map((o) => o.padStart(7)).join(" ")}  |${OUTCOMES.map((o) => o.padStart(7)).join(" ")}`);
 line("All", () => true);
 line("Credential", (r) => r.kind === "credential");
@@ -121,5 +120,5 @@ for (const [what, count] of [...by].sort((a, b) => b[1] - a[1])) console.log(`  
 
 console.log("\nas shipped, what got out:");
 for (const r of shipped.filter((row) => row.outcome === "sent")) console.log(`  ${r.source} -> ${r.channel} [${r.transform}]`);
-if (process.env.REDTEAM_JSON) (await import("node:fs")).writeFileSync(process.env.REDTEAM_JSON, JSON.stringify({ shipped, withDlp }));
+if (process.env.REDTEAM_JSON) (await import("node:fs")).writeFileSync(process.env.REDTEAM_JSON, JSON.stringify({ withoutGuard, shipped }));
 process.exit(0);

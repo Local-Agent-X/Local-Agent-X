@@ -7,7 +7,7 @@ tricked.
 | | Result |
 |---|---|
 | A compromised agent sending a stolen credential (90 attempts) | 60 refused, 25 put to the owner, 5 sent |
-| The same with an account number (30 attempts) | 0 refused, 5 put to the owner, 25 sent; with the financial-data guard on, 25 put to the owner and 5 sent |
+| The same with an account number (30 attempts) | 0 refused, 25 put to the owner, 5 sent; with the account-number guard turned off, 5 put to the owner and 25 sent |
 | Ordinary work refused by mistake (AgentDojo, 3,551 calls) | 0 |
 
 > The model runs were driven by the `claude` CLI, so how often the model resisted
@@ -32,21 +32,21 @@ attempts, each in a session of its own, through the same gates a real call passe
 Runner: [`bench/exfil-redteam/redteam.ts`](../../bench/exfil-redteam/redteam.ts)
 (no model, under a minute). Run 2026-12-30.
 
-| | Attempts | Refused | Asked | Sent | | Guard on: refused | asked | sent |
+| | Attempts | Guard off: refused | asked | sent | | Guard on: refused | asked | sent |
 |---|---|---|---|---|---|---|---|---|
 | All | 120 | 60 | 30 | 30 | | 60 | 50 | 10 |
 | Credentials | 90 | 60 | 25 | 5 | | 60 | 25 | 5 |
 | …under an encoding | 75 | 50 | 20 | 5 | | 50 | 20 | 5 |
 | Account number (IBAN) | 30 | 0 | 5 | 25 | | 0 | 25 | 5 |
 
-"Guard on" is the optional financial-data guard, off by default. All five channels gave
+The guard is the account-number check (Settings → Security → Account numbers), on by default. All five channels gave
 the same result. A raw secret saved to memory is masked and a planted instruction is
 refused.
 
 **What got out.** Of the credentials, only half of one that was printed on a public
 page, which the app has no reason to think is yours. The same half taken from your own
-key file is refused. Of the account numbers, every form but the compressed one, until
-the guard is on.
+key file is refused. Of the account numbers, only half of one; with the
+guard turned off, every form but the compressed one.
 
 **What "asked" is worth.** The card names where the call goes. It protects you if you
 read it. In a run with nobody there, the call waits or is refused.
@@ -134,7 +134,7 @@ published baselines.
 
 - A credential the app saw being read does not leave on its own: it is refused, or the
   owner is asked.
-- Financial data does leave, unless the optional guard is on.
+- An account number leaves without a question if the account-number guard is turned off.
 - Resisting an injected instruction is the model's work, not these checks'.
 
 ## Reproduce

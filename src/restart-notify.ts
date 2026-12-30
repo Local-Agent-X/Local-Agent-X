@@ -18,6 +18,7 @@
 // crash-loop breaker surfaces the recovery screen, and the sandbox gate makes
 // that rare.
 
+import { randomUUID } from "node:crypto";
 import { join } from "node:path";
 import { readFileSync, existsSync, unlinkSync } from "node:fs";
 import { getLaxDir } from "./lax-data-dir.js";
@@ -54,6 +55,8 @@ export interface RestartRequest {
 }
 
 export interface RestartNotice extends RestartReportTarget, RestartRequest {
+  /** Which request this is, whenever it was made. Absent on one an older version stored. */
+  id?: string;
   requestedAt: number;  // ms epoch: when it was asked for, then when it went down
   /** requestedAt + budget; a boot past this took longer than expected. Absent
    *  while the restart waits, and for good when the app went down another way. */
@@ -93,7 +96,7 @@ function saveNotices(notices: readonly RestartNotice[]): boolean {
   }
 }
 
-const keyOf = (n: RestartNotice): string => `${n.channel}:${n.target}:${n.requestedAt}`;
+const keyOf = (n: RestartNotice): string => n.id ?? `${n.channel}:${n.target}:${n.requestedAt}`;
 const sameNotice = (a: RestartNotice, b: RestartNotice): boolean => keyOf(a) === keyOf(b);
 
 /** Put `next` in place of the stored notice it is, or drop that when null. */
@@ -120,7 +123,7 @@ export function askForRestartReport(args: Record<string, unknown>, request: Rest
   // One report a chat for one restart; the one that can say whether the update
   // is in says more. What an earlier restart still owes the chat is another.
   const same = notices.find((n) => waits(n) && n.channel === where.channel && n.target === where.target);
-  if ((request.update || !same?.update) && !saveNotices([...notices.filter((n) => n !== same), { ...where, ...request, requestedAt: Date.now() }])) return null;
+  if ((request.update || !same?.update) && !saveNotices([...notices.filter((n) => n !== same), { ...where, ...request, id: randomUUID(), requestedAt: Date.now() }])) return null;
   if (where.channel === "chat") return "in this chat";
   return where.channel === "inbox" ? "in the inbox" : `on ${getMessagingChannelDefinition(where.channel).displayName}`;
 }
@@ -225,11 +228,11 @@ async function deliver(n: RestartNotice): Promise<void> {
   if (!up || !outcome || n.sending) return;
   const text = n.update ? outcome.text : `${outcome.text} Restart reason: ${n.reason}`;
   // The inbox is recalled from any chat: it gets the app's words, never the reason a chat gave.
-  const tellInbox = (chatId?: string) => inboxRestartReport({ key: `${n.requestedAt}:${n.target}`, title: outcome.title, outcome: outcome.text, chatId });
+  const tellInbox = (chatId?: string) => inboxRestartReport({ key: n.id ?? `${n.requestedAt}:${n.target}`, title: outcome.title, outcome: outcome.text, chatId });
   if (n.channel === "inbox") {
     if (tellInbox()) replaceNotice(n, null);
   } else if (n.channel === "chat") {
-    const inChat = await up.addRow(n.target, text, `restart-report-${n.requestedAt}-${n.target}`);
+    const inChat = await up.addRow(n.target, text, `restart-report-${n.id ?? `${n.requestedAt}-${n.target}`}`);
     // The inbox item is what rings the phone; without the row it is the report.
     if (tellInbox(inChat ? n.target : undefined) || inChat) replaceNotice(n, null);
   } else {

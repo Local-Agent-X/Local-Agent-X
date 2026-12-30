@@ -209,14 +209,20 @@ jobs:
           Invoke-WithRetry { npm ci }
           npm run build
           # The project's pinned electron-builder, never one npx downloads.
-          npx --no-install electron-builder --win nsis --x64 --publish never `
-            --config.win.azureSignOptions.endpoint="$env:AZURE_SIGN_ENDPOINT" `
-            --config.win.azureSignOptions.certificateProfileName="$env:AZURE_SIGN_CERT_PROFILE" `
-            --config.win.azureSignOptions.codeSigningAccountName="$env:AZURE_SIGN_ACCOUNT" `
-            --config.win.azureSignOptions.FileDigest=SHA256 `
-            --config.win.azureSignOptions.TimestampRfc3161=http://timestamp.acs.microsoft.com `
-            --config.win.azureSignOptions.TimestampDigest=SHA256 `
-            --config.win.publisherName="$env:WIN_SIGN_EXPECTED_SUBJECT"
+          # It signs each program right after copying it, and signtool refuses a
+          # file another process still has open (2026-12-30, winpty-agent.exe).
+          # Its own retry covers only a host name that did not resolve, so the
+          # packaging is retried whole: it empties win-unpacked first.
+          Invoke-WithRetry {
+            npx --no-install electron-builder --win nsis --x64 --publish never `
+              --config.win.azureSignOptions.endpoint="$env:AZURE_SIGN_ENDPOINT" `
+              --config.win.azureSignOptions.certificateProfileName="$env:AZURE_SIGN_CERT_PROFILE" `
+              --config.win.azureSignOptions.codeSigningAccountName="$env:AZURE_SIGN_ACCOUNT" `
+              --config.win.azureSignOptions.FileDigest=SHA256 `
+              --config.win.azureSignOptions.TimestampRfc3161=http://timestamp.acs.microsoft.com `
+              --config.win.azureSignOptions.TimestampDigest=SHA256 `
+              --config.win.publisherName="$env:WIN_SIGN_EXPECTED_SUBJECT"
+          }
 
       - name: Verify signed Windows desktop package before publishing metadata
         shell: pwsh

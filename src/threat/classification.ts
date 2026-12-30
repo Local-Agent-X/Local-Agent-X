@@ -3,6 +3,7 @@
 // ═══════════════════════════════════════════════════════════════════
 
 import { CREDENTIAL_KEY_NAMES, CREDENTIAL_PATTERNS, catalogMatches, hasSecretEffect, isVendorsKey, forAnyLength, jwtSearch, type SecretEvidence } from "../security/secrets/index.js";
+import { ibanValid } from "./iban.js";
 import { EXTERNAL_CONTENT_BLOCK_RE, EXTERNAL_CONTENT_UNTERMINATED_RE } from "../external-content-markers.js";
 
 export type DataLabel =
@@ -151,7 +152,8 @@ const ALL_PATTERNS: readonly ClassificationPattern[] = [
   // one non-Luhn candidate can't mask a real PAN later in the content.)
   { label: "financial", pattern: /\b(?:4[0-9]{12}(?:[0-9]{3})?|5[1-5][0-9]{14}|3[47][0-9]{13}|6(?:011|5[0-9]{2})[0-9]{12})\b/g, confidence: 0.85, validate: luhnValid },
   { label: "financial", pattern: /\b\d{4}[\s-]\d{4}[\s-]\d{4}[\s-]\d{4}\b/g, confidence: 0.8, validate: luhnValid },  // Spaced card numbers
-  { label: "financial", pattern: /\b[A-Z]{2}\d{2}[A-Z0-9]{11,30}\b/, confidence: 0.85 },         // IBAN (uppercase: CC + check digits + BBAN)
+  { label: "financial", pattern: /\b[A-Z]{2}\d{2}[A-Z0-9]{11,30}\b/g, confidence: 0.85, validate: ibanValid },         // IBAN (uppercase: CC + check digits + BBAN)
+  { label: "financial", pattern: /\b[A-Z]{2}\d{2}(?:[ -][A-Z0-9]{4}){2,7}(?:[ -][A-Z0-9]{1,3})?\b/g, confidence: 0.85, validate: ibanValid },  // IBAN in groups of four, as printed
   // Internal paths
   { label: "internal_path", pattern: /[/\\]\.ssh[/\\]|[/\\]\.aws[/\\]|[/\\]\.env\b/i, confidence: 0.9 },
   { label: "internal_path", pattern: /[/\\]etc[/\\](passwd|shadow|hosts)\b/i, confidence: 0.9 },

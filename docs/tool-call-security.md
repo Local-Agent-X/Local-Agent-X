@@ -57,10 +57,9 @@ Writes to memory are checked too: secrets are masked and planted instructions re
   can then do.
 - **Half a secret can get out.** A piece too short to recognise is not refused when
   the session has no record of reading the secret.
-- **Financial data leaves unless you turn its guard on.** An account number is not
-  secret-shaped. Set `dataEgressGuard: true` in `~/.lax/security.json`, or
-  `LAX_DATA_EGRESS_GUARD=1`, to check for IBANs, card numbers and SSNs. It is off by
-  default because it gets in the way of ordinary work.
+- **Only some account numbers are recognised.** IBANs, card numbers and US Social
+  Security numbers are asked about before they leave, and not sent by a run with nobody
+  to ask. A plain US bank account number has no form to tell it from any other number.
 - **Email addresses and phone numbers are not checked**, because that would refuse
   every recipient.
 - **Flagging planted instructions is pattern matching.** A paraphrase gets past it.
@@ -69,7 +68,9 @@ Writes to memory are checked too: secrets are masked and planted instructions re
 
 - `~/.lax/egress-allowlist.json`: sites that may receive what would otherwise be held.
 - `~/.lax/tool-policy.json`: your own rules, merged over the shipped ones.
-- The outbound guard for financial data, above.
+- Settings → Security → Account numbers (`dataEgressGuard` in `~/.lax/security.json`):
+  the account-number check, on by default. `LAX_DATA_EGRESS_GUARD=1` or `=0` holds it on
+  or off.
 
 ## See also
 

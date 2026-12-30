@@ -13,14 +13,14 @@ code lines (comments and blank lines are free; tiers, not raw counts, so trivial
 *Oversized*: non-test files over 350 code lines and functions (`file#function`) over 100 of
 their own — the source-hygiene caps; each is held at its size in `.code-size-ratchet`.
 
-**Totals:** 86 top-level dirs · 86 live · 0 with no live importer · 2912 non-test source files · 13 oversized · 363 nearing the size cap.
+**Totals:** 86 top-level dirs · 86 live · 0 with no live importer · 2915 non-test source files · 13 oversized · 363 nearing the size cap.
 
 ## Live directories (by how wired-in they are)
 
 | Directory | Importers | Files | Size | Oversized |
 |---|--:|--:|:--:|--:|
 | `src/ops/` | 270 | 41 | XL |  |
-| `src/security/` | 258 | 96 | XL | 2 |
+| `src/security/` | 259 | 97 | XL | 2 |
 | `src/session/` | 234 | 32 | L |  |
 | `src/tools/` | 228 | 336 | XL | 3 |
 | `src/tool-execution/` | 172 | 137 | XL | 1 |
@@ -37,7 +37,7 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 | `src/local-runtimes/` | 58 | 38 | XL |  |
 | `src/tool-policy/` | 55 | 22 | L |  |
 | `src/agent-store/` | 50 | 9 | M |  |
-| `src/threat/` | 50 | 16 | L |  |
+| `src/threat/` | 50 | 17 | L |  |
 | `src/auth/` | 44 | 15 | L |  |
 | `src/autonomy/` | 44 | 9 | M |  |
 | `src/desktop-contract/` | 44 | 16 | M |  |
@@ -62,7 +62,7 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 | `src/cognition/` | 18 | 34 | XL |  |
 | `src/drive-mode/` | 17 | 8 | M |  |
 | `src/mcp-client/` | 17 | 31 | XL | 1 |
-| `src/routes/` | 17 | 167 | XL | 2 |
+| `src/routes/` | 17 | 168 | XL | 2 |
 | `src/anthropic-client/` | 16 | 28 | L |  |
 | `src/app-renderer/` | 16 | 8 | M |  |
 | `src/auto-build/` | 16 | 113 | XL |  |

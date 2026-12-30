@@ -222,7 +222,7 @@ export class BrokerClient {
 /** Default user-facing copy for a terminal close with no broker `error` frame. */
 function closeMessage(code: number): string {
   if (code === CLOSE_UNAUTHORIZED) {
-    return "Authentication failed. Sign in on agentxos and try again.";
+    return "Authentication failed. Sign in on AgentXOS and try again.";
   }
   if (code === CLOSE_GATE_DENIED) {
     return "The connection was refused. Check that your account is active and this phone is paired to the desktop.";

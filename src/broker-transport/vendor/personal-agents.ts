@@ -4,10 +4,12 @@
 // who handles email and travel): a name, a standing chat, jobs that run when asked,
 // on a schedule or when something happens, the connectors and capabilities it holds,
 // and what it may do without asking (its freedoms). The phone lists them, opens one,
-// runs or pauses a job, answers and edits its drafts, and changes anything in its
-// settings, freedoms included (owner call, 2026-11-30). Creating and deleting an agent
-// stay on the desktop: the desktop's tunnel refuses POST to PERSONAL_AGENTS_PATH and
-// DELETE on an agent, whatever a client sends.
+// runs or pauses a job, answers and edits its drafts, and changes its settings (owner
+// call, 2026-11-30). What it does without asking, and the sites it is trusted on, are
+// changed from the phone both ways, as on the desktop: the phone is the owner's own hand
+// (owner call, 2026-12-27). Creating and deleting an agent stay on the desktop: its
+// tunnel refuses POST to PERSONAL_AGENTS_PATH and DELETE on an agent, whatever a client
+// sends.
 //
 // An agent's drafts waiting for approval are ordinary inbox items whose `from` names
 // the agent (inbox.ts): the phone answers them with its inbox frames and reads or
@@ -143,6 +145,12 @@ export interface PersonalAgent extends PersonalAgentSummary {
   blockedSites: string[];
   /** Sites it may learn from without asking. */
   trustedSites: string[];
+  /** Present when it asks before saving to its own notes something it learned from outside;
+   *  absent, the default, it keeps them as it learns. */
+  notesAskFirst?: true;
+  /** Present when the user put it in command: in its chat and every run, each job's included,
+   *  it does what its work needs without asking, whatever `freed` says. Paying still asks. */
+  inCommand?: true;
   helpers: PersonalAgentHelper[];
   /** The tools it holds of its own. */
   tools: string[];
@@ -165,6 +173,10 @@ export interface PersonalAgentPatch {
   browser?: "own" | "shared";
   blockedSites?: string[];
   trustedSites?: string[];
+  /** Whether it asks before saving to its own notes something it learned from outside. */
+  notesAskFirst?: boolean;
+  /** Put it in command, or take it out. */
+  inCommand?: boolean;
   /** The `version` of the read this change was built on: the desktop refuses the change when the
    *  agent has changed since. Absent, or on a desktop from before it, the change always applies. */
   baseVersion?: string;
@@ -351,6 +363,8 @@ export function parsePersonalAgent(raw: unknown): PersonalAgent | null {
     browser: r.browser === "shared" ? "shared" : "own",
     blockedSites: strings(r.blockedSites),
     trustedSites: strings(r.trustedSites),
+    ...(r.notesAskFirst === true ? { notesAskFirst: true as const } : {}),
+    ...(r.inCommand === true ? { inCommand: true as const } : {}),
     helpers: Array.isArray(r.helpers) ? r.helpers.map(parseHelper).filter((h): h is PersonalAgentHelper => h !== null) : [],
     tools: strings(r.tools),
     ...(version ? { version } : {}),

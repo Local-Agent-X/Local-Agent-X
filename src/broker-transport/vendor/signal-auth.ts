@@ -59,6 +59,17 @@ export function pairingProofMessage(phoneKey: string, signed: SignalAuthInput): 
   return JSON.stringify(["agentxos-pairing-proof", 1, phoneKey, signalAuthMessage(signed)]);
 }
 
+/** What a desktop asks of the account site with a signature by its registered device key. */
+export type DeviceProofPurpose = "challenge" | "renew" | "register";
+
+/** The exact string a desktop signs (as UTF-8) for one request to the account site. `ts` is
+ *  epoch milliseconds. `subject` is the desktop's device id, or its public key as registered
+ *  (no space around it) for "register", when it has no id yet. The first line keeps it apart from the other purpose and from the
+ *  JSON arrays above, which the same key signs. */
+export function deviceProofMessage(purpose: DeviceProofPurpose, subject: string, ts: number): string {
+  return `agentxos-${purpose}-v1\n${subject}\n${ts}`;
+}
+
 const BASE64URL = /^[A-Za-z0-9_-]+$/;
 
 /** True when `s` is unpadded base64url of exactly `bytes` bytes. */

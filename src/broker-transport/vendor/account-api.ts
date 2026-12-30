@@ -8,6 +8,8 @@
 // fetch; networked calls only run on a real device. Each method throws an ApiError
 // carrying the route's actionable message (constitution §16) so the caller can show it.
 
+import { deviceProofMessage, type DeviceProofPurpose } from "./protocol.js";
+
 /** The agentxos account API base. Each app overrides it for staging/dev. */
 export const DEFAULT_ACCOUNT_API_URL = "https://app.agentxos.ai";
 
@@ -19,12 +21,15 @@ export const DEFAULT_ACCOUNT_API_URL = "https://app.agentxos.ai";
 export class ApiError extends Error {
   readonly status: number;
   readonly code: string;
+  /** The server's clock (epoch ms), sent when it refused a signature as too old or new. */
+  readonly serverTime: number | undefined;
 
-  constructor(status: number, code: string, message: string) {
+  constructor(status: number, code: string, message: string, serverTime?: number) {
     super(message);
     this.name = "ApiError";
     this.status = status;
     this.code = code;
+    this.serverTime = serverTime;
   }
 }
 
@@ -74,6 +79,14 @@ export interface PairingEntry {
 /** The fetch surface this client needs (the Node and React Native globals satisfy it). */
 export type FetchLike = (url: string, init?: RequestInit) => Promise<Response>;
 
+/** Signs a UTF-8 message with this desktop's registered ed25519 key: 64 bytes, unpadded
+ *  base64url. */
+export type SignMessage = (message: string) => string;
+
+/** Why a pairing is revoked. "removed": the person took this phone away, and it is signed
+ *  out. "replaced": the desktop now pairs with another phone; only the pairing ends. */
+export type RevokeReason = "removed" | "replaced";
+
 export class AgentxosApiClient {
   private readonly baseUrl: string;
   private readonly fetchImpl: FetchLike;
@@ -119,20 +132,30 @@ export class AgentxosApiClient {
   }
 
   /** Register this device under the account. `publicKey` is its public identity; the
-   *  private material never leaves the device. Idempotent on publicKey. */
+   *  private material never leaves the device. Idempotent on publicKey. A desktop passes
+   *  `sign` to prove it holds the key; a phone has no such key. */
   async registerDevice(
     token: string,
     input: { kind: "desktop" | "phone"; publicKey: string; label: string },
+    sign?: SignMessage,
   ): Promise<RegisteredDevice> {
-    return withFields<RegisteredDevice>(await this.post("/api/devices/register", input, token), {
+    const data = await withDeviceProof("register", input.publicKey.trim(), sign, (proof) =>
+      this.post("/api/devices/register", { ...input, ...proof }, token),
+    );
+    return withFields<RegisteredDevice>(data, {
       deviceId: isText,
       created: isBoolean,
     });
   }
 
-  /** Request a one-time pairing challenge for a desktop; it renders `qrPayload` as a QR. */
-  async requestPairingChallenge(token: string, desktopDeviceId: string): Promise<IssuedPairing> {
-    return withFields<IssuedPairing>(await this.post("/api/pairings/challenge", { desktopDeviceId }, token), {
+  /** Request a one-time pairing challenge for a desktop; it renders `qrPayload` as a QR.
+   *  With `sign` the request proves it comes from that desktop, not from another device
+   *  signed in to the account. */
+  async requestPairingChallenge(token: string, desktopDeviceId: string, sign?: SignMessage): Promise<IssuedPairing> {
+    const data = await withDeviceProof("challenge", desktopDeviceId, sign, (proof) =>
+      this.post("/api/pairings/challenge", { desktopDeviceId, ...proof }, token),
+    );
+    return withFields<IssuedPairing>(data, {
       code: isText,
       expiresAt: isFiniteNumber,
       qrPayload: isText,
@@ -169,9 +192,12 @@ export class AgentxosApiClient {
   }
 
   /** Swap a still-valid session token for a fresh one. The server renews only for a
-   *  device of this account that is still paired, so a revoked pairing ends the chain. */
-  async refreshSession(token: string, deviceId: string): Promise<string> {
-    const data = await this.post("/api/session/refresh", { deviceId }, token);
+   *  device of this account that is still paired, so a revoked pairing ends the chain. A
+   *  desktop passes `sign`, as for the challenge; a phone has no registered key. */
+  async refreshSession(token: string, deviceId: string, sign?: SignMessage): Promise<string> {
+    const data = await withDeviceProof("renew", deviceId, sign, (proof) =>
+      this.post("/api/session/refresh", { deviceId, ...proof }, token),
+    );
     return withFields<{ token: string }>(data, { token: isText }).token;
   }
 
@@ -179,8 +205,8 @@ export class AgentxosApiClient {
    *  the phone can only rejoin by scanning a new QR (constitution §11, no remote add). The
    *  server confirms with `ok: true`; on a 2xx without it nothing is known to be revoked,
    *  and a phone that took it for a yes would erase the desktop's saved data. */
-  async revokePairing(token: string, pairingId: string): Promise<void> {
-    const data = await this.post("/api/devices/revoke", { pairingId }, token);
+  async revokePairing(token: string, pairingId: string, reason?: RevokeReason): Promise<void> {
+    const data = await this.post("/api/devices/revoke", { pairingId, ...(reason ? { reason } : {}) }, token);
     if (data.ok !== true) throw unreadableAnswer();
   }
 
@@ -205,7 +231,7 @@ export class AgentxosApiClient {
     try {
       res = await this.fetchImpl(url, init);
     } catch (e) {
-      throw new ApiError(0, "network_error", `Couldn't reach agentxos: ${(e as Error).message}`);
+      throw new ApiError(0, "network_error", `Couldn't reach AgentXOS: ${(e as Error).message}`);
     }
 
     const parsed: unknown = await res.json().catch(() => null);
@@ -213,15 +239,33 @@ export class AgentxosApiClient {
     if (!res.ok) {
       const code = typeof data?.code === "string" ? data.code : `http_${res.status}`;
       const message = typeof data?.message === "string" ? data.message : `Request failed (${res.status}).`;
-      throw new ApiError(res.status, code, message);
+      throw new ApiError(res.status, code, message, typeof data?.serverTime === "number" ? data.serverTime : undefined);
     }
     if (data === null) throw unreadableAnswer();
     return data;
   }
 }
 
-// Reading an answer. These stay outside the class: a member there, private or not, takes
+// Signing and reading. These stay outside the class: a member there, private or not, takes
 // its name from every subclass.
+
+/** Send with a fresh signature, or none without `sign`. A computer whose clock is wrong is
+ *  told the server's time and signs once more with that. */
+async function withDeviceProof<T>(
+  purpose: DeviceProofPurpose,
+  subject: string,
+  sign: SignMessage | undefined,
+  send: (proof: { ts?: number; sig?: string }) => Promise<T>,
+): Promise<T> {
+  if (!sign) return send({});
+  const signedAt = (ts: number): Promise<T> => send({ ts, sig: sign(deviceProofMessage(purpose, subject, ts)) });
+  try {
+    return await signedAt(Date.now());
+  } catch (e) {
+    if (e instanceof ApiError && e.code === "clock_skew" && e.serverTime !== undefined) return signedAt(e.serverTime);
+    throw e;
+  }
+}
 
 type FieldCheck = (value: unknown) => boolean;
 
@@ -242,5 +286,5 @@ function withFields<T>(data: unknown, checks: { [K in keyof T]-?: FieldCheck }):
 }
 
 function unreadableAnswer(): ApiError {
-  return new ApiError(0, "unreadable_answer", "agentxos sent an answer that couldn't be read. Try again.");
+  return new ApiError(0, "unreadable_answer", "AgentXOS sent an answer that couldn't be read. Try again.");
 }

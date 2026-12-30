@@ -23,7 +23,7 @@
     },
     "chat.ts": {
       "upstream": "packages/protocol/src/chat.ts",
-      "sha256": "8d210b19e35f7384537e30ee25e25e1a0deeb81770648136978c6d47960c1348"
+      "sha256": "46d28097915b11f457348d0f251e9d65451a62041bb53edaa0952b11ec91fed7"
     },
     "approval.ts": {
       "upstream": "packages/protocol/src/approval.ts",
@@ -35,7 +35,7 @@
     },
     "broker-client.ts": {
       "upstream": "packages/client/src/broker-client.ts",
-      "sha256": "d82176d3ffa870e955a992ab74a0b218c5ed1160a0598db73257562ce76d4843"
+      "sha256": "c7e09eb19725f7e4716284cdd826fd12971e267de1c6d88dcf9c1e26f3b3ffbc"
     },
     "connect-url.ts": {
       "upstream": "packages/client/src/connect-url.ts",
@@ -51,7 +51,7 @@
     },
     "index.ts": {
       "upstream": "packages/client/src/index.ts",
-      "sha256": "3ce80264e5e8b99f32ddcc67cb2f27b2dac1a2db56cdd548f54c529b2a38d974"
+      "sha256": "dba729accd176ab8109e04b90c85b5ffb5ae7caef27b1c0627b0bdc0af65d126"
     },
     "chunks.ts": {
       "upstream": "packages/protocol/src/chunks.ts",
@@ -71,7 +71,7 @@
     },
     "account-api.ts": {
       "upstream": "packages/client/src/account-api.ts",
-      "sha256": "a755ebbc8d20076d2ef0be5e85beec3c10643d1ae0946f093228f3b6a5d3670e"
+      "sha256": "d4f152c0dea70fec926f8b4a51e8ea8c0c60d1fc6b317ab58d284f8cfaa97967"
     },
     "device-code-login.ts": {
       "upstream": "packages/client/src/device-code-login.ts",
@@ -95,7 +95,7 @@
     },
     "signal-auth.ts": {
       "upstream": "packages/protocol/src/signal-auth.ts",
-      "sha256": "7dea84a01f30ab4366f431090729c1f9c321f049c87aa95f02ca4480c43de4e7"
+      "sha256": "852e8eac2e2deba64addb97891e50a916f2b1eaf6a85b0e3d31677e3ae4da0f1"
     },
     "card.ts": {
       "upstream": "packages/protocol/src/card.ts",
@@ -127,7 +127,7 @@
     },
     "personal-agents.ts": {
       "upstream": "packages/protocol/src/personal-agents.ts",
-      "sha256": "3cbac49f78dcbbbe44e65a89b70aa2b2b192be06e8fef139a8a31a68c818b9db"
+      "sha256": "72c0e57119a1166a59a00b068e6a2679c1f2142d99735adb93ca7556dd3ab7c0"
     },
     "projects.ts": {
       "upstream": "packages/protocol/src/projects.ts",

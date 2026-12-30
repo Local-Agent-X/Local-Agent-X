@@ -34,6 +34,7 @@ const fits: { [T in PhoneReads]: Fits<T> } = {
   approval_timeout: true,
   inject_queued: true,
   inject_consumed: true,
+  send_now_result: true,
   op_heartbeat: true,
   user_message: true,
 };
@@ -56,6 +57,18 @@ describe("chat contract with the phone", () => {
       allowed: true,
       status: "declined",
     });
+  });
+
+  it("the offer to send a waiting message now, and each answer, parse whole on the phone", () => {
+    const said: ServerEvent[] = [
+      { type: "inject_queued", injectId: "i1" },
+      { type: "inject_queued", injectId: "i1", canSendNow: true },
+      { type: "send_now_result", injectId: "i1", state: "interrupting" },
+      { type: "send_now_result", injectId: "i1", state: "after_step" },
+      { type: "send_now_result", injectId: "i1", state: "after_step", step: "email_send" },
+      { type: "send_now_result", injectId: "i1", state: "gone" },
+    ];
+    for (const event of said) expect(parseChatFrame({ type: "event", sessionId: "s", event, _replay: true }, "s")?.event).toEqual(event);
   });
 
   it("the desktop's session snapshot gives the phone the ops still running", () => {

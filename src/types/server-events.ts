@@ -1,4 +1,5 @@
 import type { ToolResultStatus, AgentTurn } from "../types.js";
+import type { InjectQueuedEvent, SendNowResultEvent } from "../broker-transport/vendor/chat.js";
 import type { TurnFileRef } from "../broker-transport/vendor/turn-files.js";
 
 // ── Server Types ──
@@ -317,11 +318,10 @@ export type ServerEvent =
   // renderer memory) can materialize the inline inject bubble at the right
   // point when the event is replayed. Live consumers that already hold the
   // echo ignore it.
-  // `canSendNow`: the running turn is to read it, and `send_now` for it ends the
-  // step the agent is on so that it does at once (chat-ws/send-now.ts). Said
-  // again after every subscribe. `send_now_result` answers one, to every tab.
-  | { type: "inject_queued"; injectId: string; canSendNow?: true }
-  | { type: "send_now_result"; injectId: string; state: "interrupting" | "after_step" | "gone"; step?: string }
+  // Send now (chat-ws/send-now.ts) is offered on the first and answered by
+  // `send_now_result`, in the shapes the phone's contract gives them.
+  | InjectQueuedEvent
+  | SendNowResultEvent
   | { type: "inject_consumed"; injectId: string; message?: string }
   // The user's message that started this turn, sent to every client viewing
   // the chat as soon as the turn registers, so a chat typed on the phone shows

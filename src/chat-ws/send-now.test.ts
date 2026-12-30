@@ -2,6 +2,7 @@
 // again after a subscribe, and the answer every tab hears.
 import { EventEmitter } from "node:events";
 import { afterEach, describe, expect, it } from "vitest";
+import type { SendNowFrame } from "../broker-transport/vendor/chat.js";
 import { pushInject, pushWaitingTurn, drainInjects, _resetInjectQueues } from "../agent-loop/inject-queue.js";
 import { interruptStep, whileRunning } from "../agent-loop/step-interrupt.js";
 import { trackOpForSession, releaseOpFromSession } from "../ops/session-bridge.js";
@@ -15,6 +16,8 @@ import { clients } from "./state.js";
 const CHAT = "chat-send-now";
 const OP = "op_send_now_live";
 type Frame = { type: string; sessionId?: string; event?: Record<string, unknown> };
+/** The frame as the phone's contract has it. */
+const sendNow = (injectId: string): SendNowFrame => ({ type: "send_now", sessionId: CHAT, injectId });
 const sockets: Array<{ close(): void }> = [];
 
 async function tab(subscribed = true) {
@@ -48,7 +51,7 @@ describe("Send now over the chat socket", () => {
     await a.say({ type: "inject", sessionId: CHAT, message: "the other file", injectId: "i1" });
     for (const t of [a, b]) expect(t.events("inject_queued")).toEqual([{ type: "inject_queued", injectId: "i1", canSendNow: true }]);
     expect(ended).toBe(0);
-    await a.say({ type: "send_now", sessionId: CHAT, injectId: "i1" });
+    await a.say(sendNow("i1"));
     for (const t of [a, b]) expect(t.events("send_now_result")).toEqual([{ type: "send_now_result", injectId: "i1", state: "interrupting" }]);
     expect(ended).toBe(1);
     expect(isStopping(CHAT)).toBe(false);
@@ -60,7 +63,7 @@ describe("Send now over the chat socket", () => {
     runs(() => "x".repeat(80));
     const a = await tab();
     pushInject(CHAT, "hello", "i1");
-    await a.say({ type: "send_now", sessionId: CHAT, injectId: "i1" });
+    await a.say(sendNow("i1"));
     expect(a.events("send_now_result")).toEqual([{ type: "send_now_result", injectId: "i1", state: "after_step", step: "x".repeat(60) }]);
   });
 
@@ -110,7 +113,7 @@ describe("Send now over the chat socket", () => {
       expect(b.events("inject_queued")).toEqual([offerOfI1]);
       expect(b.types().indexOf("session_snapshot")).toBeLessThan(b.types().lastIndexOf("event"));
       expect(starts).toEqual([]);
-      await b.say({ type: "send_now", sessionId: CHAT, injectId: "i1" });
+      await b.say(sendNow("i1"));
       for (const t of [a, b]) expect(t.events("send_now_result", "inject_consumed")).toEqual([{ type: "send_now_result", injectId: "i1", state: "interrupting" }, { type: "inject_consumed", injectId: "i1" }]);
       expect(starts).toEqual(["the other file (typed)"]);
     });
@@ -120,7 +123,7 @@ describe("Send now over the chat socket", () => {
       running();
       let ended = 0;
       runs(() => { ended++; return null; });
-      await a.say({ type: "send_now", sessionId: CHAT, injectId: "i1" });
+      await a.say(sendNow("i1"));
       expect(ended).toBe(1);
       expect(drainInjects(CHAT).map((i) => i.id)).toEqual(["i1"]);
     });
@@ -141,7 +144,7 @@ describe("Send now over the chat socket", () => {
     pushInject(CHAT, "i1", "i1");
     const a = await tab();
     expect(a.events("inject_queued")).toEqual([]);
-    await a.say({ type: "send_now", sessionId: CHAT, injectId: "i1" });
+    await a.say(sendNow("i1"));
     expect(a.events("send_now_result")).toEqual([{ type: "send_now_result", injectId: "i1", state: "after_step" }]);
     running();
     pushWaitingTurn(CHAT, { start: () => {}, staysBehindStop: () => true });

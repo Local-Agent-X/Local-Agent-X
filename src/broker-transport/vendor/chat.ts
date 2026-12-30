@@ -83,8 +83,17 @@ export type DoneEvent = {
 /** The turn stopped early (abort, ceiling or loop guard). */
 export type StoppedEvent = { type: "stopped"; reason: string; debug?: string; firedBy?: string };
 export type ChatErrorEvent = { type: "error"; message: string };
-/** A message sent mid-turn was queued for the running turn. */
-export type InjectQueuedEvent = { type: "inject_queued"; injectId: string };
+/** A message sent mid-turn was queued for the running turn. `canSendNow`: a `send_now` for
+ *  it has it read at once; a desktop that predates that leaves it out. The desktop says it
+ *  again for every such message after each `subscribe`, and, for one a Stop held back,
+ *  after the turn's end: a client lets go of what it was offered at both. */
+export type InjectQueuedEvent = { type: "inject_queued"; injectId: string; canSendNow?: true };
+/** The desktop's answer to a `send_now`, to every client of the chat. "interrupting": the
+ *  step the agent is on is being ended (or, for a message a Stop held back, its turn is
+ *  starting). "after_step": it is read once what cannot be cut short has finished, which
+ *  `step` names when the desktop knows. "gone": it waits no more. None says that the
+ *  message was read; only `inject_consumed` does. */
+export type SendNowResultEvent = { type: "send_now_result"; injectId: string; state: "interrupting" | "after_step" | "gone"; step?: string };
 /** The running turn took it in. On a replay, `message` carries its text. */
 export type InjectConsumedEvent = { type: "inject_consumed"; injectId: string; message?: string };
 /** The desktop's proof of life: sent every 20 s while a turn is in flight, so a client
@@ -117,6 +126,7 @@ export type ChatServerEvent =
   | ApprovalResolvedEvent
   | ApprovalTimeoutEvent
   | InjectQueuedEvent
+  | SendNowResultEvent
   | InjectConsumedEvent
   | OpHeartbeatEvent
   | UserMessageEvent;
@@ -172,7 +182,11 @@ export type ChatStopFrame = { type: "stop"; sessionId: string };
  *  `injectId`; one without either has no id to follow. */
 export type InjectFrame = { type: "inject"; sessionId: string; message: string; injectId: string };
 
-export type ChatOutboundFrame = ChatSendFrame | SubscribeFrame | ChatStopFrame | InjectFrame | ApprovalResponseFrame;
+/** Have a waiting message read now, by ending the step the agent is on. Only for one the
+ *  desktop offered with `canSendNow`: an older desktop does not know the frame. */
+export type SendNowFrame = { type: "send_now"; sessionId: string; injectId: string };
+
+export type ChatOutboundFrame = ChatSendFrame | SubscribeFrame | ChatStopFrame | InjectFrame | SendNowFrame | ApprovalResponseFrame;
 
 // ── parser ──
 
@@ -207,6 +221,17 @@ function parseToolEnd(raw: Record<string, unknown>): ToolEndEvent | null {
   return ev;
 }
 
+/** The most of a step's name a client is given. */
+const STEP_NAME_MAX = 60;
+
+function parseSendNowResult(raw: Record<string, unknown>): SendNowResultEvent | null {
+  const injectId = asString(raw.injectId);
+  const { state } = raw;
+  if (injectId === null || (state !== "interrupting" && state !== "after_step" && state !== "gone")) return null;
+  const step = state === "after_step" ? (asString(raw.step) ?? "").replace(/\s+/g, " ").trim().slice(0, STEP_NAME_MAX) : "";
+  return step === "" ? { type: "send_now_result", injectId, state } : { type: "send_now_result", injectId, state, step };
+}
+
 function parseEvent(raw: Record<string, unknown>): ChatServerEvent | null {
   switch (raw.type) {
     case "stream": {
@@ -235,10 +260,12 @@ function parseEvent(raw: Record<string, unknown>): ChatServerEvent | null {
     case "inject_consumed": {
       const injectId = asString(raw.injectId);
       if (injectId === null) return null;
-      if (raw.type === "inject_queued") return { type: "inject_queued", injectId };
+      if (raw.type === "inject_queued") return raw.canSendNow === true ? { type: "inject_queued", injectId, canSendNow: true } : { type: "inject_queued", injectId };
       const message = asString(raw.message);
       return message === null ? { type: "inject_consumed", injectId } : { type: "inject_consumed", injectId, message };
     }
+    case "send_now_result":
+      return parseSendNowResult(raw);
     case "tool_start": {
       const toolName = asString(raw.toolName);
       if (toolName === null) return null;

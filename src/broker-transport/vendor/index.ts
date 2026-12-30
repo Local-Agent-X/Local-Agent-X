@@ -32,6 +32,8 @@ export type {
   RedeemedPairing,
   PairingEntry,
   FetchLike,
+  SignMessage,
+  RevokeReason,
 } from "./account-api.js";
 export { deviceCodeLogin } from "./device-code-login.js";
 export type { DeviceCodeApi, DeviceCodeLoginDeps, LoginPrompt, LoginResult } from "./device-code-login.js";

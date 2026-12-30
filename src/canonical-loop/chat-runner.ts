@@ -68,6 +68,8 @@ export interface CanonicalChatContext {
   callerRole?: Role;
   /** Forwarder for tool execution events (cards, mcp_activity, etc.). */
   onToolEvent?: (event: ServerEvent) => void;
+  /** A step of the turn was saved to its op, after the events of its words. */
+  onStepSaved?: () => void;
   /** Per-turn abort signal — wired to tool execution; canonical lifecycle
    *  has its own cancel API for cancelling the model loop. */
   signal?: AbortSignal;

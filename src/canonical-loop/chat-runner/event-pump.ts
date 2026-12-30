@@ -57,7 +57,8 @@ function providerRetryEvent(raw: unknown): Extract<ServerEvent, { type: "provide
   };
 }
 
-export function createEventPump(opId: string): EventPump {
+/** `onStepSaved`: a step of the turn is in op_messages; told once all it said was pulled. */
+export function createEventPump(opId: string, onStepSaved?: () => void): EventPump {
   const eventQueue: Array<ServerEvent | (() => void)> = [];
   let waiter: (() => void) | null = null;
   let terminal: TerminalState | null = null;
@@ -230,6 +231,8 @@ export function createEventPump(opId: string): EventPump {
           type: "stream",
           delta: `\n\n_Checkpoint saved${turns !== null ? ` after ${turns} turns` : ""} — still working; continuing automatically._\n\n`,
         });
+        // The app's line, between two steps: it is no part of the next one's words.
+        if (onStepSaved) eventQueue.push(onStepSaved);
         wake();
         return;
       }
@@ -237,6 +240,7 @@ export function createEventPump(opId: string): EventPump {
       return;
     }
     if (event.type === "turn_committed") {
+      if (onStepSaved) { eventQueue.push(onStepSaved); wake(); }
       // The context meter follows the prompt the provider counted for each
       // round. Sized once at send time, it read 0% while a local model's
       // tool rounds ran up to 90% of its window and compacted twice.

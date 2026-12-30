@@ -25,6 +25,14 @@ export interface EventWiring {
   primaryEventProxy: (event: ServerEvent) => void;
   /** Mutable accumulator for the agent's streamed assistant text. */
   getFullResponseText: () => string;
+  /** The step the turn is in, which its op has not saved: the words shown of it. */
+  openStep: OpenStep;
+}
+
+export interface OpenStep {
+  words: () => string;
+  /** The step was saved: the next words are another's. */
+  saved: () => void;
 }
 
 export interface InstallEventWiringInput {
@@ -141,6 +149,7 @@ export async function installEventWiring(input: InstallEventWiringInput): Promis
   // clean turns would pay a spurious replace (and the replace would clobber
   // the reducer's break/error bytes).
   const delivered = new ReplyText();
+  const unsaved = new ReplyText();
 
   const wrappedOnEvent = (event: ServerEvent) => {
     if (event.type === "stream" && "delta" in event && event.delta) {
@@ -159,6 +168,7 @@ export async function installEventWiring(input: InstallEventWiringInput): Promis
       // paragraph break for text that doesn't exist.
       if (stripped.length === 0) return;
       delivered.append(stripped);
+      unsaved.append(stripped);
       onEvent(stripped === event.delta ? event : { ...event, delta: stripped });
       return;
     }
@@ -167,6 +177,7 @@ export async function installEventWiring(input: InstallEventWiringInput): Promis
       // the full delivery pass is both affordable and safe here.
       const clean = sanitizeModelOutput(event.text, "delivery");
       delivered.set(clean);
+      unsaved.set(clean);
       onEvent(clean === event.text ? event : { ...event, text: clean });
       return;
     }
@@ -202,5 +213,6 @@ export async function installEventWiring(input: InstallEventWiringInput): Promis
     wrappedOnEvent,
     primaryEventProxy,
     getFullResponseText: () => fullResponseText,
+    openStep: { words: () => unsaved.value, saved: () => unsaved.set("") },
   };
 }

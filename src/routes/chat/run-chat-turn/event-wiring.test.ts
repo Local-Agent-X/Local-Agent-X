@@ -224,6 +224,17 @@ describe("wrappedOnEvent — live delta strip (streaming profile)", () => {
 		expect(wiring.getFullResponseText()).toBe("Hello<|im_end|>");
 	});
 
+	it("holds the words shown since the last step was saved", async () => {
+		const { wiring } = await makeWiring();
+		wiring.wrappedOnEvent({ type: "stream", delta: "One.<|im_end|>" });
+		expect(wiring.openStep.words()).toBe("One.");
+		wiring.openStep.saved();
+		wiring.wrappedOnEvent({ type: "stream", delta: "Tw" });
+		wiring.wrappedOnEvent({ type: "stream", replace: true, text: "" });
+		wiring.wrappedOnEvent({ type: "stream", delta: "Two" });
+		expect(wiring.openStep.words()).toBe("Two");
+	});
+
 	it("forwards clean deltas by reference (no-change fast path)", async () => {
 		const { wiring, ws } = await makeWiring();
 		const ev: ServerEvent = { type: "stream", delta: "plain text" };

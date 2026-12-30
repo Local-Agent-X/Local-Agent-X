@@ -6,11 +6,21 @@
 // pipeline's other phases wants for its stub `echo`. Real tool names keep
 // their real rules.
 import { ToolPolicy, stampedDefaultPolicy } from "../tool-policy/index.js";
-import { policyRowOf } from "../tool-registry.js";
+import { policyRowOf, TOOLS } from "../tool-registry.js";
+
+/** Say what the tools a test made up can reach: nothing outside the app. An
+ *  unclassified name is refused by the run rules (run-rules.ts), as it should
+ *  be. A name with a policy row keeps its own class. */
+export function classifyStubTools(toolNames: Iterable<string>): void {
+  for (const name of toolNames) {
+    if (!policyRowOf(name)) TOOLS[name] = { io: "internal", risk: "safe" };
+  }
+}
 
 export function withStubTools(toolNames: Iterable<string>): ToolPolicy {
   const base = stampedDefaultPolicy();
   const stubs = [...toolNames].filter((name) => !policyRowOf(name));
+  classifyStubTools(stubs);
   return new ToolPolicy({
     ...base,
     rules: [

@@ -7,7 +7,6 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { getApprovalManager } from "../approval-manager.js";
-import { startAriKernel, stopAriKernel } from "../ari-kernel/lifecycle.js";
 import { clearSessionProfile, setSessionProfile } from "../autonomy/profile-store.js";
 import { SecurityLayer } from "../security/index.js";
 import type { ServerEvent, ToolDefinition } from "../types.js";
@@ -36,13 +35,11 @@ const emailSend: ToolDefinition = {
 beforeAll(async () => {
   dir = mkdtempSync(join(tmpdir(), "remembered-yes-"));
   process.env.LAX_AUDIT_KEY = "test-remembered-yes-key-0123456789";
-  await startAriKernel(join(dir, "ari-audit.db"), "workspace-assistant", true);
   security = new SecurityLayer(join(dir, "workspace"), "common");
   // A send asks under this profile, so there is a card to answer "always" to.
   setSessionProfile(SESSION, "Normal");
 });
 afterAll(() => {
-  stopAriKernel();
   clearSessionProfile(SESSION);
   if (prevKey === undefined) delete process.env.LAX_AUDIT_KEY; else process.env.LAX_AUDIT_KEY = prevKey;
   rmSync(dir, { recursive: true, force: true });

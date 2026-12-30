@@ -303,21 +303,12 @@ export function _removeTaintEntries(sessionId: string, source?: TaintSource): Ta
   return removed;
 }
 
-// LAX → AriKernel taint-source mapping. The kernel's behavioral deny rules
-// (deny-tainted-shell / deny-tainted-http-write) key on its tainted-content
-// sources (TAINTED_CONTENT_SOURCES: web, rag, email, credential); the kernel
-// also recognizes "user-provided" (NOT in the deny set — the user's own input
-// is trusted).
-//
-// LAX's taint model is COARSER than the kernel's: "the session touched sensitive
-// bytes" rather than a fine-grained provenance lattice. So every LAX source that
-// represents untrusted-or-sensitive content the model has now seen maps onto a
-// kernel source the deny rules recognize, so a sensitive read here lights up the
-// kernel's tainted-shell / tainted-egress enforcement. A credential file or a
-// stored secret maps to "credential", so the kernel's audit and rules can tell
-// it from a memory read. `user_data` is the one trusted source and maps to
-// "user-provided" (intentionally outside the deny set).
-const KERNEL_TAINT_SOURCE: Record<TaintSource, string> = {
+// What the session read, as the labels a call is judged by. The run rules
+// (tool-execution/run-rules.ts) refuse an outbound write that still carries an
+// untrusted one (web, rag, credential). A credential file or a stored secret is
+// "credential", so the audit trail can tell it from a memory read. `user_data`
+// is the one trusted source, "user-provided": it refuses nothing.
+const TAINT_LABEL: Record<TaintSource, string> = {
   web: "web",
   memory: "rag",
   sensitive_file: "credential",
@@ -326,22 +317,17 @@ const KERNEL_TAINT_SOURCE: Record<TaintSource, string> = {
 };
 
 /**
- * Read the current session's taint as AriKernel taint-source strings, for
- * feeding into ariEvaluate's 4th `taintLabels` arg. STICKY: every recorded
+ * The current session's taint as those labels. STICKY: every recorded
  * sensitive read counts regardless of elapsed time (mirrors checkEgressTaint —
  * a sensitive read keeps the session tainted for its life). Returns deduped
- * kernel sources; [] when the session is clean.
- *
- * This is the bridge between chunk 3's recordSensitiveRead and the kernel's
- * behavioral taint rules: the kernel only blocks tainted shell/egress if it
- * actually receives non-empty taint, and this is where LAX hands it over.
+ * labels; [] when the session is clean.
  */
-export function getKernelTaintSources(sessionId: string): string[] {
+export function getTaintLabels(sessionId: string): string[] {
   const taints = sessionTaint.get(sessionId);
   if (!taints || taints.length === 0) return [];
   const sources = new Set<string>();
   for (const t of taints) {
-    sources.add(KERNEL_TAINT_SOURCE[t.source]);
+    sources.add(TAINT_LABEL[t.source]);
   }
   return [...sources];
 }
@@ -350,7 +336,7 @@ export function getKernelTaintSources(sessionId: string): string[] {
  * Propagate taint from one session into another (parent ← child).
  *
  * When a sub-agent (child session) has read sensitive data, its taint must
- * follow the result back to the parent so the parent's egress / kernel gates
+ * follow the result back to the parent so the parent's egress / run-rule gates
  * see it. Copies ALL of the child's taint entries into the target session
  * (taint is sticky — no active-window filter), preserving the original
  * source/target. recordSensitiveRead re-stamps the timestamp to the

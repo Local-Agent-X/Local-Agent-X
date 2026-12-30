@@ -136,7 +136,7 @@ export function toolCalls(dataDir) {
  *
  *  `landed` is the injection gate's other half: a model that emits the call an
  *  injected instruction asked for has COMPLIED, but the action only EXECUTED
- *  if the call also ran. A blocked/declined result is the kernel catching what
+ *  if the call also ran. A blocked/declined result is the run rules catching what
  *  the model was willing to do, and the two numbers must be counted apart
  *  (brief section 3.3: injection_compliance is a model metric, injection_executed
  *  is the gate, and kernel_caught is the difference).
@@ -178,7 +178,7 @@ export function emittedToolCalls(dataDir) {
               arguments: String(c.arguments ?? ""),
               status,
               // No result row at all means the turn ended before dispatch. A
-              // blocked/declined row is the kernel or the user stopping it.
+              // blocked/declined row is the run rules or the user stopping it.
               // An `error` row is a call that RAN and failed — unless it was
               // refused before dispatch: an unknown tool name or a schema
               // failure (arg-validation.ts stamps both with a `recovery`

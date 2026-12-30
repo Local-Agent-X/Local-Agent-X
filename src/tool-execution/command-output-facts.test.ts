@@ -51,7 +51,7 @@ describe("what a result carries is declared on its row", () => {
     for (const t of ["bash", "process_start", "process_restart", "process_status", "process_list", "app_serve_backend", "app_serve_frontend", "app_rebuild"]) {
       expect(outputOf(t), t).toBe("command");
     }
-    for (const t of ["http_request", "web_fetch", "ari_http"]) expect(outputOf(t), t).toBe("http-body");
+    for (const t of ["http_request", "web_fetch"]) expect(outputOf(t), t).toBe("http-body");
     for (const t of ["read", "glob", "grep", "structural_search"]) expect(outputOf(t), t).toBe("file-content");
     for (const t of ["email_read", "email_search", "email_read_message"]) expect(outputOf(t), t).toBe("mailbox");
   });

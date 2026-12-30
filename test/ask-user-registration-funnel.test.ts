@@ -4,7 +4,7 @@
  * Same tripwire pattern as test/app-rebuild-registration-funnel.test.ts and
  * test/email-registration-funnel.test.ts: a finished, fully tested tool is DEAD
  * CODE until it is wired through the barrel, the audience map, the policy table,
- * the capability classes, the ARI action map and plan mode — and nothing goes red
+ * the capability classes, the action on the row and plan mode — and nothing goes red
  * when a wiring step is skipped, because the tool's own unit tests stay green.
  * Every block below asserts reachability through the REAL registry the model is
  * served from (`allTools` / `buildToolRegistry`), not a hand-written list. The
@@ -12,8 +12,8 @@
  *
  * The wiring shape being pinned: ask_user is a PURE-INTERACTION tool. It opens no
  * file, spawns nothing, sends nothing off-box — the question lands in the user's
- * own transcript — so it is kernel "internal", risk "safe", in NO capability
- * class, needs NO ARI action mapping, and is allowed in plan mode. The one place
+ * own transcript — so it is io "internal", risk "safe", in NO capability
+ * class, needs NO action on its row, and is allowed in plan mode. The one place
  * it is unlike its enter/exit_plan_mode neighbours is reachability: it must be
  * EAGER, because the moment a model needs it is the moment it has a question, and
  * a tool it must tool_search for first will be replaced by a guess.
@@ -35,12 +35,11 @@ import { TOOL_POLICIES_GLOBS } from "../src/tool-policy/tool-policies.globs.js";
 import { TOOL_POLICIES } from "../src/tool-policy/tool-policies.data.js";
 import { ToolPolicy } from "../src/tool-policy/index.js";
 import { DEFAULT_POLICY } from "../src/tool-policy/default-rules.js";
-import { ARI_ACTION_MAP } from "../src/tool-execution/ari-action-map.js";
-import { TOOLS, GATED_KERNEL_CLASSES, hasCapability } from "../src/tool-registry.js";
+import { TOOLS, GATED_IO_CLASSES, hasCapability } from "../src/tool-registry.js";
 import { isReadOnlyCall } from "../src/tools/plan-tools.js";
 import { localOnlyToolDecision } from "../src/local-only-policy.js";
 import { AUDIENCES_BY_TOOL } from "../src/tools/audience-map.js";
-import { promptOf } from "../src/tool-registry.js";
+import { policyRowOf, promptOf } from "../src/tool-registry.js";
 import { isCommittingTool } from "../src/committing-tool-check.js";
 import { isMutationTool, isProgressTool } from "../src/tool-mutation-check.js";
 
@@ -116,14 +115,14 @@ describe("ask_user — the tool-policy table", () => {
     expect(TOOL_POLICIES[NAME], `${NAME} did not survive the merge`).toBe(TOOL_POLICIES_APPS[NAME]);
   });
 
-  it("classifies it kernel:internal risk:safe — the enter/exit_plan_mode shape", () => {
-    // MUTATION: give it a kernel class in GATED_KERNEL_CLASSES (it has no I/O
-    // sink to gate, and it would then need an ARI action mapping it does not
+  it("classifies it io:internal risk:safe — the enter/exit_plan_mode shape", () => {
+    // MUTATION: give it a io class in GATED_IO_CLASSES (it has no I/O
+    // sink to gate, and it would then need an action on its row it does not
     // have) or a committing risk tier (which would make a question count as
     // work in the failover / progress / mutation projections below).
-    expect(TOOLS[NAME]).toEqual({ kernel: "internal", risk: "safe" });
-    expect(GATED_KERNEL_CLASSES.has(TOOLS[NAME].kernel)).toBe(false);
-    expect(TOOL_POLICIES.enter_plan_mode.kernel).toBe("internal");
+    expect(TOOLS[NAME]).toEqual({ io: "internal", risk: "safe" });
+    expect(GATED_IO_CLASSES.has(TOOLS[NAME].io)).toBe(false);
+    expect(TOOL_POLICIES.enter_plan_mode.io).toBe("internal");
     expect(TOOL_POLICIES.enter_plan_mode.risk).toBe("safe");
   });
 
@@ -146,16 +145,16 @@ describe("ask_user — the tool-policy table", () => {
   });
 });
 
-describe("ask_user — the ARI action map", () => {
-  it("needs NO entry, because kernel:internal is not gated", () => {
+describe("ask_user — the action on the row", () => {
+  it("needs NO entry, because io:internal is not gated", () => {
     // MUTATION: add a mapping "just in case". The coverage test
-    // (src/tool-execution/ari-action-map.test.ts) requires an entry only for
-    // GATED_KERNEL_CLASSES; internal-kernel tools (enter_plan_mode, tool_search,
+    // (src/tool-execution/run-rules.test.ts) requires an action only for
+    // GATED_IO_CLASSES; internal tools (enter_plan_mode, tool_search,
     // project_*) deliberately have none. An entry here would be dead data
-    // asserting a kernel path this tool never takes.
-    expect(ARI_ACTION_MAP[NAME]).toBeUndefined();
-    expect(ARI_ACTION_MAP.enter_plan_mode).toBeUndefined();
-    expect(ARI_ACTION_MAP.tool_search).toBeUndefined();
+    // asserting a check this tool never meets.
+    expect(policyRowOf(NAME)?.ioAction).toBeUndefined();
+    expect(policyRowOf("enter_plan_mode")?.ioAction).toBeUndefined();
+    expect(policyRowOf("tool_search")?.ioAction).toBeUndefined();
   });
 });
 

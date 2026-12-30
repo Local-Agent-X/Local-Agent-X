@@ -9,7 +9,6 @@ import { join } from "node:path";
 import { SecurityLayer } from "../security/index.js";
 import { setSessionWorkRoot, clearSessionWorkRoot } from "../workspace/paths.js";
 import { dispatchOne } from "./dispatch-one.test-helper.js";
-import { startAriKernel, stopAriKernel } from "../ari-kernel/lifecycle.js";
 import { readTool } from "../tools/read-write-tools.js";
 import { globTool } from "../tools/glob-tool.js";
 
@@ -18,17 +17,15 @@ let dir: string;
 let project: string;
 const prevDir = process.env.LAX_DATA_DIR;
 const prevKey = process.env.LAX_AUDIT_KEY;
-beforeAll(async () => {
+beforeAll(() => {
   dir = realpathSync(mkdtempSync(join(tmpdir(), "lax-files-only-fence-")));
   project = join(dir, "project");
   mkdirSync(join(project, "src"), { recursive: true });
   writeFileSync(join(project, "src", "match.ts"), "export const rule = 'v1';\n");
   process.env.LAX_DATA_DIR = join(dir, "data");
   process.env.LAX_AUDIT_KEY = "test-files-only-fence-key-0123456789";
-  await startAriKernel(join(dir, "ari-audit.db"), "workspace-assistant", true);
 });
 afterAll(() => {
-  stopAriKernel();
   clearSessionWorkRoot(SESSION);
   if (prevDir === undefined) delete process.env.LAX_DATA_DIR; else process.env.LAX_DATA_DIR = prevDir;
   if (prevKey === undefined) delete process.env.LAX_AUDIT_KEY; else process.env.LAX_AUDIT_KEY = prevKey;

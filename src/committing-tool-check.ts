@@ -29,7 +29,7 @@
 // step needed for every downstream consumer.
 
 import type { ChatCompletionMessageParam } from "openai/resources/chat/completions.js";
-import { TOOLS, ariActionOf, committingSpecOf, destinationSpecsOf, isMcpServerTool, isMcpServerWrite, pathSpecsForCall, policyRowOf, type ToolRisk } from "./tool-registry.js";
+import { TOOLS, ioActionOf, committingSpecOf, destinationSpecsOf, isMcpServerTool, isMcpServerWrite, pathSpecsForCall, policyRowOf, type ToolRisk } from "./tool-registry.js";
 import { getActivePluginToolMetadata } from "./plugin-system/tool-metadata.js";
 
 /** Risk classes that count as committing for failover + progress checks. */
@@ -45,7 +45,7 @@ const COMMITTING_RISKS: ReadonlySet<ToolRisk> = new Set<ToolRisk>([
 ]);
 
 // A tool whose risk tier is too coarse declares how its calls are judged on
-// its row (`committing`: kernel-write, path-write, commit-button).
+// its row (`committing`: io-write, path-write, commit-button).
 // committingArgReason reads that spec; at the name-only isCommittingTool layer
 // such a tool conservatively answers false (matches the pre-derivation
 // behavior). Callers with args available should prefer isCommittingCall.
@@ -71,7 +71,7 @@ export interface CommittingFinding {
  *  "Unknown" is NOT simply "not an object". Every adapter's parseArgs wraps
  *  JSON it could not parse in `{_raw: "…"}` — a perfectly good record — so a
  *  call whose args never parsed reaches dispatch looking like a defaulted GET.
- *  kernel-write checks for that below; without it dispatch stamps
+ *  io-write checks for that below; without it dispatch stamps
  *  `committing: false` on the very call detectCommittingCalls (which sees the
  *  parse failure as `undefined`) calls committing. path-write needs no such
  *  check: a record with no `action` opens no declared path, which already
@@ -80,10 +80,10 @@ function committingArgReason(name: string, args: unknown): string | null {
   const rec = isRecord(args) ? args : null;
 
   switch (committingSpecOf(name)) {
-    // The kernel's verb, read off the argument its row names (http_request's
+    // The run rules' verb, read off the argument its row names (http_request's
     // method): GET/HEAD idempotent, a write verb committing.
-    case "kernel-write": {
-      const spec = policyRowOf(name)?.ariAction;
+    case "io-write": {
+      const spec = policyRowOf(name)?.ioAction;
       const verbArg = typeof spec === "object" ? spec.arg : undefined;
       const siteArg = destinationSpecsOf(name, rec ?? {})?.find((d) => d.to === "site");
       const target = siteArg && "arg" in siteArg ? siteArg.arg : undefined;
@@ -92,8 +92,8 @@ function committingArgReason(name: string, args: unknown): string | null {
       if (!rec || "_raw" in rec || (verbArg !== undefined && rec[verbArg] === undefined && (target === undefined || rec[target] === undefined))) {
         return `${name} with unparseable args`;
       }
-      const verb = ariActionOf(name, rec);
-      if (KERNEL_READ_VERBS.has(verb)) return null;
+      const verb = ioActionOf(name, rec);
+      if (READ_VERBS.has(verb)) return null;
       return `${verb.toUpperCase()} ${String(target ? rec[target] ?? "" : "").slice(0, 120)}`;
     }
     // The paths its action opens: a call that only reads them commits nothing
@@ -118,8 +118,8 @@ function committingArgReason(name: string, args: unknown): string | null {
   return null;
 }
 
-/** Kernel verbs that change nothing at the far end. */
-const KERNEL_READ_VERBS: ReadonlySet<string> = new Set(["get", "head", "options"]);
+/** Run-rule verbs that change nothing at the far end. */
+const READ_VERBS: ReadonlySet<string> = new Set(["get", "head", "options"]);
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return !!value && typeof value === "object" && !Array.isArray(value);
@@ -190,7 +190,7 @@ export function turnPerformedCommittingCall(
  *       false here — it needs args for an accurate verdict; use
  *       isCommittingCall when args are in scope.
  *    3. A connected MCP server's tool has no row: it commits unless the
- *       server marked it read-only (isMcpServerWrite), as the kernel judges it.
+ *       server marked it read-only (isMcpServerWrite), as the run rules judge it.
  *    4. Registry-derived: any tool whose `risk` is in COMMITTING_RISKS. */
 export function isCommittingTool(name: string): boolean {
   if (getActivePluginToolMetadata(name)) return true;

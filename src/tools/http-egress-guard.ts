@@ -176,8 +176,7 @@ export function isTrustedDestination(url: string): boolean {
 
 /**
  * Generic outbound-secret scan for NON-http egress sinks (email_send body,
- * clipboard_write content, process_start command/args, browser navigation data,
- * ari_http body). Mirrors the secret-shape half of {@link checkOutboundRequest}
+ * clipboard_write content, process_start command/args, browser navigation data). Mirrors the secret-shape half of {@link checkOutboundRequest}
  * but without an HTTP destination, so there is no per-host allowlist to fall
  * back on. A guess (a key shape, a random-looking token) is put to the user,
  * who can tell a file name from a key; the user's own stored secret, or

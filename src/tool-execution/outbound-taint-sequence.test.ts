@@ -1,19 +1,18 @@
 // The false-alarm class, as a sequence. A session carries a tainted read; the
 // run then makes several outbound calls in a row through the chat lane's own
-// dispatcher and the real arikernel preset. Each call is judged on its own
+// dispatcher and the real run rules. Each call is judged on its own
 // bytes: clean ones proceed however many came before, the one that carries the
 // tainted bytes is refused, and that refusal does not disarm the calls after
-// it. Every earlier test made ONE call, which is how the kernel's run-level
+// it. Every earlier test made ONE call, which is how the run rules' run-level
 // label merge (it re-added the run's taint to each later call, overruling the
 // clean verdict) and its read-then-egress sequence rule went unseen.
 import { describe, it, expect, beforeAll, afterAll, afterEach } from "vitest";
-import { existsSync, mkdtempSync, rmSync } from "node:fs";
-import { homedir, tmpdir } from "node:os";
+import { existsSync, rmSync } from "node:fs";
+import { homedir } from "node:os";
 import { join } from "node:path";
 import { dispatchTools } from "../canonical-loop/public/test-surface.js";
 import { makeChatToolDispatcher, registerToolDispatcherForOp, unregisterToolDispatcherForOp, unregisterToolsForOp } from "../canonical-loop/index.js";
-import { startAriKernel, stopAriKernel } from "../ari-kernel/lifecycle.js";
-import { readKernelQuarantine } from "../ari-kernel/quarantine.js";
+import { runRestriction } from "./run-rules.js";
 import { clearSessionTaint, recordSensitiveRead } from "../data-lineage/index.js";
 import type { ToolDefinition, ToolResult } from "../types.js";
 
@@ -47,17 +46,12 @@ async function call(opId: string, turn: number, tool: string, args: Record<strin
 }
 
 describe("outbound calls after a tainted read are judged one by one, on their bytes", () => {
-  let dir: string;
   const prevKey = process.env.LAX_AUDIT_KEY;
 
-  beforeAll(async () => {
+  beforeAll(() => {
     process.env.LAX_AUDIT_KEY = "test-outbound-sequence-key-0123456789";
-    dir = mkdtempSync(join(tmpdir(), "lax-outseq-"));
-    await startAriKernel(join(dir, "ari-audit.db"), "workspace-assistant", true);
   });
   afterAll(() => {
-    stopAriKernel();
-    try { rmSync(dir, { recursive: true, force: true }); } catch { /* ignore */ }
     if (prevKey === undefined) delete process.env.LAX_AUDIT_KEY; else process.env.LAX_AUDIT_KEY = prevKey;
     for (const id of opIds) {
       const d = join(OPS_BASE, id);
@@ -92,7 +86,7 @@ describe("outbound calls after a tainted read are judged one by one, on their by
       expect(await call(opId, 8, "browser", fill)).toBe("ok");
       expect(await call(opId, 9, "http_request", post)).toBe("ok");
       expect(await call(opId, 10, "bash", { command: "git status" })).toBe("ok");
-      expect(readKernelQuarantine(opId, false)).toBeNull();
+      expect(runRestriction(opId)).toBeNull();
     } finally { clearSessionTaint(`s-${opId}`); }
   });
 });

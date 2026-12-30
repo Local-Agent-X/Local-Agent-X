@@ -111,7 +111,7 @@ const CALLS: Record<string, Call[]> = {
   "running commands and programs on this computer": [["bash", { command: "ffmpeg -i a.mov b.mp4" }], ["process_start", { command: "ffmpeg -i a.mov b.mp4" }]],
   "clicking and typing in other apps or on a phone": [["computer", { action: "click", x: 1, y: 1 }], ["android", { action: "tap", x: 1, y: 1 }], ["ios", { action: "tap", x: 1, y: 1 }]],
   "using a tool of an MCP server you connected": [["mcp_notes_add", { text: "hi" }]],
-  "sending a request to a service's API": [["http_request", { url: "https://api.example.com/v1/items", method: "POST", body: "{}" }], ["ari_http", { action: "post", url: "https://api.example.com/v1/items" }]],
+  "sending a request to a service's API": [["http_request", { url: "https://api.example.com/v1/items", method: "POST", body: "{}" }]],
   "moving email": [["email_move", { uid: 1, folder: "Old" }]],
   "running a helper script of its own that changes something": [["helper_run", { name: "sync" }]],
   "sending email or chat messages": [["email_send", { to: "bo@example.com", subject: "s", body: "b" }], ["telegram_send", { chat_id: "1", text: "hi" }], ["whatsapp_send", { to: "1", text: "hi" }], ["discord_send", { channel_id: "1", text: "hi" }], ["slack_send", { channel: "c", text: "hi" }]],

@@ -41,7 +41,7 @@ export const KILL_SWITCH_GATES: ReadonlyArray<KillSwitchGate> = [
     extraRecovery: "Other tools (write/edit/http_request) still work.",
   },
   {
-    // An arbitrary request to any host (http_request, the kernel's ari_http).
+    // An arbitrary request to any host (http_request).
     // web_fetch (reading a page) is deliberately NOT covered: switching off
     // API calls and outbound requests is not switching off reading the web.
     field: "enableHttp",

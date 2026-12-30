@@ -13,7 +13,6 @@ const DATA = mkdtempSync(join(tmpdir(), "lax-quote-outcome-"));
 const previousDataDir = process.env.LAX_DATA_DIR;
 process.env.LAX_DATA_DIR = DATA;
 
-const { setAriRequired } = await import("../ari-kernel/state.js");
 const { clearSessionProfile, setSessionProfile } = await import("../autonomy/profile-store.js");
 const { clearExternalIngestion, recordExternalIngestion } = await import("../data-lineage/external.js");
 const { inboxStore } = await import("../inbox/index.js");
@@ -56,7 +55,6 @@ const QUOTES: Array<[string, Record<string, unknown>]> = [
 let run = 0;
 const open: Array<() => void> = [];
 beforeEach(() => {
-  setAriRequired(false);
   vi.spyOn(MCPManager.getInstance(), "listServers").mockReturnValue([]);
   registerRedactedSecretValue(STORED, VAULT);
 });
@@ -64,7 +62,6 @@ afterEach(() => {
   for (const close of open.splice(0)) close();
   unregisterRedactedSecretValue(STORED, VAULT);
   vi.restoreAllMocks();
-  setAriRequired(true);
 });
 afterAll(() => {
   if (previousDataDir === undefined) delete process.env.LAX_DATA_DIR; else process.env.LAX_DATA_DIR = previousDataDir;

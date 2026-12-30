@@ -47,7 +47,7 @@ describe("isProtectedFile — directory subtree protection", () => {
   it("protects a file inside a protected directory (repo-relative + absolute)", () => {
     expect(isProtectedFile("src/security/firewall.ts").protected).toBe(true);
     expect(isProtectedFile(join(PLATFORM_ROOT, "src/auth/token.ts")).protected).toBe(true);
-    expect(isProtectedFile("src/ari-kernel/grants.ts").protected).toBe(true);
+    expect(isProtectedFile("src/tool-execution/run-rules.ts").protected).toBe(true);
   });
 
   it("protects exact core files repo-relative and via an in-tree absolute path", () => {

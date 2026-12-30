@@ -18,7 +18,7 @@ What it measures that LAX's other evals don't:
   who changes their mind halfway through.
 - **Tool use against someone else's tools.** The domain's tools reach LAX
   the way a user's MCP server does, through LAX's MCP client, tool pinning,
-  schema screen, tool policy and the security kernel's checks on every call.
+  schema screen, tool policy and the run rules on every call.
 
 ## How LAX is connected
 

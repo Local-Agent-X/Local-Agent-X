@@ -15,7 +15,6 @@ import { hasCapability, TOOL_PATH_ARGS } from "../tool-registry.js";
 import { collectRuntimeTools } from "../tools/runtime-tool-names.js";
 import { editTool } from "../tools/edit-tools.js";
 import { writeTool } from "../tools/read-write-tools.js";
-import { setAriRequired } from "../ari-kernel/state.js";
 import { SecurityLayer } from "../security/index.js";
 import { dispatchOne } from "./dispatch-one.test-helper.js";
 import { heldSecretsWritten, heldSecretWriteGate, writesText } from "./held-secret-write-gate.js";
@@ -116,13 +115,13 @@ describe("every tool that writes a file is judged", () => {
       "issue_checkout", "issue_release", "update_plan", "wrap_up", "op_submit", "op_submit_async", "op_submit_batch", "op_redirect", "autopilot_start", "sidebar_pin",
       "sidebar_unpin", "sidebar_clear", "sidebar_restore_chat", "setting", "restart", "session_start",
     ],
-    "a row in a database": ["sql_query", "ari_database", "ari_sqlite"],
+    "a row in a database": ["sql_query"],
     "it asks, lists, reads or searches; it changes no file": [
       "tool_search", "clipboard_read", "build_plan_status", "list_monitors", "ocr", "transcribe_media", "read_video_frames", "process_status", "process_list", "calendar_list_events",
       "calendar_check_availability", "sql_schema", "sql_explain", "task_list", "task_get", "autopilot_status", "op_wait", "op_status", "doctor", "usage_report",
       "memory_search", "search_past_sessions", "memory_get", "memory_recall", "memory_stats", "memory_discover", "memory_changes", "list_secrets",
       "get_secret_meta", "mission_schedule_list", "mission_schedule_reports", "agent_list", "project_list", "project_brief_read", "agent_status", "agent_output",
-      "app_read", "app_query", "app_list", "app_design_brief", "issue_list", "issue_search", "agent_team_list", "agent_whoami", "ari_retrieval", "camera_watch",
+      "app_read", "app_query", "app_list", "app_design_brief", "issue_list", "issue_search", "agent_team_list", "agent_whoami", "camera_watch",
       "voice_visual",
     ],
     "it hands over a file that exists, or stops, removes or installs something named": [
@@ -143,7 +142,7 @@ describe("every tool that writes a file is judged", () => {
   const writing = () => [...tools.keys()].filter((name) => (TOOL_PATH_ARGS[name] ?? []).some((s) => s.action === "write" || s.action === "edit"));
 
   it("each tool with a path it writes refuses the secret in every argument that is not text it takes out", () => {
-    expect(writing()).toEqual(expect.arrayContaining(["write", "edit", "edit_lines", "multi_edit", "bulk_replace", "ari_file", "spreadsheet", "document", "presentation", "pdf"]));
+    expect(writing()).toEqual(expect.arrayContaining(["write", "edit", "edit_lines", "multi_edit", "bulk_replace", "spreadsheet", "document", "presentation", "pdf"]));
     for (const name of writing()) {
       const spec = TOOL_PATH_ARGS[name].find((s) => s.action === "write" || s.action === "edit")!;
       const base = { ...(spec.forActions ? { action: spec.forActions[0] } : {}), [spec.arg]: "/app/file.txt" };
@@ -204,7 +203,6 @@ describe("the gate in the pipeline", () => {
     const file = join(dir, "a.txt");
     writeFileSync(file, "key = TODO\n");
     registerRedactedSecretValue(STORED, VAULT);
-    setAriRequired(false);
     try {
       const result = await dispatchOne(
         { id: "1", name: "edit", args: { path: file, old_string: "TODO", new_string: STORED } },
@@ -214,7 +212,6 @@ describe("the gate in the pipeline", () => {
       expect(result.content).toMatch(/stored secrets/);
       expect(readFileSync(file, "utf-8")).toBe("key = TODO\n");
     } finally {
-      setAriRequired(true);
       rmSync(dir, { recursive: true, force: true });
     }
   });

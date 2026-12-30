@@ -2,7 +2,7 @@
 // Approve runs that exact call once, through the real pipeline, and reports
 // its outcome as a new item; Decline runs nothing. Only the user answers, a
 // double click runs nothing twice, and every answer reaches every open tab.
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { mkdtempSync, mkdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -12,14 +12,11 @@ import type { Role } from "../rbac.js";
 import type { ToolDefinition } from "../types.js";
 import { inboxStore } from "../inbox/index.js";
 import { inboxApprovalRequest } from "../inbox/approvals.js";
-import { setAriRequired } from "../ari-kernel/state.js";
 import { handleInboxRoutes } from "./inbox.js";
 
 let dir: string;
 let shellRuns: string[];
 const prev = process.env.LAX_DATA_DIR;
-beforeAll(() => setAriRequired(false));
-afterAll(() => setAriRequired(true));
 beforeEach(() => {
   dir = mkdtempSync(join(tmpdir(), "lax-inbox-act-"));
   mkdirSync(join(dir, "workspace"));

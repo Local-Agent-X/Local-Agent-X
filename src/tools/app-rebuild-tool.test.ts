@@ -1,7 +1,7 @@
 /**
  * app_rebuild behavior — the adapter's own decision surface, with the build
  * runner injected so no test spawns a real `npx vite build`. The wiring
- * (barrel / policy / ARI map / capability classes) is pinned separately in
+ * (barrel / policy / action / capability classes) is pinned separately in
  * test/app-rebuild-registration-funnel.test.ts.
  */
 import { describe, it, expect, beforeEach, afterEach } from "vitest";

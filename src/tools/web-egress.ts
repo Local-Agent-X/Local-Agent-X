@@ -416,7 +416,7 @@ function assertHttpScheme(url: string): void {
   }
 }
 
-/** The ONE hardened, SSRF-pinned fetch used wherever an internal-kernel tool
+/** The ONE hardened, SSRF-pinned fetch used wherever an internal-class tool
  *  reaches the network without the dispatch-time evaluateWebFetch gate (e.g.
  *  content-tool image acquisition). Ties together the SAME exported primitives
  *  web_fetch / http_request use inline — createPinningDispatcher (DNS-pin +

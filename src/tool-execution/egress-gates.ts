@@ -1,7 +1,7 @@
 // Egress-class policy gates: outbound-secret scan, data-lineage taint floor, and
 // canary tripwire. All three key on hasCapability(name, "egress") and share the
 // egressPayload extractor (egress-payload.ts), so each off-box sink
-// (http_request/ari_http/email_send/clipboard_write/process_start/browser/...) is
+// (http_request/email_send/clipboard_write/process_start/browser/...) is
 // scanned identically. Sequenced by the enforce-policy orchestrator; ORDER is
 // load-bearing and lives there.
 //
@@ -46,14 +46,14 @@ export interface EgressBlocker {
   meta?: Record<string, unknown>;
   /** Downgradeable to an interactive user confirmation (see GuardBlock.confirmable).
    *  Only when EVERY blocker in the enforced set is confirmable does the gate
-   *  route to approval instead of blocking — a canary / taint / kernel blocker
+   *  route to approval instead of blocking — a canary / taint / run-rule blocker
    *  in the set keeps the whole set a hard block. */
   confirmable?: boolean;
   /** The user can clear this block themselves by authorizing a declassify —
    *  the chat renders its "Declassify & retry" card off this flag. Set it
    *  wherever the recovery text names that button, so the control the model
    *  points at actually exists; the UI must not re-derive it from layer names
-   *  (a kernel taint quarantine reports layer "arikernel", which is how the
+   *  (a taint refusal by the run rules reports its own layer, which is how the
    *  card silently stopped rendering for the block that needed it most). */
   clearable?: "declassify";
   /** A user-clickable way out (allow a host for web access); see SecurityDecision.action. */
@@ -79,7 +79,7 @@ function blockerResult(b: EgressBlocker): ToolResult {
 // ── Pure, side-effect-free probes (one per egress gate) ──────────────────────
 
 // Outbound-secret scan for EVERY egress-class sink — keyed on capability class,
-// not tool name, so ari_http / email_send / clipboard_write / process_start /
+// not tool name, so email_send / clipboard_write / process_start /
 // browser are scanned identically to http_request. http_request keeps its own
 // in-tool checkOutboundRequest call (defense in depth); this gate adds the same
 // protection to the synonyms that never had it. Also rejects email_send (and any
@@ -125,7 +125,7 @@ export function probeEgressGuard(ctx: ToolCallContext): EgressBlocker | null {
     const url = String(args[site.arg] ?? "");
     // The request scan reads url, body and headers; every other argument is
     // scanned with them, under the same destination allowlist. The method is
-    // the one the tool will send (its row's ariAction, with the tool's own
+    // the one the tool will send (its row's ioAction, with the tool's own
     // default for an omitted one): a hard-coded "POST" named a plain download
     // a POST in its refusal (TB2 build-pov-ray, 2026-10-27). POST only when the
     // row says nothing.
@@ -342,8 +342,8 @@ export function renderEgressAggregate(ctx: ToolCallContext, blockers: EgressBloc
 
 // Single egress gate for the orchestrator: aggregates data-lineage + canary +
 // egress-guard into ONE response, PREPENDED with any `upstream` blockers already
-// determined by earlier gates (kernel taint deny, security layer) so a tainted
-// POST denied at the kernel still surfaces the downstream allowlist blocker in
+// determined by earlier gates (run-rule taint deny, security layer) so a tainted
+// POST refused by the run rules still surfaces the downstream allowlist blocker in
 // the SAME turn. Enforcement is unchanged — a non-empty blocker set still blocks;
 // only the REPORTED reason becomes the aggregate.
 export function egressAggregateGate(ctx: ToolCallContext, upstream: EgressBlocker[] = []): PhaseOutcome {
@@ -351,7 +351,7 @@ export function egressAggregateGate(ctx: ToolCallContext, upstream: EgressBlocke
   const all = [...upstream, ...blockers];
   if (all.length === 0) return CONTINUE;
   // EVERY blocker confirmable (in practice: only the email recipient-trust
-  // scan fired — canary / lineage / kernel / security blockers never are) →
+  // scan fired — canary / lineage / run-rule / security blockers never are) →
   // ask the user instead of blocking. Any hard blocker keeps the hard block.
   if (all.every((b) => b.confirmable)) {
     recordEgressBlocks(ctx, all, true);

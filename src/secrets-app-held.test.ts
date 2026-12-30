@@ -11,7 +11,7 @@
 //    or browser file may.
 // 3. Every tool that names a secret, driven for real with an app-held entry
 //    planted in a real vault: none reads, sends, lists, writes or hands it out.
-//    The set of such tools comes from the policy rows (a secret-vault kernel,
+//    The set of such tools comes from the policy rows (a secret-vault io class,
 //    the secrets risk, the secret-store tag, secret_env) plus the tools that
 //    take a `{{NAME}}` or `${secret:NAME}`; a new one fails until it is driven
 //    here. The user's Secrets routes are refused to the agent role.
@@ -345,7 +345,7 @@ const NAME_TAKING_TOOLS = ["http_request", "connector_create", "email_setup", "g
 describe("every agent-facing path refuses an app-held name", () => {
   it("every tool that names a secret is driven here", () => {
     const marked = Object.entries(TOOL_POLICIES)
-      .filter(([, row]) => row.kernel === "secret-vault" || row.risk === "secrets" || row.secretEnv === true || ((row.tags ?? []) as readonly string[]).includes("secret-store"))
+      .filter(([, row]) => row.io === "secret-vault" || row.risk === "secrets" || row.secretEnv === true || ((row.tags ?? []) as readonly string[]).includes("secret-store"))
       .map(([tool]) => tool);
     const driven = new Set(Object.values(PATHS).flatMap((p) => p.tools));
     expect([...new Set([...marked, ...NAME_TAKING_TOOLS])].filter((tool) => !driven.has(tool)).sort(), "drive each in PATHS with an app-held entry planted").toEqual([]);

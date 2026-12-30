@@ -75,7 +75,7 @@ function finishedCommandOf(toolName: string, args: Record<string, unknown>): str
  *    tools mask before their `find` filter; this is the seam's own guarantee
  *    for a result that reached here another way.
  *  - command output and owned-source records (sql_query, email_read,
- *    memory_search, ari_* reads): the same, without the endpoint rule. No
+ *    memory_search): the same, without the endpoint rule. No
  *    channel masks on looks alone (secret-values.ts): exfil of a random-looking
  *    token is caught at send time.
  *  - every other tool (file reads, searches, documents): registered values
@@ -429,7 +429,7 @@ export function applyResultTaintPolicy(
   const isSensitiveRead = hasCapability(toolName, "sensitive-read");
   const command = finishedCommandOf(toolName, args);
 
-  // Path-carrying sensitive-read sinks (read, ari_file, glob, grep, …): a read
+  // Path-carrying sensitive-read sinks (read, glob, grep, …): a read
   // of a sensitive path redacts (and, if delivered, taints). Keyed on the
   // REALPATH of the arg, not the raw name (R4-19, see resolveTaintPath).
   if (isSensitiveRead && command === undefined && args.path) {

@@ -38,8 +38,8 @@
 // that it is still running, as a count and never as text, then carries the
 // result; any other call is answered as one JSON body when it ends.
 //
-// Off by default. startMcpServing starts it at boot, after the security
-// kernel, when the user turned serving on, and never on a port of the app's
+// Off by default. startMcpServing starts it at boot, after the
+// tools are ready, when the user turned serving on, and never on a port of the app's
 // own; the port is withheld from every agent path, configured and bound
 // (security/layer/mcp-serve-port.ts, read by security-config.ts
 // reservedLoopbackPorts).

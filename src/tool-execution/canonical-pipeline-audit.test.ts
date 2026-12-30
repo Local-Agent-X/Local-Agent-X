@@ -1,13 +1,8 @@
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { getApprovalManager } from "../approval-manager.js";
-import {
-  getFirewallForTest,
-  startAriKernel,
-  stopAriKernel,
-} from "../ari-kernel/index.js";
 import {
   clearSessionTaint,
   recordSensitiveRead,
@@ -17,6 +12,8 @@ import {
   stampedDefaultPolicy,
   ToolPolicy,
 } from "../tool-policy/index.js";
+import { listAuditFiles, parseAuditLines } from "../threat/audit-crypto.js";
+import { CryptoAuditTrail } from "../threat/audit-trail.js";
 import type { ServerEvent, ToolDefinition } from "../types.js";
 import { executeToolCalls } from "./execute-tool.js";
 
@@ -25,18 +22,19 @@ describe("canonical tool pipeline audit contract", () => {
   let sessionId: string;
   let operationId: string;
 
-  beforeEach(async () => {
+  beforeEach(() => {
     root = mkdtempSync(join(tmpdir(), "lax-pipeline-audit-"));
     sessionId = `pipeline-audit-session-${Date.now()}`;
     operationId = `pipeline-audit-op-${Date.now()}`;
     clearSessionTaint(sessionId);
-    await startAriKernel(join(root, "audit.db"), "workspace-assistant", true);
+    vi.stubEnv("LAX_DATA_DIR", join(root, "data"));
+    vi.stubEnv("LAX_AUDIT_KEY", "test-pipeline-audit-key-0123456789abcdef");
   });
 
   afterEach(() => {
     getApprovalManager().clearSession(sessionId);
     clearSessionTaint(sessionId);
-    stopAriKernel();
+    vi.unstubAllEnvs();
     rmSync(root, { recursive: true, force: true });
   });
 
@@ -64,7 +62,7 @@ describe("canonical tool pipeline audit contract", () => {
     };
     const requestTool: ToolDefinition = {
       name: "http_request",
-      description: "Must remain behind the real kernel policy",
+      description: "Must remain behind the run rules",
       parameters: {
         type: "object",
         properties: {
@@ -164,48 +162,23 @@ describe("canonical tool pipeline audit contract", () => {
       status: "blocked",
       metadata: {
         layer: "egress-aggregate",
-        layers: expect.arrayContaining(["arikernel", "data-lineage"]),
+        layers: expect.arrayContaining(["run-rules", "data-lineage"]),
       },
     });
 
-    const firewall = getFirewallForTest(operationId);
-    if (!firewall) throw new Error("operation-scoped Ari firewall was not created");
-    const auditEvents = firewall.getEvents();
-    expect(auditEvents).toHaveLength(2);
-    expect(auditEvents[0]).toMatchObject({
-      toolCall: {
-        toolClass: "file",
-        action: "read",
-        parameters: expect.objectContaining({ path: readPath }),
-      },
-      decision: { verdict: "allow" },
-    });
-    // The tainted POST is refused by the kernel's taint policy on the labels
-    // LAX handed it (its body is too short to prove clean). No run rule adds a
-    // system event: LAX adjudicates data flow, the kernel does not re-derive it
-    // from the run's history.
-    expect(auditEvents[1]).toMatchObject({
-      toolCall: {
-        toolClass: "http",
-        action: "post",
-        parameters: expect.objectContaining({ method: "POST" }),
-      },
-      decision: {
-        verdict: "deny",
-        reason: expect.stringMatching(/untrusted|taint/i),
-      },
-    });
-    expect(auditEvents[0].hash).toBeTruthy();
-    expect(auditEvents[1].previousHash).toBe(auditEvents[0].hash);
-    expect(auditEvents[1].hash).toBeTruthy();
-    expect(auditEvents[1].hash).not.toBe(auditEvents[1].previousHash);
-
-    const replay = firewall.replay();
-    if (!replay) throw new Error("operation-scoped Ari replay was unavailable");
-    expect(replay.integrity).toMatchObject({
-      valid: true,
-      sequenceValid: true,
-      anchorValid: true,
-    });
+    const [trail, ...others] = listAuditFiles(join(root, "data", "audit"));
+    expect(others).toEqual([]);
+    const records = parseAuditLines(readFileSync(trail.path, "utf-8")).filter((e) => e.sessionId === sessionId && e.event.startsWith("tool_"));
+    expect(records).toMatchObject([
+      { event: "tool_executed", decision: "allow", toolName: "read" },
+      { event: "tool_blocked", decision: "block", toolName: "http_request" },
+    ]);
+    expect(records[0].reason).toContain("classified-stub.txt");
+    // The tainted POST is refused on the labels the session's reads left (its
+    // body is too short to prove clean), and the record names both gates.
+    expect(records[1].reason).toMatch(/^Blocked by run-rules, data-lineage: /);
+    expect(records[0].hash).toBeTruthy();
+    expect(records[1].hash).not.toBe(records[0].hash);
+    expect(CryptoAuditTrail.verify(trail.path)).toMatchObject({ valid: true });
   });
 });

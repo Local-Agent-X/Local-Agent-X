@@ -9,9 +9,9 @@
  *
  * The four policy gates a tool call passes (see enforce-policy.ts:enforcePolicyPhase):
  *   1. Autonomy profile      (classifyToolRisk + decide)
- *   2. ARI kernel            (ariEvaluate)
+ *   2. Run rules             (judgeByRun)
  *   3. Tool-policy           (loadToolPolicy().evaluate)
- *   4. SecurityLayer         (evaluateByKernelClass via SecurityLayer.evaluate)
+ *   4. SecurityLayer         (evaluateByIoClass via SecurityLayer.evaluate)
  */
 
 import { afterEach, describe, expect, it } from "vitest";
@@ -29,9 +29,7 @@ function tmp(): string {
   return d;
 }
 
-afterEach(async () => {
-  const { stopAriKernel } = await import("../src/ari-kernel/index.js");
-  stopAriKernel();
+afterEach(() => {
   for (const d of tmpDirs.splice(0)) {
     try { rmSync(d, { recursive: true, force: true }); } catch { /* best-effort */ }
   }
@@ -46,12 +44,11 @@ describe("MCP tools pass every default-deny gate", () => {
       expect(decision).not.toBe("deny");
     });
 
-    it(`${tool}: ARI kernel allows on a clean session`, async () => {
-      const { startAriKernel, ariEvaluate } = await import("../src/ari-kernel/index.js");
-      await startAriKernel(join(tmp(), "audit.db"), "workspace-assistant", true);
-      const r = await ariEvaluate(tool, "exec", { query: "x", title: "x" });
-      expect(r.reason).not.toMatch(/not in TOOL_CLASS_MAP/i);
-      expect(r.allowed, `kernel denied: ${r.reason}`).toBe(true);
+    it(`${tool}: the run rules allow on a clean session`, async () => {
+      const { judgeByRun, releaseRunRules } = await import("../src/tool-execution/run-rules.js");
+      const r = judgeByRun({ toolName: tool, args: { query: "x", title: "x" }, taintLabels: [], runId: "mcp-gate-chain" });
+      releaseRunRules("mcp-gate-chain");
+      expect(r.allowed, `run rules denied: ${r.reason}`).toBe(true);
     });
 
     it(`${tool}: tool-policy allows via the mcp_* glob`, async () => {

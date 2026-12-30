@@ -102,7 +102,7 @@ const FETCH_METHODS: ReadonlySet<string> = new Set(["GET", "HEAD", "OPTIONS"]);
 /** An HTTP tool's call that only fetches: its method is named a fetch (or the
  *  tool's default is one) and it writes no file. */
 export function fetchesOnly(name: string, args: Record<string, unknown>): boolean {
-  if (policyRowOf(name)?.kernel !== "http") return false;
+  if (policyRowOf(name)?.io !== "http") return false;
   const method = requestMethodOf(name, args);
   return method !== undefined && FETCH_METHODS.has(method) && !hasCapability(name, "workspace-write", args);
 }

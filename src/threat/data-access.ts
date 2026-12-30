@@ -1,7 +1,7 @@
 // What a tool call means to the exfil analyzer: a SOURCE that may surface
 // sensitive data, a WRITE to the workspace, or an off-box SINK. Each role is a
 // registry capability class (tool-registry.ts), never a list of tool names, so
-// a registered synonym (grep, ari_file, edit_lines, ari_http, email_send) or a
+// a registered synonym (grep, edit_lines, email_send) or a
 // tool added to a class later is tracked the day it joins the class. Which
 // argument carries a path is the policy table's pathArgs (TOOL_PATH_ARGS);
 // what a sink puts on the wire is egressPayload (tool-execution/egress-payload.ts).

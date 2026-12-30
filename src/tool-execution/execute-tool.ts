@@ -21,6 +21,7 @@ import { emitTraceStartPhase, emitTraceCompletePhase } from "./emit-trace.js";
 import { runSandboxedPhase } from "./run-sandboxed.js";
 import { announcePublishReview, attachPublishReviewNote, rememberPublishFollowUps } from "./publish-review-gate.js";
 import { auditPhase } from "./audit-tool-call.js";
+import { recordCall } from "./call-audit.js";
 import { attachStepPlan } from "./step-advance-carry.js";
 import { hasCapability, pathSpecsForCall } from "../tool-registry.js";
 import { createLogger } from "../logger.js";
@@ -84,7 +85,12 @@ async function executeSingleTool(
 ): Promise<ChatCompletionMessageParam[]> {
   const ctx = createContext({ tc, toolMap, security, toolPolicy, threatEngine, rbac, callerRole, sessionId, runId, operationId, callContext, onEvent, signal, priorMessages });
   ctx.step = step;
+  // Around every way out of the pipeline, a throw included, so no phase or gate
+  // has to remember to put its call on record.
+  try { return await runPhases(ctx, heap); } finally { recordCall(ctx); }
+}
 
+async function runPhases(ctx: ToolCallContext, heap: HeapGuard): Promise<ChatCompletionMessageParam[]> {
   if ((await resolvePhase(ctx)).kind === "halt") return ctx.msgs;
 
   // Its step ended before it (cut-short.ts): it is not begun, and asks nothing.

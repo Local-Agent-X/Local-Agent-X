@@ -6,7 +6,7 @@
  * told (in prompt.ts) NOT to run installs — but if it disobeys and runs
  * `npm install`, the write goes straight through the junction into the parent's
  * real deps, before the deps gate (which only isolates AFTER the subprocess
- * finishes) can react. That can prune @arikernel/@esbuild and brick the app.
+ * finishes) can react. That can prune @esbuild and brick the app.
  *
  * Invariant we enforce: the parent's node_modules is UNCHANGED across the whole
  * self_edit. The only legitimate install (the deps gate) runs isolated inside
@@ -29,7 +29,7 @@ const logger = createLogger("self-edit.parent-deps");
 // Cheap, high-signal sentinels. .package-lock.json is npm's install record —
 // rewritten on every install/ci/prune. The package count catches prunes; the
 // critical-package sentinels catch deletion of deps that brick build/boot.
-const SENTINELS = [".package-lock.json", "typescript/package.json", "@arikernel/core/package.json", "@esbuild"];
+const SENTINELS = [".package-lock.json", "typescript/package.json", "@esbuild"];
 
 /** Fingerprint the parent node_modules without walking the tree. Returns null
  *  when there is no node_modules to guard (nothing to protect). */

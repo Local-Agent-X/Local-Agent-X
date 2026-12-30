@@ -7,9 +7,8 @@
 // state is faked — the threat engine, scorer, shell policy, tier classifier,
 // security layer, and taint pre-gate are all the production code.
 //
-// Where a seam's full proof needs the live ARI kernel (better-sqlite3), the LAX
-// layer is asserted here and the kernel-only leg is called out in a comment and
-// left to its own live-kernel suite (ari-taint-shell-contract.test.ts) — never faked.
+// The run-level leg of the taint seam (what a refusal costs the calls after it)
+// is proven in src/tool-execution/tainted-shell-contract.test.ts.
 
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { tmpdir, homedir } from "node:os";
@@ -335,11 +334,9 @@ describe("SEAM 6 — DELEGATED×VERIFY: delegated self-verify requires worktree 
 // benign shell that "passed" does NOT launder taint: a later secret-carrying
 // command still blocks.
 //
-// KERNEL-ONLY GAP: the run-level "no quarantine on a bare tainted shell; a
-// tainted EGRESS still blocks at the kernel" leg needs the live ARI kernel
-// (better-sqlite3) and is proven in ari-taint-shell-contract.test.ts. It is not
-// reproduced here — asserting the LAX pre-gate is what this unit layer can prove
-// honestly.
+// The run-level leg — a bare tainted shell does not hold the run to reading, and
+// a tainted EGRESS still blocks — is proven in
+// src/tool-execution/tainted-shell-contract.test.ts.
 // ───────────────────────────────────────────────────────────────────────────
 describe("SEAM 7 — TAINT×PAYLOAD: benign tainted-shell allowed; payload-carrying shell blocked; no laundering", () => {
   const SID = "contract-taint";

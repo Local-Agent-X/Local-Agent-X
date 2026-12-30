@@ -76,8 +76,6 @@ export { observeChatResidency } from "./context-sizing-adapt.js";
 export type { SizingRecord } from "./context-sizing-store.js";
 export {
   ModelProfileSchema,
-  KERNEL_POLICY_STRICTNESS,
-  KERNEL_POLICY_FLOOR_BY_TIER,
   resolveModelProfile,
   modelProfileTier,
   profileFileName,

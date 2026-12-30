@@ -2,7 +2,7 @@
  * MCP Bridge — spawned as a subprocess by Claude CLI.
  * Translates MCP JSON-RPC over stdio into HTTP calls back to the main
  * Local Agent X server. That keeps tool execution inside the main process with full
- * Ari / policy / approval coverage.
+ * run-rule / policy / approval coverage.
  *
  * Expected env (set by anthropic-client.ts when writing the MCP config):
  *   LAX_MCP_URL   — base URL of the Local Agent X server (e.g. http://127.0.0.1:7007)

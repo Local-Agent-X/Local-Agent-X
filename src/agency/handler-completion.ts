@@ -52,7 +52,7 @@ export function pushCompletionToParent(
   if (!parent) return;
   // Taint propagation (parent ← child): if the sub-agent read sensitive data
   // during its run, that taint must follow its result back to the parent so
-  // the parent's egress + kernel gates see it. The child's tool calls record
+  // the parent's egress + run-rule gates see it. The child's tool calls record
   // taint under `req.sessionId ?? agent-<id>` (server/handler-events.ts:
   // runSessionId) — for operations-executor phases that's a borrowed id like
   // `agent-op-<opId>`, NOT `agent-<id>`. We stored that exact bucket as

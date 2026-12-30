@@ -228,24 +228,24 @@ describe("run-sandboxed redacts sensitive results before delivery (no taint on s
     expect(checkEgressTaint(sessionId).blocked).toBe(false);
   });
 
-  // Capability-class re-keying: sensitive reads via SYNONYMS (ari_file path,
+  // Capability-class re-keying: sensitive reads via SYNONYMS (grep path,
   // email_read / memory_search output) must trigger the same redaction stub as
   // read/sql_query — and, per the delivery-point invariant, the same no-taint
   // outcome when the stub is what got delivered.
-  it("ari_file read of a sensitive path: redacts, session NOT tainted", async () => {
-    const sentinel = "ARI_FILE_SENTINEL_77c2";
-    const dir = mkdtempSync(join(tmpdir(), "lineage-arifile-"));
+  it("grep of a sensitive path: redacts, session NOT tainted", async () => {
+    const sentinel = "GREP_SENTINEL_77c2";
+    const dir = mkdtempSync(join(tmpdir(), "lineage-grep-"));
     const file = join(dir, "secrets.json");
     writeFileSync(file, sentinel, "utf-8");
     const stub: ToolDefinition = {
-      name: "ari_file",
+      name: "grep",
       description: "test stub",
       parameters: { type: "object", properties: {}, required: [] },
       async execute() { return { content: sentinel, isError: false }; },
     };
-    const sessionId = "redact-arifile-test";
+    const sessionId = "redact-grep-test";
     clearSessionTaint(sessionId);
-    const ctx = makeCtx({ name: "ari_file", args: { action: "read", path: file }, tool: stub, sessionId });
+    const ctx = makeCtx({ name: "grep", args: { pattern: ".", path: file }, tool: stub, sessionId });
     try {
       await runSandboxedPhase(ctx);
       expect(ctx.result!.content).not.toContain(sentinel);

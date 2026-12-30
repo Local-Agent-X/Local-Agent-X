@@ -1,8 +1,7 @@
 ﻿/**
  * Pre-dispatch gate chain â€” the checks every tool call must pass before
- * execution, regardless of which dispatcher routed it. Both the chat-path
- * (canonical-loop/chat-tool-dispatcher.ts) and the AriKernel-path
- * (packages/arikernel/tool-executors/*) call this, closing F3 from DRY-AUDIT.md.
+ * execution, regardless of which dispatcher routed it (canonical-loop/chat-tool-dispatcher.ts
+ * and every caller of the single-call entry).
  *
  * Policy evaluation is unified through src/tool-policy/evaluator.ts (F4).
  * Five packs (spend-cap, security-layer, default-policy, threat-engine,
@@ -48,7 +47,6 @@ export type ToolBlockedStage =
   | "rbac"
   | "tool-policy"
   | "threat"
-  | "arikernel"
   | "approval";
 
 export class ToolBlocked extends Error {
@@ -91,7 +89,7 @@ export interface PreDispatchCtx {
   callContext: CallContext;
   /** Canonical op id â€” keys the per-op instruction ledger (user-stated run
    *  constraints, e.g. "don't edit any code"). Absent for non-op callers
-   *  (ARI bridge, MCP, ad-hoc dispatches), which skips the op-prohibition
+   *  (MCP, ad-hoc dispatches), which skips the op-prohibition
    *  gate entirely (fail-open). */
   opId?: string;
   skipSessionPolicy?: boolean;
@@ -208,7 +206,7 @@ export async function assertToolCallAllowed(
   // user flips via the Plan toggle that forbids the mutation classes until
   // they approve. Sits beside the kill-switches: same shape (cheap,
   // predictable, user-stated), narrower scope. Keyed on CAPABILITY CLASS via
-  // hasCapability â€” never literal tool names â€” so synonyms (ari_file,
+  // hasCapability â€” never literal tool names â€” so synonyms (edit_lines,
   // process_start, browser_navigate) are gated identically to canonicals.
   // FAIL-OPEN: no opId + plan mode off, or an absent/empty ledger, fires
   // nothing; unconstrained ops are untouched.

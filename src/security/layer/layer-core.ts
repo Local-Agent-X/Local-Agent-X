@@ -15,10 +15,9 @@ import { commandedShellFor } from "./commanded-shell-turn.js";
 import { getSandboxStatus } from "../../sandbox/index.js";
 import { evaluateWebFetch, validateUrlWithDns } from "./network-policy.js";
 import { evaluateBrowser as evaluateBrowserAction } from "./browser-egress-eval.js";
-import { kernelClassForTool } from "../../ari-kernel/tool-class-map.js";
-import { TOOL_PATH_ARGS, declaredPaths, destinationSpecsOf, hasCapability, pathSpecsForCall, type KernelClass, type PathArgSpec } from "../../tool-registry.js";
+import { TOOL_PATH_ARGS, declaredPaths, destinationSpecsOf, hasCapability, ioClassOf, pathSpecsForCall, type IoClass, type PathArgSpec } from "../../tool-registry.js";
 import { sessionWorkRootOf } from "../../workspace/paths.js";
-import { evaluateByKernelClass as evaluateKernelClassPolicy } from "./kernel-class-policy.js";
+import { evaluateByIoClass as evaluateIoClassPolicy } from "./io-class-policy.js";
 import { configuredLocalServicePorts, loadLocalServicePorts, liveLocalServicePorts, loadFileAccessMode, loadInlineEvalPolicy, manualRuntimeHostPorts } from "./security-config.js";
 import { EgressPolicyState, updateSecurityJson } from "./egress-policy-state.js";
 import { fingerprintSecurityPolicy, restoreSecurityAllowedPaths, restoreSecurityFences, snapshotSecurityRuntime, type SecurityRuntimeIdentity } from "./runtime-state.js";
@@ -249,10 +248,10 @@ export class SecurityLayer {
     // command) still reaches its class gate below. Only a file-class tool has
     // nothing further to judge.
     const pathArgs = TOOL_PATH_ARGS[toolName];
-    const kernelClass = kernelClassForTool(toolName);
+    const ioClass = ioClassOf(toolName);
     if (pathArgs) {
       const gated = this.evaluatePathArgs(pathArgs, args, ctx);
-      if (!gated.allowed || kernelClass === "file") return gated;
+      if (!gated.allowed || ioClass === "file") return gated;
     }
 
     let decision: SecurityDecision;
@@ -260,10 +259,10 @@ export class SecurityLayer {
     // judged by where the URL points, and a call naming none is refused: the
     // gate cannot judge a destination it cannot see. (An optional site the
     // call leaves out is not among its specs: destinationSpecsOf.)
-    const site = kernelClass === "http" ? destinationSpecsOf(toolName, args)?.find((d) => d.to === "site") : undefined;
+    const site = ioClass === "http" ? destinationSpecsOf(toolName, args)?.find((d) => d.to === "site") : undefined;
 
     // Tools whose ARGUMENTS carry the routing signal (command, url) get an
-    // explicit case; everything else falls to kernel-class dispatch.
+    // explicit case; everything else falls to io-class dispatch.
     if (toolName === "browser") {
       decision = this.evaluateBrowser(args);
     } else if (toolName === "bash") {
@@ -302,11 +301,11 @@ export class SecurityLayer {
         manualRuntimeHostPorts(),
       );
     } else {
-      // kernelClassForTool (not raw TOOL_CLASS_MAP) so dynamic MCP tools resolve
+      // ioClassOf, not the raw TOOLS table, so dynamic MCP tools resolve
       // to the http class and flow through the http gate (SSRF-checked if they
       // carry a url arg, allowed-internal otherwise) instead of the
-      // not-in-registry deny — matching how the ARI kernel classifies them.
-      decision = this.evaluateByKernelClass(toolName, kernelClass, args, ctx);
+      // not-in-registry deny.
+      decision = this.evaluateByIoClass(toolName, ioClass, args, ctx);
     }
 
     return decision;
@@ -382,14 +381,14 @@ export class SecurityLayer {
     };
   }
 
-  // Class-based dispatch for tools without a named case above (./kernel-class-policy.ts).
-  private evaluateByKernelClass(
+  // Class-based dispatch for tools without a named case above (./io-class-policy.ts).
+  private evaluateByIoClass(
     toolName: string,
-    kernelClass: KernelClass | undefined,
+    ioClass: IoClass | undefined,
     args: Record<string, unknown>,
     ctx: ToolCallContext,
   ): SecurityDecision {
-    return evaluateKernelClassPolicy(toolName, kernelClass, args, ctx, {
+    return evaluateIoClassPolicy(toolName, ioClass, args, ctx, {
       ...this.egressCtx(),
       workspace: this.workspace,
       fileAccessMode: this.fileAccessMode,

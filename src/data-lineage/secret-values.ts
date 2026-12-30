@@ -56,7 +56,7 @@ import { createLogger } from "../logger.js";
 const logger = createLogger("data-lineage");
 
 // An endpoint that SERVES secrets — a vault, a project's secrets/credentials
-// listing, a key set. The kernel used to quarantine the run on this URL shape
+// listing, a key set. The run rules used to quarantine the run on this URL shape
 // followed by any POST (pure sequence, no data flow); LAX now uses the same
 // shape for what actually protects the values: treating every value the
 // endpoint returns as a secret, whether or not it looks like one.

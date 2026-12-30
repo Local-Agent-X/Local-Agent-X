@@ -2,14 +2,14 @@
 // full contract, security invariants, and how these fragments are merged.
 //
 // Glob-family rules (cover concrete tools above + tools registered outside
-// TOOLS) and the global sliding-window rate cap. No kernel/risk — policy
+// TOOLS) and the global sliding-window rate cap. No io/risk — policy
 // patterns only.
 
 import type { GlobPolicyEntry } from "./tool-policies.types.js";
 
 export const TOOL_POLICIES_GLOBS: Record<string, GlobPolicyEntry> = {
   // ── Glob-family rules (cover concrete tools above + tools registered
-  //    outside TOOLS). No kernel/risk — these are policy patterns only.
+  //    outside TOOLS). No io/risk — these are policy patterns only.
   //    Every glob must match a tool that exists, or a family registered at
   //    runtime (tool-registration-completeness.test.ts): a glob for tools
   //    nobody has written is a pre-approval waiting for any tool of that name. ──
@@ -17,7 +17,6 @@ export const TOOL_POLICIES_GLOBS: Record<string, GlobPolicyEntry> = {
   "autopilot_*":         { rules: [{ id: "allow-autopilot", decision: "allow", reason: "Autopilot operations (bounded, isolated worktree)", priority: 50 }] },
   "op_*":                { rules: [{ id: "allow-op", decision: "allow", reason: "Worker pool ops — heavy work runs in isolated subprocess", priority: 50 }] },
   "process_*":           { rules: [{ id: "allow-process", decision: "allow", reason: "Long-running process sessions (in-process buffered)", priority: 50 }] },
-  "ari_*":               { rules: [{ id: "allow-ari-bridge", decision: "allow", reason: "AriKernel executor bridge (kernel-side I/O with native sandboxing)", priority: 50 }] },
   "agent_*":             { rules: [{ id: "allow-agent-ops", decision: "allow", reason: "Agent management", priority: 50 }] },
   "project_*":           { rules: [{ id: "allow-project-ops", decision: "allow", reason: "Project container management", priority: 50 }] },
   "camera_*":            { rules: [{ id: "allow-camera", decision: "allow", reason: "Camera capture", priority: 50 }] },
@@ -37,9 +36,9 @@ export const TOOL_POLICIES_GLOBS: Record<string, GlobPolicyEntry> = {
   "marketplace_*":       { rules: [{ id: "allow-marketplace", decision: "allow", reason: "Protocol marketplace (search/install/list)", priority: 50 }] },
   // External MCP-server tools (mcp_<server>_<tool>) register at runtime, so they
   // never get a concrete entry above and would hit deny-by-default. They ARE a
-  // user-authorized integration surface; allow them here while the ARI kernel
-  // (http class + taint rules) and the autonomy profile still gate every call.
-  "mcp_*":               { rules: [{ id: "allow-mcp", decision: "allow", reason: "External MCP server tools (user-configured; kernel + taint gate each call)", priority: 40, constraints: { maxCallsPerSession: 100 } }] },
+  // user-authorized integration surface; allow them here while the run rules
+  // (http class, tainted writes) and the autonomy profile still gate every call.
+  "mcp_*":               { rules: [{ id: "allow-mcp", decision: "allow", reason: "External MCP server tools (user-configured; the run rules gate each call)", priority: 40, constraints: { maxCallsPerSession: 100 } }] },
 
   // ── Global sliding-window rate cap (was DEFAULT_LIMITS "*") ──
   "*": { rateLimit: { maxCalls: 200, windowMs: 60_000, action: "warn" } },

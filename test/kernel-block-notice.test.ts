@@ -2,7 +2,7 @@
 //
 // The notice the user was never shown.
 //
-// A kernel quarantine's only control was a chip appended INSIDE the blocked
+// A run-rule quarantine's only control was a chip appended INSIDE the blocked
 // call's card, inside the collapsible "Agent activity" group — whose body is
 // display:none until the user expands it — and it was built from live event
 // metadata the server never persisted, so a reload or hydrate dropped it. The
@@ -105,8 +105,22 @@ describe("the security-block notice is on the row, not in the collapsed group", 
       },
     ]);
     const notice = body.querySelector(".kernel-block-notice")!;
-    expect(notice.textContent).toMatch(/paused this turn/);
+    expect(notice.textContent).toMatch(/this turn was paused/);
     expect(notice.textContent).toMatch(/next message starts clean/);
+    expect(notice.querySelector("button")).toBeNull();
+  });
+
+  it("a run held to reading, as the run rules report it, reads the same and has nothing to click", () => {
+    const body = render([
+      { type: "start", name: "bash", toolCallId: "r", args: { command: "echo ok" } },
+      {
+        type: "end", name: "bash", toolCallId: "r", status: "blocked", result: "[blocked, layer=\"run-rules\", trigger=\"restricted\"]\n...",
+        metadata: { layer: "run-rules", trigger: "restricted", scope: "operation", quarantine: { trigger: "restricted", reason: "5 calls were refused", restrictedAt: "2026-12-30T02:51:15.277Z", deniedActions: 5 } },
+      },
+    ]);
+    const notice = body.querySelector(".kernel-block-notice")!;
+    expect(notice.textContent).toMatch(/this turn was paused/);
+    expect(notice.textContent).toContain("It refused bash");
     expect(notice.querySelector("button")).toBeNull();
   });
 
@@ -122,7 +136,7 @@ describe("the security-block notice is on the row, not in the collapsed group", 
     expect(btn.textContent).toContain("Declassify & retry");
   });
 
-  it("a plugin's refusal names the plugin on its card and gets no kernel notice", () => {
+  it("a plugin's refusal names the plugin on its card and gets no run-rule notice", () => {
     const body = render([
       { type: "start", name: "weather_lookup", toolCallId: "p", args: {} },
       { type: "end", name: "weather_lookup", toolCallId: "p", status: "blocked", result: "[blocked, layer=\"plugin\", plugin=\"weather-plugin\"]\nquota exceeded", metadata: { layer: "plugin", plugin: "weather-plugin" } },

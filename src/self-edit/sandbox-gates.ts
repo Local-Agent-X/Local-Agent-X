@@ -243,14 +243,6 @@ export async function gateBindAt(wt: string, port: number, authToken: string, si
   // LAX_AUTH_TOKEN so the fresh data dir adopts the same token (config.ts
   // applies the env override before its generate-if-empty branch) and the
   // smoke gate can authenticate POST /api/chat.
-  //
-  // LAX_INTEGRITY_WARN_ONLY=1 — downgrade enforceStartupIntegrity() to a
-  // non-fatal warning in the probe instead of a hard skip. The probe is
-  // short-lived (a few seconds, just verifies port bind + auth route), so a
-  // dropped/AV-quarantined arikernel file shouldn't kill it (exit 2) and
-  // block an unrelated self_edit — but unlike a full skip, the missing file
-  // is still logged as a warning so it stays visible. The REAL server boot
-  // (parent process) still enforces integrity normally.
   const model = await startScriptedModel();
   const dataDir = mkdtempSync(join(tmpdir(), "lax-probe-"));
   // The probe talks to the scripted model, whatever provider the user is on
@@ -283,7 +275,7 @@ export async function gateBindAt(wt: string, port: number, authToken: string, si
       ...buildSelfEditChildEnv(process.env, SCRIPTED_MODEL_SETTINGS.provider),
       ...model.env,
       LAX_PORT: String(port), LAX_DISABLE_BACKGROUND_JOBS: "1", LAX_DATA_DIR: dataDir,
-      LAX_AUTH_TOKEN: authToken, LAX_INTEGRITY_WARN_ONLY: "1", LAX_SELF_EDIT_PROBE: "1",
+      LAX_AUTH_TOKEN: authToken, LAX_SELF_EDIT_PROBE: "1",
       LAX_PROBE_PARENT_PID: String(process.pid),
     },
   });

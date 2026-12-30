@@ -12,18 +12,18 @@ import { BUILD_MUTATION_TOOLS } from "../src/ops/tools/delegated-toolset.js";
 // agent writing without a worktree, a build-verify gate that never fires.
 // bulk_replace shipped registered in the policy table but absent from these
 // sets (2026-07-07) — this test makes that gap a test failure instead of a
-// silent hole. Membership is derived from the policy table (kernel "file" +
+// silent hole. Membership is derived from the policy table (io "file" +
 // risk "workspace-write"), the same source deriveTools() projects, so the
 // assertion can't drift from registration itself.
 const writeFamily = Object.entries(TOOL_POLICIES)
-  .filter(([, e]) => e.kernel === "file" && e.risk === "workspace-write")
+  .filter(([, e]) => e.io === "file" && e.risk === "workspace-write")
   .map(([name]) => name);
 
 // A call of the tool that writes `path`: a tool whose row reads the action
-// off an argument (ari_file: action "write") gets that action, so its
+// off an argument gets that action, so its
 // action-gated path specs count as the write they are.
 function writeCall(name: string, path: string): Record<string, unknown> {
-  const spec = TOOL_POLICIES[name].ariAction;
+  const spec = TOOL_POLICIES[name].ioAction;
   return typeof spec === "object" ? { path, [spec.arg]: spec.writes[0] } : { path };
 }
 

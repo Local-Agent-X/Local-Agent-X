@@ -35,7 +35,7 @@ function makeLayer() {
   return new SecurityLayer(WORKSPACE, "common");
 }
 
-describe("SecurityLayer kernel-class dispatch", () => {
+describe("SecurityLayer io-class dispatch", () => {
   describe("named cases unchanged", () => {
     it("read: same result as evaluateFileAccess", () => {
       const sec = makeLayer();
@@ -432,7 +432,7 @@ describe("SecurityLayer kernel-class dispatch", () => {
       expect(d.allowed).toBe(false);
     });
 
-    it("shell-class tool with no command arg falls through to kernel/tool gate", () => {
+    it("shell-class tool with no command arg falls through to the tool's own gate", () => {
       const sec = makeLayer();
       const d = sec.evaluate({
         toolName: "process_status",

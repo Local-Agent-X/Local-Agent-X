@@ -98,9 +98,9 @@ export const HUMAN_VERIFICATION_BLOCKED_ACTIONS = sealedTable([
   "layout_report",
   "images",
 ]);
-// How the security kernel judges each action: the browser's policy row reads
+// How the run rules judge each action: the browser's policy row reads
 // its write list from PAGE_WRITE_ACTIONS (tool-policy/tool-policies.network.ts
-// `ariAction`), so a taint policy that denies writes sees them, and
+// `ioAction`), so a taint policy that denies writes sees them, and
 // action-tables.test.ts holds every action in the tool's enum to exactly one
 // of these two tables — a new action without a verdict fails the build.
 //

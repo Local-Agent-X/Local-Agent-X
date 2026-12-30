@@ -27,7 +27,6 @@ import { createAgentNewTool } from "../agents/personal-new-tool.js";
 import { createProjectTools } from "./project-tools.js";
 import { createMcpAdminTools } from "./mcp-admin-tools.js";
 import { createMemoryTools } from "../memory/index.js";
-import { createArikernelBridgeTools, kernelBridgeClass } from "./arikernel-bridge.js";
 import { sessionIdOf } from "../tool-execution/internal-args.js";
 
 const ORIGINAL_BUILD_APP_EXECUTE = Symbol("originalBuildAppExecute");
@@ -76,7 +75,6 @@ export const plugins: ToolPlugin[] = [
           defer: entry.defer,
           tags: entry.tags,
           searchHint: entry.searchHint,
-          toolClass: entry.toolClass,
           mcpSource: entry.mcpSource,
         } : undefined);
       }
@@ -231,25 +229,6 @@ export const plugins: ToolPlugin[] = [
     // has no meaning; only sub-agents have a reportsTo to walk.
     id: "escalation",
     register() { return [agentEscalate]; },
-  },
-  {
-    id: "arikernelBridge",
-    // Per-tool toolClass differs across bridges, so this plugin self-registers
-    // into ctx.registry with the right metadata. Bootstrap's dedup-by-name
-    // pass then leaves these alone and just collects them into allAgentTools.
-    register(ctx) {
-      const tools = createArikernelBridgeTools();
-      for (const bridge of tools) {
-        const cls = kernelBridgeClass(bridge);
-        ctx.registry.register(bridge, {
-          defer: true,
-          tags: ["arikernel", "kernel-bridge", ...(cls ? [cls] : [])],
-          searchHint: bridge.description.slice(0, 80),
-          toolClass: cls,
-        });
-      }
-      return tools;
-    },
   },
 ];
 

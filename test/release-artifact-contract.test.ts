@@ -44,9 +44,9 @@ describe("versioned source release contract", () => {
       "package.json",
       "package-lock.json",
       "src/index.ts",
-      "scripts/build-ari.js",
+      "scripts/tsc.mjs",
       "scripts/prebuild-dist.mjs",
-      "packages/arikernel/core/package.json",
+      "packages/srt-win/Cargo.toml",
       "config/agent-rules.md",
       "public/app.html",
     ];

@@ -7,7 +7,6 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { getApprovalManager } from "../approval-manager.js";
-import { startAriKernel, stopAriKernel } from "../ari-kernel/lifecycle.js";
 import { clearSessionProfile, setSessionProfile } from "../autonomy/profile-store.js";
 import { getLaxDir } from "../lax-data-dir.js";
 import { getOrInitSecretsStore } from "../secrets.js";
@@ -29,18 +28,16 @@ let security: SecurityLayer;
 let ran: Array<Record<string, unknown>>;
 let seq = 0;
 
-beforeAll(async () => {
+beforeAll(() => {
   dir = realpathSync(mkdtempSync(join(homedir(), "secret-env-")));
   project = join(dir, "project");
   mkdirSync(project);
   process.env.LAX_AUDIT_KEY = "test-secret-env-key-0123456789";
   // The shared setup gave this file a throwaway home, so this store is its own.
   getOrInitSecretsStore(getLaxDir()).set(SECRET, VALUE);
-  await startAriKernel(join(dir, "ari-audit.db"), "workspace-assistant", true);
   security = new SecurityLayer(join(dir, "workspace"), "common");
 });
 afterAll(() => {
-  stopAriKernel();
   for (const session of sessions) { clearSessionProfile(session); clearSessionWorkRoot(session); }
   if (prevKey === undefined) delete process.env.LAX_AUDIT_KEY; else process.env.LAX_AUDIT_KEY = prevKey;
   rmSync(dir, { recursive: true, force: true });

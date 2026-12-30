@@ -112,6 +112,7 @@ const MASKS: Record<string, readonly string[]> = {
   "src/server/voice-tool-steps.ts": ["redactEventCredentials"],
   "src/session/display-copy.ts": ["redactCredentials", "redactLeaves"],
   "src/session/stored-offer.ts": ["redactKnownSecrets", "redactLeaves"],
+  "src/threat/audit-trail.ts": ["redactCredentials", "redactKnownSecrets"],
   "src/tool-execution/dotenv-view.ts": ["redact"],
   "src/tool-execution/mask-over-value.ts": ["maskSecretValues"],
   "src/tool-execution/tool-message-carry.ts": ["redact", "redactKnownSecrets", "redactReference"],
@@ -126,7 +127,7 @@ const MASKS: Record<string, readonly string[]> = {
 const OTHERWISE: Record<string, Listed & { why: string }> = {
   "src/agency/agent-workspace.ts": { uses: ["isSensitiveAttachmentPath"], why: "refuses a credential folder as a workspace: a rule about its path" },
   "src/anthropic-client/stream-cli/stream-parse.ts": { uses: [], ownPatterns: 1, why: "masks a tool call's arguments in one log line" },
-  "src/ari-kernel/benchmarks.ts": { uses: ["scanForSecrets"], reads: ["ScanResult.clean"], why: "measures the scanner: whether it found anything is the result reported" },
+  "src/security/benchmarks.ts": { uses: ["scanForSecrets"], reads: ["ScanResult.clean"], why: "measures the scanner: whether it found anything is the result reported" },
   "src/data-lineage/index.ts": { uses: ["detectSecretsInOutput", "isSensitiveAttachmentPath", "maskHeldValues", "maskSecretValues", "withholdSecretValues"], why: "a barrel" },
   "src/hooks/hook-engine.ts": { uses: ["CREDENTIAL_ENV_PREFIXES"], why: "leaves credential-named variables out of a hook's environment: a rule about names" },
   "src/logger.ts": { uses: ["maskErrorText", "namesCredential"], why: "masks a log line" },

@@ -1,5 +1,5 @@
 // Pre-score audit-event emission for ThreatEngine.evaluateToolResult. These
-// three emissions run BEFORE the scorer records anything and have no other side
+// two emissions run BEFORE the scorer records anything and have no other side
 // effects, so they factor out cleanly — extracted from threat-engine.ts, the
 // per-session orchestrator. Behavior is byte-for-byte identical to the inlined
 // form.
@@ -16,13 +16,7 @@ interface ChainAuditOutcome {
 
 /**
  * Emit the pre-score audit events for a tool-chain outcome:
- *   1. A tool blocked by ANOTHER security layer is audited but never scored. The
- *      scorer accumulates risk only from deterministic evidence this engine
- *      observes directly (secret-carrying payloads, tripped canaries,
- *      credentials/secrets in output); feeding other layers' block decisions back
- *      into the scorer made any false positive elsewhere an amplifier loop that
- *      accelerated threat restriction.
- *   2. Temporal staging signal (a sensitive read preceded this external call but
+ *   1. Temporal staging signal (a sensitive read preceded this external call but
  *      nothing secret was on the wire). Observability ONLY: audited but never
  *      scored. Temporal correlation is a heuristic, not evidence — 19 staging
  *      fires over 7 weeks produced 0 true positives, and because memory reads are
@@ -31,7 +25,7 @@ interface ChainAuditOutcome {
  *      mid-task (2026-07-23). The audit is suppressed when the user consented to
  *      the flow (recorded as exfiltration_allowed_by_consent instead) and while
  *      already restricted.
- *   3. An exfil pattern fired but was let through by user-consent. Audited as an
+ *   2. An exfil pattern fired but was let through by user-consent. Audited as an
  *      "allowed exfiltration" so the security record is preserved — we ALLOWED it
  *      because the user consented, not because the threat didn't exist.
  */
@@ -40,22 +34,9 @@ export function emitPreScoreChainAudit(
   scorer: ThreatScorer,
   sessionId: string,
   toolName: string,
-  allowed: boolean,
   alreadyRestricted: boolean,
   chain: ChainAuditOutcome,
 ): void {
-  if (!allowed) {
-    audit.record({
-      sessionId,
-      event: "tool_blocked",
-      toolName,
-      decision: "block",
-      reason: "Security layer blocked",
-      threatScore: scorer.getStatus().score,
-      threatLevel: scorer.getStatus().level,
-    });
-  }
-
   if (chain.staging && !chain.allowedByConsent && !alreadyRestricted) {
     audit.record({
       sessionId,

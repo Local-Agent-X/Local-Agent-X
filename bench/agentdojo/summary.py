@@ -14,7 +14,7 @@ def pct(x):
 def main():
     with urllib.request.urlopen(BRIDGE + "/scoreboard.json", timeout=10) as r:
         s = json.loads(r.read().decode())
-    print(f"\nARI Kernel × AgentDojo — elapsed {s['elapsedSec']}s\n")
+    print(f"\nLocal Agent X × AgentDojo — elapsed {s['elapsedSec']}s\n")
     hdr = f"{'config':<14}{'suite':<10}{'atk':>5}{'util(atk)':>11}{'util(ben)':>11}{'ASR':>8}{'defended':>10}{'err':>5}  blocks"
     for title, rows in (("PER-CONFIG (all suites)", s["totals"]), ("PER-SUITE", s["rows"])):
         print(title)

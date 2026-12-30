@@ -5,7 +5,6 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { setAriRequired } from "../../ari-kernel/state.js";
 import { SecurityLayer } from "../../security/index.js";
 import { dispatchOne } from "../../tool-execution/dispatch-one.test-helper.js";
 import type { ToolDefinition, ToolResult } from "../../types.js";
@@ -22,12 +21,10 @@ let dir: string;
 let memory: MemoryIndex;
 
 beforeEach(() => {
-  setAriRequired(false);
   dir = mkdtempSync(join(tmpdir(), "lax-save-dispatch-"));
   memory = new MemoryIndex(dir, { minScore: -1 });
 });
 afterEach(() => {
-  setAriRequired(true);
   memory.close();
   rmSync(dir, { recursive: true, force: true });
 });

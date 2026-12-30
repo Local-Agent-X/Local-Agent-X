@@ -4,11 +4,13 @@
 // server on every tool call (2026-11-30: ten 5-8 s freezes in eleven minutes
 // of a chat running a dev server). The pipeline reads it first, without
 // holding the thread, so the decision finds the answer current.
-import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 import { dispatchOne } from "./dispatch-one.test-helper.js";
-import { setAriRequired } from "../ari-kernel/state.js";
 import { _setOwnedListenerQueriesForTest, registerOwnedProcess, unregisterOwnedProcess } from "../tools/owned-listeners.js";
 import type { ToolDefinition, ToolResult } from "../types.js";
+import { classifyStubTools } from "./stub-tool-policy.test-helper.js";
+
+classifyStubTools(["status_stub"]);
 
 const OWNER = 626262;
 const status: ToolDefinition = {
@@ -20,8 +22,6 @@ const status: ToolDefinition = {
   execute: async (): Promise<ToolResult> => ({ content: "running" }),
 } as unknown as ToolDefinition;
 
-beforeAll(() => setAriRequired(false));
-afterAll(() => setAriRequired(true));
 afterEach(() => {
   unregisterOwnedProcess(OWNER);
   _setOwnedListenerQueriesForTest(undefined);

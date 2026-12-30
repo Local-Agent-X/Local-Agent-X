@@ -37,7 +37,6 @@ vi.mock("../src/canonical-loop/agent-runner/prompt.js", () => ({ prepareCanonica
 vi.mock("../src/canonical-loop/agent-runner/runtime-surface.js", async (original) => ({ ...await original<object>(), buildAgentRuntimeSurface: () => ({ kind: "agent-runner" }) }));
 
 import { _resetInjectQueues, pushInject } from "../src/agent-loop/inject-queue.js";
-import { setAriRequired } from "../src/ari-kernel/state.js";
 import type { Adapter } from "../src/canonical-loop/adapter-contract.js";
 import { runAgentViaCanonical } from "../src/canonical-loop/agent-runner/run.js";
 import { AnthropicAdapter } from "../src/canonical-loop/adapters/anthropic.js";
@@ -125,10 +124,10 @@ async function turn(sessionId: string, site: Site, steps: Array<() => Iterable<u
   for await (const e of runChatViaCanonical(ctx)) onEvent(e);
 }
 
-beforeEach(() => { setAriRequired(false); activeChats.clear(); clients.clear(); _resetInjectQueues(); });
+beforeEach(() => { activeChats.clear(); clients.clear(); _resetInjectQueues(); });
 afterEach(async () => {
   await awaitIdle(3_000).catch(() => undefined);
-  resetScheduler(); resetCanonicalRuntime(); resetBus(); setAriRequired(true);
+  resetScheduler(); resetCanonicalRuntime(); resetBus();
 });
 
 describe("what a chat turn sends leaves in the order it happened", () => {

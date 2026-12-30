@@ -73,7 +73,7 @@ const SCRIPT_FAILED = [
   "npm error code 1",
   "npm error path C:\\Local Agent X",
   "npm error command failed",
-  "npm error command C:\\Windows\\system32\\cmd.exe /d /s /c npm run build:ari",
+  "npm error command C:\\Windows\\system32\\cmd.exe /d /s /c node scripts/prebuild-dist.mjs",
   "npm error npm error code EPERM",
 ].join("\n");
 const NO_PERMISSION = [

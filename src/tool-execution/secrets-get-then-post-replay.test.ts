@@ -1,9 +1,9 @@
 // Replay of the 2026-09-27 incident through the real dispatcher and the real
-// kernel (workspace-assistant preset, ariRequired): GET a project's secrets
+// run rules: GET a project's secrets
 // endpoint with a `find` filter, then POST a SQL migration the agent wrote to
 // the same host.
 //
-// Before: the kernel's rule 6 quarantined the run on the SEQUENCE alone — a
+// Before: the engine's rule 6 quarantined the run on the SEQUENCE alone — a
 // secrets-shaped URL was read, then something was posted — although the POST
 // carried nothing from the GET. After: the GET's values are masked before the
 // model sees them (the find filter runs on masked text), the authored POST is
@@ -12,9 +12,6 @@
 // the masker registered it.
 
 import { describe, it, expect, beforeAll, afterAll, vi } from "vitest";
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 
 const undiciMock = vi.hoisted(() => ({
   handler: null as null | ((url: string, opts: unknown) => unknown),
@@ -31,8 +28,7 @@ vi.mock("undici", async (importActual) => {
 
 const { executeToolCalls } = await import("./execute-tool.js");
 const { createHttpRequestTool } = await import("../tools/http-request.js");
-const { startAriKernel, stopAriKernel } = await import("../ari-kernel/lifecycle.js");
-const { getFirewallForTest } = await import("../ari-kernel/state.js");
+const { runRestriction } = await import("./run-rules.js");
 const { clearSessionTaint, checkEgressTaint } = await import("../data-lineage/index.js");
 const { unregisterRedactedSecretValue } = await import("../security/secrets/index.js");
 import type { ToolDefinition } from "../types.js";
@@ -64,13 +60,10 @@ describe("replay: secrets GET (with find) → authored POST to the same host", (
   const sessionId = "replay-secrets-get-post";
   const operationId = "op-replay-secrets";
   const prevKey = process.env.LAX_AUDIT_KEY;
-  let dir: string;
   const toolMap = new Map<string, ToolDefinition>([["http_request", createHttpRequestTool()]]);
 
-  beforeAll(async () => {
+  beforeAll(() => {
     process.env.LAX_AUDIT_KEY = "test-replay-secrets-key-0123456789abcdef";
-    dir = mkdtempSync(join(tmpdir(), "lax-replay-secrets-"));
-    await startAriKernel(join(dir, "ari-audit.db"), "workspace-assistant", true);
     clearSessionTaint(sessionId);
     undiciMock.handler = (url, opts) => {
       const method = String((opts as { method?: string })?.method ?? "GET").toUpperCase();
@@ -83,11 +76,9 @@ describe("replay: secrets GET (with find) → authored POST to the same host", (
   });
   afterAll(() => {
     undiciMock.handler = null;
-    stopAriKernel();
     unregisterRedactedSecretValue(PASSWORD);
     unregisterRedactedSecretValue(SERVICE_KEY);
     clearSessionTaint(sessionId);
-    try { rmSync(dir, { recursive: true, force: true }); } catch { /* best effort */ }
     if (prevKey === undefined) delete process.env.LAX_AUDIT_KEY;
     else process.env.LAX_AUDIT_KEY = prevKey;
   });
@@ -117,9 +108,7 @@ describe("replay: secrets GET (with find) → authored POST to the same host", (
     expect(out).toContain('"ok": true');
     expect(out).not.toMatch(/blocked/i);
     expect(undiciMock.posts).toHaveLength(1);
-    const fw = getFirewallForTest(operationId) as unknown as { isRestricted?: boolean; quarantineInfo?: unknown } | null;
-    expect(fw?.isRestricted).toBe(false);
-    expect(fw?.quarantineInfo ?? null).toBeNull();
+    expect(runRestriction(operationId)).toBeNull();
   });
 
   it("a POST that embeds one of the fetched values is refused before it leaves, and the value is not echoed", async () => {

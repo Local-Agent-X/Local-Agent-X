@@ -1,10 +1,10 @@
 // CI generates the app manifest with `tsx -e "import … from
 // './src/manifest-generator/index.ts'"` before any test runs, and tsx
 // evaluates that as CommonJS. A module the generator imports that reaches an
-// ESM-only package (@arikernel/* exports `import` only) cannot load there:
+// ESM-only package (one whose exports offer `import` only) cannot load there:
 // every unit lane failed at "Generate test manifest" on 2026-10-02 because the
 // summary imported a constant from a module that imports settings.ts and,
-// through it, @arikernel/policy-engine. This loads the generator the same way,
+// through it, such a package. This loads the generator the same way,
 // without writing the manifest.
 import { spawnSync } from "node:child_process";
 import { createRequire } from "node:module";

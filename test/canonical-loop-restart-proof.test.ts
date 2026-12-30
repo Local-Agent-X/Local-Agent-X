@@ -13,7 +13,7 @@ import { casesAtOnce } from "./helpers/cases-at-once.js";
 // worker.ts), so the global 15s testTimeout would clip an otherwise-
 // succeeding run before the child even gets to report. See that fixture's
 // comment for the measured CI-vs-local speed evidence behind these numbers.
-// Each child cold-starts AriKernel and the canonical loop: five at once
+// Each child cold-starts the canonical loop: five at once
 // starved the recovery worker past that 15s deadline ("state=queued") on
 // CI, and once even on a 24-core box, so eight cores per case.
 vi.setConfig({ testTimeout: 40_000, maxConcurrency: casesAtOnce(8) });

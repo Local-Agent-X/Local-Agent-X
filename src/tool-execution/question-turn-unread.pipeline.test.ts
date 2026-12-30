@@ -10,7 +10,6 @@ import { join } from "node:path";
 import { SecurityLayer } from "../security/index.js";
 import { setSessionWorkRoot, clearSessionWorkRoot } from "../workspace/paths.js";
 import { dispatchOne } from "./dispatch-one.test-helper.js";
-import { startAriKernel, stopAriKernel } from "../ari-kernel/lifecycle.js";
 import { readTool, writeTool } from "../tools/read-write-tools.js";
 import { writeOp } from "../ops/op-store.js";
 import type { Op } from "../ops/types.js";
@@ -24,19 +23,17 @@ let project: string;
 let security: SecurityLayer;
 const prevDir = process.env.LAX_DATA_DIR;
 const prevKey = process.env.LAX_AUDIT_KEY;
-beforeAll(async () => {
+beforeAll(() => {
   dir = realpathSync(mkdtempSync(join(tmpdir(), "lax-question-turn-unread-")));
   project = join(dir, "site");
   mkdirSync(project, { recursive: true });
   process.env.LAX_DATA_DIR = join(dir, "data");
   process.env.LAX_AUDIT_KEY = "test-question-turn-unread-key-0123456789";
-  await startAriKernel(join(dir, "ari-audit.db"), "workspace-assistant", true);
   security = new SecurityLayer(join(dir, "workspace"), "common");
   security.addAllowedPath(project, SESSION);
   setSessionWorkRoot(SESSION, project);
 });
 afterAll(() => {
-  stopAriKernel();
   clearSessionWorkRoot(SESSION);
   if (prevDir === undefined) delete process.env.LAX_DATA_DIR; else process.env.LAX_DATA_DIR = prevDir;
   if (prevKey === undefined) delete process.env.LAX_AUDIT_KEY; else process.env.LAX_AUDIT_KEY = prevKey;

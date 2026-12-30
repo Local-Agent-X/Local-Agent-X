@@ -1,4 +1,4 @@
-import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, afterEach, describe, expect, it } from "vitest";
 import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -22,7 +22,6 @@ import {
 } from "./build-app-runtime.js";
 import { resetDesignDeliveries } from "./app-tools/design-gate.js";
 import { UNNAMED_DELETE_USE_TRASH_TEXT } from "../tool-execution/unnamed-delete-gate.js";
-import { setAriRequired } from "../ari-kernel/state.js";
 
 // A temp app dir, NOT resolve("workspace", …): the repo-root `workspace` is a
 // SYMLINK into Documents on any dev box where the dev server has run
@@ -338,8 +337,6 @@ describe("the builder has the tool the shell-delete refusal names", () => {
 // but the builder's tools run as op.id. This sends a real write through the
 // dispatcher the runtime registers, so the key and the stamp must agree.
 describe("the builder's writes pass the design gate", () => {
-  beforeAll(() => setAriRequired(false));
-  afterAll(() => setAriRequired(true));
 
   it("lands the builder's first UI write instead of refusing it", async () => {
     const root = mkdtempSync(join(tmpdir(), "lax-build-design-gate-"));

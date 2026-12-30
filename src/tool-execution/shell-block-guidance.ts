@@ -1,29 +1,17 @@
 // Pure decision helpers for shell-class tool blocks — split out of enforce-policy.
 // Both functions take a tool name + taint/args and return a message or null; no
 // side effects, no enforce-policy internals (only hasCapability). Pinned by
-// ari-taint-shell-contract.test.ts (the tainted-shell pre-gate against the live
-// kernel) and blocked-self-verify.test.ts.
+// tainted-shell-contract.test.ts and blocked-self-verify.test.ts.
 
-import { TAINTED_CONTENT_SOURCES } from "@arikernel/core";
 import { USER_HINTS, type ToolResult } from "../types.js";
 import { hasCapability } from "../tool-registry.js";
 import { findTaintInPayload, detectSecretsInOutput } from "../data-lineage/index.js";
 import { canClearSecret, carriesOnly, hasSecretEffect, knownSecretsIn, scanKnownSecretValues, vaultEntriesNote } from "../security/secrets/index.js";
 import { commandSinksOnlyLocal } from "../security/layer/shell-local-sink.js";
 import { WORKER_CONTEXTS } from "../security/layer/index.js";
+import { UNTRUSTED_CONTENT_SOURCES } from "./taint-scope.js";
 import { storedSecretRoute } from "./stored-secret-route.js";
 import type { CallContext } from "./context.js";
-
-// Kernel taint sources that @arikernel/core's deny-tainted-shell rule treats as
-// tainted content (its `match.taintSources`, the kernel's one shared list). Read
-// here so LAX can PRE-EMPT
-// the shell denial before the kernel observes the taint+shell event — see
-// taintedShellBlockReason. Kept in lockstep with the real rule by
-// ari-taint-shell-contract.test.ts (drives the live kernel against this helper).
-// Exported so the enforce-policy call site can strip these sources from the labels
-// it hands the kernel for a shell call the payload-evidence gate has CLEARED (so
-// the kernel's temporal deny-tainted-shell can't re-deny the benign command).
-export const SHELL_TAINT_DENY_SOURCES: ReadonlySet<string> = new Set(TAINTED_CONTENT_SOURCES);
 
 /** Collect the shell command TEXT from a tool call's args, for payload-evidence
  *  scanning. Joins the primary `command` with any other string arg values (a
@@ -48,7 +36,7 @@ function shellCommandPayload(args: unknown): string {
  * PAYLOAD-EVIDENCE GATE (chunk L — fixes the audit's worst false-positive class).
  * The old rule denied ANY shell command once the session had read web/rag/email
  * content — purely temporal. A benign `npm test` / `python3 -m pytest` after
- * reading docs was denied, and (once the kernel saw it) quarantined the whole run
+ * reading docs was denied, and (once the run rules saw it) quarantined the whole run
  * into restricted mode, cascading denials onto every later write/shell. That
  * bricked benchmark runs (Jun 29: 12 consecutive denials; Jul 1: 25). This is the
  * same FP class the campaign already fixed for the threat engine (chunks A/B):
@@ -66,7 +54,7 @@ function shellCommandPayload(args: unknown): string {
  * No evidence → ALLOW. The mere sequence "web read → shell" is not exfil.
  *
  * WHY this is still safe: the LAX layer OWNS the tainted-shell decision (it
- * front-runs the kernel's coarse deny-tainted-shell). Real runtime-composed exfil
+ * decides on the bytes, not on the session having read something). Real runtime-composed exfil
  * that never puts the tainted bytes in the command TEXT (e.g. `cat secret | curl`)
  * is caught downstream by the payload-based egress / data-lineage / canary gates,
  * which scan the actual outbound bytes — not by temporal correlation here. Pure +
@@ -79,7 +67,7 @@ export function taintedShellBlockReason(
   args: unknown,
 ): string | null {
   if (!hasCapability(toolName, "shell")) return null;
-  const hit = taintSources.filter((s) => SHELL_TAINT_DENY_SOURCES.has(s));
+  const hit = taintSources.filter((s) => UNTRUSTED_CONTENT_SOURCES.has(s));
   if (hit.length === 0) return null;
 
   const payload = shellCommandPayload(args);

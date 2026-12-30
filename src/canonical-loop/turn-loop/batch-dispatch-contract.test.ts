@@ -33,7 +33,7 @@
 // IF THIS TEST FAILS after an edit to either seam: the edit broke a
 // cross-seam security contract. Fix the seam — do NOT weaken this test.
 
-import { describe, it, expect, beforeAll, afterAll, afterEach } from "vitest";
+import { describe, it, expect, afterAll, afterEach } from "vitest";
 import { existsSync, rmSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
@@ -45,7 +45,6 @@ import {
   unregisterToolDispatcherForOp,
   unregisterToolsForOp,
 } from "../runtime.js";
-import { setAriRequired } from "../../ari-kernel/state.js";
 import {
   CAPABILITY_CLASS_MEMBERS,
   hasCapability,
@@ -217,9 +216,7 @@ function call(toolCallId: string, tool: string, args: unknown = {}): ToolCall {
 }
 
 describe("cross-seam behavior — dispatchTools batch lane through the real R4-09 batcher", () => {
-  beforeAll(() => setAriRequired(false));
   afterAll(() => {
-    setAriRequired(true);
     for (const id of trackedOpIds) {
       const dir = join(OPS_BASE, id);
       if (existsSync(dir)) {

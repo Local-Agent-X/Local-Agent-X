@@ -193,7 +193,7 @@ describe("serverBuildIgnores", () => {
     for (const p of ["docs/a.md", ".github/x.yml", "test/a.test.ts", "src/a.test.ts", "desktop/src/main.ts", "installer/x.nsi", "public/app.js", "config/agent-rules.md", "AGENTS.md"]) {
       expect(serverBuildIgnores(p)).toBe(true);
     }
-    for (const p of ["src/index.ts", "src/a.test-helper.ts", "package.json", "package-lock.json", "tsconfig.json", "scripts/tsc.mjs", "packages/arikernel/src/x.ts", "src/protocols/bundled/x/SKILL.md.txt"]) {
+    for (const p of ["src/index.ts", "src/a.test-helper.ts", "package.json", "package-lock.json", "tsconfig.json", "scripts/tsc.mjs", "packages/api/src/x.ts", "src/protocols/bundled/x/SKILL.md.txt"]) {
       expect(serverBuildIgnores(p)).toBe(false);
     }
   });

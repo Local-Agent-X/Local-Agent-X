@@ -4,14 +4,15 @@
 // the one every provider's tool calls go through (chat-tool-dispatcher.ts),
 // so this holds for Claude, Codex, the OpenAI-compatible endpoints, Gemini
 // and Ollama alike.
-import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
+import { afterEach, beforeAll, describe, expect, it } from "vitest";
 import { executeToolCalls } from "../tool-execution/execute-tool.js";
 import { withStubTools } from "../tool-execution/stub-tool-policy.test-helper.js";
-import { setAriRequired } from "../ari-kernel/state.js";
 import { _resetInjectQueues, pushInject } from "../agent-loop/inject-queue.js";
 import { noteMessageSurface, resetTurnSurfaces, startTurnSurface } from "./turn-surface.js";
 import { USER_SPOKE } from "../tools/input-driver.js";
 import { NOT_DONE_TEXT } from "./barge-in.js";
+import { getAuditHmacKey } from "../app-runtime/audit-signing.js";
+import { currentProcessIncarnation } from "../persistence/process-incarnation.js";
 import type { ToolDefinition, ToolResult } from "../types.js";
 
 /** A slow action that stops at the signal, as the input driver does. */
@@ -50,8 +51,13 @@ function driveTurn(sessionId: string): void {
 }
 
 describe("barge-in", () => {
-  beforeAll(() => setAriRequired(false));
-  afterAll(() => setAriRequired(true));
+  beforeAll(() => {
+    // Once per process, a running app has read its own start time (the lock on
+    // a stored operation needs it) and its audit key. Both are slow the first
+    // time on Windows, which here would count against the first batch.
+    currentProcessIncarnation();
+    getAuditHmacKey();
+  });
   afterEach(() => { _resetInjectQueues(); resetTurnSurfaces(); });
 
   it("in a Handler mode turn, words said mid-action stop it and leave the rest undone, with a result for each", async () => {

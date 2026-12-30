@@ -29,7 +29,7 @@ export const AUDIENCES_BY_TOOL: Record<string, Audience[]> = {
   // glob/grep reach spawned agents too: the enforcement layer already
   // path-rewrites them for `agent-` sessions (enforce-policy.rewriteWorktreePaths),
   // and a code-working sub-agent that can only shell out via bash is degraded
-  // vs main-chat. Read-only discovery (ARI action "read"), spiral-guarded.
+  // vs main-chat. Read-only discovery (action "read"), spiral-guarded.
   glob:        ["main-chat", "spawned-agent"],
   grep:        ["main-chat", "spawned-agent"],
   // structural_search is grep's symbol-accurate sibling (references and

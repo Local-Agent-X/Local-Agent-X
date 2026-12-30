@@ -125,7 +125,7 @@ describe("classifyStepEffort", () => {
   });
 
   it("a mechanical row is a file tool: no shell, no network, no artifact family", () => {
-    expect([...MECHANICAL_TOOLS].filter((name) => policyRowOf(name)?.kernel !== "file")).toEqual([]);
+    expect([...MECHANICAL_TOOLS].filter((name) => policyRowOf(name)?.io !== "file")).toEqual([]);
   });
 });
 

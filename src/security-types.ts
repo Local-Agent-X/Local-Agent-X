@@ -127,13 +127,11 @@ export const USER_HINTS = {
   /** Pending approval dismissed because the user replied in chat instead of clicking. */
   approvalSuperseded:
     "You replied instead of clicking the approval card, so I'm reading your message — I can ask again if you want that action to proceed.",
-  /** Security-kernel (ARI) block: missing tool mapping/grant, kernel inactive in
-   *  ariRequired mode, kernel evaluation error. NOT fixable in user settings —
-   *  pointing the agent at tool-policy.json here sent it diagnosing the wrong
-   *  layer (2026-06-10, image_search). The reason line names the engine-level
-   *  cause; the right move is report-the-bug, not edit-your-config. */
-  kernel:
-    "Ari, the security layer, blocked this tool call — this is an engine-level gate, not your settings. The reason below names the cause; if it mentions a missing mapping or grant, that's an app bug to report (or update the app), not something to fix in ~/.lax.",
+  /** A run-rule refusal: what the session has read, a run refused too often, or
+   *  a tool nobody classified. NOT fixable in user settings: pointing the agent
+   *  at tool-policy.json here sent it diagnosing the wrong layer (2026-06-10). */
+  runRules:
+    "A security rule stopped this call because of what this session has read or how often it was refused, not because of your settings. The reason below says which; if it says a tool is not classified, that's an app bug to report (or update the app).",
   /** Shell metacharacters, heredoc + script writes, dangerous patterns, obfuscation. */
   // Relayed to the user by the model (result-helpers.ts renders it first in
   // the result). It used to ask the user what they were trying to do, which a

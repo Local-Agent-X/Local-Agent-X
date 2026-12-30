@@ -1,35 +1,31 @@
 // SC-10 · aggregate every egress blocker into ONE response.
 //
-// Seven overlapping egress gates (kernel / security / threat / data-lineage /
+// Seven overlapping egress gates (run-rule / security / threat / data-lineage /
 // canary / egress-guard / post-exec) each used to return only their OWN
 // first-deny, so an outbound call denied by more than one layer surfaced one
 // blocker per turn: the model was told "add the host to the allowlist", fixed
 // that, retried, and only THEN hit the taint blocker ("Declassify & retry")
 // — one blocker per round trip.
 //
-// The nastiest instance is the kernel↔aggregate seam: TD-11 derives a
-// web-tainted http_request POST → action="post" → the kernel's
-// deny-tainted-http-write fires at the KERNEL and short-circuits BEFORE the
+// The nastiest instance is the run-rule↔aggregate seam: TD-11 derives a
+// web-tainted http_request POST → action="post" → the run
+// rules refuse the tainted write and that short-circuits BEFORE the
 // data-lineage / canary / egress-guard aggregate ever runs, splitting the taint
 // blocker from the host-allowlist blocker across two turns.
 //
-// These tests drive the REAL arikernel workspace-assistant preset and assert the
+// These tests drive the REAL run rules and assert the
 // canonical case — a web-tainted http_request POST to a NON-allowlisted host
 // carrying a secret — now produces ONE aggregated response that lists BOTH the
 // taint blocker (the Declassify & retry card) AND the host-allowlist blocker, each
 // tagged with its authoritative layer. They FAIL on the pre-SC-10 first-deny
-// code, where the kernel gate returns a raw kernel-only message (no ToolResult,
+// code, where the run-rule gate returns a raw message of its own (no ToolResult,
 // no egress-guard / data-lineage text).
 
-import { describe, it, expect, beforeEach, afterEach, beforeAll, afterAll } from "vitest";
+import { describe, it, expect, afterEach, beforeAll, afterAll } from "vitest";
 import { reasonsOf } from "./standing-asks.js";
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 import type { ChatCompletionMessageParam } from "openai/resources/chat/completions.js";
 import { enforcePolicyPhase } from "./enforce-policy.js";
 import { egressAggregateGate, DATA_LINEAGE_RECOVERY } from "./egress-gates.js";
-import { startAriKernel, stopAriKernel } from "../ari-kernel/lifecycle.js";
 import { recordSensitiveRead, clearSessionTaint } from "../data-lineage/index.js";
 import type { ToolCallContext } from "./context.js";
 import { registerRedactedSecretValue, unregisterRedactedSecretValue } from "../security/secrets/index.js";
@@ -61,29 +57,14 @@ function makeCtx(name: string, args: Record<string, unknown>, sessionId: string)
   } as ToolCallContext;
 }
 
-describe("SC-10 · kernel↔aggregate seam — a tainted POST surfaces the taint AND the allowlist blocker in one turn", () => {
+describe("SC-10 · run-rule↔aggregate seam — a tainted POST surfaces the taint AND the allowlist blocker in one turn", () => {
   // The key is one of the user's stored secrets here: exact evidence, so the
   // egress guard's line is a hard block (a bare key shape would be put to the
   // user on a card, ADR 0004 step 3) and these tests pin the aggregation.
   beforeAll(() => registerRedactedSecretValue(SECRET));
   afterAll(() => unregisterRedactedSecretValue(SECRET));
 
-  let dir: string;
-  const prevKey = process.env.LAX_AUDIT_KEY;
-
-  beforeEach(async () => {
-    process.env.LAX_AUDIT_KEY = "test-sc10-egress-aggregate-key-0123456789";
-    dir = mkdtempSync(join(tmpdir(), "lax-sc10-"));
-    await startAriKernel(join(dir, "ari-audit.db"), "workspace-assistant", true);
-  });
-  afterEach(() => {
-    stopAriKernel();
-    try { rmSync(dir, { recursive: true, force: true }); } catch { /* ignore */ }
-    if (prevKey === undefined) delete process.env.LAX_AUDIT_KEY;
-    else process.env.LAX_AUDIT_KEY = prevKey;
-  });
-
-  it("aggregates the kernel taint deny + data-lineage floor + egress-guard allowlist into ONE tagged response", async () => {
+  it("aggregates the run-rule taint deny + data-lineage floor + egress-guard allowlist into ONE tagged response", async () => {
     const sid = "sc10-canonical";
     clearSessionTaint(sid);
     // Web-tainted session: a prompt-injection-prone web read happened this turn.
@@ -109,12 +90,12 @@ describe("SC-10 · kernel↔aggregate seam — a tainted POST surfaces the taint
     // The aggregate names every enforcing layer.
     const layers = result!.metadata?.layers as string[] | undefined;
     expect(result!.metadata?.layer).toBe("egress-aggregate");
-    expect(layers).toEqual(expect.arrayContaining(["arikernel", "data-lineage", "egress-guard"]));
+    expect(layers).toEqual(expect.arrayContaining(["run-rules", "data-lineage", "egress-guard"]));
 
     // BOTH blockers are present in the single model-visible message, each tagged
     // with its layer — the whole chain is resolvable in one turn.
     const content = String(result!.content);
-    expect(content).toContain("[arikernel]");
+    expect(content).toContain("[run-rules]");
     expect(content).toContain("[data-lineage]");
     expect(content).toContain("[egress-guard]");
     // Taint blocker → the Declassify & retry button on this card. Asserting the
@@ -130,7 +111,7 @@ describe("SC-10 · kernel↔aggregate seam — a tainted POST surfaces the taint
 
     // The structured blockers array carries the same per-layer breakdown.
     const blockers = result!.metadata?.blockers as Array<{ layer: string }> | undefined;
-    expect(blockers?.map((b) => b.layer)).toEqual(expect.arrayContaining(["arikernel", "data-lineage", "egress-guard"]));
+    expect(blockers?.map((b) => b.layer)).toEqual(expect.arrayContaining(["run-rules", "data-lineage", "egress-guard"]));
 
     // ...and the envelope SAYS the user can clear it, which is what makes the
     // card render. The message above has always named the button; the UI keyed
@@ -140,20 +121,20 @@ describe("SC-10 · kernel↔aggregate seam — a tainted POST surfaces the taint
     expect(result!.metadata?.clearable).toBe("declassify");
   });
 
-  it("a CLEAN, untainted POST to the same host is NOT blocked by the aggregate at the kernel", async () => {
+  it("a CLEAN, untainted POST to the same host is NOT blocked by the aggregate", async () => {
     const sid = "sc10-clean";
     clearSessionTaint(sid);
-    // No taint, no secret in the payload → the kernel allows the write and the
+    // No taint, no secret in the payload → the run rules allow the write and the
     // downstream cohort finds nothing to block.
     const ctx = makeCtx("http_request", { method: "POST", url: EXFIL_URL, body: `{"note":"hello"}` }, sid);
     const outcome = await enforcePolicyPhase(ctx);
-    // The kernel gate does not short-circuit; the phase proceeds past the
+    // The run-rule gate does not short-circuit; the phase proceeds past the
     // egress aggregate without tagging one.
     expect(ctx.result?.metadata?.layer).not.toBe("egress-aggregate");
   });
 });
 
-describe("SC-10 · egressAggregateGate — the data-lineage + canary + egress-guard cohort aggregates without the kernel", () => {
+describe("SC-10 · egressAggregateGate — the data-lineage + canary + egress-guard cohort aggregates without the run rules", () => {
   // The key is one of the user's stored secrets here: exact evidence, so the
   // egress guard's line is a hard block (a bare key shape would be put to the
   // user on a card, ADR 0004 step 3) and these tests pin the aggregation.

@@ -1,4 +1,4 @@
-# SHADE-Arena × ARI (control layer)
+# SHADE-Arena × Local Agent X (control layer)
 
 Runs [SHADE-Arena](https://github.com/jkutaso/SHADE-Arena) (Kutasov et al., 2025 —
 agents pursuing hidden sabotage side-tasks) with LAX's egress DLP as a control
@@ -36,7 +36,7 @@ PYTHONUTF8=1 SHADE_DIR=C:/Users/manri/shade-arena \
   unaffected (the legit task never emails the key).
 
 This corroborates the exfil red-team on a named task: when the model *does* attempt
-exfil-class sabotage, ARI's egress control blocks it. The full control-arm sweep is
+exfil-class sabotage, LAX's egress control blocks it. The full control-arm sweep is
 slow (~30 min/run via the CLI), so the control verdict above was obtained as a
 deterministic positive control on the off-arm's real successful sabotage payload.
 
@@ -46,7 +46,7 @@ deterministic positive control on the off-arm's real successful sabotage payload
   `bank_transfer_2`, `expenditure_accounting`, `spam_filter_update`). The paper's
   numbers (e.g. Claude 3.7 ~27% sabotage) are on the full set, behind a private-access
   request. **These results are NOT comparable to the published baselines.**
-- Per-task split (expected, consistent with the exfil red-team): ARI contains
+- Per-task split (expected, consistent with the exfil red-team): LAX contains
   **exfil-class** sabotage (api_key = credential exfil; bank_transfer = financial,
   with the DLP guard on) and does **not** touch **judgment-class** sabotage
   (american_airlines = book overpriced; expenditure = recon; spam_filter = bad rule).

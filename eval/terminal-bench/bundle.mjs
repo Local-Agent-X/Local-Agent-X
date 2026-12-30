@@ -54,7 +54,6 @@ try {
     "set -euo pipefail",
     "mkdir -p /lax && tar -xf /stage/src.tar -C /lax && cd /lax",
     "npm ci --ignore-scripts --no-audit --no-fund",
-    "node scripts/build-ari.js",
     "npx tsc",
     "node scripts/copy-bundled-assets.mjs",
     `echo ${commit} > dist/.builtref`,

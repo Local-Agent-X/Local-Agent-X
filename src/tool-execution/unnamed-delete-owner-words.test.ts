@@ -15,7 +15,6 @@ import { expandSlashCommand } from "../slash-commands.js";
 import { deleteFileTool } from "../tools/read-write-tools.js";
 import { peerMessage } from "../mcp-serve/peer-turn.js";
 import type { ServerEvent } from "../types.js";
-import { setAriRequired } from "../ari-kernel/state.js";
 import { executeToolCalls } from "./execute-tool.js";
 import { withStubTools } from "./stub-tool-policy.test-helper.js";
 import { unnamedDeletes } from "./unnamed-delete-gate.js";
@@ -136,8 +135,7 @@ it("a batch reads no message until a delete needs one, and then the newest first
 });
 
 describe("dragging a file in and typing \"delete this one\"", () => {
-  beforeEach(() => { setAriRequired(false); });
-  afterEach(() => { setAriRequired(true); clearSessionProfile(SESSION); getApprovalManager().clearSession(SESSION); });
+  afterEach(() => { clearSessionProfile(SESSION); getApprovalManager().clearSession(SESSION); });
 
   async function run(yes: boolean): Promise<{ cards: string[]; result: string }> {
     const cards: string[] = [];

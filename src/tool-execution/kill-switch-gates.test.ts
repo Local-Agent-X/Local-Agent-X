@@ -37,15 +37,13 @@ describe("kill-switch gate registry contract", () => {
     expect(CAPABILITY_CLASS_MEMBERS.shell).toEqual(expect.arrayContaining(["bash", "app_rebuild"]));
   });
 
-  // ari_http makes the same arbitrary request http_request does; left on, it
-  // was a way around the switch. Reading a page (web_fetch) is not an HTTP
-  // request in the switch's sense and stays on (owner's call, 2026-10-15).
-  it("HTTP Requests covers ari_http as well as http_request, and leaves web_fetch on", () => {
+  // Reading a page (web_fetch) is not an HTTP request in the switch's sense and
+  // stays on (owner's call, 2026-10-15).
+  it("HTTP Requests covers http_request, and leaves web_fetch on", () => {
     const off = { ...ALL_ON, enableHttp: false };
     expect(killSwitchBlock("http_request", off)).not.toBeNull();
-    expect(killSwitchBlock("ari_http", off)).not.toBeNull();
     expect(killSwitchBlock("web_fetch", off)).toBeNull();
-    expect(killSwitchBlock("ari_http", ALL_ON)).toBeNull();
+    expect(killSwitchBlock("http_request", ALL_ON)).toBeNull();
   });
 
   // Which switch covers a tool is its row's `killSwitch`. A new tool of a
@@ -65,7 +63,7 @@ describe("kill-switch gate registry contract", () => {
 
   it("a tool is covered by one switch: a declared switch never sits on a shell tool", () => {
     const declared = toolsWhere((row) => row.killSwitch !== undefined);
-    expect(declared).toEqual(expect.arrayContaining(["browser", "http_request", "ari_http", "computer"]));
+    expect(declared).toEqual(expect.arrayContaining(["browser", "http_request", "computer"]));
     expect(declared.filter((n) => hasCapability(n, "shell"))).toEqual([]);
   });
 

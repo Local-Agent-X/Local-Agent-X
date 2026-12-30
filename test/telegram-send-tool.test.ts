@@ -5,7 +5,7 @@ import { telegramSend } from "../src/tools/telegram-tools.js";
 import { formatForChannel } from "../src/channel-formatter.js";
 
 // Seam: telegram_send (tool) → TelegramBridge (transport). The registration of
-// the tool across the registry / ARI class map / action map / policy is guarded
+// the tool across the registry / class / action / policy is guarded
 // by the coverage + orphan tests; this guards the tool's own boundary logic —
 // most importantly that a proactive send is CONFINED to authorized chats so an
 // injected chat_id can't redirect the message to an attacker.

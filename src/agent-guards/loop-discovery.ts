@@ -124,7 +124,7 @@ export function findDiscoveryLoop(
  *  not an instruction to give up. A spin on a file tool (read, glob, grep) is
  *  pointed at the file tools that act on what it read. */
 export function discoveryNudge(tool: string, count: number): string {
-  const hint = policyRowOf(tool)?.kernel === "file"
+  const hint = policyRowOf(tool)?.io === "file"
     ? " You have enough context — switch tactic: use write/edit/bash to act on what you've already read, or ask the user a focused question if you're truly stuck."
     : " You have enough context — produce the answer or take the next concrete action.";
   return `SYSTEM: ${tool} called ${count} times this turn — that's a discovery loop signal.${hint} Do not call ${tool} again unless you have a specific new file/path/term to look up.`;

@@ -3,7 +3,7 @@
 // it, and the run goes on without it. Before this the gates refused the call
 // (phase 1 posted a refused-action notice); the model was told to report it
 // and the call was simply lost.
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeEach, describe, expect, it } from "vitest";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -23,7 +23,6 @@ import type { OwnerYes } from "./owner-yes.js";
 import { ownerYes } from "./owner-yes.test-helper.js";
 import { getApprovalManager } from "../approval-manager.js";
 import { clearSessionProfile, setSessionProfile } from "../autonomy/profile-store.js";
-import { setAriRequired } from "../ari-kernel/state.js";
 import { blocked, needsUser } from "../tools/result-helpers.js";
 import { callContextOf, userGrantOf } from "./internal-args.js";
 import { SecretsStore } from "../secrets.js";
@@ -275,8 +274,6 @@ describe("the unattended shell gate", () => {
 });
 
 describe("a scheduled run through the real dispatcher", () => {
-  beforeAll(() => setAriRequired(false));
-  afterAll(() => setAriRequired(true));
 
   // A Normal-profile scheduled job deleting a file: the profile asks before
   // anything destructive, and nobody is there to ask.
@@ -325,8 +322,6 @@ describe("a scheduled run through the real dispatcher", () => {
 // it marks its refusal needsUser (tools/result-helpers.ts) and the pipeline
 // parks that call the way it parks its own gates' refusals.
 describe("a gate inside the tool that found no one to ask", () => {
-  beforeAll(() => setAriRequired(false));
-  afterAll(() => setAriRequired(true));
 
   const stub = (name: string, execute: ToolDefinition["execute"], readOnly = false) =>
     ({ name, description: "stub", parameters: { type: "object", properties: {} }, readOnly, execute }) as unknown as ToolDefinition;
@@ -395,8 +390,7 @@ describe("a gate inside the tool that found no one to ask", () => {
 // call AND remembers the pair, which it then does. Every other approval keeps
 // the plain "runs once" line.
 describe("a scheduled run's vault-secret send", () => {
-  beforeAll(() => setAriRequired(false));
-  afterAll(() => { setAriRequired(true); setJobSecretPlanSource(() => undefined); });
+  afterAll(() => { setJobSecretPlanSource(() => undefined); });
 
   const session = "cron-supa-1700000000000";
   // A stub under a registered name (the dispatcher refuses any other) whose
@@ -455,8 +449,6 @@ describe("a scheduled run's vault-secret send", () => {
 // With the blanket denial gone, a scheduled run browses its own work and reads
 // the public pages the web-access policy allows with no card, and makes images.
 describe("a scheduled run's browser and image calls", () => {
-  beforeAll(() => setAriRequired(false));
-  afterAll(() => setAriRequired(true));
 
   const session = "cron-site-1700000000000";
   const run = async (opId: string, security: SecurityLayer, tools: Map<string, ToolDefinition>, calls: Array<{ name: string; args: Record<string, unknown> }>) => {

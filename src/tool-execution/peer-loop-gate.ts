@@ -34,7 +34,7 @@
 // person who started it, so words redirected into the owner's live turn would
 // otherwise make its next request to another Agent X read as the owner's.
 //
-// It runs before the kernel and every gate that could raise a card or offer
+// It runs before the run rules and every gate that could raise a card or offer
 // to clear a block: a call this rule refuses is never put to the owner as if
 // they had asked for it.
 

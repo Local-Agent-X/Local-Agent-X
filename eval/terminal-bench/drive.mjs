@@ -159,9 +159,7 @@ async function main() {
       // The bundle's headless Chromium (bundle.mjs).
       ...browserEnv(repoRoot),
       // The bundle's node_modules are rebuilt for Linux, so its file hashes
-      // differ from the Windows build's integrity manifest.
-      LAX_INTEGRITY_WARN_ONLY: "1",
-    },
+      // differ from the Windows build's integrity manifest.    },
   });
   child.stdout.pipe(log, { end: false });
   child.stderr.pipe(log, { end: false });

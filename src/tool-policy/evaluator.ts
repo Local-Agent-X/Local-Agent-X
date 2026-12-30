@@ -6,9 +6,8 @@
  *   - src/tool-policy/default-rules.ts (DEFAULT_POLICY allow/deny rules)
  *   - src/threat/tool-chain.ts (pre-tool-call restricted-mode check)
  *
- * (The arikernel deny-by-default layer is enforced natively via ariEvaluate in
- * src/tool-execution/enforce-policy.ts; its no-op mirror pack was removed —
- * the default-policy pack carries the same deny-by-default backstop here.)
+ * (The rules that judge a call by its run are enforced on their own, in
+ * src/tool-execution/run-rules-gate.ts.)
  *
  * This module unifies dispatch: each layer becomes a `RulePack` with a sealed
  * list of rules + a pack-internal evaluator. The evaluator below iterates the

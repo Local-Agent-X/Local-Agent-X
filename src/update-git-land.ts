@@ -11,7 +11,7 @@
  * is reverted as before; a dist left behind then names a commit the checkout
  * is not on, and the next launch's freshness check rebuilds it.
  */
-import { existsSync, readdirSync } from "node:fs";
+import { existsSync } from "node:fs";
 import { cp, rename } from "node:fs/promises";
 import { join } from "node:path";
 
@@ -33,14 +33,8 @@ export interface LandGitResult extends GitUpdateResult {
 }
 
 /** The build output directories a candidate carries, relative to the repo root. */
-export function buildOutputDirs(root: string, desktopBuilt: boolean): string[] {
-  const dirs = ["dist"];
-  const ari = join(root, "packages", "arikernel");
-  if (existsSync(ari)) {
-    for (const pkg of readdirSync(ari)) if (existsSync(join(ari, pkg, "dist"))) dirs.push(join("packages", "arikernel", pkg, "dist"));
-  }
-  if (desktopBuilt) dirs.push(join("desktop", "dist"));
-  return dirs;
+function buildOutputDirs(desktopBuilt: boolean): string[] {
+  return desktopBuilt ? ["dist", join("desktop", "dist")] : ["dist"];
 }
 
 /** Clears `dir` for what is about to take its place; throws when it could not. */
@@ -83,7 +77,7 @@ export async function landGitUpdate(staged: StagedGitUpdate, repoRoot: string): 
   if (head !== staged.base) {
     return { ok: false, stale: true, ...ids, detail: "This install changed since the update was prepared; it is prepared again." };
   }
-  const outputs = buildOutputDirs(staged.worktreePath, staged.desktopBuilt);
+  const outputs = buildOutputDirs(staged.desktopBuilt);
   // Out of the worktree before the merge removes it: the merge cleans the worktree up.
   for (const rel of outputs) await moveDir(join(staged.worktreePath, rel), `${join(repoRoot, rel)}.next`);
   const dropNext = () => Promise.all(outputs.map((rel) => clearDir(`${join(repoRoot, rel)}.next`)));

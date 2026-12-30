@@ -30,7 +30,7 @@ description of current behavior. This doc is the source of truth for what runs.
   mode: a reviewed procedure asks the user at 2 sessions and activates itself at 3.
 - **A learned protocol can only restrict capability, never expand it.** While an op
   runs under one, its tool calls are confined to the protocol's verified
-  `allowedTools`; every underlying action still hits its normal Ari, policy,
+  `allowedTools`; every underlying action still hits its normal run-rule, policy,
   approval, sandbox, workspace, and egress gates.
 - **Trust root:** system-managed learned protocols live in the machine-local
   `~/.lax/protocols/learned/` store, loaded *after* workspace imports so a

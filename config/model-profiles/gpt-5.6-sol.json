@@ -45,6 +45,5 @@
   "criticPass": { "plan": false, "riskyActions": false },
   "bestOfN": { "toolStep": 1, "planning": 1, "riskyActions": 1 },
   "roles": { "router": null, "planner": null, "coder": null },
-  "kernelPolicy": "workspace-assistant",
   "notes": "EXP-24 (2026-09-25): the ONLY field that departs from an unprofiled strong model is toolMembership. toolRouting/stablePrefix/nudgeInToolDescription sit at the accessor defaults an unprofiled model gets; contextWindow is read only by the local-runtimes cache, so it is informational here. Baseline at catalog (724cab11): 74/78, old 65/66, 12.3M input tokens over the dev split."
 }

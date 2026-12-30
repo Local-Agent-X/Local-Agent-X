@@ -49,6 +49,7 @@ import {
   createProjectionBrowserRelayToken,
   openProjectionBrowserRelay,
 } from "./container-runtime-browser-relay.js";
+import { importContainerAudit } from "./container-audit-import.js";
 import { removeOwnedProjectionRoot, reopenReservedProjection, writeProjectionManifest,
   writeProjectionReservation } from "./container-projection-reservation.js";
 import { CONTAINER_SECRETS_MOUNT, PROJECTION_ROOT_DIRNAME, PROJECTION_SECRETS_DIRNAME } from "../security/secrets/index.js";
@@ -267,6 +268,7 @@ async function materializeProjection(
       await browserRelay.close();
       releaseContainerSessionLineage(op);
       readManifest(root);
+      importContainerAudit(state, op.id);
       rmSync(root, { recursive: true, force: true });
     },
   };

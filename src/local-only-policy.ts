@@ -75,7 +75,7 @@ const NETWORK_RISKS: ReadonlySet<ToolRisk> = new Set(["network-read", "network-w
  *  row's `reach` is indirect-network (a builder's installs, an update download,
  *  a subprocess outside the egress guard) always does. A tool addressed by URL
  *  is judged by where this call points (a loopback dev server is local); any
- *  other tool leaves when the kernel classes it as HTTP, it runs a shell (unless
+ *  other tool leaves when the io classes it as HTTP, it runs a shell (unless
  *  its reach is a local device), its risk is a network tier, or it delivers to a
  *  service or a person. A plugin tool hands its arguments to a program that may
  *  send them anywhere. Egress to the configured model (view_image,
@@ -101,7 +101,7 @@ export function localOnlyToolDecision(
     return typeof target !== "string" || target === "" || isLoopbackUrl(target) ? { allowed: true } : blocked;
   }
   if (reach === "local-device") return { allowed: true };
-  if (row.kernel === "http" || hasCapability(name, "shell") || NETWORK_RISKS.has(row.risk)) return blocked;
+  if (row.io === "http" || hasCapability(name, "shell") || NETWORK_RISKS.has(row.risk)) return blocked;
   if (specs.some((s) => s.to === "service" || s.to === "recipients" || s.to === "chat" || (s.to === "user" && s.message))) return blocked;
   return { allowed: true };
 }

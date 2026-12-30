@@ -21,7 +21,6 @@ import { createContext } from "./context.js";
 import { resolvePhase } from "./resolve-tool.js";
 import { enforcePolicyPhase } from "./enforce-policy.js";
 import { learnedProtocolEnvelopeGate } from "./learned-protocol-envelope.js";
-import { setAriRequired } from "../ari-kernel/state.js";
 import { getLaxDir } from "../lax-data-dir.js";
 import { executeToolCalls } from "./execute-tool.js";
 import { CrossSessionLearner } from "../cognition/cross-session-learning/learner.js";
@@ -117,7 +116,6 @@ function gate(operationId: string, tool = "read") {
 
 beforeAll(() => {
   workspaceRoot = mkdtempSync(join(tmpdir(), "lax-learned-envelope-"));
-  setAriRequired(false);
 });
 
 beforeEach(() => {
@@ -132,7 +130,6 @@ afterEach(() => {
 });
 
 afterAll(() => {
-  setAriRequired(true);
   setRuntimeConfig(ORIGINAL_CONFIG);
   rmSync(workspaceRoot, { recursive: true, force: true });
 });

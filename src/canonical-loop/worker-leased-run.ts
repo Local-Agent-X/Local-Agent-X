@@ -1,6 +1,6 @@
 /**
  * A worker's leased run: what it arms around the turn loop once it holds the
- * op's lease (cancel tracker, heartbeat, Ari scope, wall clock), and the one
+ * op's lease (cancel tracker, heartbeat, run-rule scope, wall clock), and the one
  * place all of it is taken down again.
  *
  * Both halves are synchronous on purpose. The worker releases the lease in the
@@ -9,7 +9,7 @@
  */
 import { readOp } from "../ops/op-store.js";
 import type { Op } from "../ops/types.js";
-import { ensureAriKernelScope, releaseAriKernelScope } from "../ari-kernel/index.js";
+import { releaseRunRules } from "../tool-execution/run-rules.js";
 import type { Adapter } from "./adapter-contract.js";
 import { startCancelTracker, type CancelTracker } from "./cancel-handler.js";
 import { emit } from "./event-emitter.js";
@@ -67,10 +67,6 @@ export function openLeasedRun(op: Op, adapter: Adapter, workerId: string, leaseC
     void adapter.abort().catch(() => undefined);
   });
 
-  // Operation boundary: each canonical op owns independent ARI run-state while
-  // all scopes append to the same process-owned audit chain.
-  try { ensureAriKernelScope(op.id); } catch { /* the evaluate path still fail-closes */ }
-
   if (op.canonical?.ownerWait) op.canonical.ownerWait = null;
   transitionOp(op, "running", "leased");
   // Wall clock on EVERY lane, from the op's own budget (worker-wall-clock.ts):
@@ -95,7 +91,7 @@ export function closeLeasedRun(run: LeasedRun): void {
   const release = releaseLease(op.id, run.leaseClaim);
   if (release.ok) {
     emit(op.id, "lease_lost", { workerId, reason: run.releaseReason });
-    releaseAriKernelScope(op.id);
+    releaseRunRules(op.id);
   }
   // !stillOwner means recovery has taken the lease and already emitted
   // `lease_lost { reason: "expired" }`. Don't double-emit.

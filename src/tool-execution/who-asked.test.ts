@@ -21,7 +21,6 @@ import { clearSessionProfile, setSessionProfile } from "../autonomy/profile-stor
 import { clearExternalIngestion, recordExternalIngestion } from "../data-lineage/external.js";
 import { acquireTurn, releaseTurn } from "../session/turn-lock.js";
 import { APP_TURN, chatRouteStarter, OWNER_TURN, recordTurnStarter, senderLabel, turnStarterOf, type TurnStarter } from "../session/turn-starter.js";
-import { startAriKernel, stopAriKernel } from "../ari-kernel/lifecycle.js";
 import type { CallContext } from "./context.js";
 import { writeOp } from "../ops/op-store.js";
 import type { Op } from "../ops/types.js";
@@ -38,10 +37,8 @@ beforeAll(async () => {
   dir = mkdtempSync(join(tmpdir(), "lax-who-asked-data-"));
   process.env.LAX_DATA_DIR = dir;
   process.env.LAX_AUDIT_KEY = "test-who-asked-key-0123456789abcdef";
-  await startAriKernel(join(dir, "ari-audit.db"), "workspace-assistant", true);
 });
 afterAll(() => {
-  stopAriKernel();
   if (prevDir === undefined) delete process.env.LAX_DATA_DIR; else process.env.LAX_DATA_DIR = prevDir;
   if (prevKey === undefined) delete process.env.LAX_AUDIT_KEY; else process.env.LAX_AUDIT_KEY = prevKey;
   rmSync(dir, { recursive: true, force: true });

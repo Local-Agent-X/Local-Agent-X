@@ -11,7 +11,7 @@
 // tool. If someone reverts the wiring to `undefined`, the tool re-runs and this
 // fails.
 
-import { describe, it, expect, beforeAll, afterAll, vi } from "vitest";
+import { describe, it, expect, vi } from "vitest";
 
 // A tool loaded mid-request joins the session's set as it loads.
 const { rememberSessionTools } = vi.hoisted(() => ({ rememberSessionTools: vi.fn() }));
@@ -21,7 +21,6 @@ vi.mock("../agent-request/prepare-request/session-tool-memory.js", async (import
 });
 import { makeChatToolDispatcher } from "./chat-tool-dispatcher.js";
 import { appendOpMessage } from "./store.js";
-import { setAriRequired } from "../ari-kernel/state.js";
 import type { OpMessageRow } from "./types.js";
 import type { ToolDefinition, ToolResult } from "../types.js";
 import { withStubTools } from "../tool-execution/stub-tool-policy.test-helper.js";
@@ -66,8 +65,6 @@ function seedPriorCall(opId: string, argsJson: string, resultText: string, statu
 // a tool_search hit is loaded, then dispatches; an unknown name still gets the
 // corrective. Reach equals tool_search's — no new capability, one fewer round.
 describe("a tool called by name that the schema does not carry", () => {
-  beforeAll(() => setAriRequired(false));
-  afterAll(() => setAriRequired(true));
 
   it("is loaded from the registry and executed; an unknown name is still refused with the corrective", async () => {
     const { unifiedRegistry } = await import("../tools/registry.js");
@@ -100,8 +97,6 @@ describe("a tool called by name that the schema does not carry", () => {
 });
 
 describe("makeChatToolDispatcher wires priorMessages from op storage", () => {
-  beforeAll(() => setAriRequired(false));
-  afterAll(() => setAriRequired(true));
 
   it("dedups an identical re-dispatch against a persisted prior call — tool does NOT re-run", async () => {
     const opId = freshOpId();
@@ -171,8 +166,6 @@ describe("makeChatToolDispatcher wires priorMessages from op storage", () => {
 // lifted onto the dispatch result, so the turn loop writes it to the row; a
 // tool that timed itself is the per-call duration, not the batch wall-clock.
 describe("the dispatch result carries the tool message's metadata", () => {
-  beforeAll(() => setAriRequired(false));
-  afterAll(() => setAriRequired(true));
 
   const withResult = (name: string, result: ToolResult): ToolDefinition => ({
     name, description: "", parameters: { type: "object", properties: {} }, readOnly: true,
@@ -202,11 +195,10 @@ describe("the dispatch result carries the tool message's metadata", () => {
 });
 
 // A second station's session (2026-09-26): the model called `switch_tab` — an
-// action of `browser` — as a tool. The kernel ran before the unknown-tool check, so
+// action of `browser` — as a tool. The run rules ran before the unknown-tool check, so
 // the model was told "not in TOOL_CLASS_MAP — classify it … app bug", and the
 // agent reviewing the session concluded the browser's tab actions were unmapped.
-// The kernel stays REQUIRED here (the default), as in the product.
-describe("a name that is not a tool is refused before the kernel", () => {
+describe("a name that is not a tool is refused before the run rules", () => {
   const browserLike = {
     name: "browser",
     description: "",
@@ -239,8 +231,6 @@ describe("a name that is not a tool is refused before the kernel", () => {
 // delivers; the queue is on disk and nothing else sends it, so every desktop,
 // phone, agent and scheduled run used to keep a copy of its screenshots.
 describe("a tool's image is queued for a bridge only on a bridge turn", () => {
-  beforeAll(() => setAriRequired(false));
-  afterAll(() => setAriRequired(true));
 
   const screenshotTool = {
     name: "plain_stub",

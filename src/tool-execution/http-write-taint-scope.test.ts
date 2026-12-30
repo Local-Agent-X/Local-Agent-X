@@ -2,18 +2,14 @@
 // the http_request half of the adjudication browser writes already have
 // (browser-write-taint-scope.test.ts; docs/proposals/taint-scoped-to-data-flow.md).
 //
-// These drive the REAL arikernel workspace-assistant preset through the real
+// These drive the REAL run rules through the real
 // enforcePolicyPhase. The first test fails on the pre-fix code, where a
-// tainted session denied the clean POST at the kernel and quarantined the run.
-import { describe, it, expect, beforeEach, afterEach } from "vitest";
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+// tainted session refused the clean POST and quarantined the run.
+import { describe, it, expect, beforeEach } from "vitest";
 import type { ChatCompletionMessageParam } from "openai/resources/chat/completions.js";
 import { enforcePolicyPhase } from "./enforce-policy.js";
 import { outboundIsTaintFree } from "./taint-scope.js";
 import { blockRecordOf } from "./tool-message-carry.js";
-import { startAriKernel, stopAriKernel } from "../ari-kernel/lifecycle.js";
 import { recordSensitiveRead, clearSessionTaint } from "../data-lineage/index.js";
 import type { ToolCallContext } from "./context.js";
 
@@ -42,22 +38,7 @@ function makeCtx(args: Record<string, unknown>, sessionId: string): ToolCallCont
 }
 
 describe("http writes are scoped to the data flow, not the run", () => {
-  let dir: string;
-  const prevKey = process.env.LAX_AUDIT_KEY;
-
-  beforeEach(async () => {
-    process.env.LAX_AUDIT_KEY = "test-http-taint-scope-key-0123456789";
-    dir = mkdtempSync(join(tmpdir(), "lax-htaint-"));
-    await startAriKernel(join(dir, "ari-audit.db"), "workspace-assistant", true);
-  });
-  afterEach(() => {
-    stopAriKernel();
-    try { rmSync(dir, { recursive: true, force: true }); } catch { /* ignore */ }
-    if (prevKey === undefined) delete process.env.LAX_AUDIT_KEY;
-    else process.env.LAX_AUDIT_KEY = prevKey;
-  });
-
-  it("a POST whose body the agent authored, carrying none of the tainted bytes, is NOT denied at the kernel", async () => {
+  it("a POST whose body the agent authored, carrying none of the tainted bytes, is NOT refused by the run rules", async () => {
     const sid = "htaint-benign";
     clearSessionTaint(sid);
     recordSensitiveRead(sid, "web", "mail.example/msg-1", TAINTED_BODY);

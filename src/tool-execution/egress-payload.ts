@@ -1,6 +1,6 @@
 // What an egress-class call carries off the box. One extraction feeds every
 // outbound judgment: the secret scan, the taint floor and the canary tripwire
-// (egress-gates.ts), the kernel's taint scope (taint-scope.ts) and the
+// (egress-gates.ts), the run rules' taint scope (taint-scope.ts) and the
 // private-content gate.
 //
 // Every value the model wrote is payload, whatever the argument is called and
@@ -9,7 +9,7 @@
 // and never leave it: which action, which element, where the pointer goes,
 // which keys make a chord. A click or a mouse move must read as carrying
 // nothing, or the taint floor blocks the pointer after any sensitive read and
-// the kernel's taint scope can no longer clear a click. A tool or argument
+// the run rules' taint scope can no longer clear a click. A tool or argument
 // nobody thought about is scanned in full: forgetting one fails closed, where
 // a list of the arguments to read failed open for every egress tool it did
 // not name.

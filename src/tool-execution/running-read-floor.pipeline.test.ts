@@ -7,7 +7,6 @@ import { mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { startAriKernel, stopAriKernel } from "../ari-kernel/lifecycle.js";
 import { continueTaint, getTaintSummary, propagateTaint } from "../data-lineage/index.js";
 import { SecurityLayer } from "../security/index.js";
 import type { ToolDefinition } from "../types.js";
@@ -17,15 +16,13 @@ let dir: string;
 let security: SecurityLayer;
 const prevDir = process.env.LAX_DATA_DIR;
 const prevKey = process.env.LAX_AUDIT_KEY;
-beforeAll(async () => {
+beforeAll(() => {
   dir = realpathSync(mkdtempSync(join(tmpdir(), "lax-running-read-")));
   process.env.LAX_DATA_DIR = join(dir, "data");
   process.env.LAX_AUDIT_KEY = "test-running-read-key-0123456789abcdef";
-  await startAriKernel(join(dir, "ari-audit.db"), "workspace-assistant", true);
   security = new SecurityLayer(join(dir, "workspace"), "unrestricted");
 });
 afterAll(() => {
-  stopAriKernel();
   if (prevDir === undefined) delete process.env.LAX_DATA_DIR; else process.env.LAX_DATA_DIR = prevDir;
   if (prevKey === undefined) delete process.env.LAX_AUDIT_KEY; else process.env.LAX_AUDIT_KEY = prevKey;
   rmSync(dir, { recursive: true, force: true });

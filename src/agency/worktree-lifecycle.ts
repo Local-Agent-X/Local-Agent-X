@@ -415,9 +415,8 @@ export async function cleanupAllWorktrees(): Promise<void> {
  * exactly as before, so the LAX-editing callers are byte-identical.
  *
  * After `git worktree add` the new dir has only git-tracked files. Autopilot
- * needs `npm run build` to work, which requires node_modules and (for ari
- * sub-package builds) the prebuilt dist/. We junction both from the parent
- * repo so the build inside the worktree has everything it needs without a
+ * needs `npm run build` to work, which requires node_modules. We junction it
+ * from the parent repo so the build inside the worktree has everything it needs without a
  * full `npm install` per shift.
  */
 export async function createNamedWorktree(
@@ -473,11 +472,11 @@ export async function createNamedWorktree(
       return free;
     });
 
-    // Share node_modules + ari kernel package node_modules with the parent.
+    // Share node_modules, the workspace packages' included, with the parent.
     // Autopilot edits source; the build needs deps that aren't tracked.
     await linkDirectoryInto(join(resolvedRoot, "node_modules"), join(wtPath, "node_modules"));
-    // ari kernel sub-packages each have their own node_modules from npm
-    // workspaces. Link them too if present, so tsup builds can find typescript.
+    // A package under packages/ can have its own node_modules from npm
+    // workspaces. Link it too if present, so its build finds its tools.
     try {
       const pkgsDir = join(resolvedRoot, "packages");
       if (existsSync(pkgsDir)) {

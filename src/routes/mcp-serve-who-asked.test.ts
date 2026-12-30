@@ -15,7 +15,6 @@ import { clearSessionProfile, setSessionProfile } from "../autonomy/profile-stor
 import { acquireTurn, releaseTurn } from "../session/turn-lock.js";
 import { clearExternalIngestion } from "../data-lineage/external.js";
 import { OWNER_TURN, recordTurnStarter, type TurnStarter } from "../session/turn-starter.js";
-import { startAriKernel, stopAriKernel } from "../ari-kernel/lifecycle.js";
 import { peerStarter } from "../mcp-serve/peer-turn.js";
 import { MCP_SERVE_AGENT_ROUTES, MCP_SERVE_OWNER_ROUTES } from "./mcp-serve.js";
 import type { ToolResult } from "../types.js";
@@ -29,10 +28,8 @@ beforeAll(async () => {
   dir = mkdtempSync(join(tmpdir(), "lax-mcp-serve-who-asked-"));
   process.env.LAX_DATA_DIR = dir;
   process.env.LAX_AUDIT_KEY = "test-mcp-serve-who-asked-key-0123456789";
-  await startAriKernel(join(dir, "ari-audit.db"), "workspace-assistant", true);
 });
 afterAll(() => {
-  stopAriKernel();
   if (prevDir === undefined) delete process.env.LAX_DATA_DIR; else process.env.LAX_DATA_DIR = prevDir;
   if (prevKey === undefined) delete process.env.LAX_AUDIT_KEY; else process.env.LAX_AUDIT_KEY = prevKey;
   rmSync(dir, { recursive: true, force: true });

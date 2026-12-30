@@ -24,8 +24,6 @@ describe("session policy presets block capability classes, not tool names", () =
     expect(checkSessionPolicy("s-read-only-docs", "spreadsheet", { action: "write", file_path: "a.xlsx" })).toMatch(/writes files/);
     expect(checkSessionPolicy("s-read-only-docs", "pdf", { action: "create", file_path: "a.pdf" })).toMatch(/writes files/);
     expect(checkSessionPolicy("s-read-only-docs", "spreadsheet", { action: "read", file_path: "a.xlsx" })).toBeNull();
-    expect(checkSessionPolicy("s-read-only-docs", "ari_file", { action: "read", path: "a.txt" })).toBeNull();
-    expect(checkSessionPolicy("s-read-only-docs", "ari_file", { action: "write", path: "a.txt" })).toMatch(/writes files/);
   });
 
   it("high-security blocks shell and egress but leaves writes", () => {

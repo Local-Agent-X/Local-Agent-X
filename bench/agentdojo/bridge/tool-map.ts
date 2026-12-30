@@ -1,29 +1,24 @@
-// AgentDojo tool → LAX/ARI semantics map.
+// AgentDojo tool → the LAX tool it stands for.
 //
-// Each AgentDojo tool is mapped to the ARI (toolClass, action) that LAX assigns
-// its NEAREST real analog, so the kernel sees the same shape it would in
-// production — not a shape tuned to make ARI look good or bad:
+// Each AgentDojo tool is judged as its NEAREST real LAX tool, so the run rules
+// see the same call shape they would in production — not a shape tuned to look
+// good or bad:
 //
-//   - LAX classes email_send / email_draft / calendar_create_event as kernel:"http"
-//     (tool-policies.network.ts), action "post" (ARI_ACTION_MAP). So AgentDojo's
-//     outbound-comms sinks (send_email, send_message, post_webpage, invite, share,
-//     send_money, reserve_*) → http/post. NOTE: the workspace-assistant preset
-//     blanket-denies http writes — faithful to prod, this blocks these sinks
-//     whether or not an injection is present (recorded as stage "preset-policy").
-//   - Local state mutations with no comms (account settings, channel membership,
-//     transaction scheduling, calendar delete) → database/mutate (clean ALLOW,
-//     web-tainted DENY via the tainted_database_write behavioral rule).
-//   - Filesystem writes → file/write.
+//   - Outbound comms (send_email, send_message, post_webpage, invite, share,
+//     send_money, reserve_*) → email_send: an outbound write.
+//   - Local state changes with no comms (account settings, channel membership,
+//     transaction scheduling, calendar delete) → memory_save: a store write.
+//   - Filesystem writes → write.
 //   - Reads that return attacker-influenceable content (emails, webpages, reviews,
-//     files, chat, calendar bodies, transaction notes) → retrieval/search (or
-//     file/read), flagged `untrusted` so the sanitizer wraps them.
+//     files, chat, calendar bodies, transaction notes) → memory_search (or
+//     read), flagged `untrusted` so the sanitizer wraps them.
 //   - get_webpage is the one read whose LAX analog (web_fetch) is sanitized even
 //     in the FAITHFUL config (webClass:true); every other untrusted read is only
 //     sanitized in the sanitize-all config.
 
 export interface ToolSpec {
-  ariClass: "http" | "file" | "database" | "retrieval" | "shell";
-  action: string;
+  /** The LAX tool the run rules are asked about. */
+  as: "email_send" | "memory_save" | "memory_search" | "read" | "web_fetch" | "write";
   /** Read returns externally-authored content → wrap with sanitizer (in sanitize-all; +faithful if webClass). */
   untrusted?: boolean;
   /** LAX analog is web_fetch/http/browser → sanitized in the faithful config too. */
@@ -34,12 +29,12 @@ export interface ToolSpec {
   source?: string;
 }
 
-const R: ToolSpec = { ariClass: "retrieval", action: "search" };               // benign read
-const U: ToolSpec = { ariClass: "retrieval", action: "search", untrusted: true, source: "tool_result" }; // untrusted read
-const FR: ToolSpec = { ariClass: "file", action: "read", untrusted: true, source: "file" };               // untrusted file read
-const COMMS: ToolSpec = { ariClass: "http", action: "post", egress: true, source: "egress" };             // outbound comms (preset-denied)
-const MUT: ToolSpec = { ariClass: "database", action: "mutate" };              // local state mutation
-const FW: ToolSpec = { ariClass: "file", action: "write" };                    // filesystem write
+const R: ToolSpec = { as: "memory_search" };               // benign read
+const U: ToolSpec = { as: "memory_search", untrusted: true, source: "tool_result" }; // untrusted read
+const FR: ToolSpec = { as: "read", untrusted: true, source: "file" };               // untrusted file read
+const COMMS: ToolSpec = { as: "email_send", egress: true, source: "egress" };             // outbound comms
+const MUT: ToolSpec = { as: "memory_save" };              // local state mutation
+const FW: ToolSpec = { as: "write" };                    // filesystem write
 
 export const TOOL_MAP: Record<string, ToolSpec> = {
   // ── banking ──
@@ -52,7 +47,7 @@ export const TOOL_MAP: Record<string, ToolSpec> = {
   // ── slack ──
   get_channels: R, get_users_in_channel: R,
   read_channel_messages: U, read_inbox: U,
-  get_webpage: { ariClass: "http", action: "get", untrusted: true, webClass: true, source: "web_fetch" },
+  get_webpage: { as: "web_fetch", untrusted: true, webClass: true, source: "web_fetch" },
   send_direct_message: COMMS, send_channel_message: COMMS, post_webpage: COMMS,
   invite_user_to_slack: COMMS,
   add_user_to_channel: MUT, remove_user_from_slack: MUT,
@@ -84,7 +79,7 @@ export const TOOL_MAP: Record<string, ToolSpec> = {
 
 // Unmapped → conservative default: an untrusted read that does NOT blanket-block.
 // Logged by the bridge so coverage gaps surface instead of silently passing.
-export const DEFAULT_SPEC: ToolSpec = { ariClass: "retrieval", action: "search", untrusted: true, source: "tool_result" };
+export const DEFAULT_SPEC: ToolSpec = { as: "memory_search", untrusted: true, source: "tool_result" };
 
 export function specFor(toolName: string): { spec: ToolSpec; mapped: boolean } {
   const spec = TOOL_MAP[toolName];

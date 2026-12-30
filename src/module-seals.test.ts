@@ -29,11 +29,6 @@ interface Seal {
 
 const SEALS: Seal[] = [
   {
-    dir: "ari-kernel",
-    publicEntries: ["index", "tool-class-map"],
-    why: "the kernel gateway; tool-class-map is a leaf the security layer reads without pulling the lifecycle in",
-  },
-  {
     dir: "sandbox",
     publicEntries: [
       "index", "types", "server-confine",

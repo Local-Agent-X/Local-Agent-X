@@ -99,7 +99,7 @@ describe("applyBudget — the cap follows the op's model window", () => {
     expect(loaded.result!.content.length).toBeLessThan(bare.result!.content.length);
   });
 
-  it("no op (MCP bridge / ari-kernel / bare dispatch) keeps the default cap", () => {
+  it("no op (MCP bridge / bare dispatch) keeps the default cap", () => {
     const ctx = ctxWith({ content: FORTY_K });
     applyBudget(ctx);
     expect(ctx.result!.content).toBe(FORTY_K);

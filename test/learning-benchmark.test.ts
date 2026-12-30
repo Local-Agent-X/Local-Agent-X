@@ -20,7 +20,6 @@ beforeEach(async () => {
   const config = await import("../src/config.js");
   originalConfig = config.getRuntimeConfig();
   config.setRuntimeConfig({ ...originalConfig, workspace: join(root, "workspace") } as LAXConfig);
-  (await import("../src/ari-kernel/state.js")).setAriRequired(false);
 });
 
 afterEach(async () => {

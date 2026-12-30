@@ -8,7 +8,7 @@
 // design; this tool is the narrow, per-file grant in between.
 //
 // Sibling of send_image/send_video (vision-tools.ts) and registered in the
-// same egress capability class: policy + registry + ARI map + local-only +
+// same egress capability class: policy + registry + action + local-only +
 // refutation pack (build-enforced, capability-class-gates.test.ts).
 
 import { closeSync, copyFileSync, existsSync, fstatSync, mkdirSync } from "node:fs";

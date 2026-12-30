@@ -5,7 +5,7 @@
  * by stage, so a new stage without an entry does not compile; a specific
  * recovery from the deciding rule always wins over these.
  *
- * None of these steers around the decision: a security or kernel refusal
+ * None of these steers around the decision: a security refusal
  * says not to look for another way, and every one says what the user can do
  * and to keep going with the rest of the request.
  */
@@ -22,8 +22,6 @@ export const STAGE_RECOVERY: Readonly<Record<ToolBlockedStage, string>> = {
     "The tool policy refuses this call. Tell the user what you were trying to do; they can change the rule in Settings → Security → Tool Policy. Continue with the rest of the request.",
   threat:
     "The threat monitor stopped this. Do not retry it another way. Tell the user what you were doing so they can review it, and continue with work that does not need it.",
-  arikernel:
-    "Ari, the security layer, refused this. Do not look for another way around it. Tell the user what you were trying to do, and continue with the rest of the request.",
   approval:
     "This needs the user's approval. Tell them what you want to do and why, and continue with other work meanwhile.",
 };

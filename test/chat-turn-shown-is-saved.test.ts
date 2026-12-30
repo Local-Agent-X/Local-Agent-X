@@ -23,7 +23,6 @@ vi.mock("../src/config.js", async (original) => {
 });
 vi.mock("../src/routes/chat/system-prompt-augmentations.js", () => ({ augmentSystemPrompt: async () => {} }));
 
-import { setAriRequired } from "../src/ari-kernel/state.js";
 import { parseChatFrame } from "../src/broker-transport/vendor/chat.js";
 import { replaceLane } from "../src/broker-transport/vendor/timeline.js";
 import type { AdapterReport } from "../src/canonical-loop/adapter-contract.js";
@@ -163,10 +162,10 @@ function holds(t: Awaited<ReturnType<typeof turn>>, words: string) {
   expect(wordsOf(t.learned)).toEqual(want);
 }
 
-beforeEach(() => { setAriRequired(false); activeChats.clear(); clients.clear(); });
+beforeEach(() => { activeChats.clear(); clients.clear(); });
 afterEach(async () => {
   await awaitIdle(3_000).catch(() => undefined);
-  resetScheduler(); resetCanonicalRuntime(); resetBus(); setAriRequired(true);
+  resetScheduler(); resetCanonicalRuntime(); resetBus();
 });
 
 describe("the words shown of a turn are the words saved of it", () => {

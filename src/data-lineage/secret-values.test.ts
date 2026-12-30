@@ -60,7 +60,7 @@ describe("maskSecretValues — values masked in place, names and structure kept"
     expect(r.values).toEqual([]);
   });
 
-  it("isSecretEndpointUrl matches the shapes the kernel rule keyed on", () => {
+  it("isSecretEndpointUrl matches the shapes the engine keyed on", () => {
     expect(isSecretEndpointUrl("https://api.supabase.com/v1/projects/abc/secrets")).toBe(true);
     expect(isSecretEndpointUrl("https://vault.internal/v1/kv/data/app")).toBe(true);
     expect(isSecretEndpointUrl("https://example.com/.well-known/keys")).toBe(true);

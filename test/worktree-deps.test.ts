@@ -31,7 +31,7 @@ describe("changedFilesTouchDeps", () => {
   });
 
   it("returns true for a nested workspace package.json", () => {
-    expect(changedFilesTouchDeps(["packages/arikernel/package.json"])).toBe(true);
+    expect(changedFilesTouchDeps(["packages/api/package.json"])).toBe(true);
   });
 
   it("returns true for a manifest in another case, which npm reads all the same on Windows and macOS", () => {
@@ -48,14 +48,14 @@ describe("securitySensitiveChangedFiles", () => {
   it("flags src/security, src/tool-policy, src/auth and the protected-files manifest", () => {
     const changed = [
       "src/security/firewall.ts",
-      "src/tool-policy/packs/arikernel-pack.ts",
+      "src/tool-policy/packs/default-policy-pack.ts",
       "src/auth/token.ts",
       "config/protected-files.json",
       "src/routes/memory.ts",
     ];
     expect(securitySensitiveChangedFiles(changed)).toEqual([
       "src/security/firewall.ts",
-      "src/tool-policy/packs/arikernel-pack.ts",
+      "src/tool-policy/packs/default-policy-pack.ts",
       "src/auth/token.ts",
       "config/protected-files.json",
     ]);

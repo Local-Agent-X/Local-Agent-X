@@ -6,7 +6,8 @@ import { getThreatDashboard } from "../threat/threat-dashboard.js";
 import { scanForSecrets } from "../security/secrets/index.js";
 import { runInjectionTests } from "../security-tests.js";
 import { setSessionPolicy, getSessionPolicy, listPresets, type PolicyPreset } from "../session/policy.js";
-import { isAriActive, queryAuditLog, getAuditSummary, runBenchmarks } from "../ari-kernel/index.js";
+import { queryAuditLog, getAuditSummary } from "../threat/audit-viewer.js";
+import { runBenchmarks } from "../security/benchmarks.js";
 import { ThreatEngine } from "../threat/threat-engine.js";
 import { rotateAuthToken } from "../config.js";
 import { desktopBridgeAvailable, desktopRestartServer } from "../desktop-bridge.js";
@@ -167,12 +168,6 @@ export const handleSecurityRoutes: RouteHandler =async (method, url, req, res, c
       json(500, { error: "Failed to update policy: " + (e instanceof Error ? e.message : String(e)) });
     }
     return true;
-  }
-
-  // ARI status
-  if (method === "GET" && url.pathname === "/api/ari-status") {
-    const { ariStatus } = await import("../ari-kernel/index.js");
-    json(200, { active: isAriActive(), status: await ariStatus() }); return true;
   }
 
   // Session policy

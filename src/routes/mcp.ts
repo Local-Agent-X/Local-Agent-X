@@ -58,7 +58,7 @@ function serializeMcpContent(results: Array<{ role: string; content: unknown }>)
  *     └─ spawns: node src/mcp-bridge.js
  *           └─ HTTP POST /api/mcp/tools   (list)
  *           └─ HTTP POST /api/mcp/call    (execute)
- *                 └─ runs in main LAX process with Ari + policy + approval
+ *                 └─ runs in main LAX process with run rules + policy + approval
  */
 export const handleMcpRoutes: RouteHandler = async (method, url, req, res, ctx, _role) => {
   const json = (status: number, data: unknown) => jsonResponse(res, status, data, req);
@@ -105,10 +105,10 @@ export const handleMcpRoutes: RouteHandler = async (method, url, req, res, ctx, 
       } catch { /* registry optional */ }
 
       // Run through the same path as other agent tool calls: security, policy,
-      // RBAC, Ari all apply. Caller role is operator (MCP bridge is trusted —
+      // RBAC, run rules all apply. Caller role is operator (MCP bridge is trusted —
       // only reachable on localhost, authed via LAX auth token).
       const { executeToolCalls } = await import("../tool-execution/index.js");
-      const { releaseAriKernelScope } = await import("../ari-kernel/index.js");
+      const { releaseRunRules } = await import("../tool-execution/run-rules.js");
       const toolMap = new Map(ctx.allAgentTools.map(t => [t.name, t]));
       // A tool that judges its task by what the user said (self_edit's intent
       // gate) gets the running turn's own record of it. Nothing in the
@@ -116,7 +116,7 @@ export const handleMcpRoutes: RouteHandler = async (method, url, req, res, ctx, 
       const priorMessages = readsStamp(body.name, "lastTurn")
         ? (await import("../canonical-loop/index.js")).liveConversationOf(sessionId)
         : undefined;
-      // Each bridge call is its own kernel run: with no run id every call from
+      // Each bridge call is a run of its own: with no run id every call from
       // every session shared the process's default scope, so one session's
       // quarantine restricted every later bridge call until restart.
       const callId = `mcp-${Date.now()}`;
@@ -134,12 +134,12 @@ export const handleMcpRoutes: RouteHandler = async (method, url, req, res, ctx, 
           ctx.getActiveOnEvent(sessionId), // pipe tool_start / tool_end / tool_progress to that session's SSE stream
           undefined, // signal
           priorMessages,
-          callId, // runId: this call's own kernel scope
+          callId, // runId: this call's own run
           undefined, // operationId
           "api", // trusted route origin; body.sessionId never affects privilege classification
         );
       } finally {
-        releaseAriKernelScope(callId);
+        releaseRunRules(callId);
       }
 
       const content = serializeMcpContent(results as Array<{ role: string; content: unknown }>);

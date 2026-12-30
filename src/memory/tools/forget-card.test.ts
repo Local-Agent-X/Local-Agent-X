@@ -2,7 +2,7 @@
 // card that asks names what would go, read from the store when it asks. It
 // used to show the call's raw arguments: a search term, and nothing about the
 // facts behind it. Driven through executeToolCalls, the entry the chat uses.
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -21,7 +21,6 @@ vi.mock("../extract.js", () => ({
 import { executeToolCalls } from "../../tool-execution/execute-tool.js";
 import { _clearDedupCacheForTests } from "../../tool-execution/dedup-cache.js";
 import type { CallContext } from "../../tool-execution/context.js";
-import { setAriRequired } from "../../ari-kernel/state.js";
 import { getApprovalManager } from "../../approval-manager.js";
 import { clearSessionProfile, setSessionProfile } from "../../autonomy/profile-store.js";
 import { getHookEngine } from "../../hooks/hook-engine.js";
@@ -43,8 +42,6 @@ let toolMap: Map<string, ToolDefinition>;
 let seq = 0;
 const sessions = new Set<string>();
 
-beforeAll(() => setAriRequired(false));
-afterAll(() => setAriRequired(true));
 
 beforeEach(() => {
   _clearDedupCacheForTests();

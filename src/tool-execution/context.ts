@@ -26,7 +26,7 @@ export interface ToolCallContext {
    *  turns, MCP bridge calls, and other ad-hoc dispatches — the trace
    *  emit-phase short-circuits when absent. */
   readonly runId?: string;
-  /** Canonical operation id used to isolate mutable ARI run state. */
+  /** Canonical operation id used to isolate the run rules' state. */
   readonly operationId?: string;
   readonly onEvent?: (event: ServerEvent) => void;
   readonly signal?: AbortSignal;
@@ -94,6 +94,10 @@ export interface ToolCallContext {
 
   /** The chat's step this call is one of, which Send now may end (cut-short.ts). */
   step?: import("./cut-short.js").Step;
+
+  /** What the threat engine read this call's result as, for the call's audit
+   *  record (call-audit.ts). Unset when the run has no engine. */
+  threatReading?: Pick<ReturnType<ThreatEngine["evaluateToolResult"]>, "threatScore" | "threatLevel" | "dataLabels">;
 
   startedAt?: number;
   result?: ToolResult;

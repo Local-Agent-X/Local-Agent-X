@@ -14,9 +14,8 @@ import { blocked, ok } from "../tools/result-helpers.js";
 import { fromInbox } from "./deferred-call.js";
 import { toolMessage, toolMessageStatus, type CarriedToolMessage } from "./tool-message-carry.js";
 import { getRiskLevel, noteCallWords } from "./approval-context.js";
-import { ARI_ACTION_MAP } from "./enforce-policy.js";
 import { resolveAgentPath, sessionWorkRootOf } from "../workspace/paths.js";
-import { anchorsShellAtCwd, CAPABILITY_CLASS_MEMBERS, readsStamp } from "../tool-registry.js";
+import { anchorsShellAtCwd, ioActionOf, CAPABILITY_CLASS_MEMBERS, readsStamp } from "../tool-registry.js";
 import type { TrustedStamp } from "../tool-policy/tool-policies.types.js";
 import { LIVE_STATE_TOOLS } from "./stateful-tools.js";
 import { readOpMessages } from "../canonical-loop/index.js";
@@ -333,12 +332,12 @@ export const resolvePhase: Phase = async (ctx) => {
   if (asked.kind !== "continue") return asked;
 
   // Protected files: block writes/deletes to core engine files that would
-  // brick the agent. Keyed on the write-action file family (ARI_ACTION_MAP:
+  // brick the agent. Keyed on the write-action file family (the row's action:
   // write/edit/edit_lines/multi_edit/delete_file), not a literal name list —
   // multi_edit and edit_lines are registered edit synonyms with identical
   // blast radius, and delete_file is included because deletion+recreation
   // is the same blast radius as a write — both flatten the original content.
-  if (ARI_ACTION_MAP[tc.name] === "write" && ctx.args.path) {
+  if (ioActionOf(tc.name, {}) === "write" && ctx.args.path) {
     try {
       const { isProtectedFile } = await import("../config-loader.js");
       // Judged as the file the tool will write: a relative path lands at the

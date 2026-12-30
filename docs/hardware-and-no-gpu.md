@@ -95,7 +95,7 @@ If you want a local chat LLM and have an Ollama install with a small enough mode
 | First chat after restart hangs 30–60s | Tool-RAG embedding all 170+ tools through CPU Ollama | Wait once; subsequent restarts hit the warm cache. Or switch embeddings to OpenAI. |
 | Chat stalls indefinitely | Memory-live queued embed backlog blocking prepareAgentRequest | Restart server (clears queue). Long-term: switch `embeddingProvider` to `openai` (cloud) or `local` (bundled hash embedder). |
 | Voice chat mic captures audio but agent never responds | `voiceSttProvider: local-whisper` on a CPU-only box | Switch voice tier to Browser, Edge cloud, or OpenAI Realtime. |
-| `[ari] Kernel initialized` then voice session emits `voice_error` | Tier 4 trying to load Kokoro on CPU and timing out | Pick a non-local voice tier. |
+| Voice session emits `voice_error` right after start-up | Tier 4 trying to load Kokoro on CPU and timing out | Pick a non-local voice tier. |
 | `nvidia-smi: command not found` in logs | No NVIDIA GPU or driver missing | Confirm with `Get-CimInstance Win32_VideoController` (Windows). If integrated/AMD, treat as no-GPU. |
 
 ## Verifying your setup

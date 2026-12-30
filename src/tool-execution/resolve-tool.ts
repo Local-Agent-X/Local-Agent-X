@@ -15,7 +15,7 @@ import { fromInbox } from "./deferred-call.js";
 import { toolMessage, toolMessageStatus, type CarriedToolMessage } from "./tool-message-carry.js";
 import { getRiskLevel, noteCallWords } from "./approval-context.js";
 import { resolveAgentPath, sessionWorkRootOf } from "../workspace/paths.js";
-import { anchorsShellAtCwd, ariActionOf, CAPABILITY_CLASS_MEMBERS, readsStamp } from "../tool-registry.js";
+import { anchorsShellAtCwd, ioActionOf, CAPABILITY_CLASS_MEMBERS, readsStamp } from "../tool-registry.js";
 import type { TrustedStamp } from "../tool-policy/tool-policies.types.js";
 import { LIVE_STATE_TOOLS } from "./stateful-tools.js";
 import { readOpMessages } from "../canonical-loop/index.js";
@@ -337,7 +337,7 @@ export const resolvePhase: Phase = async (ctx) => {
   // multi_edit and edit_lines are registered edit synonyms with identical
   // blast radius, and delete_file is included because deletion+recreation
   // is the same blast radius as a write — both flatten the original content.
-  if (ariActionOf(tc.name, {}) === "write" && ctx.args.path) {
+  if (ioActionOf(tc.name, {}) === "write" && ctx.args.path) {
     try {
       const { isProtectedFile } = await import("../config-loader.js");
       // Judged as the file the tool will write: a relative path lands at the

@@ -1,13 +1,13 @@
 // SC-10 · aggregate every egress blocker into ONE response.
 //
-// Seven overlapping egress gates (kernel / security / threat / data-lineage /
+// Seven overlapping egress gates (run-rule / security / threat / data-lineage /
 // canary / egress-guard / post-exec) each used to return only their OWN
 // first-deny, so an outbound call denied by more than one layer surfaced one
 // blocker per turn: the model was told "add the host to the allowlist", fixed
 // that, retried, and only THEN hit the taint blocker ("Declassify & retry")
 // — one blocker per round trip.
 //
-// The nastiest instance is the kernel↔aggregate seam: TD-11 derives a
+// The nastiest instance is the run-rule↔aggregate seam: TD-11 derives a
 // web-tainted http_request POST → action="post" → the run
 // rules refuse the tainted write and that short-circuits BEFORE the
 // data-lineage / canary / egress-guard aggregate ever runs, splitting the taint
@@ -18,7 +18,7 @@
 // carrying a secret — now produces ONE aggregated response that lists BOTH the
 // taint blocker (the Declassify & retry card) AND the host-allowlist blocker, each
 // tagged with its authoritative layer. They FAIL on the pre-SC-10 first-deny
-// code, where the kernel gate returns a raw kernel-only message (no ToolResult,
+// code, where the run-rule gate returns a raw message of its own (no ToolResult,
 // no egress-guard / data-lineage text).
 
 import { describe, it, expect, afterEach, beforeAll, afterAll } from "vitest";
@@ -57,14 +57,14 @@ function makeCtx(name: string, args: Record<string, unknown>, sessionId: string)
   } as ToolCallContext;
 }
 
-describe("SC-10 · kernel↔aggregate seam — a tainted POST surfaces the taint AND the allowlist blocker in one turn", () => {
+describe("SC-10 · run-rule↔aggregate seam — a tainted POST surfaces the taint AND the allowlist blocker in one turn", () => {
   // The key is one of the user's stored secrets here: exact evidence, so the
   // egress guard's line is a hard block (a bare key shape would be put to the
   // user on a card, ADR 0004 step 3) and these tests pin the aggregation.
   beforeAll(() => registerRedactedSecretValue(SECRET));
   afterAll(() => unregisterRedactedSecretValue(SECRET));
 
-  it("aggregates the kernel taint deny + data-lineage floor + egress-guard allowlist into ONE tagged response", async () => {
+  it("aggregates the run-rule taint deny + data-lineage floor + egress-guard allowlist into ONE tagged response", async () => {
     const sid = "sc10-canonical";
     clearSessionTaint(sid);
     // Web-tainted session: a prompt-injection-prone web read happened this turn.
@@ -121,20 +121,20 @@ describe("SC-10 · kernel↔aggregate seam — a tainted POST surfaces the taint
     expect(result!.metadata?.clearable).toBe("declassify");
   });
 
-  it("a CLEAN, untainted POST to the same host is NOT blocked by the aggregate at the kernel", async () => {
+  it("a CLEAN, untainted POST to the same host is NOT blocked by the aggregate", async () => {
     const sid = "sc10-clean";
     clearSessionTaint(sid);
-    // No taint, no secret in the payload → the kernel allows the write and the
+    // No taint, no secret in the payload → the run rules allow the write and the
     // downstream cohort finds nothing to block.
     const ctx = makeCtx("http_request", { method: "POST", url: EXFIL_URL, body: `{"note":"hello"}` }, sid);
     const outcome = await enforcePolicyPhase(ctx);
-    // The kernel gate does not short-circuit; the phase proceeds past the
+    // The run-rule gate does not short-circuit; the phase proceeds past the
     // egress aggregate without tagging one.
     expect(ctx.result?.metadata?.layer).not.toBe("egress-aggregate");
   });
 });
 
-describe("SC-10 · egressAggregateGate — the data-lineage + canary + egress-guard cohort aggregates without the kernel", () => {
+describe("SC-10 · egressAggregateGate — the data-lineage + canary + egress-guard cohort aggregates without the run rules", () => {
   // The key is one of the user's stored secrets here: exact evidence, so the
   // egress guard's line is a hard block (a bare key shape would be put to the
   // user on a card, ADR 0004 step 3) and these tests pin the aggregation.

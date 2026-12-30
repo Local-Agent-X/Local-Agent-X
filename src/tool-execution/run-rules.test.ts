@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { TOOL_POLICIES } from "../tool-policy/tool-policies.js";
-import { ariActionOf, GATED_KERNEL_CLASSES } from "../tool-registry.js";
+import { ioActionOf, GATED_IO_CLASSES } from "../tool-registry.js";
 import { IO_ACTIONS, REFUSALS_BEFORE_RESTRICTED, judgeByRun, releaseRunRules, runRestriction } from "./run-rules.js";
 
 const RUN = "run-rules-test";
@@ -17,11 +17,11 @@ describe("an outbound write in a session that read outside or sensitive content"
   it("is refused for every tool whose row says it writes over the network", () => {
     const wrong: string[] = [];
     for (const [name, row] of Object.entries(TOOL_POLICIES)) {
-      if (row.kernel !== "http") continue;
-      const spec = row.ariAction;
+      if (row.io !== "http") continue;
+      const spec = row.ioAction;
       const calls = typeof spec === "string" ? [{}] : [{}, ...spec!.writes.map((w) => ({ [spec!.arg]: w }))];
       for (const args of calls) {
-        const writes = IO_ACTIONS.http.changes.includes(ariActionOf(name, args));
+        const writes = IO_ACTIONS.http.changes.includes(ioActionOf(name, args));
         for (const label of ["web", "rag", "credential"]) {
           if (judge(name, args, [label], `${name}-${label}`).allowed === writes) wrong.push(`${name} ${JSON.stringify(args)} ${label}`);
           releaseRunRules(`${name}-${label}`);
@@ -59,12 +59,12 @@ describe("a tool nobody classified", () => {
   it("every gated row names an action its class has", () => {
     const wrong: string[] = [];
     for (const [name, row] of Object.entries(TOOL_POLICIES)) {
-      if (!row.kernel || !GATED_KERNEL_CLASSES.has(row.kernel)) continue;
-      const known = IO_ACTIONS[row.kernel as keyof typeof IO_ACTIONS];
-      const spec = row.ariAction!;
+      if (!row.io || !GATED_IO_CLASSES.has(row.io)) continue;
+      const known = IO_ACTIONS[row.io as keyof typeof IO_ACTIONS];
+      const spec = row.ioAction!;
       const calls = typeof spec === "string" ? [{}] : [{}, ...spec.writes.map((w) => ({ [spec.arg]: w }))];
       for (const args of calls) {
-        const action = ariActionOf(name, args);
+        const action = ioActionOf(name, args);
         if (![...known.reads, ...known.changes].includes(action)) wrong.push(`${name}: ${action}`);
       }
     }

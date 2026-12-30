@@ -30,7 +30,7 @@
  * own switch instead of the owner's mode (agents/types.ts inCommand, owner
  * decision 2026-12-19): on, its chat and runs are commanded as above, except
  * that a card about a planted-looking instruction it read (`exposed`) still
- * asks, and it never gets the owner's controls (commandedTurn). Hard denies are not cards and stay: the security layer, the kernel,
+ * asks, and it never gets the owner's controls (commandedTurn). Hard denies are not cards and stay: the security layer, the run rules,
  * the network guard, a policy row's deny, a refusal under every profile.
  */
 import type { CallContext } from "../security/layer/types.js";

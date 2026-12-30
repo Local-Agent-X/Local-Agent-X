@@ -3,7 +3,7 @@
 // egressGuardGate never sees its command; a registered known secret value in
 // it — the vault's, or one masked out of an earlier tool result — is refused
 // here whatever the session's taint. Drives the real dispatcher so the gate's
-// position in the chain (before the kernel, before execute) is what is tested.
+// position in the chain (before the run rules, before execute) is what is tested.
 
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import { executeToolCalls } from "./execute-tool.js";

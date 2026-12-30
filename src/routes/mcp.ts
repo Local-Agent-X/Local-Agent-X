@@ -116,7 +116,7 @@ export const handleMcpRoutes: RouteHandler = async (method, url, req, res, ctx, 
       const priorMessages = readsStamp(body.name, "lastTurn")
         ? (await import("../canonical-loop/index.js")).liveConversationOf(sessionId)
         : undefined;
-      // Each bridge call is its own kernel run: with no run id every call from
+      // Each bridge call is a run of its own: with no run id every call from
       // every session shared the process's default scope, so one session's
       // quarantine restricted every later bridge call until restart.
       const callId = `mcp-${Date.now()}`;
@@ -134,7 +134,7 @@ export const handleMcpRoutes: RouteHandler = async (method, url, req, res, ctx, 
           ctx.getActiveOnEvent(sessionId), // pipe tool_start / tool_end / tool_progress to that session's SSE stream
           undefined, // signal
           priorMessages,
-          callId, // runId: this call's own kernel scope
+          callId, // runId: this call's own run
           undefined, // operationId
           "api", // trusted route origin; body.sessionId never affects privilege classification
         );

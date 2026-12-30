@@ -20,7 +20,7 @@ const logger = createLogger("threat.audit-trail");
 //     threatScore, dataLabels, …) breaks the chain.
 //   - An attacker with only filesystem access cannot recompute a valid
 //     chain — a plain SHA-256 forgery will not match.
-// Honest limit: an attacker who compromises the live kernel process can
+// Honest limit: an attacker who compromises the live app process can
 // still read the key from memory, so this is tamper-evidence with
 // authenticity, NOT non-repudiation against a process compromise.
 

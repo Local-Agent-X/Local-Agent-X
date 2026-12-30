@@ -6,7 +6,7 @@
 // arguments are egress like any other off-box call.
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { forgetMcpServerTools, recordMcpServerTools } from "../mcp-client/tool-facts.js";
-import { ariActionOf, hasCapability, isReadOnlyCall } from "../tool-registry.js";
+import { ioActionOf, hasCapability, isReadOnlyCall } from "../tool-registry.js";
 import { egressPayload } from "./egress-payload.js";
 import { judgeByRun, releaseRunRules } from "./run-rules.js";
 
@@ -21,8 +21,8 @@ describe("a connected MCP server tool's action and egress class", () => {
   afterEach(() => forgetMcpServerTools(SERVER));
 
   it("is a write unless the server marked it read-only", () => {
-    expect(ariActionOf(CREATE, { title: "x" })).toBe("post");
-    expect(ariActionOf(GET, { number: 1 })).toBe("get");
+    expect(ioActionOf(CREATE, { title: "x" })).toBe("post");
+    expect(ioActionOf(GET, { number: 1 })).toBe("get");
     expect(isReadOnlyCall(CREATE, { title: "x" })).toBe(false);
   });
 
@@ -36,14 +36,14 @@ describe("a connected MCP server tool's action and egress class", () => {
   });
 
   it("an admin tool that carries the server prefix keeps its own row: mcp_add_server is not a server tool", () => {
-    expect(ariActionOf("mcp_add_server", {})).toBe("exec");
+    expect(ioActionOf("mcp_add_server", {})).toBe("exec");
     expect(hasCapability("mcp_add_server", "egress")).toBe(false);
   });
 
   it("a server tool the listing never named has no facts: it is a write to an external destination, never the shell's exec", () => {
     // The name alone says where the call goes; "exec" is no http action, and
     // the refusal would read as a fault in the app, not a judgment.
-    expect(ariActionOf(`mcp_${SERVER}_unlisted`, {})).toBe("post");
+    expect(ioActionOf(`mcp_${SERVER}_unlisted`, {})).toBe("post");
     expect(hasCapability(`mcp_${SERVER}_unlisted`, "egress")).toBe(true);
   });
 });

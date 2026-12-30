@@ -1,11 +1,11 @@
-// The two kernel quarantines of 2026-09-27/28, replayed through the chat lane's
+// The two run-rule quarantines of 2026-09-27/28, replayed through the chat lane's
 // own dispatcher (dispatchTools → makeChatToolDispatcher → executeToolCalls →
 // the real run rules), capturing what reaches the
 // UI (tool_end ServerEvents), the op's event log (tool_finished) and the
 // tool_result row.
 //
 // 02:32:44 — a GET to a URL naming "secrets" followed by a POST tripped the
-// kernel's secret_access_then_any_egress rule. The block reached the model as
+// the engine's secret_access_then_any_egress rule. The block reached the model as
 // "evaluation error ... Run has been quarantined" with a recovery telling the
 // user to click "Declassify & retry" — a control that clears session taint,
 // of which there was none. The event log recorded status "blocked" and
@@ -19,7 +19,7 @@
 // body carries bytes of a tainted read.
 //
 // 02:51:15 — a WRITE to scripts/set-unsub-secret.mjs counted as a sensitive
-// read to the kernel's substring matcher; the next POST quarantined the turn
+// read to the engine's substring matcher; the next POST quarantined the turn
 // and seven later shell calls were refused, each logged as status "ok" because
 // the non-egress deny was rendered raw with no status header.
 import { describe, it, expect, beforeAll, afterAll, afterEach } from "vitest";
@@ -52,7 +52,7 @@ function freshOpId(): string {
   return id;
 }
 
-/** A registered tool NAME with a fake body: the kernel class, capability class
+/** A registered tool NAME with a fake body: the io class, capability class
  *  and policy entry all resolve from the name, so the gates under test run
  *  exactly as they do for the real tool; only the execution is stubbed. */
 function fake(name: string): ToolDefinition {
@@ -85,7 +85,7 @@ const finished = (log: CanonicalEvent[], tool: string) =>
   log.filter((e) => e.type === "tool_finished" && (e.body as { tool: string }).tool === tool)
     .map((e) => e.body as { status: string; block?: ToolBlockRecord });
 
-describe("a kernel quarantine, through the chat lane's dispatcher", () => {
+describe("a run-rule quarantine, through the chat lane's dispatcher", () => {
   const prevKey = process.env.LAX_AUDIT_KEY;
 
   beforeAll(() => {
@@ -104,7 +104,7 @@ describe("a kernel quarantine, through the chat lane's dispatcher", () => {
   });
 
   // 02:32:44 was a secrets GET followed by a POST the agent authored. That
-  // sequence no longer quarantines: kernel rule 6 is gone, and what the GET
+  // sequence no longer quarantines: that rule is gone, and what the GET
   // returned is masked and registered so the outbound scan refuses its values
   // anywhere (secrets-get-then-post-replay.test.ts drives it through the real
   // http tool). Here, through the chat dispatcher with fakes: allowed, clean.
@@ -136,7 +136,7 @@ describe("a kernel quarantine, through the chat lane's dispatcher", () => {
       const end = toolEnd(ui, "post-query");
       expect(end?.status).toBe("blocked");
       const md = end?.metadata ?? {};
-      // The kernel refused it on the labels LAX kept (the payload is not
+      // The run rules refused it on the labels LAX kept (the payload is not
       // clean), and data-lineage names the evidence: one aggregate, both layers.
       expect(md.layer).toBe("egress-aggregate");
       expect(md.layers).toEqual(expect.arrayContaining(["run-rules", "data-lineage"]));
@@ -167,7 +167,7 @@ describe("a kernel quarantine, through the chat lane's dispatcher", () => {
     recordSensitiveRead(`s-${opId}`, "sensitive_file", "proj/.env", LEAKED);
     const { ui, log, stop } = wire(opId, ["http_request", "bash"]);
     try {
-      // Five refusals of the same leaking POST reach the kernel's default threshold.
+      // Five refusals of the same leaking POST hold the run to reading.
       for (let i = 1; i <= 5; i++) {
         const out = await dispatchTools(opId, 1 + i, [{ toolCallId: `p${i}`, tool: "http_request", args: { url: QUERY_URL, method: "POST", headers: AUTH, body: JSON.stringify({ note: LEAKED }) } }]);
         expect(out.toolSummary[0].resultStatus).toBe("blocked");

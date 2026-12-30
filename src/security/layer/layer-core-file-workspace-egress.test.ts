@@ -410,7 +410,7 @@ describe("egress mode semantics", () => {
 });
 
 // The office/vision tools (spreadsheet/document/presentation/pdf/ocr/image)
-// are kernel:"internal" and historically skipped file-access confinement
+// are io:"internal" and historically skipped file-access confinement
 // entirely — an agent in "workspace only" mode could spreadsheet_read ANY xlsx
 // on disk (the breach: reading ~/Documents/2024 May order.xlsx outside the
 // workspace). Each now declares its caller path in TOOL_PATH_ARGS and is gated

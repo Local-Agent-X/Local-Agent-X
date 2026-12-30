@@ -328,7 +328,7 @@ describe("per-op instruction-ledger capability prohibitions", () => {
 // ── Enforced plan mode — session-scoped standing mutation ban ───────────────
 // Same gate as the per-op prohibitions above, different SOURCE: the user's
 // Plan toggle sets a session-wide standing forbid the model cannot lift.
-// Applies with or without an opId (delegated/kernel dispatches included), and
+// Applies with or without an opId (delegated dispatches included), and
 // the user's toggle-off (the approval event) unblocks the very next call.
 describe("enforced plan mode at pre-dispatch", () => {
   function planCtx(sessionId: string, opId?: string): PreDispatchCtx {

@@ -308,7 +308,7 @@ export function _removeTaintEntries(sessionId: string, source?: TaintSource): Ta
 // untrusted one (web, rag, credential). A credential file or a stored secret is
 // "credential", so the audit trail can tell it from a memory read. `user_data`
 // is the one trusted source, "user-provided": it refuses nothing.
-const KERNEL_TAINT_SOURCE: Record<TaintSource, string> = {
+const TAINT_LABEL: Record<TaintSource, string> = {
   web: "web",
   memory: "rag",
   sensitive_file: "credential",
@@ -322,12 +322,12 @@ const KERNEL_TAINT_SOURCE: Record<TaintSource, string> = {
  * a sensitive read keeps the session tainted for its life). Returns deduped
  * labels; [] when the session is clean.
  */
-export function getKernelTaintSources(sessionId: string): string[] {
+export function getTaintLabels(sessionId: string): string[] {
   const taints = sessionTaint.get(sessionId);
   if (!taints || taints.length === 0) return [];
   const sources = new Set<string>();
   for (const t of taints) {
-    sources.add(KERNEL_TAINT_SOURCE[t.source]);
+    sources.add(TAINT_LABEL[t.source]);
   }
   return [...sources];
 }
@@ -336,7 +336,7 @@ export function getKernelTaintSources(sessionId: string): string[] {
  * Propagate taint from one session into another (parent ← child).
  *
  * When a sub-agent (child session) has read sensitive data, its taint must
- * follow the result back to the parent so the parent's egress / kernel gates
+ * follow the result back to the parent so the parent's egress / run-rule gates
  * see it. Copies ALL of the child's taint entries into the target session
  * (taint is sticky — no active-window filter), preserving the original
  * source/target. recordSensitiveRead re-stamps the timestamp to the

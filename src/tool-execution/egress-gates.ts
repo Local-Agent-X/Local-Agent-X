@@ -46,7 +46,7 @@ export interface EgressBlocker {
   meta?: Record<string, unknown>;
   /** Downgradeable to an interactive user confirmation (see GuardBlock.confirmable).
    *  Only when EVERY blocker in the enforced set is confirmable does the gate
-   *  route to approval instead of blocking — a canary / taint / kernel blocker
+   *  route to approval instead of blocking — a canary / taint / run-rule blocker
    *  in the set keeps the whole set a hard block. */
   confirmable?: boolean;
   /** The user can clear this block themselves by authorizing a declassify —
@@ -125,7 +125,7 @@ export function probeEgressGuard(ctx: ToolCallContext): EgressBlocker | null {
     const url = String(args[site.arg] ?? "");
     // The request scan reads url, body and headers; every other argument is
     // scanned with them, under the same destination allowlist. The method is
-    // the one the tool will send (its row's ariAction, with the tool's own
+    // the one the tool will send (its row's ioAction, with the tool's own
     // default for an omitted one): a hard-coded "POST" named a plain download
     // a POST in its refusal (TB2 build-pov-ray, 2026-10-27). POST only when the
     // row says nothing.
@@ -342,8 +342,8 @@ export function renderEgressAggregate(ctx: ToolCallContext, blockers: EgressBloc
 
 // Single egress gate for the orchestrator: aggregates data-lineage + canary +
 // egress-guard into ONE response, PREPENDED with any `upstream` blockers already
-// determined by earlier gates (kernel taint deny, security layer) so a tainted
-// POST denied at the kernel still surfaces the downstream allowlist blocker in
+// determined by earlier gates (run-rule taint deny, security layer) so a tainted
+// POST refused by the run rules still surfaces the downstream allowlist blocker in
 // the SAME turn. Enforcement is unchanged — a non-empty blocker set still blocks;
 // only the REPORTED reason becomes the aggregate.
 export function egressAggregateGate(ctx: ToolCallContext, upstream: EgressBlocker[] = []): PhaseOutcome {
@@ -351,7 +351,7 @@ export function egressAggregateGate(ctx: ToolCallContext, upstream: EgressBlocke
   const all = [...upstream, ...blockers];
   if (all.length === 0) return CONTINUE;
   // EVERY blocker confirmable (in practice: only the email recipient-trust
-  // scan fired — canary / lineage / kernel / security blockers never are) →
+  // scan fired — canary / lineage / run-rule / security blockers never are) →
   // ask the user instead of blocking. Any hard blocker keeps the hard block.
   if (all.every((b) => b.confirmable)) {
     recordEgressBlocks(ctx, all, true);

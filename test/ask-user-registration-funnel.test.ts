@@ -12,7 +12,7 @@
  *
  * The wiring shape being pinned: ask_user is a PURE-INTERACTION tool. It opens no
  * file, spawns nothing, sends nothing off-box — the question lands in the user's
- * own transcript — so it is kernel "internal", risk "safe", in NO capability
+ * own transcript — so it is io "internal", risk "safe", in NO capability
  * class, needs NO action on its row, and is allowed in plan mode. The one place
  * it is unlike its enter/exit_plan_mode neighbours is reachability: it must be
  * EAGER, because the moment a model needs it is the moment it has a question, and
@@ -35,7 +35,7 @@ import { TOOL_POLICIES_GLOBS } from "../src/tool-policy/tool-policies.globs.js";
 import { TOOL_POLICIES } from "../src/tool-policy/tool-policies.data.js";
 import { ToolPolicy } from "../src/tool-policy/index.js";
 import { DEFAULT_POLICY } from "../src/tool-policy/default-rules.js";
-import { TOOLS, GATED_KERNEL_CLASSES, hasCapability } from "../src/tool-registry.js";
+import { TOOLS, GATED_IO_CLASSES, hasCapability } from "../src/tool-registry.js";
 import { isReadOnlyCall } from "../src/tools/plan-tools.js";
 import { localOnlyToolDecision } from "../src/local-only-policy.js";
 import { AUDIENCES_BY_TOOL } from "../src/tools/audience-map.js";
@@ -115,14 +115,14 @@ describe("ask_user — the tool-policy table", () => {
     expect(TOOL_POLICIES[NAME], `${NAME} did not survive the merge`).toBe(TOOL_POLICIES_APPS[NAME]);
   });
 
-  it("classifies it kernel:internal risk:safe — the enter/exit_plan_mode shape", () => {
-    // MUTATION: give it a kernel class in GATED_KERNEL_CLASSES (it has no I/O
+  it("classifies it io:internal risk:safe — the enter/exit_plan_mode shape", () => {
+    // MUTATION: give it a io class in GATED_IO_CLASSES (it has no I/O
     // sink to gate, and it would then need an action on its row it does not
     // have) or a committing risk tier (which would make a question count as
     // work in the failover / progress / mutation projections below).
-    expect(TOOLS[NAME]).toEqual({ kernel: "internal", risk: "safe" });
-    expect(GATED_KERNEL_CLASSES.has(TOOLS[NAME].kernel)).toBe(false);
-    expect(TOOL_POLICIES.enter_plan_mode.kernel).toBe("internal");
+    expect(TOOLS[NAME]).toEqual({ io: "internal", risk: "safe" });
+    expect(GATED_IO_CLASSES.has(TOOLS[NAME].io)).toBe(false);
+    expect(TOOL_POLICIES.enter_plan_mode.io).toBe("internal");
     expect(TOOL_POLICIES.enter_plan_mode.risk).toBe("safe");
   });
 
@@ -146,15 +146,15 @@ describe("ask_user — the tool-policy table", () => {
 });
 
 describe("ask_user — the action on the row", () => {
-  it("needs NO entry, because kernel:internal is not gated", () => {
+  it("needs NO entry, because io:internal is not gated", () => {
     // MUTATION: add a mapping "just in case". The coverage test
     // (src/tool-execution/run-rules.test.ts) requires an action only for
-    // GATED_KERNEL_CLASSES; internal tools (enter_plan_mode, tool_search,
+    // GATED_IO_CLASSES; internal tools (enter_plan_mode, tool_search,
     // project_*) deliberately have none. An entry here would be dead data
     // asserting a check this tool never meets.
-    expect(policyRowOf(NAME)?.ariAction).toBeUndefined();
-    expect(policyRowOf("enter_plan_mode")?.ariAction).toBeUndefined();
-    expect(policyRowOf("tool_search")?.ariAction).toBeUndefined();
+    expect(policyRowOf(NAME)?.ioAction).toBeUndefined();
+    expect(policyRowOf("enter_plan_mode")?.ioAction).toBeUndefined();
+    expect(policyRowOf("tool_search")?.ioAction).toBeUndefined();
   });
 });
 

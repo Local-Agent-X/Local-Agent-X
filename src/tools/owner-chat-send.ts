@@ -106,7 +106,7 @@ function resolveTargets(channel: OwnerChatChannel, chat: OwnerChat, args: Record
   if (!norm(requested)) return failure(`${channel.target.arg} ${requested} is not a ${channel.target.noun}.`);
   // Outside the owner's own turn, confine sends to authorized targets. A
   // prompt-injected target must not be able to make an unattended run DM an
-  // arbitrary attacker-controlled chat; the egress kernel gate is the outer
+  // arbitrary attacker-controlled chat; the egress gate is the outer
   // wall, this is the inner allowlist.
   const authorized = [...new Set(chat.authorized.map(norm).filter(Boolean))];
   if (!authorized.includes(norm(requested)) && !ownersOwnTurn(args)) {

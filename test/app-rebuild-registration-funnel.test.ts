@@ -11,7 +11,7 @@
  *
  * The wiring shape being pinned: app_rebuild is a SUBPROCESS SPAWNER (it runs
  * `npx vite build` through the canonical static-build runner), so everything
- * must match the app_serve_frontend precedent — kernel "shell", risk "shell",
+ * must match the app_serve_frontend precedent — io "shell", risk "shell",
  * shell + egress capability classes, blocked in strict local-only mode —
  * EXCEPT reachability: unlike the builder-only app_serve_* pair, app_rebuild
  * exists precisely because the MAIN agent needed it (the shell guard
@@ -30,7 +30,7 @@ import { TOOL_POLICIES_GLOBS } from "../src/tool-policy/tool-policies.globs.js";
 import { TOOL_POLICIES } from "../src/tool-policy/tool-policies.data.js";
 import { ToolPolicy } from "../src/tool-policy/index.js";
 import { DEFAULT_POLICY } from "../src/tool-policy/default-rules.js";
-import { ariActionOf, hasCapability, TOOLS } from "../src/tool-registry.js";
+import { ioActionOf, hasCapability, TOOLS } from "../src/tool-registry.js";
 import { isReadOnlyCall } from "../src/tools/plan-tools.js";
 import { localOnlyToolDecision } from "../src/local-only-policy.js";
 import { AUDIENCES_BY_TOOL } from "../src/tools/audience-map.js";
@@ -68,21 +68,21 @@ describe("app_rebuild — the tool-policy table", () => {
     expect(TOOL_POLICIES[NAME], `${NAME} did not survive the merge`).toBe(TOOL_POLICIES_APPS[NAME]);
   });
 
-  it("classifies it kernel:shell risk:shell — the app_serve_* subprocess-spawner shape", () => {
-    // MUTATION: give it kernel "internal" (skips the kernel shell defense
+  it("classifies it io:shell risk:shell — the app_serve_* subprocess-spawner shape", () => {
+    // MUTATION: give it io "internal" (skips the shell checks
     // pipeline for a real subprocess spawn) or a softer risk tier (drops it
     // out of the top autonomy gate its siblings sit in).
-    expect(TOOL_POLICIES[NAME].kernel).toBe("shell");
+    expect(TOOL_POLICIES[NAME].io).toBe("shell");
     expect(TOOL_POLICIES[NAME].risk).toBe("shell");
-    expect(TOOLS[NAME]).toEqual({ kernel: "shell", risk: "shell" });
+    expect(TOOLS[NAME]).toEqual({ io: "shell", risk: "shell" });
     // Same entry shape as the precedent pair.
-    expect(TOOL_POLICIES.app_serve_frontend.kernel).toBe("shell");
+    expect(TOOL_POLICIES.app_serve_frontend.io).toBe("shell");
     expect(TOOL_POLICIES.app_serve_frontend.risk).toBe("shell");
   });
 
   it("is ALLOWED through the default policy via the app_* glob (no orphan deny)", () => {
     // MUTATION: rename the tool off the app_ prefix, or drop the app_* glob.
-    // A kernel tool with no covering rule is deny-by-default — every call
+    // A tool with no covering rule is deny-by-default — every call
     // blocks and nothing at build time says so except this and the orphan test.
     const r = new ToolPolicy(DEFAULT_POLICY).evaluate(NAME, { app: "todo-app" }, "test");
     expect(r.allowed).toBe(true);
@@ -103,7 +103,7 @@ describe("app_rebuild — the action on the row", () => {
     // (tool-execution/run-rules.ts) is ["exec"], and an action a class does not
     // have is refused on EVERY call — the image_search failure shape
     // (2026-06-10).
-    expect(ariActionOf(NAME, {})).toBe("exec");
+    expect(ioActionOf(NAME, {})).toBe("exec");
   });
 });
 

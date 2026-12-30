@@ -67,7 +67,7 @@ describe("strict web access refusals carry the allow-host action", () => {
     await expect(assertToolCallAllowed({ id: "2", name: "web_fetch", args: { url: "https://allowed.example/" } }, pre)).resolves.toBeUndefined();
   });
 
-  it("with the kernel live and the session clean, the block's metadata and durable record name the host", async () => {
+  it("with the run rules live and the session clean, the block's metadata and durable record name the host", async () => {
     const ctx = makeCtx("http_request", { url: "https://api.other.example/v1", method: "GET" });
     await enforcePolicyPhase(ctx);
     expect(ctx.allowed).toBe(false);

@@ -2,7 +2,7 @@
 //
 // The notice the user was never shown.
 //
-// A kernel quarantine's only control was a chip appended INSIDE the blocked
+// A run-rule quarantine's only control was a chip appended INSIDE the blocked
 // call's card, inside the collapsible "Agent activity" group — whose body is
 // display:none until the user expands it — and it was built from live event
 // metadata the server never persisted, so a reload or hydrate dropped it. The
@@ -136,7 +136,7 @@ describe("the security-block notice is on the row, not in the collapsed group", 
     expect(btn.textContent).toContain("Declassify & retry");
   });
 
-  it("a plugin's refusal names the plugin on its card and gets no kernel notice", () => {
+  it("a plugin's refusal names the plugin on its card and gets no run-rule notice", () => {
     const body = render([
       { type: "start", name: "weather_lookup", toolCallId: "p", args: {} },
       { type: "end", name: "weather_lookup", toolCallId: "p", status: "blocked", result: "[blocked, layer=\"plugin\", plugin=\"weather-plugin\"]\nquota exceeded", metadata: { layer: "plugin", plugin: "weather-plugin" } },

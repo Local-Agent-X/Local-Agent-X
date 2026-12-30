@@ -48,7 +48,7 @@ describe("egressGuardGate — outbound secret scan + sensitive attachment (every
 
   // TB2 build-pov-ray, 2026-10-27: a download with no method was refused as a
   // "POST". The refusal names the method the tool will send: the call's, else
-  // the tool's own default from its policy row (ariAction whenAbsent).
+  // the tool's own default from its policy row (ioAction whenAbsent).
   // A key shape to a site is a guess the user can judge (ADR 0004 step 3): the
   // question names the request the tool will send.
   it("names the request the tool will send: the call's method, else the tool's default", () => {

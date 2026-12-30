@@ -19,8 +19,8 @@
 //   a chat call outside any turn on record             asks
 //   a turn another person's message started            refused
 //
-// A "change" is a call whose policy row judges it a write (its `ariAction`
-// read off the call's arguments, as the kernel reads it), and "this app's own
+// A "change" is a call whose policy row judges it a write (its `ioAction`
+// read off the call's arguments, as the run rules read it), and "this app's own
 // server" is the test the transport uses to attach the agent's credential
 // (reachesOwnServer), on the same argument the tool sends to. One rule for
 // every route, a future one included.
@@ -29,7 +29,7 @@ import type { PhaseOutcome, ToolCallContext } from "./context.js";
 import { CONTINUE, terminate } from "./context.js";
 import { USER_HINTS } from "../types.js";
 import { blocked } from "../tools/result-helpers.js";
-import { ariActionOf, destinationSpecsOf, policyRowOf } from "../tool-registry.js";
+import { ioActionOf, destinationSpecsOf, policyRowOf } from "../tool-registry.js";
 import { reachesOwnServer } from "../tools/web-egress.js";
 import { andList } from "./ask-texts.js";
 import { addAsk } from "./standing-asks.js";
@@ -44,9 +44,9 @@ const SHOWN_PATH = 120;
 /** The change this call would make on this app's own server ("POST
  *  /api/cron"), or null: not a write, or not sent here. */
 export async function ownServerChange(toolName: string, args: Record<string, unknown>): Promise<string | null> {
-  const spec = policyRowOf(toolName)?.ariAction;
+  const spec = policyRowOf(toolName)?.ioAction;
   if (!spec || typeof spec === "string") return null;
-  const action = ariActionOf(toolName, args);
+  const action = ioActionOf(toolName, args);
   if (!spec.writes.some((w) => w.toLowerCase() === action)) return null;
   for (const dest of destinationSpecsOf(toolName, args) ?? []) {
     if (dest.to !== "site") continue;

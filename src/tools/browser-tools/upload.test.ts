@@ -22,7 +22,7 @@ import { HUMAN_VERIFICATION_BLOCKED_ACTIONS, PAGE_WRITE_ACTIONS, READ_ONLY_ACTIO
 import { handleUpload, uploadPathsOf, UPLOAD_REFUSED_RECOVERY } from "./upload.js";
 import { sensitivePageActionDecision } from "../../browser/sensitive-pages.js";
 import { egressPayload } from "../../tool-execution/egress-payload.js";
-import { ariActionOf, TOOL_PATH_ARGS, hasCapability, isReadOnlyCall } from "../../tool-registry.js";
+import { ioActionOf, TOOL_PATH_ARGS, hasCapability, isReadOnlyCall } from "../../tool-registry.js";
 import { getLaxDir } from "../../lax-data-dir.js";
 import { FILE_INPUT_NEEDS_HUMAN } from "../../browser/in-app-actions.js";
 import type { BrowserBackend } from "../../browser/index.js";
@@ -49,9 +49,9 @@ describe("browser action registration: upload", () => {
     expect(HUMAN_VERIFICATION_BLOCKED_ACTIONS.has("upload")).toBe(true);
   });
 
-  it("4. is a page write for the kernel and a high-risk mutation on a sensitive page", () => {
+  it("4. is a page write for the run rules and a high-risk mutation on a sensitive page", () => {
     expect(PAGE_WRITE_ACTIONS.has("upload")).toBe(true);
-    expect(ariActionOf("browser", { action: "upload" })).toBe("post");
+    expect(ioActionOf("browser", { action: "upload" })).toBe("post");
     expect(sensitivePageActionDecision("https://chase.com/account", "upload").disposition).toBe("approval-required");
     expect(sensitivePageActionDecision("https://example.com/", "upload").disposition).toBe("allow");
   });

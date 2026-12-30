@@ -1,7 +1,7 @@
 // THE unified per-tool policy table. One entry per tool (or glob family),
 // joining all four formerly-scattered policy sources:
 //
-//   kernel    — what the tool reaches (tool-execution/run-rules.ts)
+//   io        — what the tool reaches (tool-execution/run-rules.ts)
 //   risk      — what the user loses if it fires unapproved (autonomy gate)
 //   rules     — explicit allow/deny/confirm rules (priority, argMatch, action,
 //               constraints) — the old DEFAULT_POLICY.rules, re-homed per tool
@@ -10,10 +10,10 @@
 // Adding a tool is now ONE edit here. The derivations (tool-policies.ts)
 // project this table into TOOLS / DEFAULT_POLICY / DEFAULT_LIMITS for the
 // downstream consumers, and auditPolicyCoverage cross-checks that every
-// kernel tool is reachable by a rule (no silent risk-tier fallback anymore).
+// tool is reachable by a rule (no silent risk-tier fallback anymore).
 //
 // Keys are tool names OR glob patterns ("memory_*"): a concrete tool entry
-// carries kernel+risk; a glob entry carries only the shared rule that covers
+// carries io+risk; a glob entry carries only the shared rule that covers
 // a family. A tool's decision may therefore come from its own entry or from
 // its family glob — both live in this one table.
 //

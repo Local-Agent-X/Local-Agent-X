@@ -25,7 +25,7 @@
  *     does not terminate the turn (decide-outcome requires resultStatus "ok"),
  *     so the model gets a correctable message instead of an op that ends
  *     showing the user nothing.
- *   - risk "safe" / kernel "internal": it mutates nothing, spawns nothing, and
+ *   - risk "safe" / io "internal": it mutates nothing, spawns nothing, and
  *     sends nothing off-box. The question lands in the user's own transcript.
  */
 import type { ToolDefinition, ToolResult } from "../types.js";

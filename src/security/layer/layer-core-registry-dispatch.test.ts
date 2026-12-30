@@ -165,7 +165,7 @@ function makeLayer() {
     });
 
     it("allowed for a dynamic mcp_* tool via http-class resolution (no url arg)", () => {
-      // MCP tools (mcp_<server>_<tool>) aren't in TOOLS, but kernelClassForTool
+      // MCP tools (mcp_<server>_<tool>) aren't in TOOLS, but ioClassOf
       // resolves the mcp_ prefix to http so they pass the class gate instead of
       // hitting the not-in-registry deny — even without the mcpServer signal.
       const sec = makeLayer();

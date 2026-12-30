@@ -1,6 +1,6 @@
 // ── Chat: the security-block notice, and its "Declassify & retry" button ──
 //
-// A blocked tool result whose block is the security kernel's or the session
+// A blocked tool result whose block is the run rules' or the session
 // taint's gets a NOTICE on the assistant row itself — outside the collapsible
 // "Agent activity" group, beside the approvals — because a control inside a
 // collapsed group is a control nobody sees (2026-09-27: the model told the

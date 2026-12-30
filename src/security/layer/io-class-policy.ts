@@ -7,7 +7,7 @@ import { evaluateWebFetch, type EgressMode } from "./network-policy.js";
 import { evaluateShellCommandAndPaths } from "./shell-path-guard.js";
 import { commandedShellFor } from "./commanded-shell-turn.js";
 import { getSandboxStatus } from "../../sandbox/index.js";
-import type { KernelClass } from "../../tool-registry.js";
+import type { IoClass } from "../../tool-registry.js";
 
 /** The command and cwd a tracked process session was started with. */
 export interface TrackedShellSession { command: string; cwd?: string }
@@ -23,7 +23,7 @@ export function registerTrackedShellSessions(lookup: (sessionId: string) => Trac
   trackedShellSession = lookup;
 }
 
-export interface KernelClassPolicyCtx {
+export interface IoClassPolicyCtx {
   egressAllowlist: ReadonlySet<string>;
   egressAllowlistConfigured: boolean;
   egressMode: EgressMode;
@@ -66,7 +66,7 @@ function shellCallTarget(toolName: string, args: Record<string, unknown>): { com
 /**
  * Class-based dispatch for tools that aren't routed by their explicit
  * named case above. Replaces the old default-allow branch with a
- * kernel-class lookup against src/tool-registry.ts. New tools that
+ * io-class lookup against src/tool-registry.ts. New tools that
  * register with a known class get the right gate automatically.
  *
  * Unknown tools (not in TOOLS) fall through to a deny case unless they
@@ -74,14 +74,14 @@ function shellCallTarget(toolName: string, args: Record<string, unknown>): { com
  * integrity check at connect time + approval flow at call time, and
  * SecurityLayer participates by allowing-and-logging.
  */
-export function evaluateByKernelClass(
+export function evaluateByIoClass(
   toolName: string,
-  kernelClass: KernelClass | undefined,
+  ioClass: IoClass | undefined,
   args: Record<string, unknown>,
   ctx: ToolCallContext,
-  policy: KernelClassPolicyCtx,
+  policy: IoClassPolicyCtx,
 ): SecurityDecision {
-  if (kernelClass === undefined) {
+  if (ioClass === undefined) {
     if (ctx.mcpServer) {
       return {
         allowed: true,
@@ -95,10 +95,10 @@ export function evaluateByKernelClass(
     };
   }
 
-  switch (kernelClass) {
+  switch (ioClass) {
     case "internal":
-      // No raw I/O sink — gated upstream by kernel + tool-policy.
-      return { allowed: true, reason: "Internal-class tool — gated by kernel/policy layers" };
+      // No raw I/O sink — gated upstream by the tool policy.
+      return { allowed: true, reason: "Internal-class tool — gated by the tool policy" };
 
     case "http":
       // No URL arg means the call's destination is hardcoded inside
@@ -127,7 +127,7 @@ export function evaluateByKernelClass(
       // gets — command vetting AND file-access confinement — instead of an
       // unconditional allow or a command-only scan. Tools with no command to
       // inspect (process_status/kill/list operate on a session_id, not a
-      // command) fall through to the kernel/tool-impl gate as before.
+      // command) fall through to the tool's own gate as before.
       //
       // C3-3: process_start previously got evaluateShellCommand ONLY, skipping
       // the bash file-access confinement, so it could `cat ~/.ssh/id_rsa` in a
@@ -174,7 +174,7 @@ export function evaluateByKernelClass(
       }
       return {
         allowed: true,
-        reason: `${toolName}: shell-class tool with no command arg — gated by kernel and tool implementation`,
+        reason: `${toolName}: shell-class tool with no command arg — gated by the run rules and the tool itself`,
       };
     }
 
@@ -234,10 +234,10 @@ export function evaluateByKernelClass(
       };
   }
 
-  // KernelClass union exhausted; unreachable but fail-closed.
+  // IoClass union exhausted; unreachable but fail-closed.
   return {
     allowed: false,
-    reason: `Blocked: tool "${toolName}" has unrecognized kernel class "${String(kernelClass)}"`,
+    reason: `Blocked: tool "${toolName}" has unrecognized io class "${String(ioClass)}"`,
     userHint: USER_HINTS.runRules,
   };
 }

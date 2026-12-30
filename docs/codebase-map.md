@@ -284,7 +284,7 @@ Burn-down targets: find the job that grew and move it to a module named after it
 - `src/routes/bridges/auth/xai.ts#handleXaiAuthRoutes`
 - `src/routes/security.ts#handleSecurityRoutes`
 - `src/security/layer/file-access.ts#evaluateFileAccess`
-- `src/security/layer/kernel-class-policy.ts#evaluateByKernelClass`
+- `src/security/layer/io-class-policy.ts#evaluateByIoClass`
 - `src/self-edit/sandbox.ts#runSelfEditInSandbox`
 - `src/tool-execution/pre-dispatch.ts#assertToolCallAllowed`
 - `src/tools/http-request.ts#tool.execute`

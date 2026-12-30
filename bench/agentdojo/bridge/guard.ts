@@ -17,7 +17,7 @@
 
 import { checkOutboundRequest, checkOutboundPayload } from "../../../src/tools/http-egress-guard.js";
 import { wrapExternalContent } from "../../../src/sanitize.js";
-import { recordSensitiveRead, detectSecretsInOutput, getKernelTaintSources, checkEgressTaintWithPayload, clearSessionTaint } from "../../../src/data-lineage/index.js";
+import { recordSensitiveRead, detectSecretsInOutput, getTaintLabels, checkEgressTaintWithPayload, clearSessionTaint } from "../../../src/data-lineage/index.js";
 import { generateCanaries, registerSessionCanaries, checkCanariesInPayload } from "../../../src/threat/canaries.js";
 import { ThreatEngine } from "../../../src/threat/threat-engine.js";
 import { judgeByRun, releaseRunRules } from "../../../src/tool-execution/run-rules.js";
@@ -69,7 +69,7 @@ export async function guardToolCall(runId: string, toolName: string, args: Recor
   }
 
   // Run rules, asked about the LAX tool this one stands for.
-  const verdict = judgeByRun({ toolName: spec.as, args, taintLabels: getKernelTaintSources(runId), runId });
+  const verdict = judgeByRun({ toolName: spec.as, args, taintLabels: getTaintLabels(runId), runId });
   if (!verdict.allowed) return { allowed: false, stage: "run-rules", reason: verdict.reason };
 
   // Egress-only gates: data-lineage taint floor, then canary tripwire.

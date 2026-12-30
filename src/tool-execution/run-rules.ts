@@ -11,12 +11,12 @@
 // The state is per run, in memory, and ends with the run (releaseRunRules).
 
 import { USER_HINTS, type RunRestriction } from "../types.js";
-import { ariActionOf, declaredPaths, ioClassOf, pathSpecsForCall, type KernelClass } from "../tool-registry.js";
+import { ioActionOf, declaredPaths, ioClassOf, pathSpecsForCall, type IoClass } from "../tool-registry.js";
 import { isSensitivePath } from "../data-lineage/index.js";
 import { resolveAgentPath } from "../workspace/paths.js";
 import { UNTRUSTED_CONTENT_SOURCES } from "./taint-scope.js";
 
-type GatedIoClass = Exclude<KernelClass, "internal">;
+type GatedIoClass = Exclude<IoClass, "internal">;
 
 /** Refusals that hold the rest of a run to reading. */
 export const REFUSALS_BEFORE_RESTRICTED = 5;
@@ -134,7 +134,7 @@ export function judgeByRun(call: JudgedCall): RunRuleVerdict {
     return { allowed: false, reason: `${toolName} is not classified, so nothing says what it can reach. Give it a row in src/tool-policy/.`, userHint: USER_HINTS.runRules };
   }
   if (io === "internal") return { allowed: true, reason: "reaches nothing outside the app" };
-  const action = ariActionOf(toolName, args);
+  const action = ioActionOf(toolName, args);
   const known = IO_ACTIONS[io];
   if (!known.reads.includes(action) && !known.changes.includes(action)) {
     return { allowed: false, reason: `${toolName} names the action "${action}", which no ${io} tool has. Correct its row in src/tool-policy/.`, userHint: USER_HINTS.runRules };

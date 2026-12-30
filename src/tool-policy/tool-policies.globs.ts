@@ -2,14 +2,14 @@
 // full contract, security invariants, and how these fragments are merged.
 //
 // Glob-family rules (cover concrete tools above + tools registered outside
-// TOOLS) and the global sliding-window rate cap. No kernel/risk — policy
+// TOOLS) and the global sliding-window rate cap. No io/risk — policy
 // patterns only.
 
 import type { GlobPolicyEntry } from "./tool-policies.types.js";
 
 export const TOOL_POLICIES_GLOBS: Record<string, GlobPolicyEntry> = {
   // ── Glob-family rules (cover concrete tools above + tools registered
-  //    outside TOOLS). No kernel/risk — these are policy patterns only.
+  //    outside TOOLS). No io/risk — these are policy patterns only.
   //    Every glob must match a tool that exists, or a family registered at
   //    runtime (tool-registration-completeness.test.ts): a glob for tools
   //    nobody has written is a pre-approval waiting for any tool of that name. ──

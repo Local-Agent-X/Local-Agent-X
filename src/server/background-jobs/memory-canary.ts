@@ -61,7 +61,7 @@ export function makeRunMemoryCanary(deps: {
 
   const dispatch = async (name: string, args: Record<string, unknown>, nonce: string) => {
     const toolMap = new Map(allAgentTools.map((tool) => [tool.name, tool]));
-    // Its own kernel run, released after: the canary never shares the
+    // A run of its own, released after: the canary never shares the
     // process's default scope with the MCP bridge or anything else.
     const callId = `canary-${name}-${nonce}`;
     try {

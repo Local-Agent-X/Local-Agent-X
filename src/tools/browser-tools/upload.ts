@@ -12,7 +12,7 @@
  *     refused it when nobody was watching, and refused one of LAX's own
  *     data-dir files outright (tool-execution/egress-gates.ts probeEgressGuard);
  *   - the private-content gate counted each as a document sent to the page's
- *     site, and the kernel judged `upload` a write (PAGE_WRITE_ACTIONS).
+ *     site, and the run rules judged `upload` a write (PAGE_WRITE_ACTIONS).
  * This handler canonicalizes the paths the way that gate did (so the file
  * handed to the browser is the inode that was judged), refuses anything that
  * is not a regular file, and runs the attachment scan once more beside the

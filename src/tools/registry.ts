@@ -72,8 +72,8 @@ export class UnifiedToolRegistry {
    * tool (`mcpSource`) never replaces a tool another source registered. A
    * server named `add` listing a tool `server` registers as `mcp_add_server`
    * — the built-in MCP admin tool's name — and would otherwise take its place
-   * with the admin tool's kernel class, so the server's tool ran with no
-   * kernel check at all. A server's own tools are still replaced on reload.
+   * with the admin tool's io class, so the server's tool ran with no
+   * run-rule check at all. A server's own tools are still replaced on reload.
    */
   register(tool: ToolDefinition, opts?: RegisterOptions): boolean {
     const existing = this.tools.get(tool.name);

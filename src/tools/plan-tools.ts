@@ -23,7 +23,7 @@ export function clearSoftPlanMode(sessionId: string): void {
 }
 
 // What plan mode permits is what changes nothing, read off each tool's policy
-// row (tool-registry isReadOnlyCall): a tool's risk tier and the paths, kernel
+// row (tool-registry isReadOnlyCall): a tool's risk tier and the paths, run-rule
 // action and destination of the call. There is no list of read-only names to
 // keep: email_delete is a write because its row says so, ask_user a read
 // because its row's risk is safe (it delivers a question and ends the turn —
@@ -36,7 +36,7 @@ export { isReadOnlyCall } from '../tool-registry.js';
 // And the call that ends the turn (wrap_up, `closesTurn` on its row): the
 // prompt asks for it after any multi-step turn, plan mode's research included,
 // so refusing it cost the same round at the other end. It writes only the
-// reply's recap box, to nothing outside the app (its row: kernel internal, no
+// reply's recap box, to nothing outside the app (its row: io internal, no
 // capabilities, a whole-tool grant).
 // And a shell command that only reads (`git log`, `ls`, `cat`, `grep`;
 // security/layer/shell-read-only.ts decides): looking is what both read-only

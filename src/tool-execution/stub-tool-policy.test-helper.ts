@@ -13,7 +13,7 @@ import { policyRowOf, TOOLS } from "../tool-registry.js";
  *  be. A name with a policy row keeps its own class. */
 export function classifyStubTools(toolNames: Iterable<string>): void {
   for (const name of toolNames) {
-    if (!policyRowOf(name)) TOOLS[name] = { kernel: "internal", risk: "safe" };
+    if (!policyRowOf(name)) TOOLS[name] = { io: "internal", risk: "safe" };
   }
 }
 

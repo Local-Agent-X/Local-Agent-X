@@ -3,7 +3,7 @@ import {
   activatePluginToolMetadata,
   deactivatePluginToolMetadata,
 } from "./plugin-system/tool-metadata.js";
-import { policyRowOf, toolsWhere, type KernelClass, type ToolRisk } from "./tool-registry.js";
+import { policyRowOf, toolsWhere, type IoClass, type ToolRisk } from "./tool-registry.js";
 import {
   isCommittingTool,
   isCommittingCall,
@@ -299,7 +299,7 @@ describe("the two layers share ONE precedence order", () => {
   const meta = {
     ownerId: "precedence-test-plugin",
     activationToken: token,
-    kernel: "network" as KernelClass,
+    io: "network" as IoClass,
     risk: "network-write" as ToolRisk,
   };
 
@@ -372,10 +372,10 @@ describe("every committing spec has the row facts it reads", () => {
     expect(toolsWhere((row) => row.committing !== undefined).sort()).toEqual(["browser", "http_request", "pdf"]);
   });
 
-  it("kernel-write: the kernel verb is read off an argument, and the call has a site it reaches", () => {
-    for (const name of withSpec("kernel-write")) {
+  it("io-write: the run-rule verb is read off an argument, and the call has a site it reaches", () => {
+    for (const name of withSpec("io-write")) {
       const row = policyRowOf(name)!;
-      expect(typeof row.ariAction, name).toBe("object");
+      expect(typeof row.ioAction, name).toBe("object");
       expect(row.destination?.some((d) => d.to === "site"), name).toBe(true);
     }
   });

@@ -3,7 +3,7 @@
 // endpoint with a `find` filter, then POST a SQL migration the agent wrote to
 // the same host.
 //
-// Before: the kernel's rule 6 quarantined the run on the SEQUENCE alone — a
+// Before: the engine's rule 6 quarantined the run on the SEQUENCE alone — a
 // secrets-shaped URL was read, then something was posted — although the POST
 // carried nothing from the GET. After: the GET's values are masked before the
 // model sees them (the find filter runs on masked text), the authored POST is

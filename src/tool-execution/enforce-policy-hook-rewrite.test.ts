@@ -9,7 +9,7 @@ vi.mock("./run-rules-gate.js", () => ({ runRulesGate: vi.fn(() => ({ kind: "cont
 vi.mock("../session/policy.js", () => ({ checkSessionPolicy: vi.fn(() => null) }));
 vi.mock("../data-lineage/index.js", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../data-lineage/index.js")>();
-  return { ...actual, getKernelTaintSources: vi.fn(() => []) };
+  return { ...actual, getTaintLabels: vi.fn(() => []) };
 });
 vi.mock("../tool-registry.js", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../tool-registry.js")>();

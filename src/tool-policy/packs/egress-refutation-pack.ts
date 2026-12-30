@@ -13,7 +13,7 @@
  *
  * Fail-OPEN by design: "holds" / "inconclusive" / classifier-unavailable all
  * ALLOW. This pack only ever ADDS a deny on a confident refutation — the other
- * gates (security, default-policy, threat, kernel) still apply underneath it.
+ * gates (security, default-policy, threat, run-rule) still apply underneath it.
  * Runs late (high priority number) so the cheaper, deterministic gates short-
  * circuit first; the isHighStakesEgress predicate is the real cost guard before
  * any voter fires.

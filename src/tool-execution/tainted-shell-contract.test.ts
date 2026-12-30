@@ -1,5 +1,5 @@
 // Cross-seam CONTRACT test for the tainted-shell PAYLOAD-EVIDENCE pre-gate
-// (enforce-policy.ts + shell-block-guidance.ts) and its relaxed kernel counterpart.
+// (enforce-policy.ts + shell-block-guidance.ts) and the run rules after it.
 //
 // Chunk L replaced the purely-temporal "session read web/rag/email → deny ALL
 // shell" rule (which bricked benchmark runs by quarantining the whole run) with a

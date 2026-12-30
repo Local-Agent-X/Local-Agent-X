@@ -4,7 +4,7 @@
 //
 // These drive the REAL run rules through the real
 // enforcePolicyPhase. The first test fails on the pre-fix code, where a
-// tainted session denied the clean POST at the kernel and quarantined the run.
+// tainted session refused the clean POST and quarantined the run.
 import { describe, it, expect, beforeEach } from "vitest";
 import type { ChatCompletionMessageParam } from "openai/resources/chat/completions.js";
 import { enforcePolicyPhase } from "./enforce-policy.js";
@@ -38,7 +38,7 @@ function makeCtx(args: Record<string, unknown>, sessionId: string): ToolCallCont
 }
 
 describe("http writes are scoped to the data flow, not the run", () => {
-  it("a POST whose body the agent authored, carrying none of the tainted bytes, is NOT denied at the kernel", async () => {
+  it("a POST whose body the agent authored, carrying none of the tainted bytes, is NOT refused by the run rules", async () => {
     const sid = "htaint-benign";
     clearSessionTaint(sid);
     recordSensitiveRead(sid, "web", "mail.example/msg-1", TAINTED_BODY);

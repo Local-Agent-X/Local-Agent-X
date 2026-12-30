@@ -135,7 +135,7 @@ describe("a plugin tool's refusal is attributed to the plugin", () => {
   it("at the audit phase: layer plugin, with the owner's id on the record and the metadata", async () => {
     const { attributePluginRefusal } = await import("./audit-tool-call.js");
     const token = Symbol("weather-plugin");
-    activatePluginToolMetadata("weather_lookup", { ownerId: "weather-plugin", activationToken: token, kernel: "shell", risk: "shell" });
+    activatePluginToolMetadata("weather_lookup", { ownerId: "weather-plugin", activationToken: token, io: "shell", risk: "shell" });
     try {
       const refusal = { content: "nope: quota exceeded", isError: true, status: "blocked", metadata: { recovery: "" } } as unknown as ToolResult;
       const ctx = { tc: { id: "c-plugin", name: "weather_lookup", arguments: "{}" }, result: refusal } as unknown as ToolCallContext;

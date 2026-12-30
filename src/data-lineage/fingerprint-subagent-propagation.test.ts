@@ -3,7 +3,7 @@ import {
   recordSensitiveRead,
   checkEgressTaint,
   clearSessionTaint,
-  getKernelTaintSources,
+  getTaintLabels,
   propagateTaint,
   findTaintInPayload,
   checkEgressTaintWithPayload,
@@ -93,10 +93,10 @@ describe("content fingerprints + payload-overlap evidence (T1)", () => {
     expect(JSON.stringify(hits)).not.toContain("super-secret-payload-marker");
   });
 });
-describe("getKernelTaintSources — LAX → kernel taint mapping", () => {
+describe("getTaintLabels — LAX → run-rule taint mapping", () => {
   it("returns [] for a clean session", () => {
     clearSessionTaint("clean-1");
-    expect(getKernelTaintSources("clean-1")).toEqual([]);
+    expect(getTaintLabels("clean-1")).toEqual([]);
   });
 
   it("maps web → web, memory → rag, sensitive_file/secret → credential, user_data → user-provided", () => {
@@ -107,8 +107,8 @@ describe("getKernelTaintSources — LAX → kernel taint mapping", () => {
     recordSensitiveRead(sid, "sensitive_file", "/Users/x/.aws/credentials");
     recordSensitiveRead(sid, "secret", "bash:openai-key");
     recordSensitiveRead(sid, "user_data", "form-input");
-    const sources = getKernelTaintSources(sid).sort();
-    // web/memory/sensitive_file/secret all land in the kernel deny-set
+    const sources = getTaintLabels(sid).sort();
+    // web/memory/sensitive_file/secret all land in the run-rule deny-set
     // (web/rag); user_data maps to user-provided (intentionally NOT denied).
     expect(sources).toEqual(["credential", "rag", "user-provided", "web"]);
     clearSessionTaint(sid);
@@ -118,7 +118,7 @@ describe("getKernelTaintSources — LAX → kernel taint mapping", () => {
     const sid = "map-2";
     clearSessionTaint(sid);
     recordSensitiveRead(sid, "web", "http://x");
-    expect(getKernelTaintSources(sid)).toContain("web");
+    expect(getTaintLabels(sid)).toContain("web");
     clearSessionTaint(sid);
   });
 });
@@ -132,7 +132,7 @@ describe("propagateTaint — parent ← child sub-agent propagation", () => {
 
     // Parent starts clean.
     expect(checkEgressTaint(parent).blocked).toBe(false);
-    expect(getKernelTaintSources(parent)).toEqual([]);
+    expect(getTaintLabels(parent)).toEqual([]);
 
     // Child reads a sensitive file.
     recordSensitiveRead(child, "sensitive_file", "/Users/x/.ssh/id_rsa");
@@ -141,8 +141,8 @@ describe("propagateTaint — parent ← child sub-agent propagation", () => {
     const moved = propagateTaint(child, parent);
     expect(moved).toBe(1);
     expect(checkEgressTaint(parent).blocked).toBe(true);
-    // And the parent now hands the kernel non-empty taint on its next gated call.
-    expect(getKernelTaintSources(parent)).toContain("credential");
+    // And the parent now hands the run rules non-empty taint on its next gated call.
+    expect(getTaintLabels(parent)).toContain("credential");
 
     clearSessionTaint(child);
     clearSessionTaint(parent);
@@ -211,7 +211,7 @@ describe("Handler completion → taint propagation from the child's ACTUAL sessi
     handler.finalizeExternalRun(agentId, { result: "phase done", success: true });
 
     expect(checkEgressTaint(parent).blocked).toBe(true);
-    expect(getKernelTaintSources(parent)).toContain("credential");
+    expect(getTaintLabels(parent)).toContain("credential");
 
     clearSessionTaint(parent);
     clearSessionTaint(borrowed);
@@ -240,7 +240,7 @@ describe("Handler completion → taint propagation from the child's ACTUAL sessi
     handler.finalizeExternalRun(agentId, { result: "done", success: true });
 
     expect(checkEgressTaint(parent).blocked).toBe(true);
-    expect(getKernelTaintSources(parent)).toContain("web");
+    expect(getTaintLabels(parent)).toContain("web");
 
     clearSessionTaint(parent);
     clearSessionTaint(auto);

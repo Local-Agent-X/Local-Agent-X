@@ -119,7 +119,7 @@ describe("name-drift guard — class membership is each tool's own policy row", 
     for (const [cls, members] of Object.entries(CAPABILITY_CLASS_MEMBERS)) {
       expect(members.filter((name) => !POLICY_KEYS.has(name)), cls).toEqual([]);
     }
-    const undeclared = Object.entries(TOOL_POLICIES).filter(([, row]) => row.kernel && !Array.isArray(row.capabilities)).map(([name]) => name);
+    const undeclared = Object.entries(TOOL_POLICIES).filter(([, row]) => row.io && !Array.isArray(row.capabilities)).map(([name]) => name);
     expect(undeclared, "tool rows without `capabilities`").toEqual([]);
   });
 

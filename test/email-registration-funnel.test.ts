@@ -39,7 +39,7 @@ import { TOOL_POLICIES_GLOBS } from "../src/tool-policy/tool-policies.globs.js";
 import { TOOL_POLICIES } from "../src/tool-policy/tool-policies.data.js";
 import { isExternalIngestingTool, clearExternalIngestion, hasExternalIngestion } from "../src/data-lineage/external.js";
 import { applyResultTaintPolicy, setPreExecuteTaintFloor } from "../src/tool-execution/sensitive-read-taint.js";
-import { ariActionOf, hasCapability } from "../src/tool-registry.js";
+import { ioActionOf, hasCapability } from "../src/tool-registry.js";
 import { isReadOnlyCall } from "../src/tools/plan-tools.js";
 import { transportTools } from "../src/integrations/types.js";
 import { AUDIENCES_BY_TOOL } from "../src/tools/audience-map.js";
@@ -101,12 +101,12 @@ describe("C6 — the tool-policy table", () => {
     }
   });
 
-  it("classifies both as network-read on the http kernel — the read siblings' shape", () => {
+  it("classifies both as network-read in the http io class — the read siblings' shape", () => {
     // MUTATION: give either `network-write` / `external-comms`. Both tools only
     // ever issue IMAP FETCH / LIST; a write class would prompt for confirmation
     // on a pure read, and `safe` would drop them out of the network risk band.
     for (const n of [...NEW_TOOLS, ...READ_SIBLINGS]) {
-      expect(TOOL_POLICIES[n].kernel, n).toBe("http");
+      expect(TOOL_POLICIES[n].io, n).toBe("http");
       expect(TOOL_POLICIES[n].risk, n).toBe("network-read");
     }
   });
@@ -127,7 +127,7 @@ describe("C6 — the action on the row", () => {
     // MUTATION: map either to "post". The run rules
     // refuse post/put/patch/delete under web taint — a read mapped to "post" would start failing mid-session for no
     // reason the model can see.
-    for (const n of [...NEW_TOOLS, ...READ_SIBLINGS]) expect(ariActionOf(n, {}), n).toBe("get");
+    for (const n of [...NEW_TOOLS, ...READ_SIBLINGS]) expect(ioActionOf(n, {}), n).toBe("get");
   });
 });
 
@@ -394,7 +394,7 @@ describe("C3 — the tool-policy table (the risk class IS the autonomy gate)", (
     // Downgrading it silently removes the confirmation from a mail delete.
     expect(TOOL_POLICIES.email_delete.risk).toBe("destructive");
     expect(TOOL_POLICIES.delete_file.risk).toBe("destructive");
-    expect(TOOL_POLICIES.email_delete.kernel).toBe("http");
+    expect(TOOL_POLICIES.email_delete.io).toBe("http");
   });
 
   it("classifies email_mark as a mutation but NOT destructive", () => {
@@ -445,8 +445,8 @@ describe("C3 — the action on the row", () => {
     // post/put/patch/delete under EMAIL taint (run-rules.ts)
     // — that rule is the thing standing between "a message says delete my mail"
     // and the mail being deleted. A read verb makes the delete invisible to it.
-    expect(ariActionOf("email_delete", {})).toBe("delete");
-    expect(ariActionOf("email_mark", {})).toBe("post");
+    expect(ioActionOf("email_delete", {})).toBe("delete");
+    expect(ioActionOf("email_mark", {})).toBe("post");
   });
 });
 

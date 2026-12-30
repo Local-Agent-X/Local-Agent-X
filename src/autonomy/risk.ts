@@ -27,7 +27,7 @@ const _seenUnclassified = new Set<string>();
 // Fail-safe: unmapped tools fall back to "shell" — most-restrictive
 // non-destructive tier short of a real-world communication / money move.
 // Reaching the fallback means a new tool was registered without being
-// added to TOOLS in src/tool-registry.ts; the boot-time kernel coverage
+// added to TOOLS in src/tool-registry.ts; the build-time tool-registration
 // audit catches that case first.
 export function classifyToolRisk(toolName: string): ToolRisk {
   const risk = TOOL_RISK[toolName];

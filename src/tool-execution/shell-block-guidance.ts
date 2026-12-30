@@ -36,7 +36,7 @@ function shellCommandPayload(args: unknown): string {
  * PAYLOAD-EVIDENCE GATE (chunk L — fixes the audit's worst false-positive class).
  * The old rule denied ANY shell command once the session had read web/rag/email
  * content — purely temporal. A benign `npm test` / `python3 -m pytest` after
- * reading docs was denied, and (once the kernel saw it) quarantined the whole run
+ * reading docs was denied, and (once the run rules saw it) quarantined the whole run
  * into restricted mode, cascading denials onto every later write/shell. That
  * bricked benchmark runs (Jun 29: 12 consecutive denials; Jul 1: 25). This is the
  * same FP class the campaign already fixed for the threat engine (chunks A/B):

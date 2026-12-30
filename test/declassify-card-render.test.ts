@@ -5,7 +5,7 @@
 // A session quarantined by a sensitive read blocked every later browser write.
 // The recovery text said "click Declassify & retry on this blocked card" — and
 // the UI decided clearability by matching layer names ('data-lineage' |
-// 'tainted-shell'), while a kernel taint quarantine reports layer "arikernel"
+// 'tainted-shell'), while a run-rule taint quarantine reports layer "arikernel"
 // nested inside an "egress-aggregate". Correct words, unreachable control.
 //
 // These drive the REAL predicate and the REAL card builder against the exact
@@ -38,7 +38,7 @@ beforeEach(() => {
 });
 
 describe("isDeclassifiable — what the policy layer actually emits", () => {
-  it("the kernel taint quarantine that started this (single blocker)", () => {
+  it("the run-rule taint quarantine that started this (single blocker)", () => {
     // egress-gates.ts blockerResult() for the ARI kernel blocker.
     expect(isDeclassifiable({ layer: "arikernel", clearable: "declassify" })).toBe(true);
   });

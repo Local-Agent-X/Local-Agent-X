@@ -4,7 +4,7 @@
 // coverage tests sourced their names from `allTools` — a minority of tools.
 // Everything that registers through a plugin (`setting`, `http_request`, the
 // memory, browser, agent and protocol families, …) was invisible to them, so
-// a plugin tool with no policy entry or kernel class would pass CI and hit
+// a plugin tool with no policy entry or io class would pass CI and hit
 // default-deny (policy) or fail-closed (run rules) the first time a user called
 // it. This test walks the catalog the way boot does and checks the two tables
 // whose absence blocks a tool outright. The failure message names the table
@@ -81,7 +81,7 @@ describe("every runtime tool, plugins included, is fully registered", () => {
     expect(
       report.uncovered,
       `no policy rule covers: ${report.uncovered.join(", ")} — add an entry to the matching ` +
-        `src/tool-policy/tool-policies.<domain>.ts fragment (kernel, risk, pathArgs if it takes a path, an allow-<name> rule)`,
+        `src/tool-policy/tool-policies.<domain>.ts fragment (io, risk, pathArgs if it takes a path, an allow-<name> rule)`,
     ).toEqual([]);
   });
 
@@ -89,7 +89,7 @@ describe("every runtime tool, plugins included, is fully registered", () => {
     const missing = names.filter((name) => !ioClassOf(name));
     expect(
       missing,
-      `no class for: ${missing.join(", ")} — set \`kernel\` on its policy entry ` +
+      `no class for: ${missing.join(", ")} — set \`io\` on its policy entry ` +
         `(file / http / shell / database / retrieval / secret-vault, or "internal")`,
     ).toEqual([]);
   });
@@ -101,7 +101,7 @@ const PATH_PROP = /^(path|file_path|file|dir|directory|cwd|image|mask|attachment
  *  names where the value IS confined; "not a path" is a reason only when the
  *  tool never opens the value. */
 const PATH_ARG_EXEMPT: Record<string, string> = {
-  "process_start.cwd": "gated as a read by the shell-class evaluation (kernel-class-policy.ts), beside the command — a pathArgs entry would replace command vetting",
+  "process_start.cwd": "gated as a read by the shell-class evaluation (io-class-policy.ts), beside the command — a pathArgs entry would replace command vetting",
   "process_restart.cwd": "same shell-class cwd gate as process_start; a restart also inherits and re-vets the tracked session's cwd",
   "app_serve_backend.cwd": "same shell-class cwd gate as process_start (dev-server-tools.ts spawns through startSession)",
   "app_serve_frontend.cwd": "same shell-class cwd gate as process_start (dev-server-tools.ts spawns through startSession)",

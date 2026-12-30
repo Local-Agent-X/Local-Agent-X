@@ -468,7 +468,7 @@ describe("escape sequences spell a command, and that command is judged", () => {
 describe("evaluateShellCommand — structured/synthesized shell paths", () => {
   it("blocks an rm -rf synthesized from {executable,args}", () => {
     // [executable, ...args].join(" ") — the exact synthesis used by
-    // kernel-class-policy and the process_* spawn vetting.
+    // io-class-policy and the process_* spawn vetting.
     const synthesized = ["rm", "-rf", "/tmp/x"].join(" ");
     expect(evaluateShellCommand(synthesized).allowed).toBe(false);
   });

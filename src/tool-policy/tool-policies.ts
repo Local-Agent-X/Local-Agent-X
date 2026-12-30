@@ -2,11 +2,11 @@
 // is the single source of truth; these projections feed the downstream consumers
 // that used to own their own scattered copy of the data:
 //
-//   deriveTools()        → TOOLS               (tool-registry.ts; kernel + risk taxonomy)
+//   deriveTools()        → TOOLS               (tool-registry.ts; io + risk taxonomy)
 //   deriveDefaultRules() → DEFAULT_POLICY.rules (tool-policy/default-rules.ts)
 //   deriveRateLimits()   → DEFAULT_LIMITS       (tool-execution/rate-limiter.ts)
 
-import type { KernelClass, ToolRisk } from "../tool-registry.js";
+import type { IoClass, ToolRisk } from "../tool-registry.js";
 import type { ToolPolicyRule } from "./types.js";
 import { TOOL_POLICIES, type ToolPolicyEntry, type ToolRateLimit, type PathArgSpec } from "./tool-policies.data.js";
 
@@ -14,17 +14,17 @@ export { TOOL_POLICIES } from "./tool-policies.data.js";
 export type { ToolPolicyEntry, ToolRateLimit, PathArgSpec } from "./tool-policies.data.js";
 
 export interface DerivedToolEntry {
-  kernel: KernelClass;
+  io: IoClass;
   risk: ToolRisk;
 }
 
-/** Concrete tools: every entry that declares a kernel class. Glob-pattern and
- *  global-rate-limit entries (no kernel) are excluded. */
+/** Concrete tools: every entry that declares a io class. Glob-pattern and
+ *  global-rate-limit entries (no io) are excluded. */
 export function deriveTools(): Record<string, DerivedToolEntry> {
   const out: Record<string, DerivedToolEntry> = {};
   for (const [name, entry] of Object.entries(TOOL_POLICIES)) {
-    if (entry.kernel !== undefined && entry.risk !== undefined) {
-      out[name] = { kernel: entry.kernel, risk: entry.risk };
+    if (entry.io !== undefined && entry.risk !== undefined) {
+      out[name] = { io: entry.io, risk: entry.risk };
     }
   }
   return out;

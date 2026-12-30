@@ -1,7 +1,7 @@
 // What the security pipeline knows about a connected MCP server's tools. A
 // server tool has no policy row (it registers at runtime under a name the
 // server chose), so the facts a row would carry come from the server's own
-// tool listing: its `readOnlyHint` annotation decides whether the kernel
+// tool listing: its `readOnlyHint` annotation decides whether the run rules
 // judges a call as a read or a write. A tool the server does not mark
 // read-only is a write — the protocol's default, and the honest one for a
 // create, send or delete.

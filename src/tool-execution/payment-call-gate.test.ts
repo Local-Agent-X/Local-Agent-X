@@ -50,7 +50,7 @@ describe("a raw request to a payment company", () => {
   });
 
   it("covers every tool that makes a raw request, by its own arguments", () => {
-    const raw = Object.keys(TOOL_POLICIES).filter((name) => TOOL_POLICIES[name].output === "http-body" && typeof TOOL_POLICIES[name].ariAction === "object");
+    const raw = Object.keys(TOOL_POLICIES).filter((name) => TOOL_POLICIES[name].output === "http-body" && typeof TOOL_POLICIES[name].ioAction === "object");
     expect(raw.sort()).toEqual(["http_request"]);
     expect(paymentCallReason("http_request", { url: "https://api.stripe.com/v1/charges" })).toBeNull();
     expect(paymentCallReason("web_fetch", { url: "https://stripe.com/pricing" })).toBeNull();

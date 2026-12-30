@@ -7,7 +7,7 @@
 // keyed by the session.
 
 import { USER_HINTS } from "../types.js";
-import { getKernelTaintSources } from "../data-lineage/index.js";
+import { getTaintLabels } from "../data-lineage/index.js";
 import { hasCapability } from "../tool-registry.js";
 import { knownSecretShellBlock, taintedShellBlockReason } from "./shell-block-guidance.js";
 import { wordsForSecrets } from "./pasted-secret-gate.js";
@@ -55,7 +55,7 @@ export async function runRulesGate(ctx: ToolCallContext, alsoBlockedBy: (ctx: To
 
   // Only a payload that carries the bytes is refused, never the sequence "read
   // the web, then ran a command": that refused `npm test` after reading docs.
-  let labels = getKernelTaintSources(sessionId);
+  let labels = getTaintLabels(sessionId);
   if (hasCapability(tc.name, "shell") && labels.some(isUntrusted)) {
     const refusal = taintedShellRefusal(ctx, labels);
     if (refusal) return refusal;

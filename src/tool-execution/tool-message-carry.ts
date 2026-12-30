@@ -4,7 +4,7 @@
 // metadata (`_metadata`). One constructor builds every tool message the
 // pipeline emits, so a reader never has to recover the status by parsing the
 // header back out of the text — which is how a `[blocked]` with metadata was
-// replayed as a success and a kernel block's control vanished on reload. The
+// replayed as a success and a run-rule block's control vanished on reload. The
 // adapters rebuild provider messages from canonical rows, so the carry never
 // reaches a model.
 

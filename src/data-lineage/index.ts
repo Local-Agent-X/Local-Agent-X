@@ -35,7 +35,7 @@ export {
   oldestArrivingRead,
   recordTextOfRunningRead,
   settleProvisionalTaint,
-  getKernelTaintSources,
+  getTaintLabels,
   propagateTaint,
   getTaintSummary,
 } from "./taint.js";

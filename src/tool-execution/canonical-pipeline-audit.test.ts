@@ -62,7 +62,7 @@ describe("canonical tool pipeline audit contract", () => {
     };
     const requestTool: ToolDefinition = {
       name: "http_request",
-      description: "Must remain behind the real kernel policy",
+      description: "Must remain behind the run rules",
       parameters: {
         type: "object",
         properties: {

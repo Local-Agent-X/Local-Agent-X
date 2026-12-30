@@ -3,7 +3,7 @@
 // dispatcher and the real run rules. Each call is judged on its own
 // bytes: clean ones proceed however many came before, the one that carries the
 // tainted bytes is refused, and that refusal does not disarm the calls after
-// it. Every earlier test made ONE call, which is how the kernel's run-level
+// it. Every earlier test made ONE call, which is how the run rules' run-level
 // label merge (it re-added the run's taint to each later call, overruling the
 // clean verdict) and its read-then-egress sequence rule went unseen.
 import { describe, it, expect, beforeAll, afterAll, afterEach } from "vitest";

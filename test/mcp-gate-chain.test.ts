@@ -11,7 +11,7 @@
  *   1. Autonomy profile      (classifyToolRisk + decide)
  *   2. Run rules             (judgeByRun)
  *   3. Tool-policy           (loadToolPolicy().evaluate)
- *   4. SecurityLayer         (evaluateByKernelClass via SecurityLayer.evaluate)
+ *   4. SecurityLayer         (evaluateByIoClass via SecurityLayer.evaluate)
  */
 
 import { afterEach, describe, expect, it } from "vitest";

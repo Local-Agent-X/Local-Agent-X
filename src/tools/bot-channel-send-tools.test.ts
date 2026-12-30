@@ -131,7 +131,7 @@ describe.each(CHANNELS)("$tool.name — boundary + confinement", ({ channel, app
   });
 
   it("is an egress-class send that scheduled and background runs hold", () => {
-    expect(TOOL_POLICIES[tool.name]).toMatchObject({ kernel: "http", ariAction: "post", risk: "external-comms", capabilities: ["egress"], offBoxFetch: true });
+    expect(TOOL_POLICIES[tool.name]).toMatchObject({ io: "http", ioAction: "post", risk: "external-comms", capabilities: ["egress"], offBoxFetch: true });
     expect(AUDIENCES_BY_TOOL[tool.name]).toEqual(expect.arrayContaining(["operator", "spawned-agent"]));
   });
 });

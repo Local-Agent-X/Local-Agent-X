@@ -6,7 +6,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { bindContainerSessionLineage, bindDelegatedSessionLineage, executionSessionOf, inheritSessionLineage, releaseContainerSessionLineage } from "./delegated-session-lineage.js";
 import { getSessionOwner, resolveBrowserSessionId } from "../browser/session-owner-registry.js";
 import type { Op } from "../ops/types.js";
-import { clearSessionTaint, getKernelTaintSources, recordSensitiveRead, checkEgressTaintWithPayload } from "../data-lineage/index.js";
+import { clearSessionTaint, getTaintLabels, recordSensitiveRead, checkEgressTaintWithPayload } from "../data-lineage/index.js";
 import { clearExternalIngestion, hasExternalIngestion, recordExternalIngestion } from "../data-lineage/external.js";
 import { clearSessionOwner } from "../browser/session-owner-registry.js";
 import { getSessionProject, setSessionProject } from "../session/project.js";
@@ -30,11 +30,11 @@ describe("a child session inherits its parent's lineage at spawn", () => {
   it("carries the parent's taint, fingerprints included, and its ingestion mark", () => {
     recordSensitiveRead(PARENT, "sensitive_file", "/home/u/.env", SECRET);
     recordExternalIngestion(PARENT, "<html>a page the parent read</html>", "web_fetch https://x.example");
-    expect(getKernelTaintSources(CHILD)).toEqual([]);
+    expect(getTaintLabels(CHILD)).toEqual([]);
 
     inheritSessionLineage(CHILD, PARENT);
 
-    expect(getKernelTaintSources(CHILD)).toEqual(["credential"]);
+    expect(getTaintLabels(CHILD)).toEqual(["credential"]);
     expect(hasExternalIngestion(CHILD)).toBe(true);
     // The child's egress clears exactly what the parent's would: the secret is
     // refused, a payload with none of it is not.
@@ -46,14 +46,14 @@ describe("a child session inherits its parent's lineage at spawn", () => {
     inheritSessionLineage(CHILD, PARENT);
     inheritSessionLineage(CHILD, undefined);
     inheritSessionLineage(CHILD, CHILD);
-    expect(getKernelTaintSources(CHILD)).toEqual([]);
+    expect(getTaintLabels(CHILD)).toEqual([]);
     expect(hasExternalIngestion(CHILD)).toBe(false);
   });
 
   it("happens when a delegated op binds to its parent", () => {
     recordSensitiveRead(PARENT, "sensitive_file", "/home/u/.env", SECRET);
     bindDelegatedSessionLineage(CHILD, PARENT);
-    expect(getKernelTaintSources(CHILD)).toEqual(["credential"]);
+    expect(getTaintLabels(CHILD)).toEqual(["credential"]);
   });
 });
 
@@ -113,7 +113,7 @@ describe("a container worker's lineage on the host", () => {
     expect(bound.executionSessionId).toBe(CHILD);
     expect(bound.browserSessionId).toBe(resolveBrowserSessionId(PARENT));
     expect(getSessionOwner(CHILD)?.browserSessionId).toBe(resolveBrowserSessionId(PARENT));
-    expect(getKernelTaintSources(CHILD)).toEqual(["credential"]);
+    expect(getTaintLabels(CHILD)).toEqual(["credential"]);
     releaseContainerSessionLineage(op);
     expect(getSessionOwner(CHILD)).toBeUndefined();
   });

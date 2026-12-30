@@ -8,7 +8,7 @@ import type { ServerResponse } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { connectedConnectors } from "../integrations/connectors.js";
-import { ariActionOf, isMcpServerWrite } from "../tool-registry.js";
+import { ioActionOf, isMcpServerWrite } from "../tool-registry.js";
 import { MCPConnection } from "./connection.js";
 import { FakeMcpHttpServer, realUntil, type SeenRequest } from "./fake-mcp-http-server.test-helper.js";
 import { MCPManager } from "./index.js";
@@ -33,7 +33,7 @@ const known = () => [READ, WRITE].map(name => ({
   name,
   facts: mcpToolFacts(name),
   write: isMcpServerWrite(name),
-  action: ariActionOf(name, {}),
+  action: ioActionOf(name, {}),
   peer: isPeerMcpTool(name),
   paired: isPairedMachineTool(name),
   connector: connectedConnectors().filter(c => c.carries(name)).map(c => c.id),

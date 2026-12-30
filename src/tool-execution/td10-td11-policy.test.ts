@@ -12,48 +12,48 @@
 // to a bare allow in check(). These tests fail on the pre-fix rate-limiter.
 
 import { afterEach, describe, it, expect } from "vitest";
-import { ariActionOf } from "../tool-registry.js";
+import { ioActionOf } from "../tool-registry.js";
 import { ToolRateLimiter } from "./rate-limiter.js";
 import { judgeByRun, releaseRunRules } from "./run-rules.js";
 
 describe("TD-11 · the action is derived from args, not the static per-name map", () => {
   it("maps http_request by HTTP verb: writes → the write action, reads → get", () => {
-    expect(ariActionOf("http_request", { method: "POST" })).toBe("post");
-    expect(ariActionOf("http_request", { method: "put" })).toBe("put");
-    expect(ariActionOf("http_request", { method: "PATCH" })).toBe("patch");
-    expect(ariActionOf("http_request", { method: "DELETE" })).toBe("delete");
-    expect(ariActionOf("http_request", { method: "GET" })).toBe("get");
-    expect(ariActionOf("http_request", { method: "HEAD" })).toBe("get");
+    expect(ioActionOf("http_request", { method: "POST" })).toBe("post");
+    expect(ioActionOf("http_request", { method: "put" })).toBe("put");
+    expect(ioActionOf("http_request", { method: "PATCH" })).toBe("patch");
+    expect(ioActionOf("http_request", { method: "DELETE" })).toBe("delete");
+    expect(ioActionOf("http_request", { method: "GET" })).toBe("get");
+    expect(ioActionOf("http_request", { method: "HEAD" })).toBe("get");
     // Absent method defaults to a read, never a write.
-    expect(ariActionOf("http_request", {})).toBe("get");
+    expect(ioActionOf("http_request", {})).toBe("get");
     // The pre-fix static map returned "get" for EVERY http_request — this line
     // (POST → "post") is what fails on the old code.
-    expect(ariActionOf("http_request", { method: "POST" })).not.toBe("get");
+    expect(ioActionOf("http_request", { method: "POST" })).not.toBe("get");
   });
 
   it("maps browser by sub-action: mutating actions → post, passive → get", () => {
     for (const a of ["click", "click_text", "fill", "select", "upload", "evaluate", "act", "dialog_accept", "bookmark_add", "release_download"]) {
-      expect(ariActionOf("browser", { action: a })).toBe("post");
+      expect(ioActionOf("browser", { action: a })).toBe("post");
     }
     for (const a of ["navigate", "read", "screenshot", "scroll", "dialog_dismiss", "emulate"]) {
-      expect(ariActionOf("browser", { action: a })).toBe("get");
+      expect(ioActionOf("browser", { action: a })).toBe("get");
     }
-    expect(ariActionOf("browser", {})).toBe("get");
+    expect(ioActionOf("browser", {})).toBe("get");
   });
 
   it("maps sql_query by readonly: a write-mode open is a mutate, everything else a query", () => {
-    expect(ariActionOf("sql_query", { database: "a.db", query: "DELETE FROM t", readonly: false })).toBe("mutate");
-    expect(ariActionOf("sql_query", { database: "a.db", query: "SELECT 1", readonly: true })).toBe("query");
-    expect(ariActionOf("sql_query", { database: "a.db", query: "SELECT 1" })).toBe("query");
+    expect(ioActionOf("sql_query", { database: "a.db", query: "DELETE FROM t", readonly: false })).toBe("mutate");
+    expect(ioActionOf("sql_query", { database: "a.db", query: "SELECT 1", readonly: true })).toBe("query");
+    expect(ioActionOf("sql_query", { database: "a.db", query: "SELECT 1" })).toBe("query");
   });
 
   it("a tool whose row names one fixed verb answers it whatever the args", () => {
-    expect(ariActionOf("read", {})).toBe("read");
-    expect(ariActionOf("write", {})).toBe("write");
-    expect(ariActionOf("bash", {})).toBe("exec");
-    expect(ariActionOf("memory_save", {})).toBe("mutate");
+    expect(ioActionOf("read", {})).toBe("read");
+    expect(ioActionOf("write", {})).toBe("write");
+    expect(ioActionOf("bash", {})).toBe("exec");
+    expect(ioActionOf("memory_save", {})).toBe("mutate");
     // A tool with no row; the run rules refuse it before its action matters.
-    expect(ariActionOf("totally_unknown_tool", {})).toBe("exec");
+    expect(ioActionOf("totally_unknown_tool", {})).toBe("exec");
   });
 });
 

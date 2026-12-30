@@ -35,7 +35,7 @@ Paths below were verified against the tree (the generated map's importer counts
 2. **`src/server/index.ts`** + **`src/server/lifecycle.ts`** — boot-phase orchestration; creates the HTTP server, wires the chat WebSocket.
 3. **`src/server-context.ts`** — the `ServerContext` handed to route handlers: config, security layer, tool policy, RBAC, session/memory/secrets stores, cron, integrations, the messaging bridges, sync, the app registry and agent stores, plus the chat-WS and broadcast hooks. It is **not** everything: the threat engine, run rules, ops, browser, MCP, approvals and sandbox are module-level singletons reached by import, not through the context.
 4. **`src/canonical-loop/index.ts`** → **`src/canonical-loop/turn-loop.ts`** — the agent turn loop: assemble input → call the provider adapter → dispatch tools → persist. This is the core.
-5. **`src/tool-policy/tool-policies.<domain>.ts`** (`core`, `network`, `memory`, `orchestration`, `apps`, `globs`) — one entry per tool: allow rule, kernel class, risk tier, rate limit, path args. `tool-policies.data.ts` only merges the six fragments into `TOOL_POLICIES`; `~/.lax/tool-policy.json` user overrides and `packs/` are merged on top at runtime.
+5. **`src/tool-policy/tool-policies.<domain>.ts`** (`core`, `network`, `memory`, `orchestration`, `apps`, `globs`) — one entry per tool: allow rule, io class, risk tier, rate limit, path args. `tool-policies.data.ts` only merges the six fragments into `TOOL_POLICIES`; `~/.lax/tool-policy.json` user overrides and `packs/` are merged on top at runtime.
 6. **`src/tool-execution/index.ts`** — the one pipeline every tool call passes through; `run-rules.ts` beside it judges a call by what its run has read and been refused.
 
 ## Subsystem map

@@ -5,7 +5,7 @@
  * and `layout_report`, INCLUDING the tables they must deliberately stay OUT of.
  */
 import { describe, expect, it, vi } from "vitest";
-import { ariActionOf } from "../../tool-registry.js";
+import { ioActionOf } from "../../tool-registry.js";
 
 vi.mock("../../config.js", () => ({ getRuntimeConfig: () => ({ browserSecrecy: "ask" }) }));
 
@@ -52,10 +52,10 @@ describe("browser action registration: emulate", () => {
     expect(sensitivePageActionDecision("https://example.com/", "emulate").disposition).toBe("allow");
   });
 
-  it("7. maps to the kernel's read verb — it is not an http write", () => {
-    expect(ariActionOf("browser", { action: "emulate" })).toBe("get");
+  it("7. maps to the run rules' read verb — it is not an http write", () => {
+    expect(ioActionOf("browser", { action: "emulate" })).toBe("get");
     // Guard the contrast: the real write actions still map to a write.
-    expect(ariActionOf("browser", { action: "fill" })).toBe("post");
+    expect(ioActionOf("browser", { action: "fill" })).toBe("post");
   });
 
   it("8. renders a truthful approval label naming the device / size and that the login drops", () => {
@@ -113,7 +113,7 @@ describe("browser action registration: layout_report", () => {
   });
 
   it("7. maps to the read verb", () => {
-    expect(ariActionOf("browser", { action: "layout_report" })).toBe("get");
+    expect(ioActionOf("browser", { action: "layout_report" })).toBe("get");
   });
 
   it("8. has no bespoke approval label — the generic one is truthful for a read", () => {

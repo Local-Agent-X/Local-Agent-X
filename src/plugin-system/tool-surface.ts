@@ -24,7 +24,7 @@ export interface ActivePluginToolProjection {
   description: string;
   defer: boolean;
   tags: string[];
-  kernel: "shell";
+  io: "shell";
   risk: "shell";
   implementationFingerprint: string;
 }
@@ -146,7 +146,7 @@ export class PluginToolSurface implements PluginToolSurfacePort {
         activatePluginToolMetadata(tool.name, {
           ownerId: prepared.ownerId,
           activationToken: prepared.activationToken,
-          kernel: "shell",
+          io: "shell",
           risk: "shell",
         });
         this.registry.register(tool, {
@@ -194,7 +194,7 @@ export class PluginToolSurface implements PluginToolSurfacePort {
       if (
         metadata?.ownerId !== ownerId ||
         metadata.activationToken !== active.activationToken ||
-        metadata.kernel !== "shell" ||
+        metadata.io !== "shell" ||
         metadata.risk !== "shell" ||
         entry?.tool !== tool
       ) return null;
@@ -203,7 +203,7 @@ export class PluginToolSurface implements PluginToolSurfacePort {
         description: tool.description,
         defer: entry.defer,
         tags: [...entry.tags],
-        kernel: "shell" as const,
+        io: "shell" as const,
         risk: "shell" as const,
         implementationFingerprint: entry.implementationFingerprint,
       };

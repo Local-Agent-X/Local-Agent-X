@@ -35,19 +35,30 @@ async function differs(incoming: string, installed: string): Promise<boolean> {
   return await sha256(incoming) !== await sha256(installed);
 }
 
-/** The extract's files, relative to it, whose bytes differ from the install's
- *  (or that the install lacks). */
-export async function changedUpdatePaths(extractDir: string, installDir: string): Promise<string[]> {
+/** False for a relative path an update never touches, whatever names it. */
+export function isUpdatePath(path: string): boolean {
+  return path.split(/[\\/]/).every((part, depth) => isUpdateArtifact(part.toLowerCase(), false, depth === 0));
+}
+
+/** The files under `root` (or its folder `from`) an update may touch, relative to `root`. */
+export async function updateFiles(root: string, from = ""): Promise<string[]> {
   const files: string[] = [];
   const walk = async (rel: string): Promise<void> => {
-    for (const entry of await readdir(join(extractDir, rel), { withFileTypes: true })) {
+    for (const entry of await readdir(join(root, rel), { withFileTypes: true })) {
       if (!isUpdateArtifact(entry.name, entry.isSymbolicLink(), !rel)) continue;
       const childRel = rel ? join(rel, entry.name) : entry.name;
       if (entry.isDirectory()) await walk(childRel);
       else files.push(childRel);
     }
   };
-  await walk("");
+  await walk(from);
+  return files;
+}
+
+/** The extract's files, relative to it, whose bytes differ from the install's
+ *  (or that the install lacks). */
+export async function changedUpdatePaths(extractDir: string, installDir: string): Promise<string[]> {
+  const files = await updateFiles(extractDir);
   const changed = new Array<boolean>(files.length);
   await forEachFile(files, async (rel, index) => {
     changed[index] = await differs(join(extractDir, rel), join(installDir, rel));

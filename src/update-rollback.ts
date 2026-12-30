@@ -339,9 +339,19 @@ export class UpdateRollbackTransaction {
   ): Promise<void> {
     const bytes = await readFile(source);
     if (createHash("sha256").update(bytes).digest("hex") !== expectedHash) throw new Error("Rollback source changed during publication.");
+    // A file this creates (a backup, or a restored file the update removed)
+    // takes the source's permissions, so a script stays executable. One already
+    // there keeps its own: backups once were all written 0600.
+    const created = !existsSync(destination);
+    const { mode } = await lstat(source);
     await this.assertEntryPaths(journal, entry);
     const handle = await open(destination, constants.O_WRONLY | constants.O_CREAT | constants.O_TRUNC | constants.O_NOFOLLOW, 0o600);
-    try { await handle.writeFile(bytes); await handle.sync(); } finally { await handle.close(); }
+    try {
+      await handle.writeFile(bytes);
+      // Windows has only a read-only bit here, which would block the cleanup of the backups.
+      if (created && process.platform !== "win32") await handle.chmod(mode & 0o777);
+      await handle.sync();
+    } finally { await handle.close(); }
     await this.assertEntryPaths(journal, entry);
     if (await digest(destination) !== expectedHash) throw new Error("Rollback publication failed integrity verification.");
   }

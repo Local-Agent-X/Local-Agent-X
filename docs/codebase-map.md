@@ -261,6 +261,7 @@ Loose files at the root of `src/` (entry + cross-cutting surfaces).
 | `src/update-git-prepare.ts` | S |
 | `src/update-git-rollback.ts` | S |
 | `src/update-interrupted.ts` | S |
+| `src/update-leftovers.ts` | S |
 | `src/update-live-deps.ts` | S |
 | `src/update-pipeline.ts` | S |
 | `src/update-progress.ts` | S |

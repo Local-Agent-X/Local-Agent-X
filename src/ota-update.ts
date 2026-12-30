@@ -9,6 +9,7 @@ import { fetchRollingPointer } from "./ota-rolling-pointer.js";
 import { createLogger } from "./logger.js";
 import { UpdateRollbackTransaction, type UpdateRollbackJournal } from "./update-rollback.js";
 import { changedUpdatePaths, copyUpdatePaths } from "./update-changed-paths.js";
+import { leftoverPaths, removeLeftoverPaths } from "./update-leftovers.js";
 import { clearBootStatus, createBootStatusWriter } from "./update-boot-status.js";
 import { finishAppliedUpdate } from "./update-finish-applied.js";
 import { fetchUpdateBytes } from "./update-download.js";
@@ -242,17 +243,20 @@ export class OTAManager {
     await this.recoverPendingUpdate(installDir);
 
     // Back up and overwrite ONLY the files whose bytes this update changes
-    // (update-changed-paths.ts) — never the whole install dir. For desktop
+    // (update-changed-paths.ts), and remove the ones it no longer has
+    // (update-leftovers.ts) — never the whole install dir. For desktop
     // builds the install dir IS the Electron userData dir, so a whole-dir copy
     // hits Singleton sockets/lock files (copyfile ENOENT on SingletonCookie)
     // and gigabytes of cache.
     const paths = await changedUpdatePaths(extractDir, installDir);
-    logger.info(`[ota] update changes ${paths.length} file(s)`);
-    await this.rollback.begin(installDir, currentVersion, expectedCommit, paths,
+    const leftovers = await leftoverPaths(extractDir, installDir);
+    logger.info(`[ota] update changes ${paths.length} file(s) and removes ${leftovers.length}`);
+    await this.rollback.begin(installDir, currentVersion, expectedCommit, [...paths, ...leftovers],
       (done, total) => updateStepCount("Backing up the current version", done, total, 0, 0.5));
     try {
       await copyUpdatePaths(extractDir, installDir, paths,
         (done, total) => updateStepCount("Installing the new files", done, total, 0.5, 1));
+      await removeLeftoverPaths(installDir, leftovers);
       await this.rollback.markApplied(expectedCommit);
     } catch (error) {
       await this.rollback.restore(installDir, expectedCommit, `update mutation failed: ${(error as Error).message}`);

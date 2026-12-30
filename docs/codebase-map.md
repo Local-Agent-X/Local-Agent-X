@@ -13,7 +13,7 @@ code lines (comments and blank lines are free; tiers, not raw counts, so trivial
 *Oversized*: non-test files over 350 code lines and functions (`file#function`) over 100 of
 their own — the source-hygiene caps; each is held at its size in `.code-size-ratchet`.
 
-**Totals:** 86 top-level dirs · 86 live · 0 with no live importer · 2914 non-test source files · 13 oversized · 367 nearing the size cap.
+**Totals:** 86 top-level dirs · 86 live · 0 with no live importer · 2913 non-test source files · 13 oversized · 367 nearing the size cap.
 
 ## Live directories (by how wired-in they are)
 
@@ -24,7 +24,7 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 | `src/session/` | 233 | 32 | L |  |
 | `src/tools/` | 227 | 337 | XL | 3 |
 | `src/tool-execution/` | 174 | 135 | XL | 1 |
-| `src/canonical-loop/` | 131 | 371 | XL |  |
+| `src/canonical-loop/` | 131 | 370 | XL |  |
 | `src/providers/` | 122 | 33 | L |  |
 | `src/workspace/` | 117 | 4 | M |  |
 | `src/util/` | 116 | 6 | S |  |
@@ -41,7 +41,7 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 | `src/autonomy/` | 45 | 9 | M |  |
 | `src/auth/` | 44 | 15 | L |  |
 | `src/desktop-contract/` | 43 | 15 | M |  |
-| `src/context-manager/` | 42 | 22 | L |  |
+| `src/context-manager/` | 41 | 22 | L |  |
 | `src/agents/` | 40 | 52 | XL |  |
 | `src/app-runtime/` | 39 | 20 | L |  |
 | `src/inbox/` | 39 | 10 | L |  |
@@ -482,6 +482,7 @@ job. Comments are free: never cut them to fit.
 - `src/canonical-loop/checkpoint.ts#projectTurnCommit` — 80+ own code lines (cap 100)
 - `src/canonical-loop/provider-adapter-factory.ts#createProviderAdapterFactory` — 80+ own code lines (cap 100)
 - `src/canonical-loop/soak-metrics.ts#finalize` — 80+ own code lines (cap 100)
+- `src/canonical-loop/turn-loop/build-input.ts#buildTurnInput` — 80+ own code lines (cap 100)
 - `src/context/system-prompt-builder.ts#createSystemPromptBuilder` — 80+ own code lines (cap 100)
 - `src/cron/cron-service-execute.ts#runJob` — 80+ own code lines (cap 100)
 - `src/cron/tools.ts#createCronTools` — 80+ own code lines (cap 100)
@@ -549,7 +550,6 @@ job. Comments are free: never cut them to fit.
 - `src/canonical-loop/initial-prompt.ts#buildInitialUserContent` — 70+ own code lines (cap 100)
 - `src/canonical-loop/session-bridge-observer.ts#recordCanonicalEventWithSink` — 70+ own code lines (cap 100)
 - `src/canonical-loop/soak-metrics.ts#recordSoakEvent` — 70+ own code lines (cap 100)
-- `src/canonical-loop/turn-loop/build-input.ts#buildTurnInput` — 70+ own code lines (cap 100)
 - `src/chat-ws/manager.ts#onEvent` — 70+ own code lines (cap 100)
 - `src/codex-client/stream-parse.ts#finalizeCompleted` — 70+ own code lines (cap 100)
 - `src/codex-message-convert.ts#convertMessagesToInput` — 70+ own code lines (cap 100)

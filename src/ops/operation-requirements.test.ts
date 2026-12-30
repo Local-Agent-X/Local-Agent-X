@@ -41,20 +41,6 @@ describe("resolveOperationRequirements", () => {
     });
   });
 
-  it("a tool's screenshot is a picture the next model must read, sized as one and not by its bytes", () => {
-    const op = makeOp({
-      surfaceTools: ["read"],
-      telemetry: { estimatedTokens: 200, toolSchemaEstimatedTokens: 40, loadedToolCount: 1 },
-    });
-    const shot = { mime: "image/jpeg", b64: "A".repeat(200_000) };
-    const resolved = resolveOperationRequirements(op, [
-      { role: "tool_result", content: { toolCallId: "1", result: { text: "Captured.", images: [shot] }, status: "ok" } },
-    ] as never);
-    expect(resolved.requirements.needsVision).toBe(true);
-    expect(resolved.requirements.requestTokens).toBeGreaterThan(1_500);
-    expect(resolved.requirements.requestTokens).toBeLessThan(2_000);
-  });
-
   it("records the measured request with no reply reserve — each candidate's own reserve applies at match time", () => {
     // output-reserve.ts sizes the reserve per model (a local thinking model
     // keeps 4k..8k), so the requirement, matched against every provider, holds

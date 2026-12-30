@@ -48,7 +48,7 @@ export async function deviceScreenshotResult(buffer: Buffer, platform: "android"
   }
   const result: ToolResult & { _image: NonNullable<ToolResult["_image"]> } = {
     content: `${header}\n\nThe device screen is shown to you inline (downscaled JPEG) — no extra call needed.`,
-    _image: { mime: "image/jpeg", b64: inline.b64, path: file, question: `This is the current ${platform === "ios" ? "iOS" : "Android"} screen on device ${device}.`, screen: { id: `${platform} ${device}` } },
+    _image: { mime: "image/jpeg", b64: inline.b64, path: file, question: `This is the current ${platform === "ios" ? "iOS" : "Android"} screen on device ${device}.`, screen: { id: `${platform} ${device}`, path: file } },
   };
   return result;
 }

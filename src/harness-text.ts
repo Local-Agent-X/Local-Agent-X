@@ -304,12 +304,12 @@ export const HARNESS_MARKERS: readonly HarnessMarker[] = [
   },
   {
     // What stands in a tool result for a screenshot left out of the model's
-    // view because a newer one of the same screen comes later.
+    // view because newer ones came after it, and how to see it again.
     id: "superseded-screenshot",
     kind: "fact",
-    pattern: /\s*\[Screenshot left out: a newer one of this screen comes later\.\]/g,
-    sample: "[Screenshot left out: a newer one of this screen comes later.]",
-    emitter: "canonical-loop/turn-loop/supersede-screenshots.ts SUPERSEDED_SCREENSHOT_NOTE",
+    pattern: /\s*\[Screenshot left out: newer ones came after it[^\]\n]{0,400}\]/g,
+    sample: "[Screenshot left out: newer ones came after it, and it was not saved. A new one shows the screen as it is now.]",
+    emitter: "canonical-loop/turn-loop/supersede-screenshots.ts leftOutNote",
   },
   {
     // What the model searched for on its provider's servers. Runs to about

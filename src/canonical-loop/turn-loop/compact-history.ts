@@ -35,7 +35,7 @@ import { prunedBoundaryId, pruneToolRounds } from "./prune-tool-rounds.js";
 import { cutResultsToFit, resultCutsKey, withResultCuts } from "./fit-tool-results.js";
 import { extractText, extractToolResultText } from "./content-extract.js";
 import { pictureTokens } from "./row-pictures.js";
-import { leftOutKey, type ScreenshotsLeftOut } from "./supersede-screenshots.js";
+import { shapeWithScreenshots, type ScreenshotsLeftOut } from "./supersede-screenshots.js";
 import { TOOL_RESULT_ROW_PREFIX } from "../../harness-text.js";
 import { createLogger } from "../../logger.js";
 
@@ -223,7 +223,7 @@ export interface CompactHistoryResult {
   rewritten: boolean;
 }
 
-const NO_SCREENSHOTS: ScreenshotsLeftOut = { leftOut: new Set(), waiting: new Set() };
+const NO_SCREENSHOTS: ScreenshotsLeftOut = { leftOut: new Map(), waiting: new Set() };
 
 /** How full the window is with this view. The text estimate reads no picture,
  *  so the ones that are sent are added to it. */
@@ -240,10 +240,16 @@ function statusOfView(
     toChatParams(view), model, anchor ? { ...anchor, anchorTokens: anchor.anchorTokens + pictures } : undefined, transport, baselineTokens + pictures);
 }
 
-/** The shape of a view once these screenshots are taken out of it. */
-export function shapeWithout(shape: string, leftOut: ReadonlySet<string>): string {
-  const key = leftOutKey(leftOut);
-  return key ? `${shape}~${key}` : shape;
+/**
+ * The last turn's measured size, less the pictures it was sent and this view
+ * leaves out: those its rows let go of after the response it measured.
+ */
+function withoutPicturesGone(anchor: TokenAnchor | null, view: CanonicalMessage[], stored: CanonicalMessage[], leftOut: ScreenshotsLeftOut["leftOut"]): TokenAnchor | null {
+  if (!anchor || anchor.estimateFrom >= view.length) return anchor;
+  const next = view[anchor.estimateFrom].messageId;
+  const from = stored.findIndex((m) => m.messageId === next);
+  const gone = view.slice(0, anchor.estimateFrom).filter((m) => (leftOut.get(m.messageId) ?? -1) >= from);
+  return { ...anchor, anchorTokens: Math.max(0, anchor.anchorTokens - pictureTokens(gone)) };
 }
 
 /** The shape of an op's view as its pins stand (CompactHistoryResult.viewShape),
@@ -355,20 +361,21 @@ export async function compactHistory(
   // payloads. Dropped, the pass below summarizes from the smaller keep tier.
   if (forced && opId) clearSummaryCache(opId);
   const pin = opId ? pinnedSummary(opId, messages) : null;
-  let { leftOut } = screenshots;
-  const shape = shapeWithout(viewShape(opId, pin), leftOut);
+  let leftOut: ReadonlySet<string> = new Set(screenshots.leftOut.keys());
+  const shape = shapeWithScreenshots(viewShape(opId, pin), screenshots.rewrittenThrough);
   const inView = (rows: CanonicalMessage[]) => (pin ? withSummaryBlock(rows.slice(pin.covered), pin.block) : rows);
   // The last turn's usage counts a view by the provider's own tokens. It
   // sizes this one only when that view had this shape: then it is a prefix of
-  // this one, and only the rows since are estimated.
+  // this one but for the pictures gone since, and only the rows since are
+  // estimated.
   const sizeOf = (view: CanonicalMessage[], shapeHeld: boolean) => {
-    const anchor = usage && shapeHeld && (usage.viewShape ?? "") === shape ? locateAnchor(view, usage) : null;
+    const anchor = usage && shapeHeld && (usage.viewShape ?? "") === shape ? withoutPicturesGone(locateAnchor(view, usage), view, stored, screenshots.leftOut) : null;
     return statusOfView(view, leftOut, model, anchor, transport, baselineTokens);
   };
   const pruned = pruneToolRounds(messages, opId, (rows) => {
     const status = sizeOf(inView(rows), true);
     return status.percentage >= toolRoundPruneAtPercent(status.maxTokens);
-  }, pin?.covered ?? 0, leftOut);
+  }, pin?.covered ?? 0, { leftOut, waiting: screenshots.waiting });
   const view = inView(pruned.messages);
   let status = sizeOf(view, !pruned.batchTaken);
   let rewritten = pruned.batchTaken;

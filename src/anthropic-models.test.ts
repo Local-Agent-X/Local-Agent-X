@@ -5,7 +5,7 @@
 // call 400s in production while unit-per-module tests stay green.
 
 import { describe, it, expect } from "vitest";
-import { normalizeAnthropicModel, anthropicBindsThinkingToHistory, anthropicUsesAdaptiveThinking, anthropicThinkingOffMode, anthropicMaxOutputTokens, anthropicEffortLevels, resolveAnthropicEffort, planAnthropicReasoning } from "./anthropic-models.js";
+import { normalizeAnthropicModel, anthropicUsesAdaptiveThinking, anthropicThinkingOffMode, anthropicMaxOutputTokens, anthropicEffortLevels, resolveAnthropicEffort, planAnthropicReasoning } from "./anthropic-models.js";
 import { classifyModel } from "./model-tiers.js";
 import { PROVIDERS } from "./providers/registry.js";
 import { lookupContextWindow } from "./context-manager/model-windows.js";
@@ -518,14 +518,5 @@ describe("Claude Opus 5.6 and Sonnet 5.6 get their own request shape", () => {
     expect(PROVIDERS["anthropic-api"].models).toContain(m);
     expect(lookupContextWindow(m)).toBe(1_000_000);
     expect(classifyModel(m)).toBe("strong");
-  });
-});
-
-describe("models that read replayed thinking only behind unchanged rows", () => {
-  it.each(["claude-fable-5-1", "claude-fable-5-2", "claude-mythos-5-2", "claude-opus-5-5", "claude-opus-5-6[1m]", "claude-sonnet-5-6", "claude-haiku-5-5"])("%s does", (m) => {
-    expect(anthropicBindsThinkingToHistory(m)).toBe(true);
-  });
-  it.each(["claude-opus-5", "claude-fable-5", "claude-sonnet-5", "claude-opus-4-5", "claude-sonnet-4-6", "claude-haiku-4-5"])("%s does not", (m) => {
-    expect(anthropicBindsThinkingToHistory(m)).toBe(false);
   });
 });

@@ -137,6 +137,19 @@ export type { BlockLayer, KernelQuarantine, ToolBlockRecord } from "./types/tool
 export { BLOCK_LAYERS, isBlockLayer } from "./types/tool-block.js";
 import type { BlockLayer } from "./types/tool-block.js";
 
+/** Which screen a screenshot shows
+ *  (canonical-loop/turn-loop/supersede-screenshots.ts reads it). */
+export interface ScreenShown {
+  /** Pictures of one screen have one id: a monitor, a device, a web page. */
+  id: string;
+  /** Only a part of that screen, up close. */
+  part?: true;
+  /** One of many screens that come and go: a web page. */
+  page?: true;
+  /** The file view_image shows the picture from again, when it was saved. */
+  path?: string;
+}
+
 interface ToolResultBase {
   /**
    * Output payload. May be "" when the call ran but produced no captured
@@ -184,11 +197,8 @@ interface ToolResultBase {
    */
   _image?: {
     mime: string; b64: string; path: string; question: string;
-    /** For a screenshot, which screen it shows, where the tool can name one of
-     *  several (a monitor, a device), and whether it is only a part of it: a
-     *  newer picture replaces an older one of the same screen alone
-     *  (canonical-loop/turn-loop/supersede-screenshots.ts). */
-    screen?: { id: string; part?: true };
+    /** For a screenshot, which screen it shows. */
+    screen?: ScreenShown;
   };
 
   /**

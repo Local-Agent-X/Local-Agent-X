@@ -1,5 +1,5 @@
-// A screenshot says which screen it shows, so a newer one replaces only an
-// older one of the same screen (canonical-loop/turn-loop/supersede-screenshots.ts).
+// A screenshot says which screen it shows, so newer ones take the place only of
+// older ones of the same screen, and where it was saved, to be seen in again (canonical-loop/turn-loop/supersede-screenshots.ts).
 import { describe, expect, it, vi } from "vitest";
 
 vi.mock("../screen-capture.js", () => ({
@@ -11,6 +11,8 @@ vi.mock("../screen-capture.js", () => ({
 }));
 
 import sharp from "sharp";
+import type { Page } from "playwright";
+import { screenshotAsBase64 } from "../browser/page-ops.js";
 import type { ToolResult } from "../types.js";
 import { deviceScreenshotResult } from "./android-tools/capture.js";
 import { screenCaptureTool } from "./vision-tools.js";
@@ -26,7 +28,24 @@ describe("the screen a screenshot names", () => {
 
   it("android and ios: the device", async () => {
     const png = await sharp({ create: { width: 10, height: 10, channels: 3, background: "red" } }).png().toBuffer();
-    expect((await deviceScreenshotResult(png, "android", "emulator-5554"))._image?.screen).toEqual({ id: "android emulator-5554" });
-    expect((await deviceScreenshotResult(png, "ios", "iPhone 17"))._image?.screen).toEqual({ id: "ios iPhone 17" });
+    expect((await deviceScreenshotResult(png, "android", "emulator-5554"))._image?.screen).toEqual({ id: "android emulator-5554", path: expect.stringContaining("android-screenshot-") });
+    expect((await deviceScreenshotResult(png, "ios", "iPhone 17"))._image?.screen).toEqual({ id: "ios iPhone 17", path: expect.stringContaining("ios-screenshot-") });
+  });
+
+  it("browser: the tab, its address and its size, and the saved file", async () => {
+    const png = await sharp({ create: { width: 10, height: 10, channels: 3, background: "red" } }).png().toBuffer();
+    const tab = (width: number) => {
+      const page = { at: "https://acme.test/a", screenshot: async () => png, title: async () => "Acme", url: () => page.at, viewportSize: () => ({ width, height: 800 }) };
+      return page;
+    };
+    const shown = async (page: ReturnType<typeof tab>) => (await screenshotAsBase64(page as unknown as Page, "chromium")).image?.screen;
+    const desktop = tab(1280), phone = tab(390);
+    const first = await shown(desktop);
+    expect(first).toEqual({ id: expect.any(String), page: true, path: expect.stringContaining("browser-screenshot-") });
+    expect(first?.id).not.toContain("acme"); // an address can carry a credential
+    expect((await shown(desktop))?.id).toBe(first?.id);
+    expect((await shown(phone))?.id).not.toBe(first?.id);
+    desktop.at = "https://acme.test/b";
+    expect((await shown(desktop))?.id).not.toBe(first?.id);
   });
 });

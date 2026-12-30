@@ -46,7 +46,8 @@ export function normalizeAnthropicModel(model: string, mode: AnthropicAuthMode =
   if (matchesModelRef(lower, ["claude-opus-5-5", "claude-opus-5.5"]) || lower === "claude-opus-5-5[1m]") return "claude-opus-5-5";
   // Fable 5.2 — the current Fable ($8/$40, cache reads $0.20; 1M/128K, thinking
   // always on). Its history-editing check binds replayed thinking blocks on
-  // every account (anthropicBindsThinkingToHistory).
+  // every account; LAX never replays them (signatures are not kept), so it has
+  // nothing to trip.
   if (matchesModelRef(lower, ["claude-fable-5-2", "claude-fable.5.2"]) || lower === "claude-fable-5-2[1m]") return "claude-fable-5-2";
   // Mythos 5.2 — same price and 1M/128K shape as Fable 5.2 (LiteLLM, 2026-11-23).
   if (matchesModelRef(lower, ["claude-mythos-5-2", "claude-mythos.5.2"]) || lower === "claude-mythos-5-2[1m]") return "claude-mythos-5-2";
@@ -130,19 +131,6 @@ export function anthropicUsesAdaptiveThinking(model: string): boolean {
 export function anthropicWritesProgressUpdates(model: string): boolean {
   const m = normalizeAnthropicModel(model).toLowerCase();
   return /^claude-(fable-5|mythos-5-[12]|opus-5-[56]|sonnet-5-[56])/.test(m);
-}
-
-/**
- * True for the models that read a replayed thinking block only behind the
- * exact rows it was written after: change any earlier row and every block
- * after it is refused, or left unread without an error (measured 2026-12-21).
- * The list is the API's (build-with-claude/preserved-thinking/prefix-checks,
- * read 2026-12-29): Fable and Mythos 5.1 / 5.2, Opus and Sonnet 5.5 / 5.6,
- * Haiku 5.5.
- */
-export function anthropicBindsThinkingToHistory(model: string): boolean {
-  const m = normalizeAnthropicModel(model).toLowerCase();
-  return /^claude-(?:(?:fable|mythos)-5-[12]|(?:opus|sonnet)-5-[56]|haiku-5-5)(?!\d)/.test(m);
 }
 
 export type AnthropicThinkingOffMode = "omit" | "disabled-block" | "always-on";

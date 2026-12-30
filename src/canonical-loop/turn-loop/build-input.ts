@@ -12,7 +12,7 @@ import { getToolsForOp, getOpBaselineTokens } from "../runtime.js";
 import { readOp } from "../../ops/op-store.js";
 import { resolveOpModel } from "../op-model.js";
 import { classifyStepEffort } from "../step-effort.js";
-import { compactHistory, shapeWithout } from "./compact-history.js";
+import { compactHistory } from "./compact-history.js";
 import { whileCompacting } from "../../session/compaction-hold.js";
 import { opMessageRowToChatParam } from "../chat-runner/message-convert.js";
 import { setModelView } from "../../tool-execution/model-view.js";
@@ -23,7 +23,7 @@ import { isRuntimeFailoverBoundary } from "../../ops/target-identity.js";
 import { dropStrandedToolResults } from "./orphan-tool-results.js";
 import { OP_TYPE } from "../../ops/op-types.js";
 import { isMidLoopRow, modelRoleOfRow, type MidLoopRowKind } from "../../harness-rows.js";
-import { dropWithRewrite, screenshotDropRule, screenshotsLeftOut, withoutScreenshots } from "./supersede-screenshots.js";
+import { dropWithRewrite, recallScreenshotRewrite, screenshotBatch, screenshotsLeftOut, shapeWithScreenshots, withoutScreenshots } from "./supersede-screenshots.js";
 import { settledRows } from "./settled-rows.js";
 import { withSearchRecords } from "./search-record-rows.js";
 
@@ -50,13 +50,14 @@ export async function buildTurnInput(
   // Sizing is anchored on the last turn's REAL provider usage when available
   // (lastTurnUsage never throws; null → pure estimate inside compactHistory).
   const model = resolveOpModel(op);
-  // Older screenshots of a screen leave the view once a newer one exists, when
-  // the model's provider can take the change (supersede-screenshots.ts). They
-  // are named on the rows as stored and taken off at the end, so everything
+  // Old screenshots leave the view several at a time, when the model's
+  // provider can take the change (supersede-screenshots.ts). They are named on the rows as stored and taken off at the end, so everything
   // between sizes the view as it is sent.
   const rows = messages;
-  const dropRule = screenshotDropRule(op, model);
-  let screenshots = screenshotsLeftOut(rows, dropRule, op.id);
+  const prior = readLatestOpTurn(op.id);
+  recallScreenshotRewrite(op.id, prior?.providerState?.viewShape);
+  const batch = screenshotBatch(op);
+  let screenshots = screenshotsLeftOut(rows, batch, op.id);
   let viewCompacted = false;
   let prunedThrough: string | undefined;
   let viewShape: string | undefined;
@@ -116,9 +117,9 @@ export async function buildTurnInput(
     prunedThrough = compacted.cacheFrontierMessageId;
     if (compacted.rewritten) {
       dropWithRewrite(op.id, rows);
-      screenshots = screenshotsLeftOut(rows, dropRule, op.id);
+      screenshots = screenshotsLeftOut(rows, batch, op.id);
     }
-    if (compacted.viewShape !== undefined) viewShape = shapeWithout(compacted.viewShape, screenshots.leftOut);
+    if (compacted.viewShape !== undefined) viewShape = shapeWithScreenshots(compacted.viewShape, screenshots.rewrittenThrough);
   }
   const shown = withoutScreenshots(messages, screenshots.leftOut);
   viewCompacted = viewCompacted || shown !== messages;
@@ -134,7 +135,6 @@ export async function buildTurnInput(
     content: m.content,
     createdAt: m.createdAt ?? "",
   })).filter((m): m is NonNullable<typeof m> => m !== null) : null);
-  const prior = readLatestOpTurn(op.id);
   const descriptor = op.runtimeDescriptor?.kind === "delegated-op"
     && op.runtimeDescriptor.adapter === "provider-exact"
     ? op.runtimeDescriptor

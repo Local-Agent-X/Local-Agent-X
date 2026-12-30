@@ -3,20 +3,23 @@
  * dispatcher (screenshot-op.test-helper.ts); what each provider is then sent
  * is supersede-screenshots.providers.test.ts.
  */
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { setAriRequired } from "../../ari-kernel/state.js";
 import { compactionTriggers } from "../../context-manager/compaction-policy.js";
-import { getContextStatus } from "../../context-manager/status.js";
+import * as status from "../../context-manager/status.js";
 import { isElidedToolResult } from "../../harness-text.js";
 import type { TurnInput } from "../adapter-contract.js";
 import type { CanonicalMessage } from "../contract-types.js";
+import { PROVIDER_IDS } from "../../providers/provider-ids.js";
+import type { ScreenShown } from "../../types.js";
+import { lastTurnUsage } from "../op-usage.js";
 import { readOpMessages } from "../store.js";
 import { compactHistory, forceCompactNext } from "./compact-history.js";
 import { extractToolResultText, toolResultImages } from "./content-extract.js";
 import { _resetPrunedBoundaries, pruneToolRounds } from "./prune-tool-rounds.js";
 import { picturesOnRow, pictureTokens, TOKENS_PER_PICTURE } from "./row-pictures.js";
 import { allowComputerControl, bytesOf, MODEL_OF, PictureOp } from "./screenshot-op.test-helper.js";
-import { _resetScreenshotPins, screenshotDropRule, screenshotsLeftOut, SUPERSEDED_SCREENSHOT_NOTE } from "./supersede-screenshots.js";
+import { _resetScreenshotPins, leftOutNote, screenshotBatch, screenshotsLeftOut } from "./supersede-screenshots.js";
 
 const results = (input: TurnInput) => input.messages.filter((m) => m.role === "tool_result");
 /** The names of the pictures the view still carries, of those asked about. */
@@ -31,79 +34,125 @@ beforeAll(async () => { setAriRequired(false); await allowComputerControl(); });
 afterAll(() => setAriRequired(true));
 beforeEach(() => { _resetScreenshotPins(); _resetPrunedBoundaries(); });
 
-describe("which screenshots a newer one replaces", () => {
-  it("one of the same screen, whichever tool took it; the row keeps its text, status and metadata", async () => {
+const page = (name: string, path?: string) => ({ id: `tab 1 ${name}`, page: true as const, ...(path ? { path } : {}) });
+/** `count` pictures named `name`0, `name`1, ... of one screen, a step each. */
+async function shots(task: PictureOp, name: string, count: number, screen: ScreenShown, tool = "browser"): Promise<string[]> {
+  const names = Array.from({ length: count }, (_, i) => `${name}${i}`);
+  for (const picture of names) await task.step({ tool, picture, screen });
+  return names;
+}
+
+describe("which screenshots leave", () => {
+  it("those a screen's three newest came after, whichever tool took them; the row keeps its text, status and metadata", async () => {
     const task = new PictureOp("local");
     await task.step({ tool: "screen_capture", picture: "a", screen: MONITOR, text: "Captured monitor 1." });
-    await task.step({ tool: "computer", picture: "b", screen: MONITOR, text: "Clicked." });
+    const more = await shots(task, "m", 7, MONITOR, "computer");
+    expect(shows(await task.input(), "a", ...more)).toEqual(["a", ...more]); // five old ones wait
+    await task.step({ tool: "computer", picture: "b", screen: MONITOR });
     const input = await task.input();
-    expect(shows(input, "a", "b")).toEqual(["b"]);
-    const [old, kept] = results(input);
-    expect(extractToolResultText(old.content)).toContain("Captured monitor 1.");
-    expect(extractToolResultText(old.content).endsWith(`\n${SUPERSEDED_SCREENSHOT_NOTE}`)).toBe(true);
+    expect(shows(input, "a", ...more, "b")).toEqual(["m5", "m6", "b"]);
+    const text = extractToolResultText(results(input)[0].content);
+    expect(text).toContain("Captured monitor 1.");
+    expect(text.endsWith(`\n${leftOutNote(undefined)}`)).toBe(true);
     const row = stored(task).filter((m) => m.role === "tool_result")[0].content as Record<string, unknown>;
-    expect(old.content).toEqual({ ...row, result: extractToolResultText(old.content) });
+    expect(results(input)[0].content).toEqual({ ...row, result: text });
     expect(row.status).toBe("ok");
-    expect(toolResultImages(kept.content)).toHaveLength(1);
   });
 
-  it("never one of another screen: the browser, a device, another monitor, another phone", async () => {
+  it("the note names the saved file the picture can be seen in again", async () => {
     const task = new PictureOp("local");
-    await task.step({ tool: "screen_capture", picture: "m0", screen: MONITOR });
-    await task.step({ tool: "screen_capture", picture: "m1", screen: { id: "monitor 1" } });
-    await task.step({ tool: "browser", picture: "page" });
-    const names = ["m0", "m1", "page"];
-    expect(shows(await task.input(), ...names)).toEqual(names);
-    await task.step({ tool: "computer", picture: "m0-again", screen: MONITOR });
-    expect(shows(await task.input(), ...names, "m0-again")).toEqual(["m1", "page", "m0-again"]);
+    await task.step({ tool: "browser", picture: "a", screen: page("form", "C:/data/uploads/browser-screenshot-1.png") });
+    await shots(task, "m", 8, page("form"));
+    expect(extractToolResultText(results(await task.input())[0].content)).toContain("view_image on C:/data/uploads/browser-screenshot-1.png shows it again.");
   });
 
-  it("a part seen up close never replaces the whole; a newer whole replaces both", async () => {
+  it("two pages stay to be compared, and so do the desktop and the phone, however long the work on the second", async () => {
+    const task = new PictureOp("local");
+    await task.step({ tool: "browser", picture: "pageA", screen: page("https://a") });
+    await task.step({ tool: "browser", picture: "phoneA", screen: page("https://a on a phone") });
+    const work = await shots(task, "b", 20, page("https://b"));
+    expect(shows(await task.input(), "pageA", "phoneA", ...work.slice(-3))).toEqual(["pageA", "phoneA", ...work.slice(-3)]);
+  });
+
+  it("a page before and after a change", async () => {
+    const task = new PictureOp("custom");
+    await shots(task, "early", 12, page("form"));
+    await task.step({ tool: "browser", picture: "before", screen: page("form") });
+    await task.step({ tool: "browser", picture: "after", screen: page("form") });
+    expect(shows(await task.input(), "before", "after")).toEqual(["before", "after"]);
+  });
+
+  it("of many pages the three newest stay, and going back to one that went brings nothing back", async () => {
+    const task = new PictureOp("local");
+    for (let n = 0; n < 9; n++) await task.step({ tool: "browser", picture: `p${n}`, screen: page(`page ${n}`) });
+    const all = Array.from({ length: 9 }, (_, n) => `p${n}`);
+    expect(shows(await task.input(), ...all)).toEqual(["p6", "p7", "p8"]);
+    await task.step({ tool: "browser", picture: "back", screen: page("page 0") });
+    expect(shows(await task.input(), ...all, "back")).toEqual(["p6", "p7", "p8", "back"]);
+  });
+
+  it("never for a newer one of another screen: the browser, another monitor, another phone", async () => {
+    const task = new PictureOp("local");
+    await task.step({ tool: "screen_capture", picture: "m1", screen: { id: "monitor 1" } });
+    await task.step({ tool: "android", picture: "phone", screen: { id: "android 1" } });
+    await task.step({ tool: "browser", picture: "page", screen: page("a") });
+    await shots(task, "m", 20, MONITOR, "computer");
+    expect(shows(await task.input(), "m1", "phone", "page")).toEqual(["m1", "phone", "page"]);
+  });
+
+  it("a part seen up close never replaces the whole of it", async () => {
     const task = new PictureOp("local");
     await task.step({ tool: "screen_capture", picture: "whole", screen: MONITOR });
-    await task.step({ tool: "computer", picture: "zoom", screen: { ...MONITOR, part: true } });
-    expect(shows(await task.input(), "whole", "zoom")).toEqual(["whole", "zoom"]);
-    await task.step({ tool: "computer", picture: "look", screen: MONITOR });
-    expect(shows(await task.input(), "whole", "zoom", "look")).toEqual(["look"]);
+    const parts = await shots(task, "zoom", 10, { ...MONITOR, part: true }, "computer");
+    expect(shows(await task.input(), "whole", ...parts)).toEqual(["whole", ...parts]);
+    await shots(task, "look", 3, MONITOR, "computer");
+    expect(shows(await task.input(), "whole", ...parts, "look0")).toEqual(["look0"]);
   });
 
-  it("not when the newer call brought no picture", async () => {
+  it("not for a newer call that brought no picture", async () => {
     const task = new PictureOp("local");
-    await task.step({ tool: "screen_capture", picture: "a", screen: MONITOR });
-    await task.step({ tool: "computer", text: "The screenshot after it failed." });
-    expect(shows(await task.input(), "a")).toEqual(["a"]);
+    const taken = await shots(task, "a", 3, MONITOR, "computer");
+    for (let n = 0; n < 8; n++) await task.step({ tool: "computer", text: "The screenshot after it failed." });
+    expect(shows(await task.input(), ...taken)).toEqual(taken);
   });
 
   it("never a file the model opened, nor a picture the owner attached", async () => {
     const attached = { url: `data:image/jpeg;base64,${bytesOf("mine")}`, name: "mine.jpg" };
     const task = new PictureOp("local", { said: { text: "like this one", images: [attached] } });
-    await task.step({ tool: "view_image", picture: "file-1" });
-    await task.step({ tool: "view_image", picture: "file-2" });
-    await task.step({ tool: "screen_capture", picture: "a", screen: MONITOR });
-    await task.step({ tool: "screen_capture", picture: "b", screen: MONITOR });
-    expect(shows(await task.input(), "mine", "file-1", "file-2", "a", "b")).toEqual(["mine", "file-1", "file-2", "b"]);
+    const files = await shots(task, "file", 8, MONITOR, "view_image");
+    await shots(task, "m", 12, MONITOR, "computer");
+    expect(shows(await task.input(), "mine", ...files, "m0")).toEqual(["mine", ...files]);
   });
 });
 
 describe("when they go", () => {
-  it.each(["anthropic", "openai", "local"] as const)("%s: of several taken in one step only the last is ever sent", async (provider) => {
+  it.each(PROVIDER_IDS)("%s: every picture is sent once, however many one step took", async (provider) => {
     const task = new PictureOp(provider);
-    await task.step({ tool: "screen_capture", picture: "a", screen: MONITOR }, { tool: "screen_capture", picture: "b", screen: MONITOR }, { tool: "browser", picture: "page" });
-    expect(shows(await task.input(), "a", "b", "page")).toEqual(["b", "page"]);
+    await task.step({ tool: "browser", picture: "pageA", screen: page("a") }, { tool: "browser", picture: "pageB", screen: page("b") });
+    expect(shows(await task.input(), "pageA", "pageB")).toEqual(["pageA", "pageB"]);
+    const many = Array.from({ length: 14 }, (_, i) => `s${i}`);
+    await task.step(...many.map((picture) => ({ tool: "screen_capture", picture, screen: MONITOR })));
+    expect(shows(await task.input(), ...many)).toEqual(many);
+    forceCompactNext(task.op.id);
+    expect(shows(await task.input(), ...many)).toEqual(many);
   });
 
-  it("where a re-read is charged for, a batch that leaves more to read than it takes out waits", async () => {
+  it("what went stays gone after a turn that left no reply row", async () => {
     const task = new PictureOp("openai");
-    for (let n = 0; n < 14; n++) await task.step({ tool: "screen_capture", picture: `p${n}`, chars: 8_000 }); // ~2,300 tokens a step beside the picture
-    expect(shows(await task.input(), "p0", "p12", "p13")).toEqual(["p0", "p12", "p13"]);
+    const taken = await shots(task, "p", 9, MONITOR, "computer");
+    expect(shows(await task.input(), ...taken)).toEqual(taken.slice(-3));
+    for (let n = 0; n < 3; n++) {
+      task.silentTurn(4_000);
+      expect(shows(await task.input(), ...taken)).toEqual(taken.slice(-3));
+    }
   });
 
   it("they never reach the number a provider takes in one request, even where they wait for a rewrite", async () => {
     const task = new PictureOp("anthropic");
-    for (let n = 0; n < 50; n++) await task.step({ tool: "browser", picture: `p${n}` });
-    expect(shows(await task.input(), "p0", "p48", "p49")).toEqual(["p0", "p48", "p49"]);
-    await task.step({ tool: "browser", picture: "p50" }); // fifty old ones, half of the hundred
-    expect(shows(await task.input(), "p0", "p48", "p49", "p50")).toEqual(["p50"]);
+    const taken = await shots(task, "p", 52, MONITOR, "computer");
+    expect(shows(await task.input(), ...taken)).toEqual(taken);
+    await task.step({ tool: "computer", picture: "last", screen: MONITOR }); // fifty old ones, half of the hundred
+    expect(shows(await task.input(), ...taken, "last")).toEqual(["p50", "p51", "last"]);
   });
 
   describe("with a rewrite of the history", () => {
@@ -113,16 +162,31 @@ describe("when they go", () => {
 
     it("they go when the view is cut, and stay gone after it", async () => {
       const task = new PictureOp("anthropic");
-      for (let n = 0; n < 6; n++) await task.step({ tool: "browser", picture: `p${n}` });
-      expect(shows(await task.input(), "p0", "p4", "p5")).toEqual(["p0", "p4", "p5"]);
+      const taken = await shots(task, "p", 6, MONITOR, "computer");
+      expect(shows(await task.input(), ...taken)).toEqual(taken);
       forceCompactNext(task.op.id);
-      expect(shows(await task.input(), "p0", "p4", "p5")).toEqual(["p5"]);
+      await task.input();
       const after = await task.input();
-      expect(shows(after, "p0", "p4", "p5")).toEqual(["p5"]);
-      await task.step({ tool: "browser", picture: "p6" });
+      expect(shows(after, ...taken)).toEqual(taken.slice(-3));
+      await task.step({ tool: "computer", picture: "p6", screen: MONITOR });
       const next = await task.input();
-      expect(shows(next, "p4", "p5", "p6")).toEqual(["p5", "p6"]);
+      expect(shows(next, ...taken, "p6")).toEqual([...taken.slice(-3), "p6"]);
       expect(next.messages.slice(0, after.messages.length)).toEqual(after.messages);
+    });
+
+    it("they stay gone after a restart, and after a line of the harness's own is merged into the next", async () => {
+      const task = new PictureOp("anthropic");
+      const taken = await shots(task, "p", 6, MONITOR, "computer");
+      task.silentTurn();
+      forceCompactNext(task.op.id);
+      await task.input();
+      const after = await task.input();
+      expect(shows(after, ...taken)).toEqual(taken.slice(-3));
+      task.silentTurn();
+      expect(shows(await task.input(), ...taken)).toEqual(taken.slice(-3));
+      task.measured(after, 40_000);
+      _resetScreenshotPins();
+      expect(shows(await task.input(), ...taken)).toEqual(taken.slice(-3));
     });
 
     it("they go with a batch of old tool output, and no later step changes what that one sent", async () => {
@@ -130,18 +194,26 @@ describe("when they go", () => {
       let before: TurnInput | null = null;
       let batches = 0;
       for (let n = 0; n < 40; n++) {
-        await task.step({ tool: "screen_capture", picture: `p${n}`, chars: 24_000 });
+        await task.step({ tool: "screen_capture", picture: `p${n}`, chars: 24_000, screen: MONITOR });
         const input = await task.input();
         const stubs = (i: TurnInput) => results(i).filter((m) => isElidedToolResult(extractToolResultText(m.content))).length;
         if (before && stubs(input) > stubs(before)) {
           batches++;
-          expect(results(input).filter((m) => picturesOnRow(m) > 0), `step ${n}`).toHaveLength(1);
+          expect(results(input).filter((m) => picturesOnRow(m) > 0), `step ${n}`).toHaveLength(3); // the stub leaves a screenshot that is still needed
         } else if (before) {
           expect(input.messages.slice(0, before.messages.length), `step ${n}`).toEqual(before.messages);
         }
         before = input;
       }
       expect(batches).toBeGreaterThan(0);
+    });
+    it("a batch of old tool output takes a screenshot's text, not the picture the model still works from", async () => {
+      const task = new PictureOp("anthropic");
+      await task.step({ tool: "screen_capture", picture: "design", chars: 3_000, screen: MONITOR });
+      const row = async () => results(await task.input())[0].content;
+      for (let n = 0; n < 40 && !isElidedToolResult(extractToolResultText(await row())); n++) await task.step({ tool: "screen_capture", chars: 24_000 });
+      expect(isElidedToolResult(extractToolResultText(await row()))).toBe(true);
+      expect(shows(await task.input(), "design")).toEqual(["design"]);
     });
   });
 });
@@ -170,28 +242,37 @@ describe("a view's size counts the pictures it sends", () => {
 
   it("and old ones go before a summary is made to free the room they take", async () => {
     const task = new PictureOp("anthropic");
-    for (let n = 0; n < 12; n++) await task.step({ tool: "browser", picture: `p${n}` });
+    await shots(task, "p", 12, MONITOR, "computer");
     const rows = stored(task);
     const model = MODEL_OF.anthropic;
-    const { maxTokens } = getContextStatus([], model, undefined, "cli");
-    // Full past "Compact at" with the twelve pictures, and under it without them.
+    const { maxTokens } = status.getContextStatus([], model, undefined, "cli");
+    // Full past "Compact at" with the twelve pictures, and under it with three.
     const baseline = Math.floor((maxTokens * compactionTriggers(maxTokens).compactAt) / 100) - 10_000;
-    const screenshots = screenshotsLeftOut(rows, screenshotDropRule(task.op, model), task.op.id);
-    expect(screenshots.waiting.size).toBe(11);
+    const screenshots = screenshotsLeftOut(rows, screenshotBatch(task.op), task.op.id);
+    expect(screenshots.waiting.size).toBe(9);
     const out = await compactHistory(rows, model, null, task.op.id, baseline, false, "cli", screenshots);
     expect(out.rewritten).toBe(true);
     expect(out.compacted).toBe(false); // nothing summarized
     expect(out.messages).toBe(rows);
   });
 
-  it("and a step's measured size still counts for the next one while the same ones are left out", async () => {
-    const task = new PictureOp("openai");
-    for (let n = 0; n < 12; n++) await task.step({ tool: "browser", picture: `p${n}` });
-    const batch = await task.input();
-    await task.step({ tool: "browser", picture: "p12" });
-    const next = await task.input();
-    expect(batch.viewCompacted).toBe(true);
-    expect(batch.viewShape).toContain("~11:");
-    expect(next.viewShape).toBe(batch.viewShape);
+  it("and a step's measured size counts for the next one, less the pictures gone since", async () => {
+    const task = new PictureOp("local");
+    const model = MODEL_OF.local;
+    let sent = await task.input();
+    for (let n = 0; n < 12; n++) {
+      await task.step({ tool: "computer", picture: `p${n}`, screen: MONITOR });
+      task.measured(sent, 30_000);
+      const rows = stored(task);
+      const usage = lastTurnUsage(task.op.id);
+      expect(usage?.contextTokens).toBe(30_000);
+      const sizes: number[] = [];
+      const spy = vi.spyOn(status, "getContextStatus").mockImplementation((_rows, _model, anchor) => { sizes.push(anchor?.anchorTokens ?? -1); return status.contextStatusForTokens(30_000, model); });
+      await compactHistory(rows, model, usage, task.op.id, 0, false, "cli", screenshotsLeftOut(rows, screenshotBatch(task.op), task.op.id));
+      spy.mockRestore();
+      // The step's own picture came after the measurement; at the ninth six old ones leave it.
+      expect(sizes[0], `step ${n}`).toBe(30_000 + TOKENS_PER_PICTURE - (n === 8 ? 6 * TOKENS_PER_PICTURE : 0));
+      sent = await task.input();
+    }
   });
 });

@@ -19,7 +19,7 @@ import { toGeminiContents } from "../adapters/gemini-native-transport.js";
 import { canonicalToChatParam } from "../adapters/openai-compat/canonical-to-chat-param.js";
 import { replayableReasoning, type ReasoningProvider } from "../adapters/row-reasoning.js";
 import { readOpMessages } from "../store.js";
-import { _resetScreenshotPins, SUPERSEDED_SCREENSHOT_NOTE } from "./supersede-screenshots.js";
+import { _resetScreenshotPins } from "./supersede-screenshots.js";
 import { _resetPrunedBoundaries } from "./prune-tool-rounds.js";
 import { allowComputerControl, bytesOf, MODEL_OF, PictureOp } from "./screenshot-op.test-helper.js";
 
@@ -42,19 +42,18 @@ const gemini: Wire = (input) => toGeminiContents(canonicalToTransport(input.mess
 const chatCompletions: Wire = (input) => canonicalToChatParam(input.messages, undefined);
 const ollamaNative: Wire = (input) => toOllamaMessages("", canonicalToChatParam(input.messages, undefined));
 
-/** `at-once`: only the newest screenshot is ever sent. `batched`: old ones go
- *  together, once that pays for the re-read. `with-rewrites`: old ones stay
- *  until the history is rewritten for another reason. */
-const LANES: Record<ProviderId, { drops: "at-once" | "batched" | "with-rewrites"; wires: Record<string, Wire> }> = {
+/** `six-at-a-time`: old ones go together. `with-rewrites`: old ones stay until
+ *  the history is rewritten for another reason. */
+const LANES: Record<ProviderId, { drops: "six-at-a-time" | "with-rewrites"; wires: Record<string, Wire> }> = {
   anthropic: { drops: "with-rewrites", wires: { messages: claude } },
   "anthropic-api": { drops: "with-rewrites", wires: { messages: claude } },
-  codex: { drops: "batched", wires: { responses: codex } },
-  openai: { drops: "batched", wires: { chat: chatCompletions } },
-  xai: { drops: "batched", wires: { chat: chatCompletions } },
-  gemini: { drops: "batched", wires: { contents: gemini } },
-  local: { drops: "at-once", wires: { chat: chatCompletions, ollama: ollamaNative } },
-  "ollama-cloud": { drops: "at-once", wires: { chat: chatCompletions, ollama: ollamaNative } },
-  custom: { drops: "at-once", wires: { chat: chatCompletions } },
+  codex: { drops: "six-at-a-time", wires: { responses: codex } },
+  openai: { drops: "six-at-a-time", wires: { chat: chatCompletions } },
+  xai: { drops: "six-at-a-time", wires: { chat: chatCompletions } },
+  gemini: { drops: "six-at-a-time", wires: { contents: gemini } },
+  local: { drops: "six-at-a-time", wires: { chat: chatCompletions, ollama: ollamaNative } },
+  "ollama-cloud": { drops: "six-at-a-time", wires: { chat: chatCompletions, ollama: ollamaNative } },
+  custom: { drops: "six-at-a-time", wires: { chat: chatCompletions } },
 };
 const REASONING_OF: Partial<Record<ProviderId, ReasoningProvider>> = { anthropic: "anthropic", "anthropic-api": "anthropic", codex: "codex", gemini: "gemini" };
 
@@ -88,34 +87,18 @@ describe("the screenshots each provider is sent", () => {
 
   const each = PROVIDER_IDS.flatMap((p) => Object.entries(LANES[p]?.wires ?? {}).map(([name, wire]) => [p, name, wire] as const));
 
-  it.each(each.filter(([p]) => LANES[p].drops === "at-once"))("%s (%s): only the newest, from the next step on", async (provider, _name, wire) => {
-    const { inputs } = await desktopTask(provider, 5);
-    inputs.forEach((input, n) => expect(carried(wire(input), 5), `after ${n} steps`).toEqual(n === 0 ? [] : [n - 1]));
-    expect(JSON.stringify(wire(inputs[5]))).toContain(SUPERSEDED_SCREENSHOT_NOTE);
-    expect(JSON.stringify(wire(inputs[5]))).toContain("screen_capture ran");
-  });
-
-  it.each(each.filter(([p]) => LANES[p].drops === "at-once"))("%s (%s): each request repeats the last one up to the previous screenshot", async (provider, _name, wire) => {
-    const { inputs } = await desktopTask(provider, 5);
-    for (let n = 2; n < inputs.length; n++) {
-      const before = wire(inputs[n - 1]), after = wire(inputs[n]);
-      // Everything up to the call that took the picture dropped now.
-      const lastCall = before.findIndex((row) => JSON.stringify(row).includes(`step ${n - 2}`));
-      expect(lastCall).toBeGreaterThan(0);
-      expect(isPrefix(before.slice(0, lastCall + 1), after), `step ${n}`).toBe(true);
-    }
-  });
-
-  it.each(each.filter(([p]) => LANES[p].drops === "batched"))("%s (%s): old ones go together, and every request between two batches repeats the last", async (provider, _name, wire) => {
+  it.each(each.filter(([p]) => LANES[p].drops === "six-at-a-time"))("%s (%s): old ones go six at a time, and every request between repeats the last", async (provider, _name, wire) => {
     const { inputs } = await desktopTask(provider, 26);
     const requests = inputs.map(wire);
     const batches: number[] = [];
     for (let n = 1; n < requests.length; n++) {
       if (isPrefix(requests[n - 1], requests[n])) continue;
       batches.push(n);
-      expect(carried(requests[n], 26), `the batch at step ${n}`).toEqual([n - 1]);
+      expect(carried(requests[n], 26), `the batch at step ${n}`).toEqual([n - 3, n - 2, n - 1]);
     }
-    expect(batches).toEqual([12, 23]); // eleven old ones waiting each time
+    expect(batches).toEqual([9, 15, 21]); // three kept, six old
+    expect(JSON.stringify(requests[26])).toContain("Screenshot left out");
+    expect(JSON.stringify(requests[26])).toContain("screen_capture ran");
   });
 
   it.each(each.filter(([p]) => LANES[p].drops === "with-rewrites"))("%s (%s): every request repeats the last, and all thinking goes back", async (provider, _name, wire) => {
@@ -132,10 +115,16 @@ describe("the screenshots each provider is sent", () => {
     expect(carried(prompt, 3)).toEqual([]);
   });
 
-  it("a Claude model that does not tie its thinking to the rows before it takes batches", async () => {
-    const task = new PictureOp("anthropic", { model: "claude-opus-5" });
-    for (let n = 0; n < 12; n++) await task.step({ tool: "computer", picture: `shot-${n}`, screen: { id: "monitor 0" } });
-    expect(carried(claude(await task.input()), 12)).toEqual([11]);
+  it.each(["claude-opus-5", "claude-haiku-4-5", "claude-opus-7", "claude-something-new"])("every Claude model waits for a rewrite, one we do not know included: %s", async (model) => {
+    const task = new PictureOp("anthropic", { model });
+    let before: unknown[] = [];
+    for (let n = 0; n < 14; n++) {
+      await task.step({ tool: "computer", picture: `shot-${n}`, screen: { id: "monitor 0" } });
+      const request = claude(await task.input());
+      expect(isPrefix(before, request), `step ${n}`).toBe(true);
+      before = request;
+    }
+    expect(carried(before, 14)).toEqual(upTo(0, 14));
   });
 
   it.each(PROVIDER_IDS)("%s: the saved rows keep every picture", async (provider) => {

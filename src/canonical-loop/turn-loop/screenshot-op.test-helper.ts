@@ -11,13 +11,13 @@ import type { ProviderId } from "../../providers/provider-ids.js";
 import { applySettings } from "../../settings-apply.js";
 import { TOOL_POLICIES } from "../../tool-policy/tool-policies.data.js";
 import { screenshotOf } from "../../tool-registry.js";
-import type { ToolDefinition, ToolResult } from "../../types.js";
+import type { ScreenShown, ToolDefinition, ToolResult } from "../../types.js";
 import { withStubTools } from "../../tool-execution/stub-tool-policy.test-helper.js";
 import type { TurnInput } from "../adapter-contract.js";
 import type { ReasoningProvider } from "../adapters/row-reasoning.js";
 import { makeChatToolDispatcher } from "../chat-tool-dispatcher.js";
 import { registerToolDispatcherForOp } from "../runtime.js";
-import { appendOpMessage } from "../store.js";
+import { appendOpMessage, insertOpTurn } from "../store.js";
 import { buildTurnInput } from "./build-input.js";
 import { dispatchTools } from "./dispatch-tools.js";
 
@@ -26,7 +26,7 @@ import { dispatchTools } from "./dispatch-tools.js";
 export interface PictureCall {
   tool: string;
   picture?: string;
-  screen?: { id: string; part?: true };
+  screen?: ScreenShown;
   text?: string;
   /** This much text in the result, and none of it in the call. */
   chars?: number;
@@ -58,7 +58,7 @@ function pictureTool(name: string): ToolDefinition {
       ...(typeof args.picture === "string" ? {
         _image: {
           mime: "image/jpeg", b64: bytesOf(args.picture), path: "screen-capture", question: "What is shown?",
-          ...(args.screen ? { screen: args.screen as { id: string; part?: true } } : {}),
+          ...(args.screen ? { screen: args.screen as ScreenShown } : {}),
         },
       } : {}),
     }),
@@ -97,6 +97,23 @@ export class PictureOp {
     appendOpMessage({
       messageId: `${role}-${this.op.id}-${this.turn}-${seqInTurn}`, opId: this.op.id, turnIdx: this.turn, seqInTurn,
       role, content, createdAt: new Date(0).toISOString(),
+    });
+  }
+
+  /** A turn that ends with no reply row: only the harness's own line is stored. */
+  silentTurn(chars = 40): void {
+    this.row(5, "user", { text: "keep going ".repeat(Math.ceil(chars / 11)), kind: "nudge" });
+    this.turn++;
+  }
+
+  /** The turn just sent is saved with what the provider counted. */
+  measured(input: TurnInput, contextTokens: number): void {
+    insertOpTurn({
+      opId: this.op.id, turnIdx: this.turn - 1, terminalReason: null, toolCallSummary: [], redirectConsumed: false, createdAt: new Date(0).toISOString(),
+      providerState: {
+        adapterName: "openai-compat", adapterVersion: "1", providerPayload: { model: this.op.model, usageInputTokens: contextTokens, usageOutputTokens: 0 },
+        viewCompacted: input.viewCompacted === true, ...(input.viewShape !== undefined ? { viewShape: input.viewShape } : {}),
+      },
     });
   }
 

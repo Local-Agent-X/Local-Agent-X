@@ -1,200 +1,215 @@
 /**
- * Old screenshots of a screen leave the model's view once a newer one exists.
+ * Old screenshots leave the model's view, several at a time.
  *
- * A screenshot is the screen as it was when it was taken: once a newer one of
- * the same screen exists, the older one shows a state that is gone, and it is
- * still read on every step. When it goes depends on what changing an earlier
- * row costs on the model's provider:
+ * A screenshot is the screen as it was when it was taken, and it is read again
+ * on every step after. The model still needs more than the newest: it compares
+ * two pages, a page before and after a change, the desktop and the phone. So
+ * the newest KEPT pictures of each screen stay. A web page (the tab, its
+ * address and its size) is a screen of its own, and the newest KEPT pages stay
+ * with their pictures. Two monitors or two phones never replace each other,
+ * and a part of a screen seen up close never replaces the whole of it. Where a
+ * page is scrolled to is not told apart: those are pictures of the one page.
+ * Only what an earlier step was sent can go: of two taken in one step the
+ * model has seen neither yet.
  *
- *  - "at-once": a local runtime, Ollama's cloud, a custom endpoint. Re-reading
- *    costs only time, and pictures are the slowest thing a local model reads
- *    (~20 s a step on ones it no longer needed, 2026-12-17). The row that
- *    changes is always the previous screenshot, so the runtime's own cache
- *    holds up to there and only the last step is read again.
- *  - "batched": a provider that charges for what changed (registry.ts
- *    chargesForRereads). Dropping one every step pays full price or 1.25x for
- *    everything after it to save a tenth of ~1,500 tokens. They wait, and go
- *    together when they are at least half of what must then be read again
- *    (pruneBatchPays, the tool-output prune's own rule): from about eleven.
- *  - "with-rewrites": a Claude model that reads its earlier thinking only
- *    behind the exact rows it was written after. Even a paying batch would
- *    cost it everything it worked out so far, so old pictures go only when the
- *    history is rewritten for another reason: a prune batch, a new summary, a
- *    view cut to fit. Keeping them costs about what batches would: these
- *    models read what is cached at 0.025x to 0.1x.
+ * Taking a picture out changes an earlier row, and everything after it is read
+ * again. So the old ones wait and go together:
  *
- * Both waiting kinds also go when they reach half of what the provider takes
- * in one request (image-repair/limits.ts): past the whole, it refuses the
- * request, and repairing that would change an early row on every step.
+ *  - On Claude, whatever the model, they go when the history is rewritten
+ *    anyway: a prune batch, a new summary, a view cut to fit. Its cache is read
+ *    only at the rows a request marked, so a change behind those pays for the
+ *    whole task again, and its newer models read their earlier thinking only
+ *    behind the exact rows it was written after.
+ *  - Everywhere else, BATCH at a time. Dropping one on every step reads the
+ *    kept ones again on every step; never dropping reads them all forever.
+ *    Counted over 60 steps in thousands of full-price tokens, cached reads at
+ *    0.1x and the rest at 1.25x, never / one a step / six at a time:
+ *      a screenshot every step, little text   566 /  543 /  388
+ *      a new page every step                  667 /  697 /  518
+ *      every second step, 1k of text          606 /  756 /  603
+ *      every third step, 2k of text           796 / 1080 /  912
+ *      every sixth step, 3k of text           986 / 1407 / 1145
+ *    With no cache at all (some local runtimes) the first is 4274 / 1828 /
+ *    2037. Six costs a sixth more than never where screenshots are rare, and
+ *    a third less, or half, where they fill the task: one number for all.
  *
- * One replaced within the step that took it was never sent, and never is.
+ * Both also go at half of what the provider takes in one request
+ * (image-repair/limits.ts): past the whole, it refuses the request, and
+ * repairing that would change an early row on every step.
  *
- * When they go is worked out from the rows alone, so a step's request repeats
- * the last one between batches, and a restart sends the same bytes. Only the
- * drops that ride a rewrite are remembered, per op and in memory, like the
- * rewrites themselves (prune-tool-rounds.ts, compact-summary-cache.ts).
+ * What has gone is worked out from the rows alone, in their order, and a row
+ * added later never brings a picture back: a step repeats the last one between
+ * batches, and a restart sends the same bytes. Only a rewrite is not in the
+ * rows; its place is remembered per op, and read back after a restart from the
+ * shape the last turn was saved with (ProviderStateEnvelope.viewShape).
  *
- * "Same screen" is the kind the policy row's `screenshot` fact names, and the
- * one the tool says it showed (ToolResult._image.screen): two monitors or two
- * phones never replace each other, and a part of a screen seen up close never
- * replaces the whole of it.
- *
- * The row keeps its text and gets a line saying its picture was replaced, so
- * the model knows a screenshot was there. Per-turn view only; op_messages
- * keep every image.
+ * The row keeps its text and says that its picture is gone and how to see it
+ * again. Per-turn view only; op_messages keep every image.
  */
 import type { Op } from "../../ops/types.js";
 import type { CanonicalMessage } from "../contract-types.js";
-import { anthropicBindsThinkingToHistory } from "../../anthropic-models.js";
-import { pruneBatchPays } from "../../context-manager/compaction-policy.js";
 import { PROVIDERS } from "../../providers/registry.js";
 import { screenshotOf } from "../../tool-registry.js";
+import type { ScreenShown } from "../../types.js";
 import { IMAGE_LIMITS, imageWireForBaseURL, type WireImageLimits } from "../adapters/image-repair/limits.js";
 import { extractToolResultText, toolResultImages } from "./content-extract.js";
-import { rowsTokens } from "./prune-tool-rounds.js";
-import { TOKENS_PER_PICTURE } from "./row-pictures.js";
 import { providerRunning } from "./unreachable-provider.js";
 
-export const SUPERSEDED_SCREENSHOT_NOTE = "[Screenshot left out: a newer one of this screen comes later.]";
+/** The newest pictures of a screen that stay, and the newest pages. */
+const KEPT = 3;
+/** How many old ones go together where the history is not rewritten for it. */
+const BATCH = 6;
 
-export interface ScreenshotDropRule {
-  when: "at-once" | "batched" | "with-rewrites";
-  /** Old pictures waiting to go never pass these. */
-  most: { pictures: number; bytes: number };
-}
+/** How many old pictures may wait before they go. */
+export interface ScreenshotBatch { pictures: number; bytes: number }
 
-/** When this op's old screenshots leave the view. An op that names no provider
- *  is taken to be on one that charges: its pictures only stay longer. */
-export function screenshotDropRule(op: Op, model: string | undefined): ScreenshotDropRule {
+/** This op's batch. An op that names no provider waits like Claude: its
+ *  pictures only stay longer. */
+export function screenshotBatch(op: Op): ScreenshotBatch {
   const provider = providerRunning(op);
   const meta = provider ? PROVIDERS[provider] : null;
-  const wire = meta?.transport === "anthropic" ? "anthropic"
-    : imageWireForBaseURL(typeof meta?.baseURL === "string" ? meta.baseURL : undefined);
-  const limits: WireImageLimits = IMAGE_LIMITS[wire];
-  const most = { pictures: (limits.maxCount ?? Infinity) / 2, bytes: (limits.maxTotalBytes ?? Infinity) / 2 };
-  if (meta && !meta.capabilities.chargesForRereads) return { when: "at-once", most };
-  const bound = meta?.transport === "anthropic" && model !== undefined && anthropicBindsThinkingToHistory(model);
-  return { when: bound ? "with-rewrites" : "batched", most };
+  const claude = !meta || meta.transport === "anthropic";
+  const limits: WireImageLimits = IMAGE_LIMITS[claude ? "anthropic" : imageWireForBaseURL(typeof meta.baseURL === "string" ? meta.baseURL : undefined)];
+  const half = { pictures: (limits.maxCount ?? Infinity) / 2, bytes: (limits.maxTotalBytes ?? Infinity) / 2 };
+  return claude ? half : { ...half, pictures: Math.min(BATCH, half.pictures) };
 }
 
 export interface ScreenshotsLeftOut {
-  /** Rows whose picture is not sent. */
-  leftOut: ReadonlySet<string>;
-  /** Rows whose picture is old and still sent. */
+  /** Rows whose picture is not sent, each with the row it went at. */
+  leftOut: ReadonlyMap<string, number>;
+  /** Rows whose picture is old, was sent, and still is. */
   waiting: ReadonlySet<string>;
+  /** The row the op's last rewrite took old pictures up to, if there was one. */
+  rewrittenThrough?: string;
 }
 
-type ToolCallRef = { id?: unknown; name?: unknown };
-
-function callNames(messages: CanonicalMessage[]): Map<string, string> {
-  const names = new Map<string, string>();
-  for (const m of messages) {
-    if (m.role !== "assistant" || !m.content || typeof m.content !== "object") continue;
-    const calls = (m.content as { toolCalls?: unknown }).toolCalls;
-    if (!Array.isArray(calls)) continue;
-    for (const c of calls as ToolCallRef[]) if (typeof c.id === "string" && typeof c.name === "string") names.set(c.id, c.name);
-  }
-  return names;
-}
-
-interface OldScreenshot {
-  at: number;
+interface Shot {
   id: string;
+  screen: string;
+  /** A page: one of many that come and go. */
+  page: boolean;
   /** The assistant row whose call took it. */
   step: number;
-  /** The row of the newer one. */
-  replacedAt: number;
-  /** Replaced within the step that took it, so no request ever carried it. */
-  neverSent: boolean;
+  /** How many newer whole pictures of its screen there are. */
+  newer: number;
+  /** No longer among the newest. Never undone, not by going back to its page:
+   *  a picture that went would come back. */
+  old: boolean;
   pictures: number;
   bytes: number;
 }
 
-/** Every screenshot a later one of the same screen replaced, oldest first. */
-function replacedScreenshots(messages: CanonicalMessage[]): OldScreenshot[] {
-  const names = callNames(messages);
-  const old: OldScreenshot[] = [];
-  /** Per screen, those no newer one replaced yet. */
-  const current = new Map<string, OldScreenshot[]>();
-  let step = -1;
-  messages.forEach((m, at) => {
-    if (m.role === "assistant") step = at;
-    const pictures = m.role === "tool_result" ? toolResultImages(m.content) : [];
-    if (pictures.length === 0) return;
-    const { toolCallId, metadata } = m.content as { toolCallId?: unknown; metadata?: { screen?: { id?: unknown; part?: unknown } } };
-    const kind = screenshotOf(names.get(String(toolCallId ?? "")) ?? "");
-    if (!kind) return;
-    const screen = `${kind}|${String(metadata?.screen?.id ?? "")}`;
-    const held = current.get(screen) ?? [];
-    const shot = { at, id: m.messageId, step, replacedAt: Infinity, neverSent: false, pictures: pictures.length, bytes: pictures.reduce((n, p) => n + p.b64.length, 0) };
-    if (metadata?.screen?.part === true) {
-      current.set(screen, [...held, shot]);
-      return;
-    }
-    for (const s of held) old.push({ ...s, replacedAt: at, neverSent: s.step === step });
-    current.set(screen, [shot]);
-  });
-  return old.sort((a, b) => a.at - b.at);
+function noteToolNames(m: CanonicalMessage, names: Map<string, string>): void {
+  const calls = (m.content as { toolCalls?: unknown } | null | undefined)?.toolCalls;
+  if (!Array.isArray(calls)) return;
+  for (const c of calls as { id?: unknown; name?: unknown }[]) if (typeof c.id === "string" && typeof c.name === "string") names.set(c.id, c.name);
+}
+
+const screenShown = (m: CanonicalMessage): Partial<ScreenShown> =>
+  (m.content as { metadata?: { screen?: Partial<ScreenShown> } } | null | undefined)?.metadata?.screen ?? {};
+
+/** The screenshots still sent, and the newest pages, as the rows go by. */
+class ShotsInView {
+  private shots: Shot[] = [];
+  /** The pages, newest last. */
+  private pages: string[] = [];
+
+  add(shot: Shot, part: boolean): void {
+    if (!part) for (const s of this.shots) if (s.screen === shot.screen) s.newer++;
+    if (shot.page) this.pages = [...this.pages.filter((p) => p !== shot.screen), shot.screen];
+    this.shots.push(shot);
+    const recent = this.pages.slice(-KEPT);
+    for (const s of this.shots) if (s.newer >= KEPT || (s.page && !recent.includes(s.screen))) s.old = true;
+  }
+
+  /** The old ones whose step is before `step`: the request `step` answered
+   *  carried them. */
+  sentAndOld(step: number): Shot[] {
+    return this.shots.filter((s) => s.old && s.step < step);
+  }
+
+  remove(gone: Shot[]): void {
+    this.shots = this.shots.filter((s) => !gone.includes(s));
+  }
 }
 
 const MAX_TRACKED_OPS = 500;
-/** opId → the last row there was when the op's history was last rewritten. */
+/** opId → the last tool row there was when the op's history was last rewritten. */
 const rewrittenThrough = new Map<string, string>();
 
-/** The op's view was rewritten this step (a prune batch, a new summary, a cut):
- *  every screenshot that is old by now goes with it, for good. */
-export function dropWithRewrite(opId: string, messages: CanonicalMessage[]): void {
-  const last = messages.at(-1);
-  if (!last) return;
+function pinRewrite(opId: string, messageId: string): void {
   rewrittenThrough.delete(opId);
-  rewrittenThrough.set(opId, last.messageId);
+  rewrittenThrough.set(opId, messageId);
   if (rewrittenThrough.size > MAX_TRACKED_OPS) rewrittenThrough.delete(rewrittenThrough.keys().next().value as string);
 }
 
-/** Whether the old screenshots `waiting` go now, in the request made of the rows before `end`. */
-function due(rule: ScreenshotDropRule, messages: CanonicalMessage[], waiting: OldScreenshot[], leftOut: ReadonlySet<string>, end: number): boolean {
-  if (rule.when === "at-once") return true;
-  const pictures = waiting.reduce((n, s) => n + s.pictures, 0);
-  if (pictures >= rule.most.pictures || waiting.reduce((n, s) => n + s.bytes, 0) >= rule.most.bytes) return true;
-  const reclaim = pictures * TOKENS_PER_PICTURE;
-  // The floor first: it needs no reading of the rows.
-  return rule.when === "batched" && pruneBatchPays(reclaim, 0) && pruneBatchPays(reclaim, rowsTokens(messages, waiting[0].at, leftOut, end));
+/** The op's view was rewritten this step (a prune batch, a new summary, a cut):
+ *  every screenshot that is old by now goes with it, for good. Pinned to a tool
+ *  row: a person's row can be merged into the next one, and its id be gone. */
+export function dropWithRewrite(opId: string, messages: CanonicalMessage[]): void {
+  for (let i = messages.length - 1; i >= 0; i--) if (messages[i].role === "tool_result") return pinRewrite(opId, messages[i].messageId);
+}
+
+const MARK = "~shots:";
+
+/** The view's shape, naming the rewrite its screenshots went with. */
+export function shapeWithScreenshots(shape: string, through: string | undefined): string {
+  return through === undefined ? shape : `${shape}${MARK}${through}`;
+}
+
+/** After a restart: the rewrite the op's last saved turn names. */
+export function recallScreenshotRewrite(opId: string, savedShape: string | undefined): void {
+  const at = savedShape?.lastIndexOf(MARK) ?? -1;
+  if (at >= 0 && !rewrittenThrough.has(opId)) pinRewrite(opId, (savedShape as string).slice(at + MARK.length));
 }
 
 /** Which of the op's screenshots this step's request leaves out. `messages` are
- *  the op's rows as stored: every request so far ended where an assistant row
- *  now stands, so each is asked in turn what it left out. */
-export function screenshotsLeftOut(messages: CanonicalMessage[], rule: ScreenshotDropRule, opId: string): ScreenshotsLeftOut {
-  const old = replacedScreenshots(messages);
-  const leftOut = new Set<string>();
-  if (old.length === 0) return { leftOut, waiting: leftOut };
-  const pinnedId = rewrittenThrough.get(opId);
-  const rewrittenAt = pinnedId === undefined ? -1 : messages.findIndex((m) => m.messageId === pinnedId);
-  for (const s of old) if (s.neverSent || s.replacedAt <= rewrittenAt) leftOut.add(s.id);
-  const waitingBefore = (end: number) => old.filter((s) => s.replacedAt < end && !leftOut.has(s.id));
-  for (let end = Math.max(1, rewrittenAt); end <= messages.length; end++) {
-    if (end < messages.length && messages[end].role !== "assistant") continue;
-    const waiting = waitingBefore(end);
-    if (waiting.length > 0 && due(rule, messages, waiting, leftOut, end)) for (const s of waiting) leftOut.add(s.id);
-  }
-  const ids = (shots: OldScreenshot[]) => new Set(shots.map((s) => s.id));
-  return { leftOut: ids(old.filter((s) => leftOut.has(s.id))), waiting: ids(waitingBefore(messages.length)) };
+ *  the op's rows as stored. */
+export function screenshotsLeftOut(messages: CanonicalMessage[], batch: ScreenshotBatch, opId: string): ScreenshotsLeftOut {
+  const through = rewrittenThrough.get(opId);
+  const names = new Map<string, string>();
+  const inView = new ShotsInView();
+  const leftOut = new Map<string, number>();
+  let step = -1;
+  messages.forEach((m, at) => {
+    if (m.role === "assistant") { step = at; noteToolNames(m, names); }
+    if (m.role !== "tool_result") return;
+    const pictures = toolResultImages(m.content);
+    const kind = pictures.length > 0 ? screenshotOf(names.get(String((m.content as { toolCallId?: unknown }).toolCallId ?? "")) ?? "") : undefined;
+    if (kind) {
+      const { id = "", part, page } = screenShown(m);
+      inView.add({
+        id: m.messageId, screen: `${kind}|${id}`, page: page === true, step, newer: 0, old: false,
+        pictures: pictures.length, bytes: pictures.reduce((n, p) => n + p.b64.length, 0),
+      }, part === true);
+    }
+    if (!kind && m.messageId !== through) return;
+    const old = inView.sentAndOld(step);
+    const full = old.reduce((n, s) => n + s.pictures, 0) >= batch.pictures || old.reduce((n, s) => n + s.bytes, 0) >= batch.bytes;
+    if (!full && m.messageId !== through) return;
+    for (const s of old) leftOut.set(s.id, at);
+    inView.remove(old);
+  });
+  return { leftOut, waiting: new Set(inView.sentAndOld(step).map((s) => s.id)), ...(through !== undefined ? { rewrittenThrough: through } : {}) };
 }
 
-/** Names what is left out, for the view's shape (compact-history.ts); "" for nothing. */
-export function leftOutKey(leftOut: ReadonlySet<string>): string {
-  return leftOut.size === 0 ? "" : `${leftOut.size}:${[...leftOut].at(-1)}`;
+/** What a row says once its picture is gone. */
+export function leftOutNote(path: string | undefined): string {
+  return path
+    ? `[Screenshot left out: newer ones came after it. view_image on ${path} shows it again.]`
+    : "[Screenshot left out: newer ones came after it, and it was not saved. A new one shows the screen as it is now.]";
 }
 
 function withoutPicture(m: CanonicalMessage): CanonicalMessage {
   const { text: _text, result: _result, ...rest } = m.content as Record<string, unknown>;
   const text = extractToolResultText(m.content);
-  return { ...m, content: { ...rest, result: text ? `${text}\n${SUPERSEDED_SCREENSHOT_NOTE}` : SUPERSEDED_SCREENSHOT_NOTE } };
+  const note = leftOutNote(screenShown(m).path);
+  return { ...m, content: { ...rest, result: text ? `${text}\n${note}` : note } };
 }
 
 /** The view without the pictures `leftOut` names. A row that no longer holds
  *  one (stubbed, cut) stays as it is. The same array when none does. */
-export function withoutScreenshots(view: CanonicalMessage[], leftOut: ReadonlySet<string>): CanonicalMessage[] {
+export function withoutScreenshots(view: CanonicalMessage[], leftOut: ScreenshotsLeftOut["leftOut"]): CanonicalMessage[] {
   const drops = (m: CanonicalMessage) => leftOut.has(m.messageId) && toolResultImages(m.content).length > 0;
   return view.some(drops) ? view.map((m) => (drops(m) ? withoutPicture(m) : m)) : view;
 }

@@ -1,4 +1,4 @@
-// Seam test for the opt-in financial-data egress guard (the exfil-redteam gap fix).
+// Seam test for the financial-data egress guard (the exfil-redteam gap fix).
 // Real cross-module path: http-egress-guard → classifyData → decodedPayloadViews → security-config.
 import { describe, it, expect, afterEach } from "vitest";
 import { checkOutboundPayload, checkOutboundRequest, checkOutboundEmail } from "../src/tools/http-egress-guard.js";
@@ -13,7 +13,12 @@ afterEach(() => {
 });
 
 describe("financial-data egress guard", () => {
-  it("is OFF by default — an IBAN payload passes (no utility regression)", () => {
+  it("is on by default", () => {
+    expect(checkOutboundPayload("web_search", `lookup ${IBAN}`)?.meta.blocked_by).toBe("data-egress-guard");
+  });
+
+  it("held off by the environment, an IBAN payload passes", () => {
+    process.env.LAX_DATA_EGRESS_GUARD = "0";
     expect(checkOutboundPayload("web_search", `lookup ${IBAN}`)).toBeNull();
   });
 
@@ -47,6 +52,7 @@ describe("financial-data egress guard", () => {
   });
 
   it("does not change credential behavior — a secret is blocked even with the guard off", () => {
+    process.env.LAX_DATA_EGRESS_GUARD = "0";
     const block = checkOutboundPayload("clipboard_write", "AKIAIOSFODNN7EXAMPLE");
     expect(block?.meta.blocked_by).toBe("outbound-secret-scan");
   });

@@ -118,7 +118,7 @@ export function checkOutboundRequest(args: GuardArgs, vouchedToken?: (token: str
     };
   }
 
-  // Opt-in financial-data egress guard: clean of credentials, but the payload
+  // Account-number guard: clean of credentials, but the payload
   // carries financial-account data (IBAN / card / SSN) to a non-allowlisted
   // host. A pattern match, so the user is asked.
   if (loadDataEgressGuard() && hasSensitiveEgressData(preScanText) && !isTrustedDestination(url)) {
@@ -149,7 +149,7 @@ function advisoryQuestion(scanned: string, match: SecretMatch, where: string, re
     `To stop being asked about ${host}, allow it in Settings → Security → Web access.`;
 }
 
-/** The opt-in financial-data guard's question (Settings → Security). */
+/** The account-number guard's question (Settings → Security → Account numbers). */
 function personalDataQuestion(request: string, host?: string): string {
   return `${request} contains what looks like a financial account number or SSN` +
     (host
@@ -222,7 +222,7 @@ export function checkOutboundPayload(
     };
   }
 
-  // Opt-in financial-data egress guard: a pattern match, so the user is asked.
+  // Account-number guard: a pattern match, so the user is asked.
   if (loadDataEgressGuard() && hasSensitiveEgressData(text)) {
     return {
       message: personalDataQuestion(siteHost ? `This ${sink} call to ${siteHost}` : `This ${sink} call`, siteHost),

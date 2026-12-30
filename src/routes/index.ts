@@ -1,5 +1,6 @@
 export { handleSessionRoutes } from "./sessions.js";
 export { handleSecurityRoutes } from "./security.js";
+export { handleSecurityDataGuardRoutes } from "./security-data-guard.js";
 export { handleMemoryRoutes } from "./memory.js";
 export { handleMemoryLearningRoutes } from "./memory-learning.js";
 export { handleMemoryChangeRoutes } from "./memory-changes.js";

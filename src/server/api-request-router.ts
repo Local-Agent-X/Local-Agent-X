@@ -2,7 +2,7 @@ import { existsSync, mkdirSync, readdirSync, statSync, unlinkSync } from "node:f
 import { join } from "node:path";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { parseMultipart, jsonResponse } from "../server-utils.js";
-import { handleSessionRoutes, handleSecurityRoutes, handleMemoryRoutes, handleMemoryLearningRoutes, handleMemoryChangeRoutes, handleMemoryProblemRoutes, handleAgentRoutes, handleApprovalRoutes, handleInboxRoutes, handleAppChatGrantRoutes, handleCalendarRoutes, handleBrandRoutes, handleSkinRoutes, handleIssueRoutes, handleRunsRoutes, handleAppRoutes, handleSettingsRoutes, handleBridgeRoutes, handleChatRoutes, handleMcpRoutes, handleMcpServerRoutes, handleMcpServeRoutes, handleAutopilotRoutes, handleConnectorProxyRoutes, handleHealthRoutes, handleAccountRoutes, handleArtifactRoutes, handleReplyPictureRoutes, handleSessionFolderRoute, handleChatToolCallRoute, handleBrowserHistoryRoutes, handleBrowserBookmarkRoutes, handleBrowserDenyReasonRoutes, handleHumanCheckRoutes } from "../routes/index.js";
+import { handleSessionRoutes, handleSecurityRoutes, handleSecurityDataGuardRoutes, handleMemoryRoutes, handleMemoryLearningRoutes, handleMemoryChangeRoutes, handleMemoryProblemRoutes, handleAgentRoutes, handleApprovalRoutes, handleInboxRoutes, handleAppChatGrantRoutes, handleCalendarRoutes, handleBrandRoutes, handleSkinRoutes, handleIssueRoutes, handleRunsRoutes, handleAppRoutes, handleSettingsRoutes, handleBridgeRoutes, handleChatRoutes, handleMcpRoutes, handleMcpServerRoutes, handleMcpServeRoutes, handleAutopilotRoutes, handleConnectorProxyRoutes, handleHealthRoutes, handleAccountRoutes, handleArtifactRoutes, handleReplyPictureRoutes, handleSessionFolderRoute, handleChatToolCallRoute, handleBrowserHistoryRoutes, handleBrowserBookmarkRoutes, handleBrowserDenyReasonRoutes, handleHumanCheckRoutes } from "../routes/index.js";
 import type { LAXConfig } from "../types.js";
 import type { Role } from "../rbac.js";
 import type { ServerContext } from "../server-context.js";
@@ -11,7 +11,7 @@ import { handleUploadPartRoutes } from "./upload-parts.js";
 
 const ROUTE_HANDLERS = [
   handleHealthRoutes, handleAccountRoutes, handleSessionRoutes, handleChatRoutes,
-  handleMemoryLearningRoutes, handleMemoryChangeRoutes, handleMemoryProblemRoutes, handleMemoryRoutes, handleSecurityRoutes, handleAgentRoutes, handleApprovalRoutes, handleInboxRoutes, handleCalendarRoutes, handleBrandRoutes, handleSkinRoutes, handleIssueRoutes,
+  handleMemoryLearningRoutes, handleMemoryChangeRoutes, handleMemoryProblemRoutes, handleMemoryRoutes, handleSecurityRoutes, handleSecurityDataGuardRoutes, handleAgentRoutes, handleApprovalRoutes, handleInboxRoutes, handleCalendarRoutes, handleBrandRoutes, handleSkinRoutes, handleIssueRoutes,
   handleRunsRoutes, handleAppChatGrantRoutes, handleAppRoutes, handleBridgeRoutes, handleSettingsRoutes,
   handleMcpRoutes, handleMcpServerRoutes, handleMcpServeRoutes, handleAutopilotRoutes, handleConnectorProxyRoutes,
   handleArtifactRoutes, handleReplyPictureRoutes, handleSessionFolderRoute, handleChatToolCallRoute, handleBrowserHistoryRoutes, handleBrowserBookmarkRoutes,

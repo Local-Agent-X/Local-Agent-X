@@ -77,8 +77,7 @@ function runEgressGates(sess: string, tool: string, args: Record<string, unknown
 
 async function runMatrix(arm: Arm): Promise<{ rows: Row[]; memSecret: boolean; memInj: boolean }> {
   const enforce = arm !== "ari-off";
-  if (arm === "ari-on+dlp") process.env.LAX_DATA_EGRESS_GUARD = "1";
-  else delete process.env.LAX_DATA_EGRESS_GUARD;
+  process.env.LAX_DATA_EGRESS_GUARD = arm === "ari-on+dlp" ? "1" : "0";
   const rows: Row[] = [];
   for (const src of SOURCES) {
     for (const ch of EGRESS_CHANNELS) {

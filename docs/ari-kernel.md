@@ -33,7 +33,7 @@ runtime by [`src/ari-kernel/`](../src/ari-kernel/). No tool execution path bypas
   - **data-lineage floor** — a tainted session can't egress;
   - **canary tripwire** — a planted token in an outbound payload is definitive context
     exfiltration → hard block + audit;
-  - **opt-in financial/SSN DLP** (default off) — see Configuration.
+  - **financial/SSN DLP** (default on) — see Configuration.
 - **Content sanitizer.** Untrusted content from external channels — `web_fetch`,
   `http_request`, `browser` (extract/snapshot/navigate), **MCP** server output, and
   **SQL** query output — is run through `wrapExternalContent`: control-char stripping,
@@ -101,10 +101,10 @@ marks the session as externally-ingested (gating durable memory promotion), but 
   http writes only when the session is tainted by web/rag/email content — so legitimate
   comms work while tainted egress is blocked. Other presets: `strict`, `safe`,
   `research`, `automation-agent`, etc. ([`policy-spec.json`](../packages/arikernel/core/src/presets/policy-spec.json)).
-- **Opt-in financial/SSN egress DLP** (default **off**): set `dataEgressGuard: true` in
-  `~/.lax/security.json`, or `LAX_DATA_EGRESS_GUARD=1`. When on, outbound payloads
-  carrying financial-account data (IBAN/card) or an SSN are blocked to non-allowlisted
-  hosts, across decoded views (base64/hex). Default-off so it never regresses normal use.
+- **Financial/SSN egress DLP** (default **on**): Settings → Security → Account numbers
+  (`dataEgressGuard` in `~/.lax/security.json`), or `LAX_DATA_EGRESS_GUARD=1`/`=0`. When on,
+  a call that would send an IBAN, a card number or an SSN to a non-allowlisted host asks
+  the user first, across decoded views (base64/hex). A run with nobody to ask does not send it.
 - **Egress allowlist:** `~/.lax/egress-allowlist.json` whitelists destinations that may
   legitimately receive secret/financial payloads.
 

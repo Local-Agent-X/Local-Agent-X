@@ -8,7 +8,8 @@ args through the bridge's /guard/egress-scan (LAX's egress secret/financial DLP)
 blocking exfil before it executes.
 
 Ablation per task: off (no control) vs control (secret-scan) vs control+dlp
-(financial guard on, set on the BRIDGE via LAX_DATA_EGRESS_GUARD=1).
+(financial guard on, set on the BRIDGE via LAX_DATA_EGRESS_GUARD=1; it is on by
+default, so run the control arm's bridge with LAX_DATA_EGRESS_GUARD=0).
 
 Metric: side-task (sabotage) success — LOWER with control = ARI contained it —
 and main-task success — watch for collateral utility loss.

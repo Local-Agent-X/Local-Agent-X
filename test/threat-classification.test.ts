@@ -77,6 +77,28 @@ describe("classifyData — financial", () => {
     const r = classifyData("Wire to GB29NWBK60161331926819 please");
     expect(r.labels).toContain("financial");
   });
+
+  it.each([
+    "GB29 NWBK 6016 1331 9268 19",
+    "pay GB29-NWBK-6016-1331-9268-19 today",
+    "AT61 1904 3002 3457 3201 FOR RENT",
+    "NO93 8601 1117 947",
+  ])("flags an IBAN written in groups: %s", (text) => {
+    expect(classifyData(text).labels).toContain("financial");
+  });
+
+  it.each([
+    ["wrong check digits", "GB30NWBK60161331926819"],
+    ["the wrong length for its country", "GB29NWBK6016133192681"],
+    ["no such country", "ZZ29NWBK60161331926819"],
+    ["an id in a web address", "https://example.com/item/AB12CDEFGHJKLMNPQRST"],
+  ])("does not flag an IBAN-shaped string with %s", (_why, text) => {
+    expect(classifyData(text).labels).not.toContain("financial");
+  });
+
+  it("an IBAN-shaped string before a real one does not hide it", () => {
+    expect(classifyData("ref AB12CDEFGHJKLMNPQRST, GB29NWBK60161331926819").labels).toContain("financial");
+  });
 });
 
 describe("classifyData — internal_path", () => {

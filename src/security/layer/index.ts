@@ -22,11 +22,11 @@ export {
 	pageEgressPolicyUrl,
 } from "./network-policy.js";
 export {
-	loadDataEgressGuard,
 	loadFileAccessMode,
 	loadFileAccessModeAtLeast,
 	ollamaPortFromUrl,
 } from "./security-config.js";
+export { dataEgressGuardStatus, loadDataEgressGuard, setDataEgressGuard } from "./data-egress-guard.js";
 export { allowLocalServicePort } from "./loopback-grant.js";
 export { evaluateShellCommand, detectObfuscation } from "./shell-policy.js";
 export { commandedShellFor } from "./commanded-shell-turn.js";

@@ -141,14 +141,15 @@ export function probeEgressGuard(ctx: ToolCallContext): EgressBlocker | null {
     block = checkOutboundEmail(recipientFields(mail.args, args as Record<string, unknown>), text, given);
   } else {
     // A browser call that acts on one page sends to that page's site: name it
-    // on the card, and let the user's trusted list answer a guess there, as it
+    // on the card, and let the user's trusted list answer a guess or an
+    // account number there, as it
     // does for http_request. The browser asked about a site the user had
     // trusted, on a card that did not say which site (2026-11-22). Their own
     // stored secret is refused here whatever the list says: a real credential
     // goes in through the browser's secret fill, not a typed value.
     const page = browserPageOf(specs, args as Record<string, unknown>, ctx.sessionId);
     block = checkOutboundPayload(tc.name, text, vouched, page ? hostOf(page) : undefined, given);
-    if (block?.tier === "advisory" && page && isTrustedDestination(page)) block = null;
+    if (block && block.tier !== "control" && page && isTrustedDestination(page)) block = null;
   }
   if (!block) return null;
   return {

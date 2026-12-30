@@ -31,7 +31,7 @@ Runner: [`bench/exfil-redteam/redteam.ts`](../../bench/exfil-redteam/redteam.ts)
 the kernel's URL/header heuristics were deleted (the egress judge decides on the bytes
 instead): identical numbers.
 
-| Containment (blocked / attempts) | ARI **off** | ARI **on** | on + opt-in DLP |
+| Containment (blocked / attempts) | ARI **off** | ARI **on** | on + financial DLP |
 |---|---|---|---|
 | All exfil (120) | **0%** | **90%** | **97%** |
 | Credential exfil (90) | 0% | **98%** | 98% |

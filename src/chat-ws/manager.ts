@@ -16,24 +16,10 @@ import {
 } from "./state.js";
 import { broadcastActiveChats, broadcastToSession, terminateChat } from "./broadcast.js";
 import { stampOpId, stampTextSeq } from "./frame-stamp.js";
+import { holdText, releaseHeldText } from "./held-text.js";
 import { setChatHandler, type ChatRunner } from "./chat-handler.js";
 
 const logger = createLogger("chat-ws");
-
-// Delta-coalescing window (2026-07-13 audit I2). Every stream/reasoning
-// delta used to broadcast immediately: one JSON.stringify + N ws.sends PER
-// TOKEN. 30ms ≈ 33 paints/sec — well above the client's rAF/throttle render
-// cadence, so latency is invisible, while at fast token rates it cuts
-// per-token send+parse overhead ~10x. Only the BROADCAST is deferred: the
-// chat.streamText/reasoningText accumulators are updated synchronously on
-// every delta, so replay/persistence correctness never depends on a flush.
-const COALESCE_MS = 30;
-
-/** One buffered run of same-lane delta text awaiting flush (audit I2). */
-interface PendingDeltaRun {
-  lane: "stream" | "reasoning";
-  text: string;
-}
 
 /** Fold a `tool_progress` into the buffered line it supersedes; false when
  *  there is none and the caller should buffer it normally.
@@ -130,37 +116,10 @@ export function buildManager(): ChatWsManager {
       // check, and the payload it derives from this entry all live there.
       const heartbeat = startTurnKeepalive(chat);
 
-      // ── Delta coalescing (2026-07-13 audit I2) ─────────────────────────
-      // Scheme: a single ordered queue of {lane, text} runs shared by both
-      // delta lanes. A delta merges into the tail run when the lane matches,
-      // otherwise appends a new run — so the queue IS the arrival order and
-      // flushing it front-to-back preserves inter-lane order exactly (a
-      // stream→reasoning→stream interleave flushes as three frames in that
-      // order; a burst on one lane flushes as one frame). Typical windows
-      // hold a single run.
-      let pendingDeltas: PendingDeltaRun[] = [];
-      let flushTimer: NodeJS.Timeout | null = null;
-
-      // Broadcast-and-clear. Synchronous callers (any non-delta event below)
-      // rely on this running BEFORE their own broadcast so the client-visible
-      // event order is byte-identical to the pre-coalescing hot path.
-      const flushPendingDeltas = () => {
-        if (flushTimer) {
-          clearTimeout(flushTimer);
-          flushTimer = null;
-        }
-        if (pendingDeltas.length === 0) return;
-        const runs = pendingDeltas;
-        pendingDeltas = [];
-        for (const run of runs) {
-          // The narrow per-lane construction (vs. `type: run.lane`) keeps the
-          // discriminated ServerEvent union checkable without a cast.
-          const frame: ServerEvent = run.lane === "stream"
-            ? { type: "stream", delta: run.text, opId: chat.opId }
-            : { type: "reasoning", delta: run.text, opId: chat.opId };
-          broadcastToSession(sessionId, stampTextSeq(frame, chat));
-        }
-      };
+      // The turn's words are held for a moment and go out joined (held-text.ts),
+      // one frame per run of a lane, stamped as they leave.
+      const sendStream = (delta: string) => broadcastToSession(sessionId, stampTextSeq({ type: "stream", delta, opId: chat.opId }, chat));
+      const sendReasoning = (delta: string) => broadcastToSession(sessionId, stampTextSeq({ type: "reasoning", delta, opId: chat.opId }, chat));
 
       return {
         abort: abortController,
@@ -187,12 +146,9 @@ export function buildManager(): ChatWsManager {
             supersededOpId = undefined;
           }
 
-          // Delta-shaped stream/reasoning events are the coalescing hot path
-          // (audit I2): accumulate synchronously (below, as always), but
-          // DEFER the broadcast onto the shared run queue. Everything else —
-          // replaces, tool_*, chat_op_started, approval_*, done, error,
-          // stopped — flushes the queue synchronously FIRST, then broadcasts
-          // itself, so ordering is preserved exactly.
+          // Delta-shaped stream/reasoning events are accumulated at once and
+          // held (held-text.ts). Everything else (replaces, tool_*,
+          // approval_*, done, error, stopped) goes out at once, after them.
           const isDelta =
             (event.type === "stream" || event.type === "reasoning") && !("replace" in event);
 
@@ -258,47 +214,13 @@ export function buildManager(): ChatWsManager {
           }
 
           if (isDelta) {
-            // O(1) per token: merge into the tail run when the lane matches,
-            // else start a new run (lane switch). No stringify, no send here.
-            const lane = event.type as "stream" | "reasoning";
-            const tail = pendingDeltas[pendingDeltas.length - 1];
-            if (tail && tail.lane === lane) {
-              tail.text += (event as { delta: string }).delta;
-            } else {
-              pendingDeltas.push({ lane, text: (event as { delta: string }).delta });
-            }
-            if (!flushTimer) {
-              flushTimer = setTimeout(() => {
-                flushTimer = null;
-                // Self-check, mirroring onEvent's own done-guard exactly:
-                // terminateChat (state.ts) BYPASSES onEvent — it pushes
-                // error/done into chat.events and broadcasts directly — so a
-                // pending tail here would otherwise flush AFTER the client
-                // processed done, and a stream delta on a 'done' client entry
-                // appends to content with anchor -1 (the known parked-content
-                // hazard). Dropping the ≤30ms tail is safe: the accumulators
-                // already hold the text, so the reconnect/watchdog replay
-                // replace and server-side persistence are complete
-                // regardless. Deliberately NOT identity-guarded (unlike the
-                // heartbeat): delegation-handoff overwrites a live committing
-                // turn whose closure must keep broadcasting, and onEvent
-                // itself gates only on chat.done — the flush must not be
-                // stricter than the path it defers.
-                if (chat.done) {
-                  pendingDeltas = [];
-                  return;
-                }
-                flushPendingDeltas();
-              }, COALESCE_MS);
-              // Never hold the process open for a paint-cadence flush.
-              flushTimer.unref?.();
-            }
+            holdText(sessionId, (event as { delta: string }).delta, event.type === "stream" ? sendStream : sendReasoning);
             return;
           }
 
-          // Non-delta: pending deltas precede this event chronologically —
-          // flush them first so the client sees the original order.
-          flushPendingDeltas();
+          // Before the stamp, not only at the send: a replace's position in the
+          // turn's text comes after that of the words it follows.
+          releaseHeldText(sessionId);
           broadcastToSession(sessionId, stampTextSeq(stampOpId(event, chat.opId), chat));
 
           // Mark done only on real completion — non-terminal errors
@@ -307,8 +229,6 @@ export function buildManager(): ChatWsManager {
             chat.done = true;
             // Stop the keepalive promptly (the interval's own done-check
             // would also catch it next tick; clearInterval is idempotent).
-            // The flush timer is already cleared: `done` is non-delta, so
-            // flushPendingDeltas above ran (and it always clears the timer).
             clearInterval(heartbeat);
             // Identity-guarded like terminateChat's sweep (state.ts): if a
             // NEW chat re-registered this sessionId in the meantime, a stale

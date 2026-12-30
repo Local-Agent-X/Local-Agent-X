@@ -695,8 +695,8 @@ describe("op_heartbeat keepalive (2026-07-13 audit I3)", () => {
 describe("delta coalescing (2026-07-13 audit I2)", () => {
   // The token hot path used to broadcast every stream/reasoning delta
   // immediately — one JSON.stringify + N ws.sends per token. onEvent now
-  // buffers delta text in an ordered {lane, text} run queue and flushes on a
-  // 30ms timer (~33 paints/sec) or synchronously before ANY non-delta event,
+  // holds delta text in one ordered queue per chat (held-text.ts) and sends it
+  // on a 30ms timer (~33 paints/sec) or at once before ANY non-delta event,
   // so the client-visible order is unchanged while per-token overhead drops
   // ~10x. Accumulators stay synchronous — only the broadcast is deferred.
   const reasoning = (d: string): ServerEvent => ({ type: "reasoning", delta: d });
@@ -784,13 +784,11 @@ describe("delta coalescing (2026-07-13 audit I2)", () => {
     ]);
   });
 
-  it("(e) terminateChat mid-window strands the tail: no late delta after done", () => {
+  it("(e) terminateChat mid-window sends the tail before the end: no late delta after done", () => {
     // terminateChat bypasses onEvent (pushes error/done into chat.events +
-    // broadcasts directly), so it cannot flush the manager closure's pending
-    // deltas. A LATE flush after the client processed done would append to a
-    // parked bubble with anchor -1 — the flush callback therefore gates on
-    // chat.done and DROPS the ≤30ms tail. Replay is still whole: the
-    // accumulator was updated synchronously.
+    // broadcasts directly). A tail sent after the client processed done would
+    // append to a parked bubble with anchor -1, and it used to be dropped: the
+    // words said before a Stop go out before it (held-text.ts).
     const m = buildManager();
     const { onEvent } = m.startChat("s-co-stop");
     const { ws, frames } = makeWs();
@@ -800,12 +798,12 @@ describe("delta coalescing (2026-07-13 audit I2)", () => {
     onEvent(delta("tail"));
     terminateChat("s-co-stop", { abort: false, errorMessage: "stopped" });
     const beforeTimer = eventFrames(frames()).map(f => (f.event as { type: string }).type);
-    expect(beforeTimer).toEqual(["error", "done"]);
+    expect(beforeTimer).toEqual(["stream", "error", "done"]);
+    expect(eventFrames(frames())[0].event).toMatchObject({ delta: "partial tail" });
 
     vi.advanceTimersByTime(60);
-    // No stream frame ever lands — the tail was dropped, not delivered late.
-    expect(eventFrames(frames()).some(f => f.event?.type === "stream")).toBe(false);
-    // But the accumulator (what replay serves) holds the full text.
+    expect(eventFrames(frames())).toHaveLength(3);
+    // The accumulator (what replay serves) holds the same text.
     expect(activeChats.get("s-co-stop")!.streamText).toBe("partial tail");
   });
 

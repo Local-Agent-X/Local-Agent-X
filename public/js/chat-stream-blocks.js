@@ -13,7 +13,8 @@
 // Block shapes (entry.blocks[]):
 //   { id, type: 'text',      text }
 //   { id, type: 'reasoning', text }
-//   { id, type: 'inject',    injectId, text, ts, queueState: 'queued'|'consumed' }
+//   { id, type: 'inject',    injectId, text, ts, queueState: 'queued'|'consumed',
+//     splits?: true while it stands between two halves of one text }
 //
 // Split rules: a delta merges into the tail block when the lane matches and
 // no boundary is pending. Tool events (and replayed deltas stamped
@@ -82,17 +83,47 @@
   // `sentAs`: what the message said of whose words it holds (chat-send.js), for the
   // row it becomes if the turn ends without reading it.
   function addInjectBlock(e, injectId, text, queueState, attachments, sentAs) {
+    // It lands in the middle of words still being written: they join again when
+    // it moves on (moveToEnd). A second one waiting stands in the same gap.
+    const tail = e.blocks[e.blocks.length - 1];
+    const splits = !!tail && (tail.type === 'inject' ? !!tail.splits : !e.blockBoundary);
     e.blocks.push({
       id: nextId(e), type: 'inject', injectId,
       text: text || '', ts: Date.now(),
       queueState: queueState || 'queued',
       ...(attachments && attachments.length ? { attachments } : {}),
       ...(sentAs ? { sentAs } : {}),
+      ...(splits ? { splits } : {}),
     });
     e.blockBoundary = true;
   }
 
-  // Flip a queued inject to consumed. When the block is missing but the
+  // A message is read where it is consumed, not where it was sent: what the
+  // agent said meanwhile was said before it, and goes above it. Left where it
+  // was, the end of the reply it cut stood under it and ran into the next
+  // answer ("aBANANA", 2026-12-28). The same timeline the server replays
+  // (src/chat-ws/state.ts recordInjectRun) and the phone draws.
+  function moveToEnd(e, b) {
+    const at = e.blocks.indexOf(b);
+    const before = e.blocks[at - 1], after = e.blocks[at + 1];
+    e.blockBoundary = true;
+    if (after) {
+      e.blocks.splice(at, 1);
+      e.blocks.push(b);
+      const ranHere = (e.toolEvents || []).filter(t => t.afterBlock === b.id);
+      for (const t of ranHere) t.afterBlock = before ? before.id : null;
+      if (ranHere.length && after.type === 'inject') delete after.splits;
+      if (b.splits && !ranHere.length && before && before.type === after.type) {
+        before.text += after.text;
+        if (after.lastMs) before.lastMs = after.lastMs;
+        for (const t of e.toolEvents || []) if (t.afterBlock === after.id) t.afterBlock = before.id;
+        e.blocks.splice(at, 1);
+      }
+    }
+    delete b.splits;
+  }
+
+  // Flip a queued inject to consumed, at the tail. When the block is missing but the
   // event carries the text (server replay after a mid-turn reload — the
   // local echo died with the tab), materialize it at the tail so the
   // rebuilt timeline still shows the message where it was consumed.
@@ -104,8 +135,11 @@
     if (b) {
       if (b.queueState === 'consumed') return false;
       b.queueState = 'consumed';
+      moveToEnd(e, b);
       return true;
     }
+    // Its message stands in the chat as a row: the next words are still a new block.
+    if (allowMaterialize) markBlockBoundary(e);
     if (allowMaterialize && text) {
       addInjectBlock(e, injectId, text, 'consumed');
       return true;

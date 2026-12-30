@@ -14,6 +14,7 @@ import type { WorkersSnapshotFrame } from "../broker-transport/vendor/protocol.j
 import type { AgentSpawnEvent, AgentResultEvent } from "../server/handler-events-agent-result.js";
 import type { ProcessRelayBrowserDelivery } from "../canonical-loop/public/process-relay.js";
 import { redactEventCredentials } from "../security/index.js";
+import { releaseHeldText } from "./held-text.js";
 
 export interface SidebarPin { name: string; icon: string; url: string }
 
@@ -104,7 +105,13 @@ export function serializeFrame(frame: GlobalFrame): string {
   return JSON.stringify(frame);
 }
 
+/** The words said in a chat before a frame about it go out ahead of the frame. */
+export function releaseTextBefore(frame: GlobalFrame): void {
+  if ("sessionId" in frame && typeof frame.sessionId === "string") releaseHeldText(frame.sessionId);
+}
+
 /** Send one frame on one socket. */
 export function sendFrame(ws: Pick<WebSocket, "send">, frame: GlobalFrame): void {
+  releaseTextBefore(frame);
   ws.send(serializeFrame(frame));
 }

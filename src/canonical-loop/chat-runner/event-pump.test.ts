@@ -34,6 +34,7 @@ vi.mock("../../context-manager/model-windows.js", async (importOriginal) => {
 });
 
 import { createEventPump } from "./event-pump.js";
+import { inTurnOrder } from "../turn-order.js";
 
 beforeEach(() => { listeners.clear(); eventListeners.clear(); });
 
@@ -44,6 +45,57 @@ const ABORTED_SERVER_EVENT = { type: "error", message: "aborted: adapter aborted
 function orHung<T>(p: Promise<T>, ms = 50): Promise<T | "hung"> {
   return Promise.race([p, new Promise<"hung">(r => setTimeout(() => r("hung"), ms))]);
 }
+
+describe("what a turn does beside its stream (turn-order.ts)", () => {
+  const says = (opId: string, delta: string) => listeners.get(opId)!({ delta });
+  const deltas = (events: Array<{ type: string }>) => events.map((e) => (e as { delta?: string }).delta);
+
+  it("is done between the words around it, and at once when none wait", async () => {
+    const pump = createEventPump("op-order");
+    const done: string[] = [];
+    says("op-order", "a");
+    inTurnOrder("op-order", () => done.push("read"));
+    says("op-order", "b");
+    expect(deltas((await pump.pull()).events)).toEqual(["a"]);
+    expect(done).toEqual([]);
+    expect(deltas((await pump.pull()).events)).toEqual(["b"]);
+    expect(done).toEqual(["read"]);
+
+    const next = pump.pull(); // the runner waits for more: nothing is ahead
+    inTurnOrder("op-order", () => done.push("tool"));
+    expect(done).toEqual(["read", "tool"]);
+    pump.dispose();
+    await next;
+  });
+
+  it("is done before the turn is over, and the end is not told while words wait behind it", async () => {
+    const pump = createEventPump("op-order-end");
+    const done: string[] = [];
+    says("op-order-end", "a");
+    inTurnOrder("op-order-end", () => { done.push("one"); throw new Error("a listener broke"); });
+    says("op-order-end", "b");
+    eventListeners.get("op-order-end")!({ type: "state_changed", body: { to: "succeeded" } });
+    expect(await pump.pull()).toMatchObject({ terminal: null });
+    expect(await pump.pull()).toMatchObject({ events: [{ delta: "b" }], terminal: "succeeded" });
+    expect(done).toEqual(["one"]);
+    inTurnOrder("op-order-end", () => done.push("two"));
+    expect(await pump.pull()).toEqual({ events: [], terminal: "succeeded" });
+    expect(done).toEqual(["one", "two"]);
+    pump.dispose();
+  });
+
+  it("is never lost: a runner that stops early does it as it lets go, and an op with no pump at once", () => {
+    const pump = createEventPump("op-order-left");
+    const done: string[] = [];
+    says("op-order-left", "a");
+    inTurnOrder("op-order-left", () => done.push("left"));
+    pump.dispose();
+    expect(done).toEqual(["left"]);
+    inTurnOrder("op-order-left", () => done.push("after"));
+    inTurnOrder("op-order-none", () => done.push("none"));
+    expect(done).toEqual(["left", "after", "none"]);
+  });
+});
 
 describe("event pump op-stream mapping", () => {
   it("shows an error written for a person in those words, its code beside them", async () => {

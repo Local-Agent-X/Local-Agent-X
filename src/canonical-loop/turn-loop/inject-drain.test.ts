@@ -20,6 +20,7 @@ import { drainInjects, pushInject } from "../../agent-loop/inject-queue.js";
 import { recordInjectRun } from "../../chat-ws/state.js";
 import { broadcastToSession } from "../../chat-ws/broadcast.js";
 import { appendOpMessage } from "../store.js";
+import { keepTurnOrder } from "../turn-order.js";
 import { isMidTurnMessageRow, MID_TURN_TEXT_PREFIX } from "../public/message-ids.js";
 import type { Op } from "../../ops/types.js";
 
@@ -137,6 +138,20 @@ describe("drainInjectsIntoTurn tells the chat which messages the model was given
     expect(notices()).toEqual([
       ["sess-drain", { type: "inject_consumed", injectId: "inj-blue", message: "make it blue" }],
     ]);
+  });
+
+  it("tells of it, and places it for later tabs, after the words the turn still has on their way", () => {
+    const waiting: Array<() => void> = [];
+    const end = keepTurnOrder(op.id, (act) => waiting.push(act));
+    pushInject("sess-drain", "make it blue", "inj-blue");
+    drainInjectsIntoTurn(op, 1);
+    end();
+    expect(rows).toHaveLength(1);
+    expect(notices()).toEqual([]);
+    expect(recordInjectRun).not.toHaveBeenCalled();
+    for (const act of waiting) act();
+    expect(notices()).toHaveLength(1);
+    expect(recordInjectRun).toHaveBeenCalledTimes(1);
   });
 
   it("sends one notice per message, in the order they were typed", () => {

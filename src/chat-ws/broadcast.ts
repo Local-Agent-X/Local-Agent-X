@@ -6,7 +6,7 @@
 // the terminal broadcasts.
 
 import type { ServerEvent } from "../types.js";
-import { serializeFrame, type GlobalFrame } from "./frames.js";
+import { releaseTextBefore, serializeFrame, type GlobalFrame } from "./frames.js";
 import { stopRecoveredTurn, stopTurn } from "../session/turn-lock.js";
 import { stopLine } from "../session/turn-order.js";
 import { isHiddenFromChatLists } from "../memory/synthetic-sessions.js";
@@ -14,6 +14,7 @@ import { notifySessionEventObservers, sessionObserved } from "./session-event-ob
 import { activeChats, browserClients, clients } from "./state.js";
 import { heldOffers, offersAfter } from "./send-now-offer.js";
 import { noteSent } from "./connection-log.js";
+import { releaseHeldText } from "./held-text.js";
 
 // How long a terminated ActiveChat lingers before its buffer is swept.
 // Matches manager.onEvent's natural-`done` sweep (5 min) so a stopped chat
@@ -56,7 +57,10 @@ export function isHeadlessSession(sessionId: string): boolean {
 // wins; server-side history stays complete regardless.
 const BACKPRESSURE_MAX_BUFFERED = 1_000_000;
 
+/** Send one event to everyone who follows the chat. The words said before it go
+ *  first, whoever sends it (held-text.ts). */
 export function broadcastToSession(sessionId: string, event: ServerEvent): void {
+  releaseHeldText(sessionId);
   if (isHeadlessSession(sessionId)) return;
   notifySessionEventObservers(sessionId, event);
   // Delta-shaped stream/reasoning only — the sole event class whose loss the
@@ -154,6 +158,7 @@ export function broadcastActiveChats(): void {
  *  to notify)" hints and a one-shot notice is marked delivered only once a
  *  tab that shows it had it. */
 export function broadcastAll(frame: GlobalFrame): number {
+  releaseTextBefore(frame);
   const payload = serializeFrame(frame);
   let tabs = 0;
   for (const [ws] of clients) {

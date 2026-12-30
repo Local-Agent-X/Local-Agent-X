@@ -123,7 +123,7 @@ export async function* runChatViaCanonical(ctx: CanonicalChatContext): AsyncGene
     while (terminal === null) {
       const pulled = await pump.pull();
       for (const ev of pulled.events) yield ev;
-      terminal = pulled.terminal;
+      if (pulled.events.length === 0) terminal = pulled.terminal;
     }
 
     yield {

@@ -6,6 +6,7 @@ import type { WebSocket } from "ws";
 import type { ServerEvent } from "../types.js";
 import { activeChats, type ActiveChat } from "./state.js";
 import { sendFrame } from "./frames.js";
+import { releaseHeldText } from "./held-text.js";
 
 /**
  * True when the subscriber provably already rendered this finished turn, so a
@@ -84,6 +85,9 @@ export function replayBufferedEvents(ws: WebSocket, sessionId: string, has: Subs
   const chat = activeChats.get(sessionId);
   if (!chat) return;
   if (chat.done && subscriberHoldsTurn(chat, has)) return;
+  // The runs below hold every word so far, those not yet sent too: sent after
+  // this, they would be past `textSeq` and drawn a second time.
+  releaseHeldText(sessionId);
   // The synthesized wipe and run frames are built here, not drawn from the
   // event buffer, so they are typed by hand.
   const send = (event: unknown) =>

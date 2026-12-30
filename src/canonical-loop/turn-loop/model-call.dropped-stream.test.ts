@@ -51,7 +51,7 @@ describe("a dropped connection mid-turn", () => {
   it("is recovered like a thrown error once reasoning has streamed, before the retry streak is cleared", async () => {
     const out = await runModelCall(op, adapter([{ kind: "reasoning_chunk", delta: "settling the design" }, dropped]), input, 3, deps());
     expect(out.kind).toBe("ended");
-    expect(recovery.recoverAdapterThrow).toHaveBeenCalledWith(op, expect.objectContaining({ message: "Anthropic error: terminated" }), 3);
+    expect(recovery.recoverAdapterThrow).toHaveBeenCalledWith(op, expect.objectContaining({ message: "Anthropic error: terminated" }), 3, expect.any(Function));
     expect(recovery.clearAdapterThrowStreak).not.toHaveBeenCalled();
   });
 

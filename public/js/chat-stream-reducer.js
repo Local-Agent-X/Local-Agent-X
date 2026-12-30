@@ -161,6 +161,24 @@
     return { message: event.message || '', toolCallId: event.toolCallId, output: typeof event.output === 'string' ? event.output : undefined };
   }
 
+  // Mirror an error into the visible bubble text. Dedup guards
+  // against duplicate WS deliveries (server's emitErrorOnce dedups
+  // per-op, but accumulated subscribers can still re-deliver — see
+  // 2026-05-27 live trace: 4 identical error bubbles from one
+  // server event).
+  function drawErrorLine(e, B, message) {
+    e.abortReason = message;
+    const errText = '\n\nError: ' + message;
+    if (!e.content.endsWith(errText)) {
+      e.content += errText;
+      B.markBlockBoundary(e);
+      B.appendBlockText(e, errText);
+    }
+    // What the agent goes on to say is a paragraph of its own.
+    e.toolsSinceText = true;
+    B.markBlockBoundary(e);
+  }
+
   // Clear what the previous turn left on this entry, as startTurn does.
   function wipeTurnScratch(e, B) {
     e.content = '';
@@ -263,7 +281,8 @@
       }
       case 'stream':
         if (event.replace === true) {
-          e.content = event.text || '';
+          // `shown`: this page draws error lines into the reply, and `text` has none.
+          e.content = (typeof event.shown === 'string' ? event.shown : event.text) || '';
           e.toolsSinceText = false;
           B.replaceBlockLane(e, 'text', e.content);
         } else if (typeof event.delta === 'string') {
@@ -448,20 +467,7 @@
         e.lastActivityMs = now;
         break;
       case 'error':
-        if (event.message) {
-          e.abortReason = event.message;
-          // Mirror the error into the visible bubble text. Dedup guards
-          // against duplicate WS deliveries (server's emitErrorOnce dedups
-          // per-op, but accumulated subscribers can still re-deliver — see
-          // 2026-05-27 live trace: 4 identical error bubbles from one
-          // server event).
-          const errText = '\n\nError: ' + event.message;
-          if (!e.content.endsWith(errText)) {
-            e.content += errText;
-            B.markBlockBoundary(e);
-            B.appendBlockText(e, errText);
-          }
-        }
+        if (event.message) drawErrorLine(e, B, event.message);
         e.lastActivityMs = now;
         break;
       case 'done':

@@ -88,8 +88,10 @@ export type ServerEvent =
    *  replay (replay.ts sends the turn back as wipe + ordered run deltas,
    *  with the buffered tool events following AFTER the text) the stamp is
    *  the only way the client's block timeline can rebuild where the text
-   *  was split. Additive: clients/bridges that don't know it ignore it. */
-  | ({ type: "stream"; delta: string; boundary?: true; opId?: string } & TextFrameSeq)
+   *  was split. Additive: clients/bridges that don't know it ignore it.
+   *  `fromApp`: a line the app wrote into the reply (why it stopped), not the
+   *  model's words, so it is shown and never saved as them. */
+  | ({ type: "stream"; delta: string; boundary?: true; fromApp?: true; opId?: string } & TextFrameSeq)
   /** Adapter-initiated stream replacement (tool-call-from-text extraction
    *  in openai-compat). Client swaps the bubble's text with `text` instead
    *  of appending. `delta` is omitted on this variant. Replay also uses it
@@ -97,7 +99,12 @@ export type ServerEvent =
   // `repair` (optional, additive): the chat's own final pass over what it
   // shows, error lines included; a reader that isn't the chat repairs its own
   // text instead (run-chat-turn/reply-text.ts).
-  | ({ type: "stream"; replace: true; text: string; repair?: true; opId?: string } & TextFrameSeq)
+  // `shown` (optional, additive): the same reply with the error lines the page
+  // draws into it, when it has any; `text` is for everyone who draws none.
+  // `sinceError` (optional): the part of it after the last error, as sent. A phone
+  // ends a reply at an error and opens another, so that part is what it holds:
+  // broadcast.ts sends it to the clients as `text`.
+  | ({ type: "stream"; replace: true; text: string; repair?: true; shown?: string; sinceError?: string; opId?: string } & TextFrameSeq)
   /** Model-native chain-of-thought, normalized across providers (Grok/
    *  DeepSeek `reasoning`, Anthropic thinking blocks). Streamed live to a
    *  collapsible "Thinking" affordance rendered at its position in the turn's

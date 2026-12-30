@@ -226,13 +226,35 @@ describe("wrappedOnEvent — live delta strip (streaming profile)", () => {
 
 	it("holds the words shown since the last step was saved", async () => {
 		const { wiring } = await makeWiring();
-		wiring.wrappedOnEvent({ type: "stream", delta: "One.<|im_end|>" });
+		wiring.wrappedOnEvent({ type: "stream", delta: "One." });
 		expect(wiring.openStep.words()).toBe("One.");
 		wiring.openStep.saved();
 		wiring.wrappedOnEvent({ type: "stream", delta: "Tw" });
 		wiring.wrappedOnEvent({ type: "stream", replace: true, text: "" });
 		wiring.wrappedOnEvent({ type: "stream", delta: "Two" });
 		expect(wiring.openStep.words()).toBe("Two");
+		expect(wiring.getFullResponseText()).toBe("One.Two");
+	});
+
+	it("shows the app's own line and leaves it out of the model's words", async () => {
+		const { wiring, ws } = await makeWiring();
+		wiring.wrappedOnEvent({ type: "stream", delta: "Two" });
+		wiring.wrappedOnEvent({ type: "stream", delta: "\n\nI stopped here.", fromApp: true });
+		expect(ws).toHaveLength(2);
+		expect(wiring.openStep.words()).toBe("Two");
+		expect(wiring.getFullResponseText()).toBe("Two");
+	});
+
+	it("a step taken back leaves the saved ones and the app's line after them, for the page with its error lines", async () => {
+		const { wiring, ws } = await makeWiring();
+		wiring.wrappedOnEvent({ type: "stream", delta: "One." });
+		wiring.wrappedOnEvent({ type: "error", message: "dropped" });
+		wiring.wrappedOnEvent({ type: "tool_start", toolName: "read", args: {} });
+		wiring.openStep.saved();
+		wiring.wrappedOnEvent({ type: "stream", delta: "\n\nCheckpoint.\n\n", fromApp: true });
+		wiring.wrappedOnEvent({ type: "stream", delta: "Tw" });
+		wiring.wrappedOnEvent({ type: "stream", replace: true, text: "" });
+		expect(ws.at(-1)).toEqual({ type: "stream", replace: true, text: "One.\n\nCheckpoint.\n\n", shown: "One.\n\nError: dropped\n\nCheckpoint.\n\n", sinceError: "\n\nCheckpoint.\n\n" });
 	});
 
 	it("forwards clean deltas by reference (no-change fast path)", async () => {

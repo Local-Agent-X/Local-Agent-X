@@ -90,7 +90,7 @@ export async function runCanonicalChat(input: CanonicalRunInput): Promise<Canoni
   const searches: SearchArgs[] = [];
   let canonicalOpId = "";
   let salvaged = false;
-  let iterationCheckpoint = false;
+  let stoppedAtLimit = false;
 
   // Fold whatever the canonical op COMMITTED (user msg + assistant tool-calls +
   // tool results) into session.messages so a turn that ends — cleanly OR by a
@@ -110,8 +110,7 @@ export async function runCanonicalChat(input: CanonicalRunInput): Promise<Canoni
     try {
       await persistTurnState({
         canonicalOpId, message, typedText, sentIds, sentBy, assistantText: getFullResponseText().trim(),
-        // The iteration budget stops between steps: what follows the last one is the app's notice.
-        unsavedWords: abortSignal.aborted || terminalError ? openStep.words() : "",
+        unsavedWords: openStep.words(),
         session, ctx, sessionId,
         images: prepared.images.map((im) => ({ name: im.name, url: im.url })),
         recall: prepared.recall,
@@ -177,8 +176,8 @@ export async function runCanonicalChat(input: CanonicalRunInput): Promise<Canoni
         // what the next message waits for.
         onTurnRelease(sessionId, () => opGaveChatBack(ev.opId), abortSignal);
       }
-      if (ev.type === "stopped" && ev.firedBy === "iteration-budget") {
-        iterationCheckpoint = true;
+      if (ev.type === "stopped" && (ev.firedBy === "iteration-budget" || ev.firedBy === "wall-clock")) {
+        stoppedAtLimit = true;
       }
       if (ev.type === "error") {
         // Last error wins. Whether it was TERMINAL is settled against the
@@ -208,8 +207,9 @@ export async function runCanonicalChat(input: CanonicalRunInput): Promise<Canoni
     // yielding), so detect interruption here too — not only in catch.
     // An error the UI showed is narrated to the next turn's model ONLY when
     // the op actually died on it; recovered errors keep going and must not be.
-    const terminalError = lastError && await opEndedFailed(canonicalOpId) ? lastError : null;
-    await salvage(abortSignal.aborted || iterationCheckpoint, terminalError);
+    // Nor did a turn that a limit stopped: its op ends failed, on no error of its own.
+    const terminalError = lastError && !stoppedAtLimit && await opEndedFailed(canonicalOpId) ? lastError : null;
+    await salvage(abortSignal.aborted || stoppedAtLimit, terminalError);
     return { doneEmitted: true };
   } catch (e) {
     // Abort (user stop) or provider error mid-stream. EITHER way, salvage the
@@ -276,7 +276,7 @@ interface PersistInput {
   /** CanonicalRunInput.sentBy, for the same message. */
   sentBy?: SentBy;
   assistantText: string;
-  /** What was shown of a step the op never saved, for a turn stopped or failed in it. */
+  /** What was shown of a step the op never saved: the turn ended in the middle of it. */
   unsavedWords?: string;
   session: Session;
   ctx: ServerContext;

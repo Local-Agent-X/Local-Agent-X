@@ -57,6 +57,14 @@ export function isHeadlessSession(sessionId: string): boolean {
 // wins; server-side history stays complete regardless.
 const BACKPRESSURE_MAX_BUFFERED = 1_000_000;
 
+/** A replaced reply as the clients read it: the page takes `shown`, a phone `text`
+ *  (types/server-events.ts). What this process keeps of the turn is the whole of it. */
+function asClientsRead(event: ServerEvent): ServerEvent {
+  if (event.type !== "stream" || !("replace" in event) || event.sinceError === undefined) return event;
+  const { sinceError, ...rest } = event;
+  return { ...rest, text: sinceError, shown: event.shown ?? event.text };
+}
+
 /** Send one event to everyone who follows the chat. The words said before it go
  *  first, whoever sends it (held-text.ts). */
 export function broadcastToSession(sessionId: string, event: ServerEvent): void {
@@ -67,7 +75,7 @@ export function broadcastToSession(sessionId: string, event: ServerEvent): void 
   // replay replace fully repairs. Everything else must always be sent.
   const droppable =
     (event.type === "stream" || event.type === "reasoning") && !("replace" in event);
-  const payload = serializeFrame({ type: "event", sessionId, event });
+  const payload = serializeFrame({ type: "event", sessionId, event: asClientsRead(event) });
   for (const [ws, subs] of clients) {
     if (subs.has(sessionId) && ws.readyState === 1 /* OPEN */) {
       if (droppable && ws.bufferedAmount > BACKPRESSURE_MAX_BUFFERED) continue;

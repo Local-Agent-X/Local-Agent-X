@@ -4,7 +4,7 @@
 desktop/src/reconcile.ts#runReconcile 120
 desktop/src/splash.ts#buildSplashDataUrl 142
 public/js/chat-status-bar.js#updateStatusBar 107
-public/js/chat-stream-reducer.js#window._chatStreamReduce 163
+public/js/chat-stream-reducer.js#window._chatStreamReduce 155
 public/js/chat-voice-mic.js#startVoiceMode 137
 public/js/chat-voice-ws-handler.js#handleVoiceWsMessage 131
 src/browser/secret-fill.ts#withBrowserLock:callback 121

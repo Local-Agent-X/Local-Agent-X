@@ -41,6 +41,10 @@ const PERMANENT_REFUSALS: Partial<Record<ErrorCategory, string>> = {
   auth: "credentials", billing: "billing", contentFilter: "content filter",
 };
 
+/** Puts what the adapter itself reported of the failure on the op's record.
+ *  `retried`: the step is tried again, and the line that says so is the one shown. */
+export type RecordReported = (retried: boolean) => void;
+
 /** The turn actually succeeded (no adapter error) — overflow is resolved. */
 export function clearOverflowAttempts(opId: string): void {
   overflowAttempts.delete(opId);
@@ -56,7 +60,7 @@ export function clearOverflowAttempts(opId: string): void {
  * OVERFLOW_RETRY_CAP forced-compact retries still overflowing, returns null
  * so the caller falls through to its normal terminal handling.
  */
-export function recoverContextOverflow(op: Op, message: string, _turnIdx: number): DriveTurnResult | null {
+export function recoverContextOverflow(op: Op, message: string, _turnIdx: number, recordReported?: RecordReported): DriveTurnResult | null {
   const attempts = (overflowAttempts.get(op.id) ?? 0) + 1;
   if (attempts > OVERFLOW_RETRY_CAP) {
     overflowAttempts.delete(op.id);
@@ -65,8 +69,10 @@ export function recoverContextOverflow(op: Op, message: string, _turnIdx: number
   overflowAttempts.set(op.id, attempts);
   forceCompactNext(op.id, { promptTokens: refusedPromptTokens(message) });
   // Retract this turn's rendered-but-uncommitted partial so user-view matches
-  // the committed history the retry rebuilds from.
+  // the committed history the retry rebuilds from. Ahead of any error: a phone
+  // ends its reply at one, and what it showed by then could not be taken back.
   publishStreamChunk(op.id, { replace: true, text: "" });
+  recordReported?.(true);
   emit(op.id, "error", {
     code: "context_overflow_compacting",
     message: `Context exceeded the model's window — compacting older history and retrying (${attempts}/${OVERFLOW_RETRY_CAP}). ${message}`,
@@ -76,14 +82,14 @@ export function recoverContextOverflow(op: Op, message: string, _turnIdx: number
   return { terminalReason: null, toolCount: 0, messageCount: 0, cancelled: false };
 }
 
-export function recoverAdapterThrow(op: Op, e: unknown, turnIdx: number): DriveTurnResult {
+export function recoverAdapterThrow(op: Op, e: unknown, turnIdx: number, recordReported?: RecordReported): DriveTurnResult {
   const message = e instanceof Error ? e.message : String(e);
   // Over-window errors get the compaction recovery, not the resume-nudge: the
   // nudge ADDS tokens to a context the provider just rejected as too big, so
   // the generic path can never succeed for this class.
   const category = classify(e);
   if (category === "contextOverflow") {
-    const recovered = recoverContextOverflow(op, message, turnIdx);
+    const recovered = recoverContextOverflow(op, message, turnIdx, recordReported);
     if (recovered) return recovered;
   }
   // A rejected credential, an account out of credit or a content filter
@@ -93,6 +99,7 @@ export function recoverAdapterThrow(op: Op, e: unknown, turnIdx: number): DriveT
   const fields = providerErrorFieldsOf(e);
   const words = wordsForPeople(op, { ...fields, message });
   if (permanent) {
+    recordReported?.(false);
     clearAdapterThrowStreak(op.id);
     emit(op.id, "error", { code: "adapter_error_permanent", message: `The model provider refused the request (${permanent}): ${message}`, retryable: false, othersMessage: words.othersMessage });
     transitionOp(op, "failed", "adapter_error_permanent", { learnedOutcome: "aborted" });
@@ -101,6 +108,7 @@ export function recoverAdapterThrow(op: Op, e: unknown, turnIdx: number): DriveT
   // Nothing listens on this machine: a resume meets the same refusal, and only
   // its owner can start the server.
   if (fields.refusedOnLoopback) {
+    recordReported?.(false);
     clearAdapterThrowStreak(op.id);
     emit(op.id, "error", { code: "adapter_error_permanent", message: `Nothing is listening at the model server's address: ${message}`, retryable: false, ...words });
     transitionOp(op, "failed", "adapter_error_permanent", { learnedOutcome: "aborted" });
@@ -110,7 +118,9 @@ export function recoverAdapterThrow(op: Op, e: unknown, turnIdx: number): DriveT
   if (streak !== null) {
     // Retract this turn's rendered-but-uncommitted partial (replace:true) so
     // user-view matches the empty committed history the resume-nudge assumes.
+    // Ahead of any error, as above.
     publishStreamChunk(op.id, { replace: true, text: "" });
+    recordReported?.(true);
     emit(op.id, "error", { code: "adapter_retry", message: `${message} — retrying (${streak}/${RESUME_NUDGE_CAP})`, retryable: true, othersMessage: words.othersMessage });
     appendNudgeAsUserMessage(
       op.id,
@@ -120,6 +130,7 @@ export function recoverAdapterThrow(op: Op, e: unknown, turnIdx: number): DriveT
     );
     return { terminalReason: null, toolCount: 0, messageCount: 0, cancelled: false };
   }
+  recordReported?.(false);
   emit(op.id, "error", { code: "adapter_error_exhausted", message: `The model provider failed ${RESUME_NUDGE_CAP + 1} times in a row (last: ${message}). Stopping — retry, or switch to a more reliable model.`, retryable: false, ...words });
   // commitTurn (the normal terminal path) is what transitions running →
   // failed, and this early return skips it — so fail the op explicitly here,

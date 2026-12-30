@@ -72,13 +72,17 @@ describe("what a turn does beside its stream (turn-order.ts)", () => {
     let saved = 0;
     const pump = createEventPump("op-steps", () => { saved++; });
     says("op-steps", "a");
+    eventListeners.get("op-steps")!({ type: "message_appended", body: { turnIdx: 0, role: "assistant" } });
     eventListeners.get("op-steps")!({ type: "turn_committed", body: { turnIdx: 0 } });
     says("op-steps", "b");
     expect(deltas((await pump.pull()).events)).toEqual(["a"]);
     expect(saved).toBe(0);
     expect(deltas((await pump.pull()).events)).toEqual(["b"]);
     expect(saved).toBe(1);
+    // One that failed before its message was finished is committed without it.
+    eventListeners.get("op-steps")!({ type: "turn_committed", body: { turnIdx: 1 } });
     pump.dispose();
+    expect(saved).toBe(1);
   });
 
   it("is done before the turn is over, and the end is not told while words wait behind it", async () => {

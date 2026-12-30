@@ -102,7 +102,7 @@ export async function runModelCall(
   // and not at all when the ladder waits the outage out: the chat shows an
   // `error` event as an error in the reply, and a wait is a status, not one.
   const reportedErrors: ErrorEventBody[] = [];
-  const recordReportedErrors = () => { for (const body of reportedErrors) emit(op.id, "error", body); };
+  const recordReportedErrors = (retried: boolean) => { for (const body of reportedErrors.splice(0)) emit(op.id, "error", retried ? { ...body, retried: true } : body); };
 
   // Idle-event detection — provider-agnostic. Watches the report stream
   // for ANY activity (stream chunks, tool calls, finalized messages,
@@ -214,8 +214,7 @@ export async function runModelCall(
     watchdog.disarm();
     const waiting = recoverProviderOutage(op, e, activityOf());
     if (waiting) return { kind: "ended", turnResult: waiting };
-    recordReportedErrors();
-    return { kind: "ended", turnResult: recoverAdapterThrow(op, e, turnIdx) };
+    return { kind: "ended", turnResult: recoverAdapterThrow(op, e, turnIdx, recordReportedErrors) };
   }
   watchdog.disarm();
   // (read via a typed local: adapterError is assigned inside the stream
@@ -225,11 +224,10 @@ export async function runModelCall(
   // The same for a reported one, before the dropped-turn and re-queue paths below.
   const waiting = reportedError ? recoverProviderOutage(op, reportedError, activity) : undefined;
   if (waiting) return { kind: "ended", turnResult: waiting };
-  recordReportedErrors();
   // A dropped connection reported as an error is recovered like a thrown one,
   // before the streak is cleared, so its retries stay bounded.
   if (isDroppedTurn(reportedError, activity)) {
-    return { kind: "ended", turnResult: recoverAdapterThrow(op, new Error(reportedError.message), turnIdx) };
+    return { kind: "ended", turnResult: recoverAdapterThrow(op, new Error(reportedError.message), turnIdx, recordReportedErrors) };
   }
   // A model call that actually returned (success, or a reported kind:"error")
   // breaks the THROWN-error streak — the provider is responding again.
@@ -239,7 +237,8 @@ export async function runModelCall(
   // forced-compact-and-retry as the thrown path — without this it would ride
   // adapterError straight to terminal "error" and kill the op. Bounded by the
   // recovery's own attempt cap; success clears the counter.
-  const recoveredReport = recoverReportedAdapterError(op, reportedError, turnIdx, activity);
+  const recoveredReport = recoverReportedAdapterError(op, reportedError, turnIdx, activity, recordReportedErrors);
+  recordReportedErrors(false);
   if (recoveredReport) return { kind: "ended", turnResult: recoveredReport };
   // A reply the user's mid-turn message stopped: its reasoning goes to the
   // drain that delivers that message on the next turn (inject-drain.ts).

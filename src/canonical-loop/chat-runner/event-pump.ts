@@ -57,12 +57,13 @@ function providerRetryEvent(raw: unknown): Extract<ServerEvent, { type: "provide
   };
 }
 
-/** `onStepSaved`: a step of the turn is in op_messages; told once all it said was pulled. */
+/** `onStepSaved`: what a step of the turn said is in op_messages; told once all of it was pulled. */
 export function createEventPump(opId: string, onStepSaved?: () => void): EventPump {
   const eventQueue: Array<ServerEvent | (() => void)> = [];
   let waiter: (() => void) | null = null;
   let terminal: TerminalState | null = null;
   let emittedIterationCheckpoint = false;
+  let assistantRowSaved = false;
   // An adapter's `aborted` error report, held back for exactly one event. It
   // is an acknowledgement, not news: whatever aborted the adapter (deadline,
   // cancel, lease loss, a token ceiling, a worker crash) explains itself on
@@ -101,7 +102,7 @@ export function createEventPump(opId: string, onStepSaved?: () => void): EventPu
 
   const announceStop = (notice: StopNotice): void => {
     if (!emittedIterationCheckpoint) {
-      eventQueue.push({ type: "stream", delta: notice.delta });
+      eventQueue.push({ type: "stream", delta: notice.delta, fromApp: true });
       emittedIterationCheckpoint = true;
     }
     eventQueue.push(notice.stopped);
@@ -194,6 +195,7 @@ export function createEventPump(opId: string, onStepSaved?: () => void): EventPu
     }
     if (event.type === "error") {
       const b = (event.body ?? {}) as Record<string, unknown>;
+      if (b.retried === true) return;
       const code = (b.code as string | undefined) ?? "error";
       const message = (b.message as string | undefined) ?? "(no message)";
       if (code === "max_turns_exceeded") {
@@ -230,17 +232,22 @@ export function createEventPump(opId: string, onStepSaved?: () => void): EventPu
         eventQueue.push({
           type: "stream",
           delta: `\n\n_Checkpoint saved${turns !== null ? ` after ${turns} turns` : ""} — still working; continuing automatically._\n\n`,
+          fromApp: true,
         });
-        // The app's line, between two steps: it is no part of the next one's words.
-        if (onStepSaved) eventQueue.push(onStepSaved);
         wake();
         return;
       }
       announceStop(checkpointStopNotice(b, maxTurns));
       return;
     }
+    if (event.type === "message_appended") {
+      if ((event.body as { role?: string } | undefined)?.role === "assistant") assistantRowSaved = true;
+      return;
+    }
     if (event.type === "turn_committed") {
-      if (onStepSaved) { eventQueue.push(onStepSaved); wake(); }
+      // A step that failed in the middle is committed too, with none of its words.
+      if (onStepSaved && assistantRowSaved) { eventQueue.push(onStepSaved); wake(); }
+      assistantRowSaved = false;
       // The context meter follows the prompt the provider counted for each
       // round. Sized once at send time, it read 0% while a local model's
       // tool rounds ran up to 90% of its window and compacted twice.

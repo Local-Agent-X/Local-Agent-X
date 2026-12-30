@@ -48,4 +48,29 @@ describe("ReplyText — a reply across tool rounds", () => {
     r.append(" text");
     expect(r.value).toBe("final text");
   });
+
+  it("takes back what was said since the mark, and opens the next paragraph for a reader told only that", () => {
+    const r = new ReplyText();
+    r.append("one");
+    r.toolBoundary();
+    r.mark();
+    r.append("draft");
+    expect(r.sinceMark).toBe("\n\ndraft");
+    r.takeBack("two", false);
+    expect(r.value).toBe("one\n\ntwo");
+    r.takeBack("", true);
+    expect(r.value).toBe("one\n\n");
+    r.append("three");
+    expect(r.value).toBe("one\n\nthree");
+    r.takeBack("", false);
+    expect(r.value).toBe("one");
+  });
+
+  it("adds no second break to text that brings its own, as the page adds none", () => {
+    const r = new ReplyText();
+    r.append("one");
+    r.toolBoundary();
+    r.append("\n\ntwo");
+    expect(r.value).toBe("one\n\ntwo");
+  });
 });

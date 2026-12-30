@@ -28,3 +28,12 @@ it("one whose Disconnect could not be confirmed is not called connected, and Dis
   expect(page).toContain("It could not be confirmed. Try again.");
   expect(page).toContain('id="unpair"');
 });
+
+it("a Disconnect on its way is said to be, with nothing to press that would wait on it", async () => {
+  for (const disconnectUnconfirmed of [false, true]) {
+    const page = await shown({ ...PAIRED, disconnecting: true, disconnectUnconfirmed });
+    expect(page).toContain("Disconnecting");
+    expect(page).not.toMatch(/Connected|reachable|not confirmed/);
+    expect(page).not.toMatch(/id="(unpair|repair|out)"/);
+  }
+});

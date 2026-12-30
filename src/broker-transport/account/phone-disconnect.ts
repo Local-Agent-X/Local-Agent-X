@@ -8,8 +8,11 @@
 //   unknown   anything else: no answer, one that cannot be read, a server error, a 502
 //             for "revoked, but the broker did not confirm".
 //
-// A Disconnect ends every pairing listed when it was pressed. It is done when all are
-// gone, refused when the first is standing, and otherwise unconfirmed. Unconfirmed is
+// A Disconnect ends every pairing in the list it asks the site for. It is done when all
+// are gone, refused when nothing was sent that may have ended one, and otherwise
+// unconfirmed. A site that takes a request and never answers is no answer: each request
+// and the whole press have a limit, and the next press asks anew. A pairing is newer than
+// the press only if that list lacks it and one asked for afterwards has it. Unconfirmed is
 // kept with the account (storage.ts), written before the first revoke is sent, so an app
 // that ends in between does not start up saying "Connected". A press that finishes
 // clears it, and so does fresh proof that a phone is linked: another pairing taken on
@@ -23,10 +26,33 @@ export interface PhoneDisconnectDeps {
   api: Pick<AgentxosApiClient, "listPairings" | "revokePairing">;
   loadState: () => AccountState | null;
   updateState: (patch: Partial<AccountState>) => AccountState | null;
+  /** The account has no phone any more: its connection ends. */
+  onUnpaired?: () => void;
+}
+
+/** How a Disconnect ended: why it did not finish, or null when it did, and then the
+ *  pairings made since the press, newest first. */
+export interface DisconnectOutcome {
+  failed: string | null;
+  since: PairingEntry[];
+}
+
+/** How long the site has to answer one request, and a whole press to end. */
+const REQUEST_LIMIT_MS = 15_000;
+const PRESS_LIMIT_MS = 30_000;
+
+/** The answer to `request`, or an error once `ms` have passed without one. */
+function answered<T>(request: Promise<T>, ms: number): Promise<T> {
+  let timer: ReturnType<typeof setTimeout>;
+  const late = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new ApiError(0, "no_answer", "AgentXOS did not answer in time")), ms);
+  });
+  return Promise.race([request, late]).finally(() => clearTimeout(timer));
 }
 
 /** The answers by which the site, or what stands before it, refuses a request unread. */
 const NOTHING_DONE = new Set([400, 401, 403, 429]);
+const nothingDone = (e: unknown): boolean => e instanceof ApiError && NOTHING_DONE.has(e.status);
 
 /** This desktop's pairings, newest first. The server keeps every pairing a desktop
  *  has made — a new phone adds a row and the old one stays — so "the" pairing is the
@@ -41,18 +67,22 @@ function pairingsOf(pairings: PairingEntry[], deviceId: string): PairingEntry[] 
 /** What the owner is told when this desktop took on another phone and the old one's
  *  pairing is not known to be gone. */
 export const oldPhoneLeft = (why: string): string =>
-  `This computer now uses the new phone, but the old phone's pairing could not be removed (${why}). Disconnect phone, then pair again, to remove it.`;
+  `This computer now uses the new phone, but it could not be confirmed that the old phone's pairing was removed (${why}). Disconnect phone, then pair again, to be sure.`;
 
 /** One Disconnect on its way, for the account it was pressed in. */
 interface Run {
   deviceId: string;
-  /** Nothing was unconfirmed when it was pressed. */
-  first: boolean;
-  asked: Set<string>;
-  /** The pairing this desktop took on since the press, if any. */
+  endsBy: number;
+  /** Every request sent since the press that could end a pairing was refused undone, and
+   *  nothing was unconfirmed before it. */
+  nothingDone: boolean;
+  /** The pairings it is for, once the site has listed them. */
+  asked: Set<string> | null;
+  /** Pairings known to be newer than the press. */
+  newer: Set<string>;
+  /** The pairing this desktop last took on since the press, if any. */
   adopted: PairingEntry | null;
-  /** Why it did not finish, or null when it did. */
-  outcome: Promise<string | null>;
+  outcome: Promise<DisconnectOutcome>;
 }
 
 export class PhoneDisconnect {
@@ -68,28 +98,39 @@ export class PhoneDisconnect {
 
   /** This desktop's live pairings at the site, newest first. */
   async pairings(state: AccountState): Promise<PairingEntry[]> {
-    const listed = await this.deps.api.listPairings(state.sessionToken);
-    return pairingsOf(listed, state.deviceId).filter((p) => !this.gone.has(p.pairingId));
+    const run = this.runOf(state);
+    const asked = run?.asked; // the list is asked for after the press had its own
+    const rows = pairingsOf(await this.deps.api.listPairings(state.sessionToken), state.deviceId).filter((p) => !this.gone.has(p.pairingId));
+    if (run && asked) for (const p of rows) if (!asked.has(p.pairingId)) run.newer.add(p.pairingId);
+    return rows;
   }
 
-  /** Whether the last Disconnect may or may not have ended the pairing. One on its way
-   *  is not that yet. */
-  unconfirmed(state: AccountState): boolean {
-    return Boolean(state.disconnectUnconfirmed) && !(this.run?.first && this.run.deviceId === state.deviceId);
+  private runOf(state: AccountState): Run | null {
+    return this.run?.deviceId === state.deviceId ? this.run : null;
   }
 
-  /** This desktop takes on the pairing `row`: a run on its way must leave it. What the
-   *  account records with it: that a phone is linked, unless a Disconnect asked to end this
-   *  very pairing and nobody knows whether it did. */
+  /** A Disconnect is on its way, for as long as the page has a phone to speak of. */
+  underWay(state: AccountState): boolean {
+    return Boolean(this.runOf(state)) && Boolean(state.pairedPhoneId);
+  }
+
+  /** This desktop takes on the pairing `row`. What the account records with it: that a
+   *  phone is linked, unless a Disconnect asked to end this very pairing and nobody knows
+   *  whether it did. */
   tookOn(state: AccountState, row: PairingEntry): Partial<AccountState> {
-    if (this.run?.deviceId === state.deviceId) this.run.adopted = row;
-    return this.unknown.has(row.pairingId) ? {} : { disconnectUnconfirmed: undefined };
+    const run = this.runOf(state);
+    if (run) run.adopted = row;
+    return { disconnectUnconfirmed: this.unknown.has(row.pairingId) || run?.asked?.has(row.pairingId) || undefined };
   }
 
   /** Disconnect, or join the one already on its way. */
-  press(state: AccountState): Promise<string | null> {
-    if (this.run?.deviceId === state.deviceId) return this.run.outcome;
-    const run: Run = { deviceId: state.deviceId, first: !state.disconnectUnconfirmed, asked: new Set(), adopted: null, outcome: Promise.resolve(null) };
+  press(state: AccountState): Promise<DisconnectOutcome> {
+    const going = this.runOf(state);
+    if (going) return going.outcome;
+    const run: Run = {
+      deviceId: state.deviceId, endsBy: Date.now() + PRESS_LIMIT_MS, nothingDone: !state.disconnectUnconfirmed,
+      asked: null, newer: new Set(), adopted: null, outcome: Promise.resolve({ failed: null, since: [] }),
+    };
     this.run = run;
     run.outcome = this.end(run, state).finally(() => {
       if (this.run === run) this.run = null;
@@ -97,48 +138,61 @@ export class PhoneDisconnect {
     return run.outcome;
   }
 
-  private async end(run: Run, state: AccountState): Promise<string | null> {
-    let nothingDone = run.first;
+  private async end(run: Run, state: AccountState): Promise<DisconnectOutcome> {
+    const inTime = <T>(request: Promise<T>): Promise<T> => answered(request, Math.min(REQUEST_LIMIT_MS, Math.max(0, run.endsBy - Date.now())));
     try {
-      const listed = await this.pairings(state);
       // Every row: revoking only the first left a newer phone's pairing live, and the next
-      // sign-in re-adopted it. Not one of another phone, taken on since the press.
-      const rows = listed.filter((p) => p.pairingId !== run.adopted?.pairingId || p.phoneDeviceId === state.pairedPhoneId);
-      for (const p of rows) run.asked.add(p.pairingId);
-      // A scan made before this press proves nothing after it: its secret goes too.
-      if (rows.length > 0) this.record(run, { disconnectUnconfirmed: true, ...this.withoutSecretOf(state) });
-      for (const p of rows) {
-        try {
-          await this.revoke(state, p, "removed");
-        } catch (e) {
-          if (!(e instanceof ApiError && NOTHING_DONE.has(e.status))) nothingDone = false;
-          throw e;
-        }
-        nothingDone = false; // until every row is gone, and the record here with them
-      }
+      // sign-in re-adopted it.
+      const rows = await inTime(this.pairings(state));
+      run.asked = new Set(rows.map((p) => p.pairingId));
+      if (rows.length > 0) this.mark(run, state);
+      for (const p of rows) await inTime(this.revoke(state, p, "removed"));
+      const kept = this.newPhone(run);
       this.record(run, {
         disconnectUnconfirmed: undefined,
-        ...(tookOnAnother(run) ? {} : { pairedPhoneId: undefined, pinnedPhone: undefined, ...this.withoutSecretOf(state) }),
+        ...(kept ? {} : { pairedPhoneId: undefined, pinnedPhone: undefined, ...this.withoutSecretOf(state) }),
       });
-      return null;
+      if (kept) return { failed: null, since: [kept] };
     } catch (e) {
-      return this.unfinished(run, state, nothingDone, (e as Error).message);
+      return { failed: this.unfinished(run, state, (e as Error).message), since: [] };
+    }
+    if (this.deps.loadState()?.deviceId === run.deviceId) this.deps.onUnpaired?.();
+    // A phone that paired meanwhile, unnoticed here, is live at the site. Best-effort, as
+    // at sign-in: the next pairing screen looks again.
+    const listed = await inTime(this.pairings(state)).catch(() => []);
+    return { failed: null, since: listed.filter((p) => run.newer.has(p.pairingId)) };
+  }
+
+  /** Keep on disk, before a revoke is sent, that nobody knows. A scan made before this
+   *  press proves nothing after it: its secret goes too. */
+  private mark(run: Run, state: AccountState): void {
+    try {
+      this.record(run, { disconnectUnconfirmed: true, ...this.withoutSecretOf(state) });
+    } catch (e) {
+      throw new Error(`this computer could not save its account file: ${(e as Error).message}`);
     }
   }
 
+  /** The pairing this desktop took on since the press, if it is newer than it. */
+  private newPhone(run: Run): PairingEntry | null {
+    return run.adopted && run.newer.has(run.adopted.pairingId) ? run.adopted : null;
+  }
+
   /** Record a run that did not finish, and say what is known of the phone. */
-  private unfinished(run: Run, state: AccountState, nothingDone: boolean, why: string): string {
-    if (tookOnAnother(run)) {
-      this.record(run, { disconnectUnconfirmed: undefined });
-      return oldPhoneLeft(why);
-    }
-    if (!nothingDone) {
-      for (const id of run.asked) this.unknown.add(id);
-      this.record(run, { disconnectUnconfirmed: true });
-      return `It could not be confirmed that the phone was disconnected (${why}). Try again.`;
-    }
-    this.record(run, { disconnectUnconfirmed: undefined, pairingSecret: this.deps.loadState()?.pairingSecret ?? state.pairingSecret });
-    return `The phone was not disconnected (${why}). Try again.`;
+  private unfinished(run: Run, state: AccountState, why: string): string {
+    const newPhone = this.newPhone(run);
+    const standing = run.nothingDone && this.revokes.size === 0;
+    if (!newPhone && !standing) for (const id of run.asked ?? []) this.unknown.add(id);
+    try {
+      this.record(run, {
+        disconnectUnconfirmed: newPhone || standing ? undefined : true,
+        ...(standing ? { pairingSecret: this.deps.loadState()?.pairingSecret ?? state.pairingSecret } : {}),
+      });
+    } catch { /* The mark went to disk before the first revoke, or none was sent. */ }
+    if (newPhone) return oldPhoneLeft(why);
+    return standing
+      ? `The phone was not disconnected (${why}). Try again.`
+      : `It could not be confirmed that the phone was disconnected (${why}). Try again.`;
   }
 
   /** Resolves once the pairing is gone for certain. One already being revoked is that
@@ -148,11 +202,20 @@ export class PhoneDisconnect {
     if (this.gone.has(id)) return Promise.resolve();
     const going = this.revokes.get(id);
     if (going) return going;
-    const revoke = this.revokeOne(state, id, this.run?.asked.has(id) ? "removed" : reason)
-      .then(() => { this.gone.add(id); })
+    const request = this.revokeOne(state, id, this.runOf(state)?.asked?.has(id) ? "removed" : reason).then(() => { this.gone.add(id); });
+    const revoke = answered(request, REQUEST_LIMIT_MS)
+      .then(() => this.mayHaveEnded(state), (e) => {
+        if (!nothingDone(e)) this.mayHaveEnded(state);
+        throw e;
+      })
       .finally(() => this.revokes.delete(id));
     this.revokes.set(id, revoke);
     return revoke;
+  }
+
+  private mayHaveEnded(state: AccountState): void {
+    const run = this.runOf(state);
+    if (run) run.nothingDone = false;
   }
 
   private async revokeOne(state: AccountState, id: string, reason: RevokeReason): Promise<void> {
@@ -178,6 +241,3 @@ export class PhoneDisconnect {
     if (this.deps.loadState()?.deviceId === run.deviceId) this.deps.updateState(patch);
   }
 }
-
-/** This desktop took on a pairing that the Disconnect was not for. */
-const tookOnAnother = (run: Run): boolean => run.adopted !== null && !run.asked.has(run.adopted.pairingId);

@@ -118,6 +118,14 @@
         // 2) paired → done. Done closes now; a fresh QR-scan pair auto-closes 2s later.
         //    "Disconnect phone" REVOKES the server-side pairing (sign-out alone leaves it
         //    live, which is why a re-login re-adopts it) — confirm-gated, it's permanent.
+        if (s.paired && s.disconnecting) {
+          bodyEl.innerHTML =
+            "<h1>Disconnecting…</h1>" +
+            "<p>Waiting for the account site to confirm. This takes at most half a minute.</p>" +
+            '<div class="row"><button class="btn" id="done">Close</button></div>';
+          document.getElementById("done").onclick = () => window.close();
+          return;
+        }
         if (s.paired) {
           const justPaired = sawPairing && !autoClosing;
           const unpairUi = confirmingUnpair
@@ -151,7 +159,7 @@
           };
           document.getElementById("out").onclick = () => trigger("/api/account/signout");
           if (confirmingUnpair) {
-            document.getElementById("unpairYes").onclick = () => { confirmingUnpair = false; sawPairing = false; trigger("/api/account/pair/unpair"); };
+            document.getElementById("unpairYes").onclick = () => { confirmingUnpair = false; sawPairing = false; trigger("/api/account/pair/unpair"); render({ ...s, disconnecting: true, error: null }); };
             document.getElementById("unpairNo").onclick = () => { confirmingUnpair = false; render(s); };
           } else {
             document.getElementById("unpair").onclick = () => {

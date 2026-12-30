@@ -47,6 +47,8 @@ export interface AccountStatus {
   /** The paired phone's key is pinned, so every connection from it is checked
    *  (signal-auth.ts). False for a pairing made before pinning existed. */
   phoneVerified: boolean;
+  /** A Disconnect is on its way: it ends, one way or the other, within half a minute. */
+  disconnecting: boolean;
   /** A Disconnect may have ended the pairing, wholly or in part, and nothing has
    *  confirmed it: whether `paired` still holds is not known. */
   disconnectUnconfirmed: boolean;
@@ -77,6 +79,8 @@ export interface AccountManagerDeps {
   now: () => number;
   /** Called once a pairing is established — the activation hook starts broker presence. */
   onPaired?: (state: AccountState) => void;
+  /** Called once this desktop has no phone any more — stops broker presence. */
+  onUnpaired?: () => void;
 }
 
 /** Poll interval while waiting for the phone to scan + redeem the QR. */
@@ -109,7 +113,8 @@ export class AgentxosAccountManager {
       paired: Boolean(s?.pairedPhoneId),
       pairedPhoneId: s?.pairedPhoneId ?? null,
       phoneVerified: s ? pinnedKeyFor(s) !== null : false,
-      disconnectUnconfirmed: s ? this.disconnect.unconfirmed(s) : false,
+      disconnecting: s ? this.disconnect.underWay(s) : false,
+      disconnectUnconfirmed: Boolean(s?.disconnectUnconfirmed),
       login: this.loginPrompt,
       pairing: this.pairing,
       error: this.error,
@@ -241,7 +246,7 @@ export class AgentxosAccountManager {
         try {
           await this.revokeOtherPhones(state, state.pairedPhoneId ?? "", rows);
         } catch (e) {
-          this.error = `Couldn't remove an old phone's pairing before showing the code (${(e as Error).message}). Try again.`;
+          this.error = `It could not be confirmed that an old phone's pairing was removed, so no code is shown (${(e as Error).message}). Try again.`;
           return;
         }
         seen = new Set(rows.filter((r) => r.phoneDeviceId === state.pairedPhoneId).map(rowKey));
@@ -293,23 +298,13 @@ export class AgentxosAccountManager {
     const state = this.deps.loadState();
     if (!state) return null;
     this.error = null;
-    const failed = await this.disconnect.press(state);
-    if (failed === null) await this.takeOnNewer(state);
+    const { failed, since } = await this.disconnect.press(state);
+    const newest = since[0];
+    if (newest && !this.deps.loadState()?.pairedPhoneId) await this.adopt(state, newest, since);
     const now = this.deps.loadState();
     if (now?.deviceId !== state.deviceId) return failed; // signed out since: not this page's to say
-    this.error = failed ?? (now.pairedPhoneId ? "The phone was disconnected. A phone that scanned the code since then is connected." : null);
+    this.error = failed ?? (newest && now.pairedPhoneId === newest.phoneDeviceId ? "The phone was disconnected. A phone that scanned the code since then is connected." : null);
     return failed;
-  }
-
-  /** A phone that paired while a Disconnect was on its way, unnoticed here, is live at the
-   *  site: take it on. Best-effort, as at sign-in: the next pairing screen looks again. */
-  private async takeOnNewer(state: AccountState): Promise<void> {
-    const now = this.deps.loadState();
-    if (!now || now.pairedPhoneId) return;
-    try {
-      const rows = await this.disconnect.pairings(state);
-      if (rows[0]) await this.adopt(state, rows[0], rows);
-    } catch { /* what was asked is done */ }
   }
 
   /** Surface a terminal broker auth refusal on the account page. The persisted session

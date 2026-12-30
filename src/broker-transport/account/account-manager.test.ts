@@ -383,7 +383,7 @@ describe("AgentxosAccountManager — pairing", () => {
     await manager.startLogin();
     await manager.startPairing({ force: true });
     expect(challengeCount()).toBe(0);
-    expect(manager.status().error).toMatch(/Couldn't remove an old phone's pairing before showing the code \(agentxos 503\)\. Try again\./);
+    expect(manager.status().error).toMatch(/could not be confirmed that an old phone's pairing was removed, so no code is shown \(agentxos 503\)\. Try again\./);
   });
 
   it("the same phone scanning again, or nothing scanning, revokes nothing", async () => {
@@ -413,7 +413,7 @@ describe("AgentxosAccountManager — pairing", () => {
     await manager.startLogin();
     await manager.startPairing({ force: true });
     expect(getState()?.pairedPhoneId).toBe("phone-s10");
-    expect(manager.status().error).toMatch(/old phone's pairing could not be removed \(agentxos 503\)\. Disconnect phone, then pair again/);
+    expect(manager.status().error).toMatch(/could not be confirmed that the old phone's pairing was removed \(agentxos 503\)\. Disconnect phone, then pair again/);
   });
 
   it("unforced startPairing while paired stays a no-op", async () => {

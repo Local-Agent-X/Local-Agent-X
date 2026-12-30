@@ -42,7 +42,7 @@ describe("POST /api/chat-tool-call/background", () => {
   it("moves the chat's waiting commands to the background, and every tab hears it", async () => {
     broadcastAll.mockClear();
     expect((await ask("/api/chat-tool-call/background?session=chat-a", { method: "POST" }))?.body).toEqual({ moved: 1 });
-    expect(sendNow).toHaveBeenCalledWith("chat-a");
+    expect(sendNow).toHaveBeenCalledWith("chat-a", "by-hand");
     expect(broadcastAll).toHaveBeenCalledWith({ type: "settings_changed", settings: { processes: true } });
   });
 

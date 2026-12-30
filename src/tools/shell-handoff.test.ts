@@ -140,4 +140,14 @@ describe("a command given a long timeout", () => {
     expect(hold.reason()).toBe("send-now");
     hold.release();
   });
+
+  it("moved with the owner's button does not tell the model of a message", async () => {
+    const call = runBash("chat-by-hand", twoLines(1500));
+    await new Promise((r) => setTimeout(r, 700));
+    expect(sendNow("chat-by-hand", "by-hand")).toBe(1);
+    const result = await call;
+    expect(result.metadata).toMatchObject({ moved_to_background: true, moved_because: "by-hand" });
+    expect(result.content).toContain("The user moved this command to the background");
+    expect(result.content).not.toContain("message");
+  });
 });

@@ -26,7 +26,7 @@ import { hasCapability, pathSpecsForCall } from "../tool-registry.js";
 import { createLogger } from "../logger.js";
 import { runForSession } from "../session/private-session.js";
 import { bargeIn, notDoneResults } from "../drive-mode/barge-in.js";
-import { beginStep, notBegunResult, type Step } from "./cut-short.js";
+import { beginStep, notBegun, type Step } from "./cut-short.js";
 import {
   heapRefusalResult, isHeapGuardExempt, maxParallelToolBatch, newHeapGuardTurn, sampleHeapPressure, shouldRefuseToolCall,
   type HeapGuardTurn, type HeapPressure,
@@ -87,10 +87,11 @@ async function executeSingleTool(
 
   if ((await resolvePhase(ctx)).kind === "halt") return ctx.msgs;
 
-  // Send now came before it: it is not begun, and asks nothing.
-  if (step?.interrupted()) {
+  // Its step ended before it (cut-short.ts): it is not begun, and asks nothing.
+  const unbegun = notBegun(ctx);
+  if (unbegun) {
     ctx.allowed = false;
-    ctx.result = notBegunResult();
+    ctx.result = unbegun;
     await auditPhase(ctx);
     return ctx.msgs;
   }
@@ -214,7 +215,7 @@ export async function executeToolCalls(
   const width = maxParallelToolBatch();
   // A Handler mode turn's batch stops when the user speaks (drive-mode/barge-in.ts).
   const barge = bargeIn(sessionId, signal);
-  // Send now ends the step (cut-short.ts).
+  // Send now, and a command that moves to the background, end the step (cut-short.ts).
   const step = beginStep(sessionId, operationId);
   signal = barge.signal;
 
@@ -272,7 +273,7 @@ export async function executeToolCalls(
     }
   } finally {
     barge.dispose();
-    step?.dispose();
+    step.dispose();
   }
 
   announceNoticedDeletes(noticed, results, onEvent, sessionId);

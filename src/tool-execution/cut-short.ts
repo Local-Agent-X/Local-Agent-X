@@ -7,11 +7,17 @@
  * its end. A tool that waits on work going on elsewhere (a shell command, a
  * worker) can end the wait itself ({@link endWaitWith}). Calls the step had not
  * begun are not begun. Each call keeps its one result, which says so.
+ *
+ * Nor are they once a command of the step has moved to the background
+ * (tools/shell-handoff.ts), for whatever reason: they were asked for in order,
+ * and one may rest on what that command has not done yet.
  */
 import { AsyncLocalStorage } from "node:async_hooks";
+import { injectIdsToRead } from "../agent-loop/inject-queue.js";
 import { whileRunning } from "../agent-loop/step-interrupt.js";
 import { isCommittingCall } from "../committing-tool-check.js";
 import { drainsQueue } from "../session/turn-order.js";
+import { fromInbox } from "./deferred-call.js";
 import { isReadOnlyCall, policyRowOf } from "../tool-registry.js";
 import type { ToolResult } from "../types.js";
 import { declined } from "../tools/result-helpers.js";
@@ -31,21 +37,52 @@ const ENDED: Record<CutShort, string> = {
 const cutShortResult = (kind: CutShort): ToolResult =>
   declined(`${ENDED[kind]} Read their message first; the same call may be made again if it is still needed.`, { cutShort: true });
 
-/** The result of a call the step had not begun. */
-export const notBegunResult = (): ToolResult =>
-  declined("Not run: the user wanted their message read before this call began, so nothing was done. Read their message first; the call may be made again if it still fits.", { cutShort: true });
+/** Why a step begins no more calls: the user's message is to be read, or a
+ *  command moved to the background for another reason. */
+type EndOfStep = "message" | "command";
+const NOT_BEGUN: Record<EndOfStep, string> = {
+  message: "Not run: the user wanted their message read before this call began, so nothing was done. Read their message first; the call may be made again if it still fits.",
+  command: "Not run: a command before it in this step moved to the background and has not ended, so nothing was done. If this call needs what that command does, make it again once process_status says the command ended well; if not, make it again now.",
+};
 
-/** One batch of a chat's calls. */
-export interface Step { sessionId: string; canCut: boolean; interrupted(): boolean; dispose(): void }
+/** One batch of calls. `chat`: whose turn makes them, when it is a chat's own. */
+export interface Step { chat?: string; canCut: boolean; ended?: EndOfStep; dispose(): void }
 
-/** The step these calls are, when the chat's own turn makes them. A worker's
- *  are not the step the user's message waits for. Calls outside an op (the MCP
- *  bridge, one approved from the inbox) are seen, never cut. */
-export function beginStep(sessionId: string | undefined, operationId: string | undefined): Step | undefined {
-  if (!sessionId || (operationId && !drainsQueue(operationId))) return undefined;
-  let interrupted = false;
-  const dispose = whileRunning(sessionId, () => { interrupted = true; return null; });
-  return { sessionId, canCut: !!operationId, interrupted: () => !!operationId && interrupted, dispose };
+/** A provider that runs the tools itself makes each call of its step a batch of
+ *  its own (the MCP bridge), so what ended the step is kept by chat: the message
+ *  a command moved for, until it is read. */
+const movedFor = new Map<string, string>();
+
+/** The step these calls are. A worker's are not the step the user's message
+ *  waits for. Calls outside an op (the MCP bridge, one approved from the inbox)
+ *  are seen, never cut. */
+export function beginStep(sessionId: string | undefined, operationId: string | undefined): Step {
+  if (!sessionId || (operationId && !drainsQueue(operationId))) return { canCut: false, dispose: () => {} };
+  const step: Step = { chat: sessionId, canCut: !!operationId, dispose: whileRunning(sessionId, () => { if (operationId) step.ended = "message"; return null; }) };
+  if (!operationId) {
+    const message = movedFor.get(sessionId);
+    if (message !== undefined && injectIdsToRead(sessionId).includes(message)) step.ended = "message";
+    else movedFor.delete(sessionId);
+  }
+  return step;
+}
+
+/** What a call the step no longer begins gets, or undefined: it is begun. One
+ *  the owner approved from the inbox is their own word, and no part of a step. */
+export function notBegun(ctx: { step?: Step; tc: { id: string } }): ToolResult | undefined {
+  const ended = ctx.step?.ended;
+  return ended && !fromInbox(ctx) ? declined(NOT_BEGUN[ended], { cutShort: true }) : undefined;
+}
+
+/** A command that moved is not done. Read from its result, so that one a
+ *  restart gives back again (side-effect-journal.ts) ends its step too. */
+function endAfterMove(step: Step, result: ToolResult): void {
+  if (result.metadata?.moved_to_background !== true) return;
+  const forMessage = result.metadata.moved_because === "send-now";
+  step.ended ??= forMessage ? "message" : "command";
+  if (!forMessage || !step.chat || step.canCut) return;
+  const [message] = injectIdsToRead(step.chat);
+  if (message !== undefined) movedFor.set(step.chat, message);
 }
 
 interface Waiting { endWait?: () => void }
@@ -71,15 +108,21 @@ export async function waitUnlessSentNow<T>(work: Promise<T>): Promise<{ done: T 
 /** Run one call of the step. A call that is cut short has its result at once;
  *  a tool that does not heed the signal reads on with nobody listening. */
 export async function runInStep(
-  step: Step | undefined,
+  step: Step,
   call: { name: string; args: Record<string, unknown>; signal?: AbortSignal },
   run: (signal: AbortSignal | undefined) => Promise<ToolResult>,
 ): Promise<{ result: ToolResult; cut: boolean }> {
-  if (!step) return { result: await run(call.signal), cut: false };
+  const ran = await runCuttable(step, call, run);
+  endAfterMove(step, ran.result);
+  return ran;
+}
+
+async function runCuttable(...[step, call, run]: Parameters<typeof runInStep>): ReturnType<typeof runInStep> {
+  if (!step.chat) return { result: await run(call.signal), cut: false };
   const kind = step.canCut ? cutShortOf(call.name, call.args) : undefined;
   const waiting: Waiting = {};
   const cut = new AbortController();
-  const over = whileRunning(step.sessionId, () => {
+  const over = whileRunning(step.chat, () => {
     if (kind) cut.abort(new Error("the user wanted their message read now"));
     else if (waiting.endWait) waiting.endWait();
     else return call.name.replace(/_+/g, " ").trim();

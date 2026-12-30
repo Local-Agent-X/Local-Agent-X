@@ -33,7 +33,7 @@ import { mayBeCovered, restrictionStops } from "./restricted-call-gate.js";
 import { quotedName } from "./card-words.js";
 import { whyAsked } from "./ask-texts.js";
 import { createToolRunner } from "./tool-runner.js";
-import { notBegunResult, runInStep } from "./cut-short.js";
+import { beginStep, notBegun, runInStep } from "./cut-short.js";
 import { enrollCreatedFiles, statCreateTargets } from "./created-files.js";
 import { recordWrittenClaims } from "./claim-clash-gate.js";
 import { checkShellDeleteHappened } from "./verify-shell-deletes.js";
@@ -245,9 +245,10 @@ export const runSandboxedPhase: Phase = async (ctx) => {
     }
   }
 
-  // Send now came while its gates were asking: not begun.
-  if (ctx.step?.interrupted()) {
-    ctx.result = notBegunResult();
+  // Its step ended while its gates were asking: not begun.
+  const unbegun = notBegun(ctx);
+  if (unbegun) {
+    ctx.result = unbegun;
     return CONTINUE;
   }
 
@@ -270,7 +271,7 @@ export const runSandboxedPhase: Phase = async (ctx) => {
   const floor = setPreExecuteTaintFloor(tc.name, args, sessionId);
 
   try {
-    const ran = await runInStep(ctx.step, { name: tc.name, args, signal }, (own) => runner.run(own));
+    const ran = await runInStep(ctx.step ?? beginStep(undefined, undefined), { name: tc.name, args, signal }, (own) => runner.run(own));
     ctx.result = ran.result;
     if (ran.cut) {
       // Ended by the user, not by a fault of the tool: no failure to count, and

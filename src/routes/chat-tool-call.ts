@@ -53,7 +53,7 @@ export const handleChatToolCallRoute: RouteHandler = async (method, url, req, re
       jsonResponse(res, 403, { error: "Only the owner moves a command to the background from its card." }, req);
       return true;
     }
-    const moved = sendNow(id);
+    const moved = sendNow(id, "by-hand");
     // The command is now a background program: every tab's Overview lists it.
     if (moved > 0) ctx.broadcastAll({ type: "settings_changed", settings: { processes: true } });
     jsonResponse(res, 200, { moved }, req);

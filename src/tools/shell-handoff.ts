@@ -30,7 +30,8 @@ import { endWaitWith } from "../tool-execution/cut-short.js";
 import { adoptSession, tailLines } from "./process-session.js";
 import { asyncSessionStarted } from "./result-helpers.js";
 
-const WAITING = new Map<string, Set<AbortController>>();
+type Move = (why: HandoffReason) => void;
+const WAITING = new Map<string, Set<Move>>();
 
 /** How long a command with a longer timeout runs before it moves to the
  *  background: bash's own default timeout, so a command that would have
@@ -51,8 +52,8 @@ export function _setLongRunHandoffMsForTest(ms: number | undefined): void {
   longRunHandoffMs = ms ?? LONG_RUN_HANDOFF_MS;
 }
 
-/** Why a command moved to the background. */
-export type HandoffReason = "send-now" | "long-run";
+/** Why a command moved to the background: for a message, with the owner's button on its card, or on its own. */
+export type HandoffReason = "send-now" | "by-hand" | "long-run";
 
 /** A bash call the chat `sessionId` is waiting on: `signal` fires when the
  *  user sends a message now, or when a command whose `timeoutMs` is past
@@ -68,16 +69,17 @@ export function holdForSendNow(
   const longRun = opts.timeoutMs !== undefined && opts.timeoutMs > after;
   if (!sessionId && !longRun) return { release: () => {}, reason };
   const hold = new AbortController();
-  const timer = longRun ? setTimeout(() => { why = "long-run"; hold.abort(); }, after) : null;
+  const move: Move = (forWhat) => { if (!hold.signal.aborted) { why = forWhat; hold.abort(); } };
+  const timer = longRun ? setTimeout(() => move("long-run"), after) : null;
   timer?.unref?.();
-  const held = sessionId ? WAITING.get(sessionId) ?? new Set<AbortController>() : null;
+  const held = sessionId ? WAITING.get(sessionId) ?? new Set<Move>() : null;
   if (sessionId && held) {
-    held.add(hold);
+    held.add(move);
     WAITING.set(sessionId, held);
   }
-  const forMessage = sessionId && hasInjects(sessionId) ? setTimeout(() => hold.abort(), WAITING_MESSAGE_HANDOFF_MS) : null;
+  const forMessage = sessionId && hasInjects(sessionId) ? setTimeout(() => move("send-now"), WAITING_MESSAGE_HANDOFF_MS) : null;
   forMessage?.unref?.();
-  const noWait = endWaitWith(() => hold.abort());
+  const noWait = endWaitWith(() => move("send-now"));
   return {
     signal: hold.signal,
     reason,
@@ -86,7 +88,7 @@ export function holdForSendNow(
       if (forMessage) clearTimeout(forMessage);
       noWait();
       if (!sessionId || !held) return;
-      held.delete(hold);
+      held.delete(move);
       if (held.size === 0 && WAITING.get(sessionId) === held) WAITING.delete(sessionId);
     },
   };
@@ -95,11 +97,11 @@ export function holdForSendNow(
 /** Move every shell command chat `sessionId` waits on to the background.
  *  Returns how many were moved: 0 means the agent is on another kind of step,
  *  and reads the message when that step ends. */
-export function sendNow(sessionId: string): number {
+export function sendNow(sessionId: string, why: "send-now" | "by-hand" = "send-now"): number {
   const held = WAITING.get(sessionId);
   if (!held) return 0;
   WAITING.delete(sessionId);
-  for (const hold of held) hold.abort();
+  for (const move of held) move(why);
   return held.size;
 }
 
@@ -123,6 +125,9 @@ export function movedToBackgroundResult(
   const lead = reason === "long-run"
     ? `[Still running after ${ran}s, so this command moved to the background as process session ${id}; ${keeps}. ` +
       `Tell the user it is running and what it is doing, then check on it with ${status} until it ends.`
+    : reason === "by-hand"
+    ? `[Still running. The user moved this command to the background after ${ran}s, as process session ${id}; ${keeps}. ` +
+      `Get its result with ${status}.`
     : `[Still running. The user sent a message, so after ${ran}s this command ` +
       `moved to the background as process session ${id}; ${keeps}. ` +
       `Read the user's message and answer it, then get this command's result with ${status}.`;

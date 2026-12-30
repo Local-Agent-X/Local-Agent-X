@@ -64,7 +64,7 @@ export interface PublishReview {
   /** One line: what was reviewed. */
   summary: string;
   /** Publishing commands whose change set could not be determined. */
-  unknown: Array<{ label: string; reason: string; unsafe?: true }>;
+  unknown: Array<{ label: string; reason: string; unsafe?: true; unrecognized?: true }>;
   /** Served from the per-session cache rather than a fresh review. */
   cached?: boolean;
 }

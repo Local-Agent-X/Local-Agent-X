@@ -68,6 +68,9 @@ export interface PublishOperation {
    *  `supabase functions deploy <name>`, `supabase db push`). The review reads only
    *  those files when it can name them all (publish-review/change-set.ts uploadScope). */
   uploads?: DeployUpload;
+  /** The word read as the folder to deploy that may instead be a command the
+   *  table does not know (publish-operation-table.ts). */
+  unrecognized?: string;
 }
 
 // A LAX tool whose whole purpose is to publish or deploy says so on its row
@@ -239,6 +242,7 @@ function shellOperations(tool: string, command: string, start: string, toolEnv: 
       ...(gitEnv.length ? { gitEnv } : {}),
       ...(match.explicitTarget ? { explicitTarget: match.explicitTarget } : {}),
       ...(match.uploads ? { uploads: match.uploads } : {}),
+      ...(match.unrecognized ? { unrecognized: match.unrecognized } : {}),
     });
   }
   return { publishes: found, commits };

@@ -10,6 +10,8 @@
  * contain `npm publish` is one word, not a command.
  */
 import { resolveRealArgv0Index } from "./security/layer/shell-lex.js";
+import { flagValue, hasFlag, isHelp, isSwitchedOn, positionals } from "./publish-operation-argv.js";
+import { matchVercel } from "./publish-operation-vercel.js";
 
 export type PublishKind = "git-push" | "deploy" | "package-publish" | "release";
 
@@ -39,6 +41,10 @@ export interface PublishMatch {
   /** A deploy whose upload the command names, so its review can read just that
    *  (publish-review/change-set.ts uploadScope). */
   uploads?: DeployUpload;
+  /** The first word of a command whose default is to deploy, when it is neither
+   *  a known subcommand nor written as a path: a folder of that name, or a
+   *  command newer than the table. The review looks (publish-review/change-set.ts). */
+  unrecognized?: string;
 }
 
 /** What a deploy uploads, as its command names it. A deploy that names none uploads
@@ -79,37 +85,6 @@ export function normalizeBin(bin: string): string {
   return bin.replace(/\.(cmd|bat|ps1)$/, "").replace(/(?<=.)@[^/]*$/, "");
 }
 
-/** Words after `start` that are not flags (and not the value of a known
- *  value-taking flag). `valueFlags` lists flags whose value is the NEXT word. */
-function positionals(words: string[], start: number, valueFlags: ReadonlySet<string> = new Set()): string[] {
-  const out: string[] = [];
-  for (let i = start; i < words.length; i++) {
-    const w = words[i];
-    if (w === "--") { out.push(...words.slice(i + 1)); break; }
-    if (w.startsWith("-")) {
-      if (!w.includes("=") && valueFlags.has(w)) i++;
-      continue;
-    }
-    out.push(w);
-  }
-  return out;
-}
-
-function hasFlag(words: string[], start: number, ...flags: string[]): boolean {
-  return words.slice(start).some((w) => flags.some((f) => w === f || w.startsWith(`${f}=`)));
-}
-
-function flagValue(words: string[], start: number, flag: string): string | undefined {
-  for (let i = start; i < words.length; i++) {
-    if (words[i] === flag) return words[i + 1];
-    if (words[i].startsWith(`${flag}=`)) return words[i].slice(flag.length + 1);
-  }
-  return undefined;
-}
-
-const isDryRun = (words: string[], start: number) => hasFlag(words, start, "--dry-run");
-const isHelp = (words: string[], start: number) => hasFlag(words, start, "--help", "-h");
-
 // git's global options that take the NEXT word as their value (the long ones
 // also take `=value`). One missing here hides the push: its value would be
 // read as the subcommand.
@@ -134,12 +109,14 @@ function gitInvocation(words: string[], at: number): { sub: number; gitOptions: 
   return { sub: i, gitOptions, dirArg };
 }
 
+const GIT_PUSH_VALUE_OPTS = new Set(["-o", "--push-option", "--repo", "--receive-pack", "--exec"]);
+
 function matchGit(words: string[], at: number): PublishMatch | null {
   const { sub: i, gitOptions, dirArg } = gitInvocation(words, at);
   if (words[i] !== "push") return null;
   const pushArgs = words.slice(i + 1);
   // A dry run publishes nothing; --help prints a man page.
-  if (pushArgs.some((w) => w === "--dry-run" || w === "-n" || w === "--help" || w === "-h")) return null;
+  if (isHelp(words, i + 1) || isSwitchedOn(words, i + 1, ["--dry-run", "-n"], GIT_PUSH_VALUE_OPTS)) return null;
   const gitEnv = assignedNames(words.slice(0, at));
   return {
     kind: "git-push", label: ["git push", ...pushArgs].join(" "), pushArgs, dirArg,
@@ -226,77 +203,107 @@ export function gitRepoChange(words: string[], at: number): GitRepoChange | null
 // deploy`, `pnpm run release:prod`, `yarn publish:docs`.
 const SHIPPING_SCRIPT = /^(deploy|release|publish)(?:[:-].*)?$/;
 
+// Options whose value is the next word, per package manager: `-w` names a
+// workspace to npm and is an on/off option to pnpm.
+const REGISTRY_FLAGS = ["--registry", "--tag", "--access", "--otp"];
+const PACKAGE_MANAGERS: Readonly<Record<string, { valueFlags: ReadonlySet<string>; dirFlags: readonly string[] }>> = {
+  npm: { valueFlags: new Set([...REGISTRY_FLAGS, "--prefix", "-C", "-w", "--workspace", "--userconfig", "--cache", "--loglevel"]), dirFlags: ["--prefix", "-C"] },
+  pnpm: { valueFlags: new Set([...REGISTRY_FLAGS, "--filter", "-F", "--dir", "-C", "--publish-branch", "--loglevel", "--reporter"]), dirFlags: ["--dir", "-C"] },
+  yarn: { valueFlags: new Set([...REGISTRY_FLAGS, "--cwd", "--new-version", "--modules-folder", "--cache-folder"]), dirFlags: ["--cwd"] },
+  bun: { valueFlags: new Set([...REGISTRY_FLAGS, "--filter", "-F", "--cwd"]), dirFlags: ["--cwd"] },
+};
+
 function matchPackageManager(bin: string, words: string[], at: number): PublishMatch | null {
-  const args = positionals(words, at + 1);
+  const { valueFlags, dirFlags } = PACKAGE_MANAGERS[bin];
+  const args = positionals(words, at + 1, valueFlags);
   const sub = args[0];
   if (!sub || isHelp(words, at + 1)) return null;
   // `yarn npm publish` (Berry) is the same publish one level down.
-  const publishes = sub === "publish" || (bin === "yarn" && sub === "npm" && args[1] === "publish");
-  if (publishes) {
-    return isDryRun(words, at + 1) ? null : { kind: "package-publish", label: `${bin} publish` };
+  const berry = bin === "yarn" && sub === "npm" && args[1] === "publish";
+  const dirArg = flagValue(words, at + 1, ...dirFlags);
+  if (sub === "publish" || berry) {
+    // Yarn 1's `yarn publish` has no dry run: given one, it publishes.
+    const previews = bin !== "yarn" || berry;
+    if (previews && isSwitchedOn(words, at + 1, ["--dry-run"], valueFlags)) return null;
+    return { kind: "package-publish", label: `${bin} publish`, dirArg };
   }
   const script = sub === "run" || sub === "run-script" ? args[1] : bin === "yarn" ? sub : undefined;
-  if (script && SHIPPING_SCRIPT.test(script)) return { kind: "deploy", label: `${bin} run ${script}` };
+  if (script && SHIPPING_SCRIPT.test(script)) return { kind: "deploy", label: `${bin} run ${script}`, dirArg };
   return null;
 }
 
-// Vercel: a bare `vercel` (or `vercel <dir>`) deploys; so does `vercel deploy`.
-// Every other first word is a subcommand that does not ship new code.
-const VERCEL_NON_DEPLOY = new Set([
-  "alias", "bisect", "blob", "build", "cache", "certs", "dev", "dns", "domains", "env", "git", "help", "init",
-  "inspect", "install", "integration", "link", "list", "login", "logout", "logs", "ls", "mcp", "microfrontends",
-  "open", "project", "projects", "promote", "pull", "redeploy", "remove", "rm", "rollback", "secrets", "switch",
-  "target", "teams", "telemetry", "whoami",
-]);
-const VERCEL_VALUE_FLAGS = new Set([
-  "--scope", "-S", "--token", "-t", "--cwd", "--local-config", "-A", "--global-config", "-Q", "--env", "-e",
-  "--build-env", "-b", "--meta", "-m", "--regions", "--archive", "--target", "--team", "-T",
-]);
-
-function matchVercel(words: string[], at: number): PublishMatch | null {
-  if (hasFlag(words, at + 1, "--version", "-v", "--help", "-h")) return null;
-  const first = positionals(words, at + 1, VERCEL_VALUE_FLAGS)[0];
-  if (first !== undefined && first !== "deploy" && VERCEL_NON_DEPLOY.has(first)) return null;
-  const prod = hasFlag(words, at + 1, "--prod");
-  return { kind: "deploy", label: `vercel${first === "deploy" ? " deploy" : ""}${prod ? " --prod" : ""}`, dirArg: flagValue(words, at + 1, "--cwd") };
+interface SubcommandDeploy {
+  bins: string[];
+  sub: string[];
+  kind: PublishKind;
+  /** The on/off options that make this command ship nothing, from its own
+   *  `--help`. Required: [] says it has none, so one written on it anyway does
+   *  not hide a real publish. */
+  preview: readonly string[];
 }
 
 /** `<bin> <sub...>` pairs that deploy. Matched on the leading positionals. */
-const SUBCOMMAND_DEPLOYS: ReadonlyArray<{ bins: string[]; sub: string[]; kind: PublishKind }> = [
-  { bins: ["netlify", "ntl"], sub: ["deploy"], kind: "deploy" },
-  { bins: ["supabase"], sub: ["functions", "deploy"], kind: "deploy" },
-  { bins: ["supabase"], sub: ["db", "push"], kind: "deploy" },
-  { bins: ["wrangler"], sub: ["deploy"], kind: "deploy" },
-  { bins: ["wrangler"], sub: ["publish"], kind: "deploy" },
-  { bins: ["wrangler"], sub: ["pages", "deploy"], kind: "deploy" },
-  { bins: ["wrangler"], sub: ["pages", "publish"], kind: "deploy" },
-  { bins: ["wrangler"], sub: ["versions", "deploy"], kind: "deploy" },
-  { bins: ["firebase"], sub: ["deploy"], kind: "deploy" },
-  { bins: ["fly", "flyctl"], sub: ["deploy"], kind: "deploy" },
-  { bins: ["eas"], sub: ["submit"], kind: "deploy" },
+export const SUBCOMMAND_DEPLOYS: readonly SubcommandDeploy[] = [
+  { bins: ["netlify", "ntl"], sub: ["deploy"], kind: "deploy", preview: [] },
+  { bins: ["supabase"], sub: ["functions", "deploy"], kind: "deploy", preview: [] },
+  { bins: ["supabase"], sub: ["db", "push"], kind: "deploy", preview: ["--dry-run"] },
+  { bins: ["wrangler"], sub: ["deploy"], kind: "deploy", preview: ["--dry-run"] },
+  { bins: ["wrangler"], sub: ["publish"], kind: "deploy", preview: ["--dry-run"] },
+  { bins: ["wrangler"], sub: ["pages", "deploy"], kind: "deploy", preview: [] },
+  { bins: ["wrangler"], sub: ["pages", "publish"], kind: "deploy", preview: [] },
+  { bins: ["wrangler"], sub: ["versions", "deploy"], kind: "deploy", preview: ["--dry-run"] },
+  { bins: ["firebase"], sub: ["deploy"], kind: "deploy", preview: ["--dry-run"] },
+  // Builds without releasing; with `--push` the image still leaves (below).
+  { bins: ["fly", "flyctl"], sub: ["deploy"], kind: "deploy", preview: ["--build-only"] },
+  { bins: ["eas"], sub: ["submit"], kind: "deploy", preview: [] },
   // An over-the-air update ships a JS bundle straight to installed apps.
-  { bins: ["eas"], sub: ["update"], kind: "deploy" },
-  { bins: ["cargo"], sub: ["publish"], kind: "package-publish" },
-  { bins: ["docker", "podman"], sub: ["push"], kind: "package-publish" },
-  { bins: ["docker", "podman"], sub: ["image", "push"], kind: "package-publish" },
-  { bins: ["gh"], sub: ["release", "create"], kind: "release" },
-  { bins: ["gh"], sub: ["pr", "merge"], kind: "release" },
+  { bins: ["eas"], sub: ["update"], kind: "deploy", preview: [] },
+  { bins: ["cargo"], sub: ["publish"], kind: "package-publish", preview: ["--dry-run", "-n"] },
+  { bins: ["docker", "podman"], sub: ["push"], kind: "package-publish", preview: [] },
+  { bins: ["docker", "podman"], sub: ["image", "push"], kind: "package-publish", preview: [] },
+  { bins: ["gh"], sub: ["release", "create"], kind: "release", preview: [] },
+  { bins: ["gh"], sub: ["pr", "merge"], kind: "release", preview: [] },
 ];
 
-const SUBCOMMAND_VALUE_FLAGS = new Set([
-  "--project", "-p", "--config", "-c", "--profile", "-a", "--app", "--env", "-e", "--repo", "-R",
-  // gh pr merge / gh release create
-  "--body", "-b", "--body-file", "-F", "--subject", "-t", "--author-email", "-A", "--match-head-commit",
-  "--title", "--notes", "-n", "--notes-file", "--target", "--discussion-category",
+const SUPABASE_VALUE_FLAGS = new Set([
+  "--project-ref", "--import-map", "--jobs", "-j", "--workdir", "--profile", "--output", "-o",
+  "--dns-resolver", "--network-id", "--password", "-p", "--db-url",
 ]);
+const DOCKER_VALUE_FLAGS = new Set(["--config", "-c", "--context", "-H", "--host", "-l", "--log-level", "--tlscacert", "--tlscert", "--tlskey", "--builder"]);
+const FLY_VALUE_FLAGS = new Set(["-a", "--app", "-c", "--config", "-t", "--access-token", "-e", "--env", "-i", "--image", "--strategy"]);
+
+/** Options whose value is the next word, per CLI: the same letter differs
+ *  between them (`-n` is notes to gh and a dry run to cargo). One missing here
+ *  hides a publish written after it: `firebase -P live deploy`. */
+const VALUE_FLAGS: Readonly<Record<string, ReadonlySet<string>>> = {
+  netlify: new Set(["--site", "-s", "--auth", "--filter", "--config", "-c"]),
+  ntl: new Set(["--site", "-s", "--auth", "--filter", "--config", "-c"]),
+  supabase: SUPABASE_VALUE_FLAGS,
+  wrangler: new Set(["--config", "-c", "--cwd", "--env", "-e", "--env-file", "--profile"]),
+  firebase: new Set(["--project", "-P", "--account", "--config", "-c", "--token", "--only", "--except", "--message", "-m"]),
+  fly: FLY_VALUE_FLAGS,
+  flyctl: FLY_VALUE_FLAGS,
+  eas: new Set(["--platform", "-p", "--profile", "-e", "--branch", "--channel", "--message", "-m"]),
+  cargo: new Set(["--color", "--config", "-C", "-Z", "--manifest-path", "--package", "-p", "--registry", "--index", "--token"]),
+  docker: DOCKER_VALUE_FLAGS,
+  podman: DOCKER_VALUE_FLAGS,
+  gh: new Set([
+    "--repo", "-R", "--body", "-b", "--body-file", "-F", "--subject", "-t", "--author-email", "-A", "--match-head-commit",
+    "--title", "--notes", "-n", "--notes-file", "--target", "--discussion-category",
+  ]),
+};
 
 function matchSubcommandTable(bin: string, words: string[], at: number): PublishMatch | null {
-  if (isHelp(words, at + 1)) return null;
-  const args = positionals(words, at + 1, SUBCOMMAND_VALUE_FLAGS);
+  const valueFlags = VALUE_FLAGS[bin];
+  if (!valueFlags || isHelp(words, at + 1)) return null;
+  const args = positionals(words, at + 1, valueFlags);
+  // `cargo +nightly publish`: the toolchain comes before the subcommand.
+  if (bin === "cargo" && args[0]?.startsWith("+")) args.shift();
   for (const row of SUBCOMMAND_DEPLOYS) {
     if (!row.bins.includes(bin)) continue;
     if (!row.sub.every((w, i) => args[i] === w)) continue;
-    if (row.kind === "package-publish" && bin === "cargo" && isDryRun(words, at + 1)) return null;
+    const sendsAnyway = row.bins.includes("fly") && isSwitchedOn(words, at + 1, ["--push"], valueFlags);
+    if (!sendsAnyway && isSwitchedOn(words, at + 1, row.preview, valueFlags)) return null;
     const label = [bin, ...row.sub].join(" ");
     // gh pr merge <pr> / gh release create <tag>: the object it acts on.
     if (bin === "gh") {
@@ -305,7 +312,7 @@ function matchSubcommandTable(bin: string, words: string[], at: number): Publish
     }
     if (bin === "firebase") return { kind: row.kind, label, ...firebaseOnly(words, at + 1) };
     if (bin === "supabase") return { kind: row.kind, label, ...supabaseUploads(row.sub, words, at + 1) };
-    return { kind: row.kind, label };
+    return { kind: row.kind, label, ...(bin === "wrangler" ? { dirArg: flagValue(words, at + 1, "--cwd") } : {}) };
   }
   // `eas build --auto-submit` submits the build it makes to the stores.
   if (bin === "eas" && args[0] === "build" && hasFlag(words, at + 1, "--auto-submit", "--auto-submit-with-profile")) {
@@ -327,11 +334,6 @@ function firebaseOnly(words: string[], start: number): { uploads?: DeployUpload 
   return only?.length ? { uploads: { tool: "firebase", only } } : {};
 }
 
-const SUPABASE_VALUE_FLAGS = new Set([
-  "--project-ref", "--import-map", "--jobs", "-j", "--workdir", "--profile", "--output", "-o",
-  "--dns-resolver", "--network-id", "--password", "-p", "--db-url",
-]);
-
 /** `supabase functions deploy [names]` and `supabase db push`: what they upload
  *  (publish-review/supabase-deploy-scope.ts). Left out when a flag sends more than
  *  that: an import map, seed data, roles. */
@@ -349,7 +351,7 @@ export function matchPublishArgv(words: string[], at: number): PublishMatch | nu
   const bin = normalizeBin(words[at]?.replace(/^.*[\\/]/, "").toLowerCase().replace(/\.exe$/, "") ?? "");
   if (bin === "git") return matchGit(words, at);
   if (bin === "npm" || bin === "pnpm" || bin === "yarn" || bin === "bun") return matchPackageManager(bin, words, at);
-  if (bin === "vercel") return matchVercel(words, at);
+  if (bin === "vercel" || bin === "vc") return matchVercel(words, at);
   return matchSubcommandTable(bin, words, at);
 }
 

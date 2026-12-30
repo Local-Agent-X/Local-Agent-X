@@ -13,7 +13,7 @@ code lines (comments and blank lines are free; tiers, not raw counts, so trivial
 *Oversized*: non-test files over 350 code lines and functions (`file#function`) over 100 of
 their own — the source-hygiene caps; each is held at its size in `.code-size-ratchet`.
 
-**Totals:** 86 top-level dirs · 86 live · 0 with no live importer · 2911 non-test source files · 13 oversized · 366 nearing the size cap.
+**Totals:** 86 top-level dirs · 86 live · 0 with no live importer · 2911 non-test source files · 13 oversized · 367 nearing the size cap.
 
 ## Live directories (by how wired-in they are)
 
@@ -194,7 +194,9 @@ Loose files at the root of `src/` (entry + cross-cutting surfaces).
 | `src/prompt-capture.ts` | S |
 | `src/prompt-telemetry.ts` | S |
 | `src/provider-error.ts` | S |
-| `src/publish-operation-table.ts` | M |
+| `src/publish-operation-argv.ts` | S |
+| `src/publish-operation-table.ts` | S |
+| `src/publish-operation-vercel.ts` | S |
 | `src/publish-operation.ts` | S |
 | `src/qualification-boot.ts` | S |
 | `src/rate-limit-line.ts` | S |
@@ -640,6 +642,7 @@ job. Comments are free: never cut them to fit.
 - `src/ops/tools/op-submit-batch.ts#runDependencyBatch` — 60+ own code lines (cap 100)
 - `src/plugin-system/list-items.ts#call:callback` — 60+ own code lines (cap 100)
 - `src/protocols/variables.ts#createVariableTools` — 60+ own code lines (cap 100)
+- `src/publish-operation.ts#shellOperations` — 60+ own code lines (cap 100)
 - `src/response-classifier.ts#classifyCodexResponse` — 60+ own code lines (cap 100)
 - `src/routes/settings/diagnostics.ts#handleDiagnosticsRoutes` — 60+ own code lines (cap 100)
 - `src/routes/settings/plugins.ts#handlePluginsRoutes` — 60+ own code lines (cap 100)

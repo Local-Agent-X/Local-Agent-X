@@ -166,9 +166,15 @@ export function commitReviewNote(review: PublishReview): string {
   return [`[commit review: ${reviewHeadline(review)}]`, ...minorNotes(review)].join("\n");
 }
 
+/** Nothing in the call is known to be a publish: every part of it is a command
+ *  the publish table does not know. The card says that, not "deploy". */
+const onlyUnrecognized = (review: PublishReview): boolean =>
+  review.status === "UNKNOWN" && review.unknown.length > 0 && review.unknown.every((u) => u.unrecognized);
+
 /** The word on the override button: what the user is overriding — a red
  *  finding ("Push anyway") or the absence of a review ("Push unreviewed"). */
 export function overrideLabel(op: PublishOperation, review: PublishReview): string {
+  if (onlyUnrecognized(review)) return "Run it anyway";
   const how = review.status === "RED" ? "anyway" : "unreviewed";
   switch (op.kind) {
     case "git-push": return `Push ${how}`;
@@ -185,6 +191,9 @@ export function reviewCardContext(op: PublishOperation, review: PublishReview, b
   }
   if (partlyReviewed(review)) {
     return `⚠ Part of what this call publishes was not reviewed: ${notReviewed(review)}. The rest: ${reviewHeadline(review)}. "${overrideLabel(op, review)}" runs all of it, the unreviewed part included, and is recorded.`;
+  }
+  if (onlyUnrecognized(review)) {
+    return `⚠ Local Agent X does not recognize this command, so it cannot tell whether it publishes anything: ${notReviewed(review)}. "${overrideLabel(op, review)}" runs it without a review and is recorded.`;
   }
   if (needsOverride(review)) {
     return `⚠ Nothing was reviewed: ${reviewHeadline(review)}. "${overrideLabel(op, review)}" sends ${op.label} without a review and is recorded.`;

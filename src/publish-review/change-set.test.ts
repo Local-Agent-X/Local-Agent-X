@@ -223,6 +223,18 @@ describe("computeChangeSet — a push's own git options and environment", () => 
 });
 
 describe("computeChangeSet — deploy (working tree ships)", () => {
+  it("a word that may be a folder is a deploy when the folder is there, and unrecognized when it is not", async () => {
+    const ops = publishOperations("bash", { command: "vercel site", _cwd: work });
+    const missing = await computeChangeSet(ops);
+    expect(missing.parts).toEqual([]);
+    expect(missing.unknown).toEqual([expect.objectContaining({ label: "vercel site", unrecognized: true, reason: expect.stringContaining("nothing named site") })]);
+    mkdirSync(join(work, "site"));
+    writeFileSync(join(work, "site", "index.html"), "hi");
+    const there = await computeChangeSet(ops);
+    expect(there.unknown).toEqual([]);
+    expect(there.parts[0].files.map((f) => f.path)).toEqual(["site/index.html"]);
+  });
+
   it("includes unpushed commits, uncommitted edits, and untracked files", async () => {
     commit("app.ts", "export const v = 1;\n", "unpushed");
     writeFileSync(join(work, "README.md"), "# app\nedited\n");

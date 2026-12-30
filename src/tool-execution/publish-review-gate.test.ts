@@ -321,6 +321,18 @@ describe("FAILED / UNKNOWN — a deploy does not ship unreviewed without the use
     expect(lastText(c)).toContain("Do not publish by another route");
   });
 
+  it("a command the table does not know: the card says so and never calls it a deploy", async () => {
+    const f = fake(GREEN);
+    f.set = changeSet("fp-unrecognized", { parts: [], unknown: [{ label: "vercel frobnicate", cwd: "/site", reason: "not on the list", unrecognized: true }] });
+    const events: ServerEvent[] = [];
+    const c = ctx({ sessionId: session("Power"), command: "vercel frobnicate", answer: false, events });
+    expect((await requireApprovalPhase(c)).kind).toBe("halt");
+    const [card] = cards(events);
+    expect(card.context).toContain("does not recognize this command");
+    expect(card.context).not.toContain("Deploy unreviewed");
+    expect(card.preview).toMatchObject({ status: "UNKNOWN", overrideLabel: "Run it anyway" });
+  });
+
   for (const lane of ["cron", "delegated", "api"] as const) {
     it(`${lane} + Autonomous + FAILED deploy: blocked, no card, no override`, async () => {
       fake(FAILED);

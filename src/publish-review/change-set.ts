@@ -27,9 +27,12 @@
  * dry run that failed, a PR named by number, a directory set at runtime, a
  * checkout, pull, rebase or reset the same command makes before it publishes,
  * or a commit before a push of some other ref — is reported as UNKNOWN with
- * its reason. It is never silently passed.
+ * its reason. So is a command the publish table does not know whose word names
+ * no folder here (`vercel <new command>`). It is never silently passed.
  */
 import { createHash } from "node:crypto";
+import { existsSync } from "node:fs";
+import { resolve } from "node:path";
 import type { CommitOperation, PublishOperation } from "../publish-operation.js";
 import type { ChangeSet, ChangeSetPart, RefUpdate } from "./change-set-types.js";
 import { pushDryRun } from "./push-dry-run.js";
@@ -40,18 +43,18 @@ import {
 import { firebaseDeployPaths } from "./firebase-deploy-scope.js";
 import { supabaseDeployPaths } from "./supabase-deploy-scope.js";
 
-type PartResult = ChangeSetPart | { reason: string; unsafe?: true };
+type PartResult = ChangeSetPart | { reason: string; unsafe?: true; unrecognized?: true };
 
 export async function computeChangeSet(ops: PublishOperation[]): Promise<ChangeSet> {
   const parts: ChangeSetPart[] = [];
   const unknown: ChangeSet["unknown"] = [];
   const seen = new Set<string>();
   for (const op of ops) {
-    const key = JSON.stringify([op.kind, op.cwd, op.pushArgs ?? [], op.gitOptions ?? [], op.gitEnv ?? [], op.explicitTarget ?? "", op.repoChangedBefore ?? "", op.uploads ?? null]);
+    const key = JSON.stringify([op.kind, op.cwd, op.pushArgs ?? [], op.gitOptions ?? [], op.gitEnv ?? [], op.explicitTarget ?? "", op.repoChangedBefore ?? "", op.uploads ?? null, op.unrecognized ?? ""]);
     if (seen.has(key)) continue;
     seen.add(key);
     const result = await partFor(op);
-    if ("reason" in result) unknown.push({ label: op.label, cwd: op.cwd, reason: result.reason, ...(result.unsafe ? { unsafe: true as const } : {}) });
+    if ("reason" in result) unknown.push({ label: op.label, cwd: op.cwd, reason: result.reason, ...(result.unsafe ? { unsafe: true as const } : {}), ...(result.unrecognized ? { unrecognized: true as const } : {}) });
     else parts.push(op.command ? { ...result, command: op.command } : result);
   }
   const identity = [
@@ -104,6 +107,9 @@ async function commitPart(op: CommitOperation): Promise<PartResult> {
 
 async function partFor(op: PublishOperation): Promise<PartResult> {
   if (op.cwdUncertain) return { reason: "the command changes directory through a variable, so which repository it publishes from is only known at run time" };
+  if (op.unrecognized && !existsSync(resolve(op.cwd, op.unrecognized))) {
+    return { unrecognized: true, reason: `"${op.unrecognized}" is not on the list of commands known to ship nothing, and nothing named ${op.unrecognized} is in ${op.cwd} to deploy, so this may be a command that publishes nothing` };
+  }
   const repo = await repoRootOf(op.cwd);
   if ("reason" in repo) return repo;
   if (op.repoChangedBefore) {

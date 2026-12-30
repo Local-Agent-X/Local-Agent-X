@@ -104,7 +104,7 @@ function cached(sessionId: string, fingerprint: string, deps: GateDeps): Publish
 async function reviewFor(ctx: ToolCallContext, changeSet: ChangeSet, deps: GateDeps): Promise<PublishReview> {
   const sessionId = ctx.sessionId || "default";
   const summary = deps.summarize(changeSet);
-  const unknown = changeSet.unknown.map(({ label, reason, unsafe }) => ({ label, reason, ...(unsafe ? { unsafe } : {}) }));
+  const unknown = changeSet.unknown.map(({ label, reason, unsafe, unrecognized }) => ({ label, reason, ...(unsafe ? { unsafe } : {}), ...(unrecognized ? { unrecognized } : {}) }));
   const repoRoot = changeSet.parts[0]?.repoRoot;
   const base = { fingerprint: changeSet.fingerprint, summary, unknown, ...(repoRoot ? { repoRoot } : {}) };
   if (changeSet.parts.length === 0) {

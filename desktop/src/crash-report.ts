@@ -14,13 +14,17 @@
 //     ordinary exit (quit, app.exit, relaunch). A start that finds it still
 //     "running" knows the last run crashed.
 //   - That start writes <data dir>/crash-reports/<when>.md: when the run began,
-//     when its log went quiet, its last log lines, and every dump written since
-//     it began (Electron's and Windows' own). The owner is told where it is.
+//     when its log went quiet, how it ended (crash-cause.ts), its last log
+//     lines, and every dump written since it began (Electron's and Windows'
+//     own). The owner is told where it is.
 
 import { app, crashReporter } from "electron";
 import { mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "fs";
+import { uptime } from "os";
 import { join } from "path";
 import { laxDataDir, logsDir } from "./contract/data-dir.js";
+import { readDesktopExit } from "./contract/desktop-exit.js";
+import { describeEnd } from "./crash-cause";
 
 const MARKER_FILE = "desktop-run.json";
 const LOG_FILE = "desktop-stdio.log";
@@ -78,16 +82,20 @@ export function dumpsSince(dirs: string[], since: Date): DumpFile[] {
 }
 
 /** The report a start writes about a run that never quit. Pure. */
-export function buildCrashReport(a: { previous: RunMarker; foundAt: Date; logQuietAt: string | null; logTail: string; dumps: DumpFile[] }): string {
+export function buildCrashReport(a: { previous: RunMarker; foundAt: Date; logQuietAt: string | null; logTail: string; dumps: DumpFile[]; end: string[] }): string {
   const dumps = a.dumps.length
     ? a.dumps.map((d) => `- ${d.path} (${Math.round(d.bytes / 1024)} KB, written ${d.at})`).join("\n")
-    : "- none found (the process may have been ended from outside, or the machine lost power)";
+    : "- none found";
   return [
     `# Local Agent X closed without quitting`,
     ``,
     `- The run that crashed: pid ${a.previous.pid}, version ${a.previous.version}, started ${a.previous.startedAt}`,
     `- Its log went quiet at: ${a.logQuietAt ?? "unknown"}`,
     `- Noticed at the next start: ${a.foundAt.toISOString()}`,
+    ``,
+    `## How it ended`,
+    ``,
+    ...a.end.map((line) => `- ${line}`),
     ``,
     `## Crash dumps written since it started`,
     ``,
@@ -136,7 +144,9 @@ export function noteRunStart(dataDir: string = laxDataDir()): string | null {
       const dir = join(dataDir, "crash-reports");
       mkdirSync(dir, { recursive: true });
       report = join(dir, `${foundAt.toISOString().replace(/[:.]/g, "-")}.md`);
-      writeFileSync(report, buildCrashReport({ previous, foundAt, logQuietAt: quietAt, logTail: tail, dumps }));
+      const bootedAt = new Date(foundAt.getTime() - uptime() * 1000);
+      const end = describeEnd({ exit: readDesktopExit(previous.pid, dataDir), startedAt: previous.startedAt, bootedAt });
+      writeFileSync(report, buildCrashReport({ previous, foundAt, logQuietAt: quietAt, logTail: tail, dumps, end }));
       console.error(`[crash-report] the last run (pid ${previous.pid}) closed without quitting; report: ${report}`);
     }
     const marker: RunMarker = { pid: process.pid, startedAt: new Date().toISOString(), version: app.getVersion(), state: "running" };

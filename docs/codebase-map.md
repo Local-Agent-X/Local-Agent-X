@@ -13,7 +13,7 @@ code lines (comments and blank lines are free; tiers, not raw counts, so trivial
 *Oversized*: non-test files over 350 code lines and functions (`file#function`) over 100 of
 their own — the source-hygiene caps; each is held at its size in `.code-size-ratchet`.
 
-**Totals:** 86 top-level dirs · 86 live · 0 with no live importer · 2913 non-test source files · 13 oversized · 366 nearing the size cap.
+**Totals:** 86 top-level dirs · 86 live · 0 with no live importer · 2913 non-test source files · 13 oversized · 365 nearing the size cap.
 
 ## Live directories (by how wired-in they are)
 
@@ -353,6 +353,7 @@ job. Comments are free: never cut them to fit.
 - `src/memory/write-safely.ts` — 300+ code lines (cap 350)
 - `src/ota-update.ts` — 300+ code lines (cap 350)
 - `src/protocols/index.ts` — 300+ code lines (cap 350)
+- `src/routes/chat/run-chat-turn/canonical-run.ts` — 300+ code lines (cap 350)
 - `src/screen-capture.ts` — 300+ code lines (cap 350)
 - `src/settings-schema.controls.ts` — 300+ code lines (cap 350)
 - `src/tools/input-driver.ts` — 300+ code lines (cap 350)
@@ -371,7 +372,6 @@ job. Comments are free: never cut them to fit.
 - `src/protocols/learned-effectiveness.ts` — 290+ code lines (cap 350)
 - `src/protocols/skills-install.ts` — 290+ code lines (cap 350)
 - `src/rbac.ts` — 290+ code lines (cap 350)
-- `src/routes/chat/run-chat-turn/canonical-run.ts` — 290+ code lines (cap 350)
 - `src/security/secrets/credential-patterns.ts` — 290+ code lines (cap 350)
 - `src/tools/http-request.ts` — 290+ code lines (cap 350)
 - `src/tools/mac-accessibility.ts` — 290+ code lines (cap 350)
@@ -624,7 +624,6 @@ job. Comments are free: never cut them to fit.
 - `src/canonical-loop/turn-loop/build-verify.ts#runBuildVerifyGate` — 60+ own code lines (cap 100)
 - `src/canonical-loop/turn-loop/dispatch-tools.ts#dispatchTools` — 60+ own code lines (cap 100)
 - `src/canonical-loop/turn-loop/model-call.ts#runModelCall` — 60+ own code lines (cap 100)
-- `src/chat-ws/manager.ts#onEvent` — 60+ own code lines (cap 100)
 - `src/cognition/cross-session-learning/service.ts#CrossSessionLearningService.reconcile` — 60+ own code lines (cap 100)
 - `src/cognition/emotional-memory.ts#EmotionalMemoryImpl.detectEmotion` — 60+ own code lines (cap 100)
 - `src/cognition/emotional-memory.ts#EmotionalMemoryImpl.getEmotionalProfile` — 60+ own code lines (cap 100)

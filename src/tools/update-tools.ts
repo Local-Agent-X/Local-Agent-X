@@ -74,7 +74,7 @@ export const applyUpdate: ToolDefinition = {
     const when = isIdle(others)
       ? "Relaunching as soon as this reply is sent"
       : `Relaunching once nothing else is running (right now: ${describeRunningWork(others)}), so nothing is cut off`;
-    return { content: `Update applied and validated (${result.fromCommit} → ${result.toCommit}). ${when}; the app will report ${where} when it's back up (a relaunch + rebuild can take a minute or two).` };
+    return { content: `Update applied and validated (${result.fromCommit} → ${result.toCommit}). ${when}${where ? `; the app will report ${where} when it's back up` : ". No report will follow when it's back up: the request for one could not be saved"} (a relaunch + rebuild can take a minute or two).` };
   },
 };
 

@@ -232,13 +232,13 @@ export function inboxUserNotice(n: { id: string; text: string }): boolean {
   return postToInbox({ kind: "notice", title: n.text, body: "", needsYou: false, key: `notice:${n.id}` }) !== null;
 }
 
-/** A restart the agent was asked for is over (src/restart-notify.ts). `outcome`
- *  is the app's own words. `chatId`: the chat that has the report, which the
+/** A restart the agent was asked for is over, or could not be made
+ *  (src/restart-notify.ts). `title` and `outcome` are the app's own words. `chatId`: the chat that has the report, which the
  *  item opens and the phone rings for; absent, this item is the report. */
-export function inboxRestartReport(r: { key: string; outcome: string; chatId?: string }): boolean {
+export function inboxRestartReport(r: { key: string; title: string; outcome: string; chatId?: string }): boolean {
   return postToInbox({
     kind: "agent-message",
-    title: "Local Agent X is back up",
+    title: r.title,
     body: r.outcome,
     needsYou: false,
     key: `restart:${r.key}`,

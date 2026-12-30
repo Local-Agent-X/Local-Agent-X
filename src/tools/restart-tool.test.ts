@@ -2,7 +2,7 @@
 // is always there: neither refuses because no messaging app is connected. They
 // did until 2026-12-29, so asking from the phone or the desktop was refused.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -58,6 +58,14 @@ describe.each([
     expect(marker(), "on disk while the restart still waits").toMatchObject({ ...target, ...facts });
     vi.advanceTimersByTime(RESTART_SETTLE_MS);
     expect(marker()).toMatchObject({ ...target, ...facts });
+  });
+
+  it("promises no report when the request for one cannot be written down", async () => {
+    mkdirSync(join(dir, "restart-notify.json"));
+    const r = await tool.execute({ _sessionId: "chat-phone-1" });
+    expect(r.isError).toBeFalsy();
+    expect(r.content).not.toMatch(/will report/);
+    expect(r.content).toMatch(/No report will follow when it's back up/);
   });
 
   it("asks for no messaging app in its description", () => {

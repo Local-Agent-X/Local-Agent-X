@@ -42,7 +42,7 @@ export const restart: ToolDefinition = {
     });
     const others = runningWork(operationIdOf(args));
     const when = isIdle(others) ? "now" : `once nothing else is running (right now: ${describeRunningWork(others)}), so nothing is cut off`;
-    return { content: `Restarting the server ${when} to ${reason}. The app will report ${where} when it's back up (usually ~10–30s).` };
+    return { content: `Restarting the server ${when} to ${reason}. ${where ? `The app will report ${where} when it's back up` : "No report will follow when it's back up: the request for one could not be saved"} (usually ~10–30s).` };
   },
 };
 

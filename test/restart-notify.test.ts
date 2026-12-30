@@ -2,7 +2,7 @@
 // it says it once. Driven through the real marker, the real chat store on disk
 // and the real inbox; only a bridge's wire is a stand-in.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
@@ -200,14 +200,64 @@ describe("a request from an app chat", () => {
     expect(texts()[3]).toMatch(/not installed\.$/);
   });
 
-  it("a restart the app could not make leaves nothing to report at a later start", async () => {
-    askedFrom(CHAT);
-    restartAndReport(120_000, () => false);
-    expect(existsSync(marker())).toBe(false);
-    startProcess();
-    await bootOn(FROM);
-    expect(texts()).toHaveLength(2);
-    expect(inbox()).toHaveLength(0);
+  describe("a restart the app could not make", () => {
+    const refused = () => restartAndReport(120_000, () => false);
+
+    it("is reported in every place that was told of a report, and not again at a later start", async () => {
+      const sent: string[] = [];
+      setMessagingBridge("telegram", bridge(async (_to, text) => { sent.push(text); return true; }));
+      await bootOn(FROM);
+      askedFrom(CHAT, true);
+      askedFrom("tg-42");
+      askedFrom("cron-nightly-1");
+      refused();
+      await vi.waitFor(() => expect(existsSync(marker())).toBe(false));
+      expect(texts()[2]).toBe("⚠️ Local Agent X could not be restarted: the desktop app did not take the request. The update to bbbbbbb is installed, but it is not running until Local Agent X restarts.");
+      expect(isAppWritten(store.load(CHAT)!.messages[2])).toBe(true);
+      expect(sent).toEqual([expect.stringMatching(/could not be restarted.*still running as it was.*Restart reason: pick up new code/)]);
+      expect(rung.sort()).toEqual(["Local Agent X could not be restarted", "Local Agent X could not be restarted"]);
+      expect(JSON.stringify(inbox())).not.toContain("back up");
+
+      startProcess();
+      await bootOn(TO);
+      expect(texts()).toHaveLength(3);
+    });
+
+    it("waits for a messaging app that is not connected, and says what is true when that is", async () => {
+      const sent: string[] = [];
+      await bootOn(FROM);
+      askedFrom("tg-42", true);
+      refused();
+      const connect = () => { setMessagingBridge("telegram", bridge(async (_to, text) => { sent.push(text); return true; })); return sendRestartPingIfPending("telegram"); };
+      const left = readFileSync(marker(), "utf-8");
+      await connect();
+      expect(sent).toEqual([expect.stringMatching(/could not be restarted/)]);
+      // The owner restarted it by hand before Telegram was back.
+      sent.length = 0;
+      setMessagingBridge("telegram", null);
+      writeFileSync(marker(), left);
+      startProcess();
+      await bootOn(TO);
+      await connect();
+      expect(sent).toEqual([expect.stringMatching(/^✅ Local Agent X is back up, updated to bbbbbbb/)]);
+    });
+
+    it("leaves what an earlier restart still owes", async () => {
+      askedFrom("tg-42");
+      writeRestartNotices(120_000);
+      startProcess();
+      await bootOn(FROM);
+      const owed = readFileSync(marker(), "utf-8");
+      askedFrom(CHAT);
+      refused();
+      await vi.waitFor(() => expect(texts()).toHaveLength(3));
+      await vi.waitFor(() => expect(readFileSync(marker(), "utf-8")).toBe(owed));
+    });
+  });
+
+  it("no report is promised when the request cannot be written down", () => {
+    mkdirSync(marker());
+    expect(askForRestartReport({ _sessionId: CHAT }, { reason: "x" })).toBeNull();
   });
 
   it("the row goes out on the frame that has open windows read the chat again", async () => {

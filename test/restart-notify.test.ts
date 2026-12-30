@@ -382,6 +382,27 @@ describe("a request from a messaging app", () => {
     expect(said.filter((text) => text.includes("pick up new code"))).toHaveLength(1);
   });
 
+  // 2026-12-30, on CI: both fell in one millisecond, were taken for one, and only one was sent.
+  it.each([["tg-42"], [CHAT], ["cron-nightly-1"]])("two requests made at the same instant are two reports (%s)", async (from) => {
+    const clock = vi.spyOn(Date, "now").mockReturnValue(1_800_000_000_000);
+    try {
+      const sent = vi.fn(async () => true);
+      askedFrom(from, true);
+      writeRestartNotices(300_000);
+      startProcess();
+      // The server went down again before it reported the first.
+      await reportRestart({ addRow: helpers.appendAssistantRowOnce, runningCommit: () => Promise.reject(new Error("went down")), includesCommit: async () => null }).catch(() => {});
+      askedFrom(from);
+      writeRestartNotices(120_000);
+      startProcess();
+      setMessagingBridge("telegram", bridge(sent));
+      await bootOn(TO);
+      const said = from === CHAT ? texts().slice(2) : from.startsWith("tg-") ? sent.mock.calls.map((call) => String((call as unknown[])[1])) : inbox();
+      expect(said).toHaveLength(2);
+      expect(existsSync(marker())).toBe(false);
+    } finally { clock.mockRestore(); }
+  });
+
   it("a crash during the send, or a send that failed, is not sent again: the inbox has it", async () => {
     let sends = 0;
     setMessagingBridge("telegram", bridge(() => { sends++; return new Promise<boolean>(() => {}); }));

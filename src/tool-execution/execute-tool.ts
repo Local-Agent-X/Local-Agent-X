@@ -25,7 +25,7 @@ import { attachStepPlan } from "./step-advance-carry.js";
 import { hasCapability, pathSpecsForCall } from "../tool-registry.js";
 import { createLogger } from "../logger.js";
 import { runForSession } from "../session/private-session.js";
-import { bargeIn, notDoneResults } from "../drive-mode/barge-in.js";
+import { bargeIn } from "../drive-mode/barge-in.js";
 import { beginStep, notBegun, type Step } from "./cut-short.js";
 import {
   heapRefusalResult, isHeapGuardExempt, maxParallelToolBatch, newHeapGuardTurn, sampleHeapPressure, shouldRefuseToolCall,
@@ -218,6 +218,13 @@ export async function executeToolCalls(
   // Send now, and a command that moves to the background, end the step (cut-short.ts).
   const step = beginStep(sessionId, operationId);
   signal = barge.signal;
+  /** Whether nothing more runs. The calls the user's words came before go on to
+   *  be told so, one by one: one that ran before a restart has its result. */
+  const over = (): boolean => {
+    if (!barge.heard()) return signal?.aborted === true;
+    step.ended ??= "spoke";
+    return false;
+  };
 
   // Run one (sub-)batch concurrently under a single heap sample. Results come
   // back in `calls` order (Promise.all), so pushing each sub-batch's flattened
@@ -236,8 +243,7 @@ export async function executeToolCalls(
   let i = 0;
   try {
     while (i < toolCalls.length) {
-      if (barge.heard()) { results.push(...notDoneResults(toolCalls.slice(i))); break; }
-      if (signal?.aborted) break;
+      if (over()) break;
       const tc = toolCalls[i];
       const tool = toolMap.get(tc.name);
 
@@ -260,8 +266,7 @@ export async function executeToolCalls(
         // cap is one Promise.all exactly as before. Each sub-batch takes a fresh
         // heap sample.
         for (let start = 0; start < batch.length; start += width) {
-          if (start > 0 && barge.heard()) { results.push(...notDoneResults(batch.slice(start))); break; }
-          if (start > 0 && signal?.aborted) break;
+          if (start > 0 && over()) break;
           const parallel = await runBatch(batch.slice(start, start + width));
           results.push(...parallel.flat());
         }

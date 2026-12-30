@@ -60,12 +60,12 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 | `src/self-edit/` | 20 | 22 | L | 1 |
 | `src/orchestrator/` | 19 | 24 | L |  |
 | `src/cognition/` | 18 | 34 | XL |  |
+| `src/drive-mode/` | 17 | 8 | M |  |
 | `src/mcp-client/` | 17 | 31 | XL | 1 |
 | `src/routes/` | 17 | 167 | XL | 2 |
 | `src/anthropic-client/` | 16 | 28 | L |  |
 | `src/app-renderer/` | 16 | 8 | M |  |
 | `src/auto-build/` | 16 | 113 | XL |  |
-| `src/drive-mode/` | 16 | 8 | M |  |
 | `src/messaging-bridge/` | 16 | 6 | M |  |
 | `src/sync/` | 15 | 30 | L |  |
 | `src/app-scaffold/` | 12 | 7 | M |  |

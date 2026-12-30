@@ -32,14 +32,14 @@ function action(name: string, ran: string[], ms = 400): ToolDefinition {
   } as unknown as ToolDefinition;
 }
 
-async function run(sessionId: string, ran: string[], speakAtMs?: number, signal?: AbortSignal) {
+async function run(sessionId: string, ran: string[], speakAtMs?: number, signal?: AbortSignal, opId?: string, ids = ["1", "2", "3"]) {
   const toolMap = new Map(["click", "type", "press"].map((n) => [n, action(n, ran)] as const));
   if (speakAtMs !== undefined) setTimeout(() => pushInject(sessionId, "no, the other one"), speakAtMs);
   const t = Date.now();
   const msgs = await executeToolCalls(
-    [{ id: "1", name: "click", arguments: "{}" }, { id: "2", name: "type", arguments: "{}" }, { id: "3", name: "press", arguments: "{}" }],
+    ["click", "type", "press"].map((name, i) => ({ id: ids[i], name, arguments: "{}" })),
     toolMap, undefined as never, withStubTools(toolMap.keys()), undefined, undefined, undefined, sessionId,
-    undefined, signal, undefined, undefined, undefined, "local",
+    undefined, signal, undefined, undefined, opId, "local",
   );
   return { elapsed: Date.now() - t, results: msgs.filter((m) => m.role === "tool").map((m) => String(m.content)) };
 }
@@ -73,6 +73,20 @@ describe("barge-in", () => {
     const { results } = await run("drive-barge-2", ran);
     expect(ran).toEqual([]);
     expect(results.every((r) => r.includes(NOT_DONE_TEXT))).toBe(true);
+  });
+
+  // A crash between a call and the end of its step: the step is made again.
+  it("after a restart, a call that had run is told as run, not as left undone", async () => {
+    const chat = "drive-barge-5", op = `op-barge-${process.pid}`, ran: string[] = [];
+    const first = await run(chat, ran, undefined, undefined, op);
+    expect(first.results.every((r) => r.includes("done"))).toBe(true);
+    driveTurn(chat);
+    pushInject(chat, "no, the other one");
+    const again = await run(chat, ran, undefined, undefined, op, ["1", "2", "new"]);
+    expect(ran).toEqual(["click", "type", "press"]);
+    expect(again.results[0]).toContain("click done");
+    expect(again.results[1]).toContain("type done");
+    expect(again.results[2]).toContain(NOT_DONE_TEXT);
   });
 
   it("an ordinary chat's batch runs to the end however the user types", async () => {

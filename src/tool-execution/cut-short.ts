@@ -22,6 +22,7 @@ import { fromInbox } from "./deferred-call.js";
 import { hasBegun } from "./side-effect-journal.js";
 import { isReadOnlyCall, policyRowOf } from "../tool-registry.js";
 import type { ToolResult } from "../types.js";
+import { NOT_DONE_TEXT } from "../drive-mode/barge-in.js";
 import { declined } from "../tools/result-helpers.js";
 
 type CutShort = "read" | "wait";
@@ -42,11 +43,13 @@ const cutShortResult = (kind: CutShort): ToolResult =>
   declined(`${ENDED[kind]} Read their message first; the same call may be made again if it is still needed.`, { cutShort: true });
 
 /** Why a step begins no more calls: the user's message is to be read, a command
- *  moved to the background for another reason. */
-type EndOfStep = "message" | "command";
+ *  moved to the background for another reason, or the user spoke in Handler mode
+ *  (drive-mode/barge-in.ts). */
+type EndOfStep = "message" | "command" | "spoke";
 const NOT_BEGUN: Record<EndOfStep, string> = {
   message: "Not run: the user wanted their message read before this call began, so nothing was done. Read their message first; the call may be made again if it still fits.",
   command: "Not run: a command before it in this step moved to the background and has not ended, so nothing was done. If this call needs what that command does, make it again once process_status says the command ended well; if not, make it again now.",
+  spoke: NOT_DONE_TEXT,
 };
 /** Added for a message a command moved for: that one is not done either. */
 const STILL_RUNS = " A command before it in this step moved to the background and has not ended: if this call needs what that command does, make it again only once process_status says the command ended well.";

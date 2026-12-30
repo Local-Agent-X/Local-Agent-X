@@ -75,9 +75,14 @@ export class ReplyText {
   }
 
   /** The final delivery pass, over this reader's own text. The chat's repaired
-   *  text is the owner's: it holds the error lines the chat shows. */
-  repair(): void {
-    this.set(sanitizeModelOutput(this.text, "delivery"));
+   *  text is the owner's: it holds the error lines the chat shows. Whether it
+   *  changed anything. The pass trims the end: a paragraph opened there stays open. */
+  repair(): boolean {
+    const clean = sanitizeModelOutput(this.text, "delivery");
+    const changed = clean !== this.text;
+    if (changed && this.text.endsWith("\n\n")) this.toolsSinceText = true;
+    this.text = clean;
+    return changed;
   }
 
   get value(): string {

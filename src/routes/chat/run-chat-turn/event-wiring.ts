@@ -158,6 +158,24 @@ export async function installEventWiring(input: InstallEventWiringInput): Promis
   const model = new ReplyText();
   let sinceError = new ReplyText();
   const markShown = () => { delivered.mark(); said.mark(); sinceError.mark(); };
+  /** The whole reply, for those who replace theirs with it: what each of them holds. */
+  const replaceWith = (event: Extract<ServerEvent, { type: "stream"; replace: true }>) => {
+    const text = said.value, shown = delivered.value, open = sinceError.value;
+    onEvent([text, shown, open].every((t) => t === event.text) ? event
+      : { ...event, text, ...(shown === text ? {} : { shown }), ...(open === text ? {} : { sinceError: open }) });
+  };
+  // The client renders the ACCUMULATED deltas — there is no final full-text
+  // event (`done` carries only usage; the reducer just flips status) — so the
+  // full delivery pass runs where a reply closes: at the turn's end, and at an
+  // error, where a phone ends the reply it holds and takes no replace for it
+  // after. When it changes what streamed, ONE repair replace goes out first;
+  // clean turns hit the identity fast path and cost nothing extra.
+  const repairShown = () => {
+    if (!sinceError.value) return; // nothing said since the last pass
+    if (![delivered, said, sinceError].map((reply) => reply.repair()).some(Boolean)) return;
+    markShown();
+    replaceWith({ type: "stream", replace: true, text: said.value, repair: true });
+  };
 
   const wrappedOnEvent = (event: ServerEvent) => {
     if (event.type === "stream" && "delta" in event && event.delta) {
@@ -194,28 +212,17 @@ export async function installEventWiring(input: InstallEventWiringInput): Promis
       said.takeBack(clean, true);
       model.takeBack(clean, true);
       sinceError.takeBack(clean, false);
-      const text = said.value, shown = delivered.value, open = sinceError.value;
-      onEvent([text, shown, open].every((t) => t === event.text) ? event
-        : { ...event, text, ...(shown === text ? {} : { shown }), ...(open === text ? {} : { sinceError: open }) });
+      replaceWith(event);
       return;
     }
     if (event.type === "tool_start" || event.type === "tool_end") {
       for (const reply of [delivered, said, model]) reply.toolBoundary();
     } else if (event.type === "error" && event.message) {
+      repairShown();
       delivered.errorLine(mirroredErrorText(event.message));
       sinceError = new ReplyText();
     } else if (event.type === "done") {
-      // Turn end. The client renders the ACCUMULATED deltas — there is no
-      // final full-text event (`done` carries only usage; the reducer just
-      // flips status) — so this is where the final text gets the full
-      // delivery pass. When it differs from what streamed, emit ONE repair
-      // replace (the reducer swaps the bubble text) before done; clean turns
-      // hit the identity fast path and cost nothing extra.
-      const finalText = sanitizeModelOutput(delivered.value, "delivery");
-      if (finalText !== delivered.value) {
-        delivered.set(finalText);
-        onEvent({ type: "stream", replace: true, text: finalText, repair: true });
-      }
+      repairShown();
     }
     onEvent(event);
   };

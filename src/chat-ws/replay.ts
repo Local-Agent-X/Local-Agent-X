@@ -55,6 +55,10 @@ function subscriberHoldsTurn(chat: ActiveChat, has: SubscriberHas): boolean {
  * - 2026-12-29: a tool's events replay at their place among the runs too.
  *   After the text, every call a page missed was drawn at the end of the
  *   reply. A page or phone that holds the call moves it to where it is told.
+ * - 2026-12-30: an error replays at its place too, after the events that came
+ *   before it. A phone ends its reply at an error and opens another for what
+ *   follows. Told the errors last, it held the whole turn as one reply, so the
+ *   next step taken back wiped the wrong words and the first part showed twice.
  *
  * Inject runs replay as `inject_consumed` frames carrying the message text
  * so a client whose local echo died (mid-turn reload) can materialize the
@@ -62,14 +66,14 @@ function subscriberHoldsTurn(chat: ActiveChat, has: SubscriberHas): boolean {
  *
  * Frame order: the turn's user_message, then chat_op_started events
  * (relative order preserved),
- * then the per-lane wipes, then the ordered runs and tool events, then the remaining
- * buffered events in order. op_started precedes all stream text
+ * then the per-lane wipes, then the ordered runs, tool events and errors, then the
+ * remaining buffered events in order. op_started precedes all stream text
  * chronologically, so it must replay before the wipes: the client wipes its
  * per-turn scratch on a done→streaming transition (reconnect onto a
  * finished entry after a NEW op started while disconnected —
  * chat-stream-reducer.js), and that wipe has to run BEFORE the runs refill
- * content, not after. The runs still precede any trailing `error`/`done`
- * (`error` appends to content; a wipe after `error` would eat it).
+ * content, not after. The wipes precede every `error` (it appends to content;
+ * a wipe after it would eat it), and `done` comes last.
  * Non-stream events are idempotent client-side (tool_* dedupe by call id,
  * done is terminal).
  *
@@ -119,20 +123,31 @@ export function replayBufferedEvents(ws: WebSocket, sessionId: string, has: Subs
   if (chat.sawStream) send({ type: "stream", replace: true, text: "", seq: chat.textSeq });
   if (chat.sawReasoning) send({ type: "reasoning", replace: true, text: "", seq: chat.textSeq });
   const told = new Set<ServerEvent>();
+  const tell = (event: ServerEvent) => {
+    if (event.type === "chat_op_started" || event.type === "user_message" || told.has(event)) return;
+    told.add(event);
+    sendFrame(ws, { type: "event", sessionId, event });
+  };
+  const inRuns = new Set(chat.runs.flatMap((run) => ("event" in run ? [run.event] : [])));
+  let afterError = false;
   for (const run of chat.runs) {
-    if (run.lane === "tool") {
-      told.add(run.event);
-      sendFrame(ws, { type: "event", sessionId, event: run.event });
+    if (run.lane === "error") {
+      afterError = true;
+      // What the reply it ends had besides (an approval) belongs to that reply.
+      const before = chat.events.slice(0, Math.max(0, chat.events.indexOf(run.event)));
+      for (const event of before) if (!inRuns.has(event)) tell(event);
+      tell(run.event);
+    } else if (run.lane === "tool") {
+      tell(run.event);
     } else if (run.lane === "inject") {
       send({ type: "inject_consumed", injectId: run.injectId, message: run.text });
     } else {
-      send(run.boundary
+      // After an error the text goes as it went live, unstamped: the page adds the
+      // paragraph break itself, and no client holds a block of that part to split.
+      send(run.boundary && !afterError
         ? { type: run.lane, delta: run.text, boundary: true }
         : { type: run.lane, delta: run.text });
     }
   }
-  for (const event of chat.events) {
-    if (event.type === "chat_op_started" || event.type === "user_message" || told.has(event)) continue;
-    sendFrame(ws, { type: "event", sessionId, event });
-  }
+  chat.events.forEach(tell);
 }

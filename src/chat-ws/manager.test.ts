@@ -161,6 +161,28 @@ describe("stream accumulator survives the 500/400 event trim", () => {
     expect(laneTextFromReplay(frames(), "stream")).toBe("hello \n\nworld");
   });
 
+  it("an error replays where it came, after all that came before it, and each part keeps its own text", () => {
+    const { onEvent } = buildManager().startChat("s-error-order");
+    const error = { type: "error", message: "boom" } as ServerEvent;
+    const approval = { type: "approval_requested", approvalId: "a1", toolName: "bash", context: "c", argsPreview: "p" } as ServerEvent;
+    onEvent(delta("one"));
+    onEvent(approval);
+    onEvent(error);
+    onEvent(delta("two"));
+    onEvent(toolStart);
+    onEvent(delta("three lost"));
+    // The step is taken back: the whole reply, and what a phone holds since the error.
+    onEvent({ type: "stream", replace: true, text: "one\n\ntwo\n\nthree", sinceError: "twothree" } as ServerEvent);
+    onEvent({ type: "done" } as ServerEvent);
+
+    const { ws, frames } = makeWs();
+    replayBufferedEvents(ws, "s-error-order");
+    expect(frames().map((f) => f.event).filter((e) => !(e as { replace?: boolean }).replace)).toEqual([
+      { type: "stream", delta: "one" }, approval, error,
+      { type: "stream", delta: "two" }, toolStart, { type: "stream", delta: "three" }, { type: "done" },
+    ]);
+  });
+
   it("a tool's events the trim dropped leave the replay whole, and the rest are told once, in place", () => {
     const { onEvent } = buildManager().startChat("s-many-tools");
     for (let i = 0; i < 300; i++) {

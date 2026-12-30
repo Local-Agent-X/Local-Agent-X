@@ -163,21 +163,22 @@ export function buildManager(): ChatWsManager {
             chat.sawStream = true; // gates the replay's wipe frame — even for text:""
             if ("replace" in event) {
               chat.streamText = event.text;
-              chat.toolsSinceText = false;
-              replaceRunLane(chat, "stream", event.text);
+              if (!event.repair) chat.toolsSinceText = false;
+              replaceRunLane(chat, "stream", event.text, event.sinceError);
             } else {
               // Mirror the client store: a tool card since the last text
               // means the next delta starts a new paragraph
               // (chat-stream-reducer.js). The break is folded into `s` so
               // the ordered runs and the flat accumulator stay
-              // byte-identical.
+              // byte-identical, until an error (state.ts `runs`).
+              const afterError = chat.runs.some((run) => run.lane === "error");
               let s = event.delta;
               if (chat.toolsSinceText && chat.streamText && !chat.streamText.endsWith("\n") && !s.startsWith("\n")) {
                 s = "\n\n" + s;
               }
               chat.streamText += s;
               chat.toolsSinceText = false;
-              appendRun(chat, "stream", s);
+              appendRun(chat, "stream", afterError ? event.delta : s);
             }
           } else if (event.type === "reasoning") {
             // Reasoning lane's twin of the stream fold above. Per-token

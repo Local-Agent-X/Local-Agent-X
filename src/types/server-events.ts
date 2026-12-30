@@ -96,9 +96,9 @@ export type ServerEvent =
    *  in openai-compat). Client swaps the bubble's text with `text` instead
    *  of appending. `delta` is omitted on this variant. Replay also uses it
    *  with text:"" as the wipe frame before re-sending the run deltas. */
-  // `repair` (optional, additive): the chat's own final pass over what it
-  // shows, error lines included; a reader that isn't the chat repairs its own
-  // text instead (run-chat-turn/reply-text.ts).
+  // `repair` (optional, additive): the chat's own cleaning pass over a reply that
+  // closes, at an error or the turn's end; a reader that isn't the chat repairs
+  // its own text instead (run-chat-turn/reply-text.ts).
   // `shown` (optional, additive): the same reply with the error lines the page
   // draws into it, when it has any; `text` is for everyone who draws none.
   // `sinceError` (optional): the part of it after the last error, as sent. A phone

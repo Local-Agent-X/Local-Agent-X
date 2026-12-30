@@ -21,19 +21,29 @@ vi.mock("../src/config.js", async (original) => {
   const real = await original<typeof import("../src/config.js")>();
   return { ...real, getRuntimeConfig: () => ({ ...real.getRuntimeConfig(), requestTimeLimitMinutes: given.minutes }) };
 });
+vi.mock("../src/local-runtimes/cache.js", async (original) => ({
+  ...await original<typeof import("../src/local-runtimes/cache.js")>(),
+  ollamaNativeRootForChatBase: (base: string | undefined) => (base?.startsWith("http://127.0.0.1:11434") ? "http://127.0.0.1:11434" : null),
+}));
 vi.mock("../src/routes/chat/system-prompt-augmentations.js", () => ({ augmentSystemPrompt: async () => {} }));
 
 import { setAriRequired } from "../src/ari-kernel/state.js";
 import { parseChatFrame } from "../src/broker-transport/vendor/chat.js";
 import { replaceLane } from "../src/broker-transport/vendor/timeline.js";
-import type { AdapterReport } from "../src/canonical-loop/adapter-contract.js";
+import type { Adapter, AdapterReport } from "../src/canonical-loop/adapter-contract.js";
+import { AnthropicAdapter } from "../src/canonical-loop/adapters/anthropic.js";
+import { CodexAdapter } from "../src/canonical-loop/adapters/codex.js";
+import { GeminiNativeAdapter } from "../src/canonical-loop/adapters/gemini-native.js";
+import { createOpenAICompatAdapter } from "../src/canonical-loop/adapters/openai-compat.js";
 import { awaitIdle, resetBus, resetCanonicalRuntime, resetScheduler } from "../src/canonical-loop/index.js";
 import { buildManager } from "../src/chat-ws/manager.js";
+import { replayBufferedEvents } from "../src/chat-ws/replay.js";
 import { activeChats, clients } from "../src/chat-ws/state.js";
 import { createPromptTelemetry, measurePromptSection } from "../src/prompt-telemetry.js";
 import { runCanonicalChat } from "../src/routes/chat/run-chat-turn/canonical-run.js";
 import { installEventWiring } from "../src/routes/chat/run-chat-turn/event-wiring.js";
 import { ReplyText } from "../src/routes/chat/run-chat-turn/reply-text.js";
+import { PROVIDER_IDS, type ProviderId } from "../src/providers/provider-ids.js";
 import { acquireTurn, releaseTurn } from "../src/session/turn-lock.js";
 import { stampedDefaultPolicy, ToolPolicy } from "../src/tool-policy/index.js";
 import type { ServerEvent, Session, ToolDefinition } from "../src/types.js";
@@ -63,9 +73,10 @@ const throws = (words: string, error: Error): TurnPlan => ({ reports: say(words)
 const dropped = () => new Error("socket hang up");
 const overWindow = () => Object.assign(new Error("prompt is too long: 250000 tokens > 200000 maximum"), { status: 400 });
 
-type Item = { kind: string; text: string };
-/** The page's store and a phone's timeline of the reply, fed the frames of one socket. */
-function viewers(sessionId: string) {
+type Item = { kind: string; text: string; id?: string };
+/** The page's store and a phone's timeline of the reply, fed the frames of one socket.
+ *  `later`: they subscribe when `link` is called, and again each time it is. */
+function viewers(sessionId: string, later = false) {
   const js = (f: string) => readFileSync(new URL("../public/js/" + f, import.meta.url), "utf8");
   const files = ["agentxos-timeline.js", "chat-stream-blocks.js", "chat-stream-reducer.js", "chat-stream-admit.js", "chat-stream-store.js"];
   const store = new Function("window", `${files.map(js).join("\n;\n")}; return window.ChatStreamStore;`)({}) as {
@@ -75,14 +86,15 @@ function viewers(sessionId: string) {
   // The phone draws a tool as an item of its own. An error ends its reply, and what
   // comes after opens another (its chat/reducer.ts): a replace reaches the open one only.
   let phone: Item[] = [];
-  let ended: Item[] = [];
+  let closed: Item[][] = [];
   const get = (raw: string) => {
     const frame = parseChatFrame(JSON.parse(raw), sessionId);
     const f = JSON.parse(raw);
     if (f.type === "event") store.applyEvent(sessionId, f.event);
     const e = frame?.event;
-    if (e?.type === "tool_start") phone.push({ kind: "tool", text: "" });
-    if (e?.type === "error") { ended = [...ended, ...phone]; phone = []; }
+    // A call it holds moves to where it is told again.
+    if (e?.type === "tool_start") phone = [...phone.filter((i) => !i.id || i.id !== e.toolCallId), { kind: "tool", text: "", id: e.toolCallId }];
+    if (e?.type === "error") { closed = [...closed, phone]; phone = []; }
     if (e?.type !== "stream") return;
     if ("replace" in e) {
       phone = replaceLane(phone, e.text, {
@@ -92,26 +104,46 @@ function viewers(sessionId: string) {
     else phone.push({ kind: "text", text: e.delta });
   };
   const ws = { readyState: 1, bufferedAmount: 0, send: get } as unknown as WebSocket;
-  clients.set(ws, new Set([sessionId]));
+  if (!later) clients.set(ws, new Set([sessionId]));
   return {
+    /** A phone reads the history again on a new link, and keeps only the reply still open. */
+    link: () => {
+      closed = [];
+      replayBufferedEvents(ws, sessionId);
+      clients.set(ws, new Set([sessionId]));
+    },
+    /** The phone's replies, one up to each error. */
+    phoneReplies: () => [...closed, phone].map((r) => r.map((i) => (i.kind === "tool" ? "tool" : wordsOf(i.text).join(" "))).filter(Boolean).join(" ")),
     page: () => store.get(sessionId).content,
     /** The page's blocks and the tools under them, in the order they are drawn. */
     pageOrder: () => {
       const e = store.get(sessionId);
       return e.blocks.flatMap((b) => [...wordsOf(b.text), ...e.toolEvents.filter((t) => t.type === "start" && t.afterBlock === b.id).map(() => "tool")]);
     },
-    phone: () => [...ended, ...phone].map((i) => i.text).join(""),
-    phoneOrder: () => [...ended, ...phone].flatMap((i) => (i.kind === "tool" ? ["tool"] : wordsOf(i.text))),
+    phone: () => [...closed, phone].map((r) => r.map((i) => i.text).join("")).join("\n"),
+    phoneOrder: () => [...closed.flat(), ...phone].flatMap((i) => (i.kind === "tool" ? ["tool"] : wordsOf(i.text))),
   };
 }
 const wordsOf = (text: string): string[] => text.match(/\bw\d+\b/g) ?? [];
+/** The words and error lines of a page's reply, in order. */
+const linesOf = (text: string): string[] => text.match(/\bw\d+\b|Error: \w+/g) ?? [];
 
-/** Run one turn over `script`. `stopWhenShown`: the owner presses Stop once the page shows it. */
-async function turn(script: TurnPlan[], how: { stopWhenShown?: string; limitMs?: number } = {}) {
+/** Run one turn over `script`. `stopWhenShown`: the owner presses Stop once the page shows it.
+ *  `linkWhenShown`: once the page shows it, a device that watched so far links again and
+ *  another opens the chat. */
+async function turn(script: TurnPlan[], how: { stopWhenShown?: string; limitMs?: number; linkWhenShown?: string; adapter?: Adapter } = {}) {
   const sessionId = `chat-shown-${process.pid}-${++seq}`;
-  given.adapter = new FakeAdapter({ script });
+  given.adapter = how.adapter ?? new FakeAdapter({ script });
   given.minutes = (how.limitMs ?? 0) / 60_000;
   const view = viewers(sessionId);
+  const again = viewers(sessionId), late = viewers(sessionId, true);
+  let linked = !how.linkWhenShown;
+  const noteShown = () => {
+    if (linked || !view.page().includes(how.linkWhenShown!)) return;
+    linked = true;
+    again.link();
+    late.link();
+  };
   const abortController = new AbortController();
   acquireTurn(sessionId, abortController);
   const section = { id: "s", label: "S", type: "static", policy: "required", text: "s", measurement: measurePromptSection("s", "static", "s") };
@@ -140,7 +172,7 @@ async function turn(script: TurnPlan[], how: { stopWhenShown?: string; limitMs?:
   const running = runCanonicalChat({
     message: "go", sessionId, prepared: prepared as never, sessionTools: [read], session, ctx: ctx as never, requestRole: "operator", channel: "web",
     threatEngine: wiring.threatEngine, abortSignal: abortController.signal, emitSse: () => {},
-    primaryEventProxy: (e) => { events.push(e); wiring.primaryEventProxy(e); },
+    primaryEventProxy: (e) => { events.push(e); wiring.primaryEventProxy(e); noteShown(); },
     wrappedOnEvent: wiring.wrappedOnEvent, getFullResponseText: wiring.getFullResponseText, openStep: wiring.openStep,
   });
   if (how.stopWhenShown) {
@@ -148,10 +180,11 @@ async function turn(script: TurnPlan[], how: { stopWhenShown?: string; limitMs?:
     abortController.abort();
   }
   await running;
+  if (how.linkWhenShown) { noteShown(); expect(linked).toBe(true); }
   releaseTurn(sessionId);
   const rows = session.messages as Array<{ role: string; content?: unknown; _interrupted?: true; _error?: { code: string } }>;
   const spoken = rows.filter((m) => m.role === "assistant" && typeof m.content === "string" && !m._interrupted && !m._error).map((m) => m.content as string);
-  return { ...view, events, reader: reader.value, saved: spoken.join("\n"), learned: learned.mock.calls.map(([t]) => t.agentResponse).join("\n"), end: rows.at(-1)! };
+  return { ...view, again, late, events, reader: reader.value, saved: spoken.join("\n"), learned: learned.mock.calls.map(([t]) => t.agentResponse).join("\n"), end: rows.at(-1)! };
 }
 
 /** The three copies hold `words`, and nothing the app wrote is kept as the model's. */
@@ -243,5 +276,116 @@ describe("a step that is tried again takes back only its own words", () => {
   it("a model's rewritten step leaves the earlier ones", async () => {
     const t = await turn([step("w1 w2"), { reports: [...say("w3 w9"), { report: { kind: "stream_redact", replacementText: "w3 " } }, row("w3 ")], result: ends("done") }]);
     holds(t, "w1 w2 w3");
+  });
+});
+
+describe("a device that links in the middle of a turn shows what one that watched it all does", () => {
+  const retried = () => [step("w1 w2"), throws("w8 w9", dropped()), step("w3"), step("w4"), throws("w7", dropped()), last("w5 w6")];
+
+  it.each([
+    ["before the first error", "w2"],
+    ["after an error the turn got past", "w4"],
+    ["after two", "w6"],
+  ])("%s", async (_name, linkWhenShown) => {
+    const t = await turn(retried(), { linkWhenShown });
+    holds(t, "w1 w2 w3 w4 w5 w6");
+    expect(t.phoneReplies()).toEqual(["w1 w2 tool", "w3 tool w4 tool", "w5 w6"]);
+    for (const device of [t.again, t.late]) {
+      expect(device.phoneReplies().map(wordsOf)).toEqual(t.phoneReplies().map(wordsOf));
+      expect(linesOf(device.page())).toEqual(linesOf(t.page()));
+      expect(device.pageOrder()).toEqual(t.pageOrder());
+    }
+    expect(t.late.phoneReplies()).toEqual(t.phoneReplies());
+  });
+
+  it("and after the turn is over", async () => {
+    const t = await turn(retried());
+    t.late.link();
+    expect(t.late.phoneReplies()).toEqual(t.phoneReplies());
+    expect(linesOf(t.late.page())).toEqual(linesOf(t.page()));
+  });
+});
+
+describe("the last pass over a reply cleans what each reader holds of it", () => {
+  it.each([
+    ["with no error", [step("w1"), last("w2 <think>w9</think> w3")], ["w1 tool w2 w3"]],
+    ["after an error the turn got past", [step("w1"), throws("w8", dropped()), last("w2 <think>w9</think> w3")], ["w1 tool", "w2 w3"]],
+    ["in the part before an error", [step("w1 <think>w9</think> w2"), throws("w8", dropped()), last("w3")], ["w1 w2 tool", "w3"]],
+  ])("%s", async (_name, script, replies) => {
+    const t = await turn(script);
+    holds(t, replies.join(" ").replaceAll("tool ", "").replaceAll(" tool", ""));
+    expect(t.phoneReplies()).toEqual(replies);
+    t.late.link();
+    expect(t.late.phoneReplies()).toEqual(replies);
+    expect(linesOf(t.late.page())).toEqual(linesOf(t.page()));
+  });
+});
+
+// The words before a call the runtime could not read are kept only if the adapter
+// hands them over with the error, so every provider is listed with the adapter that
+// serves it and that adapter is run for real over a provider that fails that way.
+describe("words said before a tool call that could not be read", () => {
+  type Site = "anthropic" | "codex" | "gemini" | "openai-compat" | "ollama";
+  const SITES: Record<ProviderId, Site[]> = {
+    anthropic: ["anthropic"], "anthropic-api": ["anthropic"], codex: ["codex"], gemini: ["gemini"], xai: ["openai-compat"],
+    // A local Ollama is spoken to over its own API, everything else here over the shared one.
+    openai: ["openai-compat"], local: ["openai-compat", "ollama"], "ollama-cloud": ["openai-compat"], custom: ["openai-compat"],
+  };
+  const UNREAD = "failed to parse tool call: XML syntax error on line 4: element <function> closed by </parameter>";
+
+  /** Says "w1 w2" and fails on the call, then answers "w3". */
+  function transport() {
+    let calls = 0;
+    return {
+      async *stream() {
+        calls += 1;
+        yield { type: "text", delta: calls === 1 ? "w1 " : "w3 " };
+        if (calls === 1) {
+          yield { type: "text", delta: "w2 " };
+          yield { type: "error", code: "transport_error", message: UNREAD, retryable: false };
+        }
+        yield { type: "done", stopReason: "end_turn" };
+      },
+    } as never;
+  }
+  /** The same over HTTP. `asked`: the paths the adapter sent its requests to. */
+  function served(asked: string[]) {
+    vi.stubGlobal("fetch", vi.fn(async (target: unknown) => {
+      const { pathname } = new URL(typeof target === "string" ? target : target instanceof URL ? target.href : (target as Request).url);
+      const native = pathname.endsWith("/api/chat");
+      if (!native && !pathname.endsWith("/chat/completions")) throw new Error("offline");
+      asked.push(pathname);
+      const words = asked.length === 1 ? ["w1 ", "w2 "] : ["w3 "];
+      const lines = words.map((content) => (native ? { message: { role: "assistant", content }, done: false } : { id: "c", object: "chat.completion.chunk", created: 1, model: "m", choices: [{ index: 0, delta: { content }, finish_reason: null }] }) as object);
+      if (asked.length === 1) lines.push({ error: native ? UNREAD : { message: UNREAD } });
+      else lines.push(native ? { message: { role: "assistant", content: "" }, done: true, done_reason: "stop" } : { id: "c", object: "chat.completion.chunk", created: 1, model: "m", choices: [{ index: 0, delta: {}, finish_reason: "stop" }] });
+      const body = lines.map((l) => (native ? `${JSON.stringify(l)}\n` : `data: ${JSON.stringify(l)}\n\n`)).join("");
+      return new Response(body, { status: 200, headers: { "content-type": native ? "application/x-ndjson" : "text/event-stream" } });
+    }));
+  }
+  const ADAPTERS: Record<Site, () => Adapter> = {
+    anthropic: () => new AnthropicAdapter({ transport: transport(), model: "claude-opus-5-5", systemPrompt: "s" }),
+    codex: () => new CodexAdapter({ transport: transport(), model: "gpt-5.5", systemPrompt: "s" }),
+    gemini: () => new GeminiNativeAdapter({ transport: transport(), model: "gemini-3-pro", apiKey: "k", systemPrompt: "s" }),
+    "openai-compat": () => createOpenAICompatAdapter({ model: "grok-5", baseURL: "https://api.x.ai/v1", apiKey: "k", systemPrompt: "s" }),
+    ollama: () => createOpenAICompatAdapter({ model: "qwen3:8b", baseURL: "http://127.0.0.1:11434/v1", apiKey: "k", systemPrompt: "s" }),
+  };
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("has an adapter listed for every provider", () => {
+    expect(Object.keys(SITES).sort()).toEqual([...PROVIDER_IDS].sort());
+    expect([...new Set(Object.values(SITES).flat())].sort()).toEqual(Object.keys(ADAPTERS).sort());
+  });
+
+  it.each(Object.keys(ADAPTERS) as Site[])("are kept, and the turn goes on: %s", async (site) => {
+    const asked: string[] = [];
+    served(asked);
+    const t = await turn([], { adapter: ADAPTERS[site](), linkWhenShown: "w3" });
+    holds(t, "w1 w2 w3");
+    expect(t.events.filter((e) => e.type === "error")).toHaveLength(1);
+    expect(t.end._error).toBeUndefined();
+    expect(t.phoneReplies()).toEqual(["w1 w2", "w3"]);
+    expect(t.late.phoneReplies()).toEqual(t.phoneReplies());
+    if (site === "ollama") expect(asked.filter((path) => path === "/api/chat")).toHaveLength(2);
   });
 });

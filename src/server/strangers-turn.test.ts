@@ -126,8 +126,9 @@ describe("a turn whose model server gave trouble", () => {
   it("an error first, then an answer the final pass repairs: a caller gets the answer and no address", async () => {
     const { sent, reply } = await callerGets(ONCE, ANSWER);
     // The chat's own repaired text is what must not go out.
-    const repaired = shown.find((e) => (e as { repair?: boolean }).repair) as { text: string };
-    expect(repaired.text).toMatch(/^Error: .*192\.168\.1\.20:11434/);
+    const repaired = shown.find((e) => (e as { repair?: boolean }).repair) as { text: string; shown: string };
+    expect(repaired.text).toBe("There are 4 files.");
+    expect(repaired.shown).toMatch(/^Error: .*192\.168\.1\.20:11434/);
     expect(reply).toBe("There are 4 files.");
     expect(JSON.stringify(sent)).not.toMatch(ADDRESS);
     expect(JSON.stringify(sent)).not.toContain("Error:");

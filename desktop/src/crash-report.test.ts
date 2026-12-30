@@ -13,6 +13,7 @@ vi.mock("electron", () => ({
   crashReporter: { start: vi.fn() },
 }));
 
+import { writeDesktopExit } from "./contract/desktop-exit.js";
 import { buildCrashReport, dumpsSince, noteRunStart, readRunMarker } from "./crash-report";
 
 let root: string;
@@ -59,16 +60,27 @@ describe("the run marker", () => {
     expect(text).toContain("[sync] exported 8683 facts");
     expect(readRunMarker(root)).toMatchObject({ pid: process.pid, state: "running" });
   });
+
+  it("says how the run ended from what the server recorded, and only about that run", () => {
+    const marker = { pid: 46764, startedAt: new Date(Date.now() - 1_000).toISOString(), version: "0.5.13", state: "running" };
+    writeFileSync(join(root, "desktop-run.json"), JSON.stringify(marker));
+    writeDesktopExit({ pid: 46764, noticedAt: "2026-12-30T05:02:52.772Z", exitCode: 1, memory: [] }, root);
+    expect(readFileSync(noteRunStart(root)!, "utf-8")).toContain("Exit code 0x1:");
+
+    writeFileSync(join(root, "desktop-run.json"), JSON.stringify({ ...marker, pid: 50001 }));
+    expect(readFileSync(noteRunStart(root)!, "utf-8")).not.toContain("Exit code 0x1:");
+  });
 });
 
 describe("buildCrashReport", () => {
   it("says when no dump was found, rather than nothing", () => {
     const text = buildCrashReport({
       previous: { pid: 1, startedAt: "2026-11-24T22:20:37.000Z", version: "0.5.13", state: "running" },
-      foundAt: new Date("2026-11-24T23:20:00Z"), logQuietAt: "2026-11-24T23:08:44.000Z", logTail: "x", dumps: [],
+      foundAt: new Date("2026-11-24T23:20:00Z"), logQuietAt: "2026-11-24T23:08:44.000Z", logTail: "x", dumps: [], end: ["Another program ended it."],
     });
     expect(text).toContain("Its log went quiet at: 2026-11-24T23:08:44.000Z");
     expect(text).toContain("none found");
+    expect(text).toContain("## How it ended\n\n- Another program ended it.");
   });
 });
 

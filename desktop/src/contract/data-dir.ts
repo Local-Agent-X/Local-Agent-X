@@ -27,6 +27,12 @@ export function serverPidPath(dataDir: string = laxDataDir()): string {
   return join(dataDir, "server.pid");
 }
 
+/** How the desktop app's last run ended (desktop-exit.ts): written by the
+ *  server when the app dies under it, read by the next desktop start. */
+export function desktopExitPath(dataDir: string = laxDataDir()): string {
+  return join(dataDir, "desktop-exit.json");
+}
+
 /** Port, auth token and projectRoot: written by the server, read by the
  *  desktop before it can reach the server. */
 export function configPath(dataDir: string = laxDataDir()): string {

@@ -10,7 +10,8 @@
 //      is the one it spawned (matches parentPid in the file) or a stale
 //      orphan (parentPid mismatch) that needs to be killed and replaced.
 //   3. Heartbeat. When LAX_PARENT_PID is set, poll every 5s; if the parent
-//      process died, exit voluntarily so the next launch starts clean.
+//      process died, record how it ended (parent-watch.ts) and exit
+//      voluntarily so the next launch starts clean.
 //
 // OS-level guarantees (Job Object on Windows, default in libuv) handle the
 // common case where the parent dies cleanly. This module is the recovery
@@ -25,6 +26,7 @@ import { readServerPidFile, type ServerPidFile } from "./desktop-contract/pidfil
 import { isPidAlive, isOurServerProcess } from "./desktop-contract/pid-probe.js";
 
 import { createLogger } from "./logger.js";
+import { watchParent } from "./parent-watch.js";
 import { acquireDataDirLock } from "./datadir-lock.js";
 
 const logger = createLogger("lifecycle");
@@ -107,9 +109,12 @@ export async function initLifecycle(): Promise<void> {
 
   if (parentPid && Number.isInteger(parentPid)) {
     logger.info(`[lifecycle] heartbeat bound to parent pid ${parentPid}`);
+    const watch = watchParent(parentPid);
     const timer = setInterval(() => {
-      if (!isPidAlive(parentPid)) {
-        logger.warn(`[lifecycle] parent ${parentPid} is gone — shutting down`);
+      if (isPidAlive(parentPid)) {
+        watch.sample();
+      } else {
+        logger.warn(`[lifecycle] parent ${parentPid} is gone (${watch.recordExit(LAX_DIR)}) — shutting down`);
         clearInterval(timer);
         removePidFile();
         process.exit(0);

@@ -13,7 +13,7 @@ code lines (comments and blank lines are free; tiers, not raw counts, so trivial
 *Oversized*: non-test files over 350 code lines and functions (`file#function`) over 100 of
 their own — the source-hygiene caps; each is held at its size in `.code-size-ratchet`.
 
-**Totals:** 86 top-level dirs · 86 live · 0 with no live importer · 2911 non-test source files · 13 oversized · 367 nearing the size cap.
+**Totals:** 86 top-level dirs · 86 live · 0 with no live importer · 2912 non-test source files · 13 oversized · 367 nearing the size cap.
 
 ## Live directories (by how wired-in they are)
 
@@ -40,7 +40,7 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 | `src/threat/` | 49 | 15 | L |  |
 | `src/auth/` | 44 | 15 | L |  |
 | `src/autonomy/` | 44 | 9 | M |  |
-| `src/desktop-contract/` | 43 | 15 | M |  |
+| `src/desktop-contract/` | 44 | 16 | M |  |
 | `src/context-manager/` | 41 | 22 | L |  |
 | `src/agents/` | 40 | 52 | XL |  |
 | `src/app-runtime/` | 39 | 20 | L |  |
@@ -185,6 +185,7 @@ Loose files at the root of `src/` (entry + cross-cutting surfaces).
 | `src/ota-rolling-pointer.ts` | S |
 | `src/ota-update-state.ts` | S |
 | `src/ota-update.ts` | M |
+| `src/parent-watch.ts` | S |
 | `src/platform-root.ts` | S |
 | `src/plugin-system.ts` | M |
 | `src/probe-self-destruct.ts` | S |

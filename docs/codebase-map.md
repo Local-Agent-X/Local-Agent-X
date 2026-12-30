@@ -26,13 +26,13 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 | `src/tool-execution/` | 173 | 135 | XL | 1 |
 | `src/canonical-loop/` | 131 | 368 | XL |  |
 | `src/providers/` | 120 | 33 | L |  |
+| `src/util/` | 117 | 6 | S |  |
 | `src/workspace/` | 117 | 4 | M |  |
-| `src/util/` | 116 | 6 | S |  |
 | `src/memory/` | 112 | 185 | XL | 1 |
 | `src/data-lineage/` | 85 | 18 | L |  |
 | `src/browser/` | 82 | 143 | XL | 1 |
 | `src/agency/` | 75 | 67 | XL |  |
-| `src/chat-ws/` | 73 | 28 | L |  |
+| `src/chat-ws/` | 74 | 28 | L |  |
 | `src/broker-transport/` | 64 | 59 | XL | 1 |
 | `src/local-runtimes/` | 58 | 38 | XL |  |
 | `src/tool-policy/` | 57 | 22 | L |  |
@@ -43,8 +43,8 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 | `src/desktop-contract/` | 43 | 15 | M |  |
 | `src/context-manager/` | 41 | 22 | L |  |
 | `src/agents/` | 40 | 52 | XL |  |
+| `src/inbox/` | 40 | 10 | L |  |
 | `src/app-runtime/` | 39 | 20 | L |  |
-| `src/inbox/` | 39 | 10 | L |  |
 | `src/server/` *(entrypoint)* | 35 | 97 | XL |  |
 | `src/net/` | 34 | 15 | L |  |
 | `src/protocols/` | 32 | 54 | XL |  |
@@ -81,9 +81,9 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 | `src/conversation/` | 9 | 5 | M |  |
 | `src/screen-stream/` | 9 | 14 | L |  |
 | `src/autopilot/` | 8 | 16 | L |  |
-| `src/telegram-bridge/` | 8 | 6 | M |  |
 | `src/holdout/` | 7 | 3 | S |  |
 | `src/rooms/` | 7 | 4 | M |  |
+| `src/telegram-bridge/` | 7 | 6 | M |  |
 | `src/types/` | 7 | 3 | S |  |
 | `src/credentials/` | 6 | 1 | S |  |
 | `src/language-intel/` | 6 | 8 | M |  |

@@ -240,6 +240,16 @@ async function checkForUpdateOnce(force: boolean): Promise<UpdateCheckResult> {
   }
 }
 
+/** The commit of the source in place, in full, or null when it can't be read:
+ *  a git checkout's HEAD, or what the last rolling update installed. */
+export async function sourceCommit(): Promise<string | null> {
+  try { return (await execGit(composeGitArgs("rev-parse HEAD"), { cwd: process.cwd() })).trim(); }
+  catch {
+    const { OTAManager } = await import("./ota-update.js");
+    return new OTAManager().readInstalledCommit();
+  }
+}
+
 /**
  * Download + validate + apply the available update. Returns ok=false (with
  * detail) on validation failure, held=true if another self-edit/update holds

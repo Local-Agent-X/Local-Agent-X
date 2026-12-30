@@ -20,6 +20,8 @@ import { getRuntimeConfig, workspaceRoot } from "../config.js";
 import type { ProviderId } from "../providers/provider-ids.js";
 import { isLocalModelQualificationBoot } from "../qualification-boot.js";
 import { recoverUpdateAtBoot } from "../update-boot-recovery.js";
+import { reportRestart } from "../restart-notify.js";
+import { sourceCommit } from "../update-service.js";
 import { registerCallerWorkAdmission } from "../canonical-loop/index.js";
 import { admitHandedOnWork } from "../mcp-serve/handed-on-admission.js";
 
@@ -73,6 +75,13 @@ async function resumeInterruptedBuilds(): Promise<void> {
   } catch (e) {
     bootLogger.warn(`[orchestrator-resume] scan failed: ${(e as Error).message}`);
   }
+}
+
+/** Whoever asked for the restart this server came up from is told where they
+ *  asked (restart-notify.ts). Never in the way of the boot. */
+function reportRestartAsked(addRow: ReturnType<typeof createSessionHelpers>["appendAssistantRowOnce"]): void {
+  void reportRestart({ addRow, runningCommit: sourceCommit })
+    .catch((e) => bootLogger.warn(`[restart-notify] report failed: ${(e as Error).message}`));
 }
 
 export async function startServer(config: LAXConfig) {
@@ -304,6 +313,7 @@ export async function startServer(config: LAXConfig) {
   server.listen(config.port, "127.0.0.1", () => {
     bootLogger.info(`[boot-phase] TOTAL ${Date.now() - _bootT0}ms (port ${config.port} listening)`);
     logStartup({ config, dataDir });
+    reportRestartAsked(sessionHelpers.appendAssistantRowOnce);
 
     // agentxos broker transport — the phone↔desktop path: when this desktop is
     // signed in + paired (set up via the in-app account page →

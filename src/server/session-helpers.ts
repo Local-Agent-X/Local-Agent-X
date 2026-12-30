@@ -3,6 +3,7 @@ import { join } from "node:path";
 import type { SessionStore, MemoryIndex } from "../memory/index.js";
 import type { Session } from "../types.js";
 import { markAppWritten } from "../harness-rows.js";
+import { messageProvenance, recordMessageProvenance } from "../memory/session-message-provenance.js";
 import { setSessionProject } from "../session/project.js";
 import { isSyntheticSessionId } from "../memory/synthetic-sessions.js";
 import { isListedChat } from "../session/remove.js";
@@ -52,6 +53,14 @@ export interface SessionHelpers {
    * Nothing for a chat that does not exist.
    */
   appendAssistantRow: (id: string, content: string) => void;
+  /**
+   * The same, for a row that must be there once whatever crashes on the way (a
+   * restart's report): a chat that already holds `rowId` is left as it is.
+   * Resolves true when the row is in the chat's log on disk. False for a chat
+   * that is gone, or that the user deleted, which this never brings back: the
+   * caller tells them elsewhere.
+   */
+  appendAssistantRowOnce: (id: string, content: string, rowId: string) => Promise<boolean>;
 }
 
 export function createSessionHelpers(deps: {
@@ -138,5 +147,24 @@ export function createSessionHelpers(deps: {
     }).catch((e) => logger.warn(`[session] row for ${id} not written: ${(e as Error).message}`));
   }
 
-  return { sessions, getOrCreateSession, saveSession, flushSession, dropSession, appendAssistantRow };
+  const holdsRow = (session: Session | null, rowId: string): boolean =>
+    session?.messages.some((m) => messageProvenance(m)?.id === rowId) ?? false;
+
+  async function appendAssistantRowOnce(id: string, content: string, rowId: string): Promise<boolean> {
+    while (hasActiveTurn(id)) await new Promise<void>((resolve) => { onTurnRelease(id, () => { setImmediate(resolve); }); });
+    await flushSession(id);
+    const session = sessions.get(id) ?? sessionStore.load(id);
+    if (!session || !isListedChat(session)) return false;
+    if (!holdsRow(session, rowId)) {
+      const row = markAppWritten({ role: "assistant", content });
+      recordMessageProvenance(row, { id: rowId });
+      session.messages.push(row);
+      session.updatedAt = Date.now();
+      await saveSession(session);
+    }
+    // A save that failed is only logged (saveSession), so the log itself is asked.
+    return holdsRow(sessionStore.load(id), rowId);
+  }
+
+  return { sessions, getOrCreateSession, saveSession, flushSession, dropSession, appendAssistantRow, appendAssistantRowOnce };
 }

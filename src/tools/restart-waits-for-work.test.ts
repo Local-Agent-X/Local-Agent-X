@@ -1,6 +1,6 @@
 // restart and apply_update used to end the app 4 s after they returned,
 // whatever else was running. They now wait for the first moment no work is
-// running (update-restart-gate.ts), and the back-up ping's clock starts then.
+// running (update-restart-gate.ts), and the back-up report's clock starts then.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const bridge = vi.hoisted(() => ({ restartServer: vi.fn(), relaunchApp: vi.fn() }));
@@ -11,12 +11,13 @@ vi.mock("../desktop-bridge.js", () => ({
 }));
 const notice = vi.hoisted(() => ({ write: vi.fn() }));
 vi.mock("../restart-notify.js", () => ({
-  writeRestartNotice: notice.write,
-  resolveNotifyTarget: async () => ({ channel: "telegram", target: "chat-1" }),
+  writeRestartNotices: notice.write,
+  askForRestartReport: () => "in this chat",
 }));
 vi.mock("../update-service.js", () => ({
   checkForUpdate: vi.fn(),
   applyUpdateNow: vi.fn(async () => ({ ok: true, fromCommit: "aaa", toCommit: "bbb" })),
+  sourceCommit: async () => "aaa",
 }));
 const work = vi.hoisted(() => ({ ops: [] as Array<{ opId: string; state: string }> }));
 vi.mock("../canonical-loop/index.js", () => ({ listActiveCanonicalOps: () => work.ops }));
@@ -40,7 +41,7 @@ afterEach(() => {
 });
 
 describe("a restart the agent asks for", () => {
-  it("apply_update waits for another chat's turn, then relaunches and starts the ping clock", async () => {
+  it("apply_update waits for another chat's turn, then relaunches and starts the report's clock", async () => {
     work.ops = [{ opId: "op-me", state: "running" }, { opId: "op-other-chat", state: "running" }];
     const r = await applyUpdate.execute({ _operationId: "op-me" });
     expect(r.isError).toBeFalsy();
@@ -48,7 +49,7 @@ describe("a restart the agent asks for", () => {
 
     vi.advanceTimersByTime(RESTART_SETTLE_MS + RESTART_POLL_MS * 20);
     expect(bridge.relaunchApp).not.toHaveBeenCalled();
-    expect(notice.write, "no ping clock while it waits").not.toHaveBeenCalled();
+    expect(notice.write, "no report clock while it waits").not.toHaveBeenCalled();
 
     work.ops = [];
     vi.advanceTimersByTime(RESTART_POLL_MS);

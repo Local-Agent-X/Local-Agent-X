@@ -218,9 +218,9 @@ export const TOOL_POLICIES_APPS: Record<string, ToolPolicyRow> = {
   // internal: a fixed system action, no agent-controlled I/O sink for the kernel
   // to gate. Safeguards are owner-gating (bridge), the tool cooldown, the agent's
   // conversational confirm, and (apply_update) the sandbox build/boot/smoke gate.
-  // Both ping the requester back on the channel the request came in on
+  // Both are reported, once the app is back, in the chat the request came from
   // (restart-notify.ts resolveNotifyTarget).
-  restart:           { kernel: "internal", risk: "workspace-write", capabilities: [], tags: [], reads: ["session", "operation"], changesApp: { what: "a restart" }, rules: [{ id: "allow-restart", decision: "allow", reason: "Restart the server to pick up new code (desktop-gated, cooldown, pings on recovery)", priority: 50 }] },
+  restart:           { kernel: "internal", risk: "workspace-write", capabilities: [], tags: [], reads: ["session", "operation"], changesApp: { what: "a restart" }, rules: [{ id: "allow-restart", decision: "allow", reason: "Restart the server to pick up new code (desktop-gated, cooldown, reported on recovery)", priority: 50 }] },
   check_for_updates: { kernel: "internal", risk: "network-read", capabilities: [], tags: ["updates"], rules: [{ id: "allow-check-for-updates", decision: "allow", reason: "Check the main branch for a newer version (read-only)", priority: 50 }] },
   apply_update:      { kernel: "internal", risk: "destructive", capabilities: [], tags: ["updates"], reads: ["session", "operation"], changesApp: { what: "its version" }, reach: { kind: "indirect-network", why: "downloads the update" }, undo: { irreversible: "the installed app", uncarded: "the update pipeline owns rollback" }, rules: [{ id: "allow-apply-update", decision: "allow", reason: "Download + sandbox-validate + apply a platform update, then relaunch (same gates as self_edit)", priority: 50 }] },
 

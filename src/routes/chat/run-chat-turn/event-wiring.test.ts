@@ -340,16 +340,27 @@ describe("wrappedOnEvent — final-text repair at done", () => {
 		expect(replace.text).toBe("Step one.\n\nStep two.");
 	});
 
-	it("the repair mirror reproduces the reducer's error append so the error line survives", async () => {
+	it("cleans each part of a reply an error divides, and keeps the error line for the page alone", async () => {
 		const { wiring, ws } = await makeWiring();
 		wiring.wrappedOnEvent({ type: "stream", delta: "Hi<|im_en" });
 		wiring.wrappedOnEvent({ type: "stream", delta: "d|>." });
 		const err: ServerEvent = { type: "error", message: "boom" };
 		wiring.wrappedOnEvent(err);
+		wiring.wrappedOnEvent({ type: "stream", delta: "Bye.<think>hmm" });
 		wiring.wrappedOnEvent(DONE);
-		expect(ws[2]).toBe(err); // error itself passes through by reference
-		const replace = ws.find((e) => e.type === "stream" && "replace" in e) as { text: string };
-		expect(replace.text).toBe("Hi.\n\nError: boom");
+		// A phone ends its reply at the error, so what it holds is cleaned first.
+		expect(ws[2]).toEqual({ type: "stream", replace: true, text: "Hi.", repair: true });
+		expect(ws[3]).toBe(err); // error itself passes through by reference
+		expect(ws[5]).toEqual({ type: "stream", replace: true, text: "Hi.\n\nBye.", shown: "Hi.\n\nError: boom\n\nBye.", sinceError: "Bye.", repair: true });
+		expect(ws[6]).toBe(DONE);
+	});
+
+	it("sends no repair when nothing was said since the error", async () => {
+		const { wiring, ws } = await makeWiring();
+		wiring.wrappedOnEvent({ type: "stream", delta: "Hi." });
+		wiring.wrappedOnEvent({ type: "error", message: "element <think> closed by </parameter>" });
+		wiring.wrappedOnEvent(DONE);
+		expect(ws.filter((e) => e.type === "stream" && "replace" in e)).toEqual([]);
 	});
 });
 

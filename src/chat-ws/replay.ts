@@ -55,6 +55,12 @@ function subscriberHoldsTurn(chat: ActiveChat, has: SubscriberHas): boolean {
  * - 2026-12-29: a tool's events replay at their place among the runs too.
  *   After the text, every call a page missed was drawn at the end of the
  *   reply. A page or phone that holds the call moves it to where it is told.
+ * - 2026-12-30: an error or a stop replays at its place too, after the events
+ *   that came before it. A phone ends its reply there and opens another for what
+ *   follows. Told them last, it held the whole turn as one reply, so the next
+ *   step taken back wiped the wrong words and the first part showed twice. The
+ *   text replays as it was sent, for the same reason: with the paragraph breaks
+ *   in it, a phone that linked again held another text than the next `replace`.
  *
  * Inject runs replay as `inject_consumed` frames carrying the message text
  * so a client whose local echo died (mid-turn reload) can materialize the
@@ -62,14 +68,14 @@ function subscriberHoldsTurn(chat: ActiveChat, has: SubscriberHas): boolean {
  *
  * Frame order: the turn's user_message, then chat_op_started events
  * (relative order preserved),
- * then the per-lane wipes, then the ordered runs and tool events, then the remaining
- * buffered events in order. op_started precedes all stream text
+ * then the per-lane wipes, then the ordered runs, tool events and ends, then the
+ * remaining buffered events in order. op_started precedes all stream text
  * chronologically, so it must replay before the wipes: the client wipes its
  * per-turn scratch on a done→streaming transition (reconnect onto a
  * finished entry after a NEW op started while disconnected —
  * chat-stream-reducer.js), and that wipe has to run BEFORE the runs refill
- * content, not after. The runs still precede any trailing `error`/`done`
- * (`error` appends to content; a wipe after `error` would eat it).
+ * content, not after. The wipes precede every `error` (it appends to content;
+ * a wipe after it would eat it), and `done` comes last.
  * Non-stream events are idempotent client-side (tool_* dedupe by call id,
  * done is terminal).
  *
@@ -119,20 +125,31 @@ export function replayBufferedEvents(ws: WebSocket, sessionId: string, has: Subs
   if (chat.sawStream) send({ type: "stream", replace: true, text: "", seq: chat.textSeq });
   if (chat.sawReasoning) send({ type: "reasoning", replace: true, text: "", seq: chat.textSeq });
   const told = new Set<ServerEvent>();
+  const tell = (event: ServerEvent) => {
+    if (event.type === "chat_op_started" || event.type === "user_message" || told.has(event)) return;
+    told.add(event);
+    sendFrame(ws, { type: "event", sessionId, event });
+  };
+  const inRuns = new Set(chat.runs.flatMap((run) => ("event" in run ? [run.event] : [])));
+  let gap = false; // the client was told of what makes it open a paragraph itself
   for (const run of chat.runs) {
-    if (run.lane === "tool") {
-      told.add(run.event);
-      sendFrame(ws, { type: "event", sessionId, event: run.event });
+    if (run.lane === "end") {
+      gap ||= run.event.type === "error";
+      // What the reply it ends had besides (an approval) belongs to that reply.
+      const before = chat.events.slice(0, Math.max(0, chat.events.indexOf(run.event)));
+      for (const event of before) if (!inRuns.has(event)) tell(event);
+      tell(run.event);
+    } else if (run.lane === "tool") {
+      gap = true;
+      tell(run.event);
     } else if (run.lane === "inject") {
       send({ type: "inject_consumed", injectId: run.injectId, message: run.text });
     } else {
-      send(run.boundary
-        ? { type: run.lane, delta: run.text, boundary: true }
-        : { type: run.lane, delta: run.text });
+      // Its tool was trimmed off: nothing else says a paragraph opens here.
+      const delta = run.paragraph && !gap ? "\n\n" + run.text : run.text;
+      if (run.lane === "stream") gap = false;
+      send(run.boundary ? { type: run.lane, delta, boundary: true } : { type: run.lane, delta });
     }
   }
-  for (const event of chat.events) {
-    if (event.type === "chat_op_started" || event.type === "user_message" || told.has(event)) continue;
-    sendFrame(ws, { type: "event", sessionId, event });
-  }
+  chat.events.forEach(tell);
 }

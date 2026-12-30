@@ -124,7 +124,7 @@ describe("what a caller may send and what it is sent", () => {
     const sent: CallerTurnEvent[] = [];
     await runCallerTurn({ sessionId: "caller-s5", message: "hi", attachments: [], projectId: undefined, ctx: {} as ServerContext, requestRole: "operator" }, (e) => sent.push(e));
     const replace = sent.find((e) => e.type === "replace");
-    expect(replace).toEqual({ type: "replace", text: "Part one. Part two." });
+    expect(replace).toEqual({ type: "replace", text: "Part one.\n\n Part two." });
     expect(JSON.stringify(sent.filter((e) => e.type !== "error"))).not.toContain("provider_error");
   });
 

@@ -231,6 +231,8 @@ export function terminateChat(sessionId: string, opts: TerminateOptions): boolea
     return false;
   }
 
+  chat.beforeEnd?.(); // while the reply can still be written to
+
   if (opts.abort) {
     chat.abortController.abort();
     stopTurn(sessionId); // now: a message right behind the Stop must find the turn stopped

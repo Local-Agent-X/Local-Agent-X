@@ -26,9 +26,9 @@ afterAll(() => {
   rmSync(dir, { recursive: true, force: true });
 });
 
-/** What the model does at each step: say something, throw, report an error,
- *  or answer with what the loop can't keep, as a full disk does. */
-type Step = string | Error | { reports: string; code?: string } | { breaks: string };
+/** What the model does at each step: say something, throw, report an error
+ *  (after what it `says`), or answer with what the loop can't keep, as a full disk does. */
+type Step = string | Error | { reports: string; code?: string; says?: string } | { breaks: string };
 const model = vi.hoisted(() => ({ steps: [] as Step[] }));
 vi.mock("../canonical-loop/chat-runner/register-adapter.js", () => ({
   registerAdapterForChat: async (opId: string) => {
@@ -42,12 +42,16 @@ vi.mock("../canonical-loop/chat-runner/register-adapter.js", () => ({
         if (typeof does === "object" && "breaks" in does) {
           return { get providerState(): never { throw new Error(does.breaks); }, terminalReason: "done" };
         }
+        const says = (text: string) => {
+          report({ kind: "stream_chunk", body: { delta: text } });
+          report({ kind: "message_finalized", message: { messageId: `${opId}-reply-${step}`, role: "assistant", content: { text } } });
+        };
         if (typeof does === "object") {
+          if (does.says) says(does.says);
           report({ kind: "error", code: does.code ?? "http_400", message: does.reports, retryable: false });
           return { providerState: { adapterName: "scripted", adapterVersion: "1", providerPayload: {} }, terminalReason: "error" };
         }
-        report({ kind: "stream_chunk", body: { delta: does } });
-        report({ kind: "message_finalized", message: { messageId: `${opId}-reply-${step}`, role: "assistant", content: { text: does } } });
+        says(does);
         return { providerState: { adapterName: "scripted", adapterVersion: "1", providerPayload: {} }, terminalReason: "done" };
       },
       abort: async () => {},
@@ -126,8 +130,9 @@ describe("a turn whose model server gave trouble", () => {
   it("an error first, then an answer the final pass repairs: a caller gets the answer and no address", async () => {
     const { sent, reply } = await callerGets(ONCE, ANSWER);
     // The chat's own repaired text is what must not go out.
-    const repaired = shown.find((e) => (e as { repair?: boolean }).repair) as { text: string };
-    expect(repaired.text).toMatch(/^Error: .*192\.168\.1\.20:11434/);
+    const repaired = shown.find((e) => (e as { repair?: boolean }).repair) as { text: string; shown: string };
+    expect(repaired.text).toBe("There are 4 files.");
+    expect(repaired.shown).toMatch(/^Error: .*192\.168\.1\.20:11434/);
     expect(reply).toBe("There are 4 files.");
     expect(JSON.stringify(sent)).not.toMatch(ADDRESS);
     expect(JSON.stringify(sent)).not.toContain("Error:");
@@ -136,6 +141,17 @@ describe("a turn whose model server gave trouble", () => {
   it("the same on a channel, to a stranger and to the owner", async () => {
     expect(await senderGets(STRANGER, ONCE, ANSWER)).toBe("There are 4 files.");
     expect(await senderGets(OWNER, ONCE, ANSWER)).toBe("There are 4 files.");
+  }, 60_000);
+
+  it("words said before a call that could not be read are a paragraph of their own", async () => {
+    const steps: Step[] = [{ reports: "failed to parse tool call: unexpected end of input", says: "I'll count them." }, "There are 4 files."];
+    const both = "I'll count them.\n\nThere are 4 files.";
+    expect((await callerGets(...steps)).reply).toBe(both);
+    expect(await senderGets(STRANGER, ...steps)).toBe(both);
+    expect(await senderGets(OWNER, ...steps)).toBe(both);
+    // The chat's own copy, for whoever replaces theirs with it.
+    await callerGets(steps[0], "There are <think>four</think>4 files.");
+    expect(shown.filter((e) => (e as { repair?: boolean }).repair).at(-1)).toMatchObject({ text: both });
   }, 60_000);
 
   it("a server that stays away is said without its address to anyone but the owner", async () => {

@@ -288,7 +288,7 @@ describe("what goes back", () => {
       { type: "stream", replace: true, text: `Sending it now.\n\nError: ${raw} Done.`, repair: true } as ServerEvent,
     ]);
     const r = await ask(ctx(), peer(), { message: "email the team", thread: "repaired" });
-    expect(r).toMatchObject({ status: "done", reply: "Sending it now. Done." });
+    expect(r).toMatchObject({ status: "done", reply: "Sending it now.\n\n Done." });
   });
 
   it("an error the turn ended on is a failure, with no partial text", async () => {

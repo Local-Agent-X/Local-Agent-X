@@ -156,9 +156,52 @@ describe("stream accumulator survives the 500/400 event trim", () => {
       .map(f => f.event as { delta: string; boundary?: boolean });
     expect(deltas[0]).toMatchObject({ delta: "hello " });
     expect(deltas[0].boundary).toBeUndefined();
-    // The paragraph break the accumulator inserted rides inside the run.
-    expect(deltas[1]).toMatchObject({ delta: "\n\nworld", boundary: true });
-    expect(laneTextFromReplay(frames(), "stream")).toBe("hello \n\nworld");
+    // The text as it was sent: whoever draws a paragraph there does it for the tool.
+    expect(deltas[1]).toEqual({ type: "stream", delta: "world", boundary: true });
+    expect(activeChats.get("s-order")!.streamText).toBe("hello \n\nworld");
+  });
+
+  it("an error replays where it came, after all that came before it, and each part keeps its own text", () => {
+    const { onEvent } = buildManager().startChat("s-error-order");
+    const error = { type: "error", message: "boom" } as ServerEvent;
+    const approval = { type: "approval_requested", approvalId: "a1", toolName: "bash", context: "c", argsPreview: "p" } as ServerEvent;
+    onEvent(delta("one"));
+    onEvent(approval);
+    onEvent(error);
+    onEvent(delta("two"));
+    onEvent(toolStart);
+    onEvent(delta("three lost"));
+    // The step is taken back: the whole reply, and what a phone holds since the error.
+    onEvent({ type: "stream", replace: true, text: "one\n\ntwo\n\nthree", sinceError: "twothree" } as ServerEvent);
+    onEvent({ type: "done" } as ServerEvent);
+
+    const { ws, frames } = makeWs();
+    replayBufferedEvents(ws, "s-error-order");
+    expect(frames().map((f) => f.event).filter((e) => !(e as { replace?: boolean }).replace)).toEqual([
+      { type: "stream", delta: "one" }, approval, error,
+      { type: "stream", delta: "two" }, toolStart, { type: "stream", delta: "three", boundary: true }, { type: "done" },
+    ]);
+  });
+
+  it("text whose tool the trim dropped still opens a paragraph", () => {
+    const { onEvent } = buildManager().startChat("s-trimmed-gap");
+    onEvent(delta("one"));
+    onEvent({ ...toolStart, toolCallId: "early" } as ServerEvent);
+    onEvent(delta("two"));
+    for (let i = 0; i < 600; i++) onEvent({ type: "approval_resolved", approvalId: `a${i}`, toolName: "bash", approved: true } as ServerEvent);
+    const { ws, frames } = makeWs();
+    replayBufferedEvents(ws, "s-trimmed-gap");
+    expect(laneTextFromReplay(frames(), "stream")).toBe("one\n\ntwo");
+  });
+
+  it("a turn cleans its reply before the chat is ended from outside it", () => {
+    const chat = buildManager().startChat("s-before-end", () => chat.onEvent({ type: "stream", replace: true, text: "clean", repair: true }));
+    chat.onEvent(delta("clean<think>"));
+    terminateChat("s-before-end", { abort: false, errorMessage: "" });
+    const { ws, frames } = makeWs();
+    replayBufferedEvents(ws, "s-before-end");
+    expect(laneTextFromReplay(frames(), "stream")).toBe("clean");
+    expect(frames().at(-1)?.event?.type).toBe("done");
   });
 
   it("a tool's events the trim dropped leave the replay whole, and the rest are told once, in place", () => {
@@ -290,7 +333,7 @@ describe("stream accumulator survives the 500/400 event trim", () => {
     replayBufferedEvents(ws, "s-op-order");
     const types = frames().map(f => (f.event as { type: string }).type);
     expect(types).toEqual(["chat_op_started", "stream", "stream", "tool_start", "stream", "tool_end", "error", "done"]);
-    expect(laneTextFromReplay(frames(), "stream")).toBe("partial \n\nanswer");
+    expect(laneTextFromReplay(frames(), "stream")).toBe("partial answer");
   });
 
   it("sends no stream frame when nothing was streamed (tool-only turn)", () => {
@@ -378,10 +421,10 @@ describe("reasoning accumulator mirrors the stream lane", () => {
     expect(runs[0]).toMatchObject({ type: "reasoning", delta: "let me check " });
     expect(runs[1]).toMatchObject({ type: "stream", delta: "partial " });
     expect(runs[2]).toMatchObject({ type: "reasoning", delta: "the docs" });
-    // Post-tool run is boundary-stamped and carries the paragraph break.
-    expect(runs[3]).toMatchObject({ type: "stream", delta: "\n\nanswer", boundary: true });
+    // Post-tool run is boundary-stamped, its text as it was sent.
+    expect(runs[3]).toMatchObject({ type: "stream", delta: "answer", boundary: true });
     expect(laneTextFromReplay(frames(), "reasoning")).toBe("let me check the docs");
-    expect(laneTextFromReplay(frames(), "stream")).toBe("partial \n\nanswer");
+    expect(laneTextFromReplay(frames(), "stream")).toBe("partial answer");
   });
 
   it("(c) a turn with no reasoning sends no reasoning frame", () => {

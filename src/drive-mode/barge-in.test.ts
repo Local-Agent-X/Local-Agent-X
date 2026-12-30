@@ -12,6 +12,8 @@ import { _resetInjectQueues, pushInject } from "../agent-loop/inject-queue.js";
 import { noteMessageSurface, resetTurnSurfaces, startTurnSurface } from "./turn-surface.js";
 import { USER_SPOKE } from "../tools/input-driver.js";
 import { NOT_DONE_TEXT } from "./barge-in.js";
+import { getAuditHmacKey } from "../app-runtime/audit-signing.js";
+import { currentProcessIncarnation } from "../persistence/process-incarnation.js";
 import type { ToolDefinition, ToolResult } from "../types.js";
 
 /** A slow action that stops at the signal, as the input driver does. */
@@ -50,7 +52,14 @@ function driveTurn(sessionId: string): void {
 }
 
 describe("barge-in", () => {
-  beforeAll(() => setAriRequired(false));
+  beforeAll(() => {
+    setAriRequired(false);
+    // Once per process, a running app has read its own start time (the lock on
+    // a stored operation needs it) and its audit key. Both are slow the first
+    // time on Windows, which here would count against the first batch.
+    currentProcessIncarnation();
+    getAuditHmacKey();
+  });
   afterAll(() => setAriRequired(true));
   afterEach(() => { _resetInjectQueues(); resetTurnSurfaces(); });
 

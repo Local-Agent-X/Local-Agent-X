@@ -224,11 +224,11 @@ export class ThreatEngine {
     // Chain analysis (exfiltration)
     const chainResult = this.chain.recordAndAnalyze(toolName, args, classification, clearance, allowed);
 
-    // Pre-score audit events (blocked-by-other-layer / staging observability /
-    // consent-allowed exfil) — emitted but NEVER scored. See threat-audit-events.ts
-    // for the full rationale (staging is a 0-true-positive heuristic; another
-    // layer's block must not feed this scorer).
-    emitPreScoreChainAudit(this.audit, this.scorer, this.sessionId, toolName, allowed, alreadyRestricted, chainResult);
+    // Pre-score audit events (staging observability / consent-allowed exfil) —
+    // emitted but NEVER scored. See threat-audit-events.ts for the rationale
+    // (staging is a 0-true-positive heuristic). A call another layer blocked is
+    // not scored either; the dispatcher records it (tool-execution/call-audit.ts).
+    emitPreScoreChainAudit(this.audit, this.scorer, this.sessionId, toolName, alreadyRestricted, chainResult);
 
     if (chainResult.blocked) {
       // Exfiltration evidence names its sink — record the registrable domain so
@@ -306,18 +306,6 @@ export class ThreatEngine {
       this.scorer.recordSuccessfulTurn();
     }
     this.followRestriction();
-
-    // Audit the call
-    this.audit.record({
-      sessionId: this.sessionId,
-      event: "tool_executed",
-      toolName,
-      decision: "allow",
-      reason: "Executed successfully",
-      threatScore: this.scorer.getStatus().score,
-      threatLevel: this.scorer.getStatus().level,
-      dataLabels: classification.labels.length > 0 ? classification.labels : undefined,
-    });
 
     const finalStatus = this.scorer.getStatus();
     return {

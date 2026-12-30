@@ -95,6 +95,10 @@ export interface ToolCallContext {
   /** The chat's step this call is one of, which Send now may end (cut-short.ts). */
   step?: import("./cut-short.js").Step;
 
+  /** What the threat engine read this call's result as, for the call's audit
+   *  record (call-audit.ts). Unset when the run has no engine. */
+  threatReading?: Pick<ReturnType<ThreatEngine["evaluateToolResult"]>, "threatScore" | "threatLevel" | "dataLabels">;
+
   startedAt?: number;
   result?: ToolResult;
   /** Set when ctx.result was satisfied WITHOUT the tool executing in THIS

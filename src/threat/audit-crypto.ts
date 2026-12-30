@@ -128,6 +128,39 @@ export function computeAnchorHash(a: Omit<AnchorRecord, "anchorHash">): string {
   return createHmac("sha256", hmacKeyBuffer()).update(payload).digest("hex");
 }
 
+/** Every whole line of an appended block, parsed; null when one is torn. */
+function wholeRows<T>(bytes: Buffer): T[] | null {
+  const text = bytes.toString("utf-8");
+  if (!text.endsWith("\n")) return null;
+  try { return text.trimEnd().split("\n").map((line) => JSON.parse(line) as T); } catch { return null; }
+}
+
+/** The chain head after `bytes`, rows another writer appended to `head`; null
+ *  unless every one links on and carries the key's signature. */
+export function followEntries(bytes: Buffer, head: { seq: number; prevHash: string }): { seq: number; prevHash: string } | null {
+  let { seq, prevHash } = head;
+  const rows = wholeRows<ThreatAuditEntry>(bytes);
+  if (!rows) return null;
+  for (const row of rows) {
+    if (row.seq !== seq || row.prevHash !== prevHash || row.hashScheme !== "hmac-v1" || computeEntryHash(row) !== row.hash) return null;
+    seq++;
+    prevHash = row.hash;
+  }
+  return { seq, prevHash };
+}
+
+/** followEntries for the anchor chain: its head after `bytes`, or null. */
+export function followAnchors(bytes: Buffer, prevAnchor: string): string | null {
+  const rows = wholeRows<AnchorRecord>(bytes);
+  if (!rows) return null;
+  let head = prevAnchor;
+  for (const row of rows) {
+    if (row.prevAnchor !== head || computeAnchorHash(row) !== row.anchorHash) return null;
+    head = row.anchorHash;
+  }
+  return head;
+}
+
 /** `<dir>/<date>.jsonl` → `<dir>/<date>.anchors.jsonl`. */
 export function anchorPathFor(auditFilePath: string): string {
   return auditFilePath.replace(/\.jsonl$/, ".anchors.jsonl");

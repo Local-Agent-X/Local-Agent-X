@@ -13,18 +13,18 @@ code lines (comments and blank lines are free; tiers, not raw counts, so trivial
 *Oversized*: non-test files over 350 code lines and functions (`file#function`) over 100 of
 their own — the source-hygiene caps; each is held at its size in `.code-size-ratchet`.
 
-**Totals:** 86 top-level dirs · 86 live · 0 with no live importer · 2911 non-test source files · 13 oversized · 366 nearing the size cap.
+**Totals:** 86 top-level dirs · 86 live · 0 with no live importer · 2913 non-test source files · 13 oversized · 365 nearing the size cap.
 
 ## Live directories (by how wired-in they are)
 
 | Directory | Importers | Files | Size | Oversized |
 |---|--:|--:|:--:|--:|
-| `src/ops/` | 268 | 41 | XL |  |
-| `src/security/` | 259 | 95 | XL | 2 |
+| `src/ops/` | 269 | 41 | XL |  |
+| `src/security/` | 260 | 95 | XL | 2 |
 | `src/session/` | 233 | 32 | L |  |
-| `src/tools/` | 227 | 337 | XL | 3 |
-| `src/tool-execution/` | 173 | 135 | XL | 1 |
-| `src/canonical-loop/` | 131 | 368 | XL |  |
+| `src/tools/` | 228 | 337 | XL | 3 |
+| `src/tool-execution/` | 173 | 136 | XL | 1 |
+| `src/canonical-loop/` | 131 | 369 | XL |  |
 | `src/providers/` | 120 | 33 | L |  |
 | `src/workspace/` | 117 | 4 | M |  |
 | `src/util/` | 116 | 6 | S |  |
@@ -36,8 +36,8 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 | `src/broker-transport/` | 64 | 59 | XL | 1 |
 | `src/local-runtimes/` | 58 | 38 | XL |  |
 | `src/tool-policy/` | 57 | 22 | L |  |
+| `src/threat/` | 51 | 15 | L |  |
 | `src/agent-store/` | 50 | 9 | M |  |
-| `src/threat/` | 49 | 15 | L |  |
 | `src/auth/` | 44 | 15 | L |  |
 | `src/autonomy/` | 44 | 9 | M |  |
 | `src/desktop-contract/` | 43 | 15 | M |  |
@@ -51,8 +51,8 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 | `src/agent-request/` | 31 | 21 | L |  |
 | `src/classifiers/` | 31 | 19 | L |  |
 | `src/context/` | 31 | 12 | M |  |
+| `src/persistence/` | 27 | 4 | M |  |
 | `src/voice/` | 27 | 90 | XL |  |
-| `src/persistence/` | 26 | 4 | M |  |
 | `src/sandbox/` | 26 | 19 | L |  |
 | `src/cron/` | 24 | 16 | L |  |
 | `src/agent-loop/` | 23 | 2 | S |  |
@@ -389,7 +389,6 @@ job. Comments are free: never cut them to fit.
 - `src/screen-stream/session.ts` — 280+ code lines (cap 350)
 - `src/server/bootstrap-services.ts` — 280+ code lines (cap 350)
 - `src/test-suite.ts` — 280+ code lines (cap 350)
-- `src/threat/threat-engine.ts` — 280+ code lines (cap 350)
 - `src/tool-execution/enforce-policy.ts` — 280+ code lines (cap 350)
 - `src/tool-execution/pre-dispatch.ts` — 280+ code lines (cap 350)
 - `src/tools/build-app-spawn.ts` — 280+ code lines (cap 350)
@@ -508,7 +507,6 @@ job. Comments are free: never cut them to fit.
 - `src/routes/settings/system.ts#handleSystemRoutes` — 80+ own code lines (cap 100)
 - `src/self-edit/tool.ts#selfEditTool.execute` — 80+ own code lines (cap 100)
 - `src/server/bootstrap-services.ts#initOrRefreshEmbeddingProvider` — 80+ own code lines (cap 100)
-- `src/threat/threat-engine.ts#ThreatEngine.evaluateToolResult` — 80+ own code lines (cap 100)
 - `src/tool-execution/sensitive-read-taint.ts#applyResultTaintPolicy` — 80+ own code lines (cap 100)
 - `src/tool-execution/unnamed-delete-preauth.ts#preauthorizeUnnamedDeletes` — 80+ own code lines (cap 100)
 - `src/tools/app-tools/app-template.ts#renderStarterStyles` — 80+ own code lines (cap 100)
@@ -585,6 +583,7 @@ job. Comments are free: never cut them to fit.
 - `src/server/bootstrap-tools.ts#bootstrapTools` — 70+ own code lines (cap 100)
 - `src/server/request-auth.ts#authorizeRequest` — 70+ own code lines (cap 100)
 - `src/sync/facts-sync.ts#db.transaction:callback` — 70+ own code lines (cap 100)
+- `src/threat/threat-engine.ts#ThreatEngine.evaluateToolResult` — 70+ own code lines (cap 100)
 - `src/tools/app-rebuild-tool.ts#executeAppRebuild` — 70+ own code lines (cap 100)
 - `src/tools/browser-tools/emulate.ts#emulateBesideInAppView` — 70+ own code lines (cap 100)
 - `src/tools/edit-tools.ts#bulkReplaceTool.execute` — 70+ own code lines (cap 100)

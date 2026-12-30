@@ -77,6 +77,7 @@ async function evaluateThreat(ctx: ToolCallContext): Promise<void> {
     approvedByUser: ctx.approvedByUser === true,
     approvedInCommand: ctx.approvedInCommand === true,
   });
+  ctx.threatReading = threat;
   if (threat.blocked) {
     ctx.result = {
       content: threatBlockMessage(threat.reason),

@@ -350,15 +350,15 @@ describe("getSharedAuditTrail — single-writer integrity (H10)", () => {
     expect(r.total).toBe(4);
   });
 
-  it("proves the test has teeth: two SEPARATE `new` instances interleaved DESYNC", () => {
-    // The bug being fixed: independent instances against the same daily file each
-    // track their own head, so interleaved appends collide and verify() fails.
+  it("two SEPARATE instances interleaved keep it valid too", () => {
+    // What another process is to this one (threat-audit-trail-processes.test.ts).
+    // Each used to append from its own head, which broke the chain.
     const a = new CryptoAuditTrail(dataDir);
     const b = new CryptoAuditTrail(dataDir);
     a.record({ sessionId: "s", event: "x", decision: "allow", reason: "a1" });
     b.record({ sessionId: "s", event: "x", decision: "allow", reason: "b1" });
     a.record({ sessionId: "s", event: "x", decision: "allow", reason: "a2" });
-    expect(CryptoAuditTrail.verify(dailyAuditPath()).valid).toBe(false);
+    expect(CryptoAuditTrail.verify(dailyAuditPath())).toMatchObject({ valid: true, total: 3 });
   });
 });
 

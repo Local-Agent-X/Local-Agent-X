@@ -10,6 +10,7 @@ import { backedSource, fromUntrustedSource, isUnbacked, isUserReported, unbacked
 import { sameWords } from "./owner-quote.js";
 import { findResolverCandidates } from "./resolver-candidates.js";
 import { findRepeatOf } from "./fact-repeats.js";
+import { copiesToReplace, endCorrected, replaceCopies } from "./fact-corrections.js";
 export { invalidateFact, validityStats, type InvalidationActor } from "./index-facts-invalidate.js";
 
 import { createLogger } from "../logger.js";
@@ -163,12 +164,15 @@ export async function retainSmart(
   text: string,
   sourceFile: string,
   sourceLine = 0,
-  opts?: { candidateLimit?: number; resolverOpts?: { provider?: "ollama" | "anthropic" | "openai" | "auto"; model?: string }; promotion?: MemoryPromotionContext; occurredAt?: number | null; sourceMessageId?: string; userNames?: string[] }
-): Promise<{ facts: RetainedFact[]; decisions: Array<{ content: string; op: string; targetId?: number; reason: string }> }> {
+  opts?: { candidateLimit?: number; resolverOpts?: { provider?: "ollama" | "anthropic" | "openai" | "auto"; model?: string }; promotion?: MemoryPromotionContext; occurredAt?: number | null; sourceMessageId?: string; userNames?: string[];
+    /** When the message the facts are taken from was sent, if known: the pass runs later. */
+    saidAt?: number }
+): Promise<{ facts: RetainedFact[]; ended: RetainedFact[]; decisions: Array<{ content: string; op: string; targetId?: number; reason: string }> }> {
   assertMemoryPromotionAllowed(text, opts?.promotion?.target ?? "memory:retain", opts?.promotion);
   const { resolveFact } = await import("./resolver.js");
   const candidateLimit = opts?.candidateLimit ?? 5;
   const facts: RetainedFact[] = [];
+  const ended: RetainedFact[] = [];
   const decisions: Array<{ content: string; op: string; targetId?: number; reason: string }> = [];
   const quote = keptQuoteOf(opts?.promotion);
   const stored = sourceToStore(sourceFile, opts?.promotion);
@@ -185,8 +189,16 @@ export async function retainSmart(
     const validEntities = deriveEntitySlugs(parsed.content, parsed.entities, knownSlugs);
     for (const s of validEntities) knownSlugs.add(s);
 
+    const replacing = {
+      provenance: opts?.promotion?.origin ?? null, sourceFile: stored.sourceFile, occurredAt: opts?.occurredAt ?? null, savedAt: Date.now(),
+      content: parsed.content, entities: validEntities, userNames: opts?.userNames ?? [],
+    };
+    // Only a statement whose time is known can be newer than another (fact-corrections.ts).
+    const at = opts?.occurredAt ?? opts?.saidAt;
     const same = sameTextBacked(db, parsed.content, stored, opts?.promotion);
-    if (same) {
+    const said = at === undefined ? undefined : same?.fact ?? findRepeatOf(db, hasFts, replacing);
+    const copies = said && at !== undefined ? copiesToReplace(db, hasFts, { ...replacing, at, sourceMessageId: opts?.sourceMessageId }, said) : [];
+    if (same && copies.length === 0) {
       same.gain?.();
       logger.info(`[memory] nothing saved — fact #${same.fact.id} has this text${same.gain ? ", and now the user's words for it" : ""}`);
       decisions.push({ content: parsed.content, op: "NOOP", reason: "a fact has this text" });
@@ -197,11 +209,11 @@ export async function retainSmart(
       decisions.push({ content: parsed.content, op: "NOOP", reason: "already saved from the same message" });
       continue;
     }
-    const candidates = findResolverCandidates(db, hasFts, parsed.content, validEntities, candidateLimit);
+    const candidates = findResolverCandidates(db, hasFts, parsed.content, validEntities, candidateLimit).filter((c) => !copies.some((copy) => copy.id === c.id));
     const decision = await resolveFact(parsed.content, candidates, opts?.resolverOpts);
     decisions.push({ content: parsed.content, op: decision.op, targetId: decision.targetId, reason: decision.reason });
 
-    if (decision.op === "NOOP") continue;
+    if (decision.op === "NOOP" && copies.length === 0) continue;
     // A change the resolver may not make (index-facts-invalidate.ts) ends
     // nothing. The new statement is kept as a fact of its own unless a current
     // fact it may trust as much is a copy of it (fact-repeats.ts): kept unconditionally, a background copy of what
@@ -211,13 +223,9 @@ export async function retainSmart(
     // misjudged as an update of the cousin fact was lost, with the agent
     // claiming it saved (9115bd39).
     let op = decision.op;
-    const replacing = {
-      provenance: opts?.promotion?.origin ?? null, sourceFile: stored.sourceFile, occurredAt: opts?.occurredAt ?? null, savedAt: Date.now(),
-      content: parsed.content, entities: validEntities, userNames: opts?.userNames ?? [],
-    };
     if ((op === "UPDATE" || op === "DELETE") && decision.targetId !== undefined
       && !resolverMayEnd(db, decision.targetId, replacing)) {
-      if (findRepeatOf(db, hasFts, replacing)) {
+      if (copies.length === 0 && findRepeatOf(db, hasFts, replacing)) {
         logger.info(`[memory] resolver may not end fact #${decision.targetId}; nothing saved — already stored: ${decision.reason}`);
         continue;
       }
@@ -228,19 +236,21 @@ export async function retainSmart(
     const now = Date.now();
     const entitiesJson = JSON.stringify(validEntities);
     try {
-      const result = db.prepare(
+      const insert = () => ({ id: db.prepare(
         `INSERT INTO facts (kind, content, entities, confidence, evidence_for, evidence_against,
            source_file, source_line, timestamp, last_updated, valid_from, provenance, occurred_at, user_quote, user_quote_heard, label_source)
          VALUES (?, ?, ?, ?, '[]', '[]', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
       ).run(parsed.kind, parsed.content, entitiesJson, parsed.confidence,
             stored.sourceFile, sourceLine + i + 1, now, now, now, opts?.promotion?.origin ?? null,
-            opts?.occurredAt ?? null, quote?.text ?? null, quote?.heard ? 1 : null, stored.labelSource ?? null);
-      const factId = result.lastInsertRowid as number;
+            opts?.occurredAt ?? null, quote?.text ?? null, quote?.heard ? 1 : null, stored.labelSource ?? null).lastInsertRowid as number });
+      const saved = copies.length > 0 ? replaceCopies(db, copies, { by: "resolver", replacing }, insert) : insert();
+      if (!saved) continue;
+      const factId = saved.id;
 
       // UPDATE or DELETE, the old one stale or false: either way what the new
       // statement says is the reason, so it is stored and named as such.
-      if (op !== "ADD" && decision.targetId !== undefined) {
-        invalidateFact(db, decision.targetId, { by: "resolver", reason: `superseded by ${factId}: ${decision.reason}`, replacedBy: factId, replacing });
+      if ((op === "UPDATE" || op === "DELETE") && decision.targetId !== undefined) {
+        invalidateFact(db, decision.targetId, { by: "resolver", reason: `superseded by ${factId}: ${op === "DELETE" ? "said to be false: " : ""}${decision.reason}`, replacedBy: factId, replacing });
         logger.info(`[memory] fact #${decision.targetId} replaced by #${factId}: ${decision.reason}`);
       }
 
@@ -254,13 +264,14 @@ export async function retainSmart(
         validFrom: now, validTo: null, provenance: opts?.promotion?.origin ?? null,
         userQuote: quote?.text ?? null, userQuoteHeard: quote?.heard ?? false,
       });
+      if (at !== undefined) ended.push(...endCorrected(db, hasFts, facts[facts.length - 1], { by: "resolver", replacing: { ...replacing, savedAt: at } }));
     } catch (e) {
       const msg = (e as Error).message;
       logger.warn(`[memory] retainSmart failed on "${parsed.content.slice(0, 60)}": ${msg}`);
     }
   }
 
-  return { facts, decisions };
+  return { facts, ended, decisions };
 }
 
 

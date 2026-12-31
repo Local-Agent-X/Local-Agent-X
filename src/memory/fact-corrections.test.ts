@@ -143,7 +143,7 @@ describe("a correction is kept", () => {
       db().prepare("UPDATE facts SET provenance = 'assistant', source_file = 'auto-extract' WHERE id = ?").run(newFactId);
     }
     memory.rememberFact("@Peter likes jazz");
-    expect(current()).toEqual(["Peter never eats fish at work", "Peter eats fish at work", "Peter likes jazz"]);
+    expect(current()).toEqual(["Peter eats fish at work", "Peter likes jazz"]);
   });
 
   it("when an older fact comes up again after it, and something else is saved", () => {

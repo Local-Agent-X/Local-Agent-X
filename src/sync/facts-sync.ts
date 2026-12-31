@@ -5,6 +5,7 @@ import { linkFact } from "../memory/fact-links.js";
 import { installFactEvents, isErased, quoteErased, withFactActor } from "../memory/fact-events.js";
 import { fromUntrustedSource, isUnbacked, isUserReported } from "../memory/fact-provenance-label.js";
 import { gainTheirWords } from "../memory/index-facts.js";
+import { mayTakePlaceOf } from "../memory/fact-corrections.js";
 import { uniqueEvidenceJson } from "../memory/index-reflect.js";
 import { createLogger } from "../logger.js";
 
@@ -155,19 +156,19 @@ export function exportFactsForSync(dataDir: string, syncDir: string): { exported
   }
 }
 
-interface LocalFact { id: number; last_updated: number; valid_to: number | null; source_file: string }
+interface LocalFact { id: number; timestamp: number; last_updated: number; valid_to: number | null; source_file: string; provenance: string | null }
 
 /**
  * This machine's facts by identity (kind, content, entities), read once.
  * Several rows can share one identity (a fact and the copy that replaced it).
  */
 function localFactsByIdentity(db: ReturnType<typeof openDatabaseSafe>): Map<string, LocalFact[]> {
-  const rows = db.prepare("SELECT id, kind, content, entities, last_updated, valid_to, source_file FROM facts ORDER BY id")
+  const rows = db.prepare("SELECT id, kind, content, entities, timestamp, last_updated, valid_to, source_file, provenance FROM facts ORDER BY id")
     .all() as Array<LocalFact & { kind: string; content: string; entities: string }>;
   const byIdentity = new Map<string, LocalFact[]>();
   for (const row of rows) {
     const key = identityKey(row);
-    const fact = { id: row.id, last_updated: row.last_updated, valid_to: row.valid_to, source_file: row.source_file };
+    const fact = { id: row.id, timestamp: row.timestamp, last_updated: row.last_updated, valid_to: row.valid_to, source_file: row.source_file, provenance: row.provenance };
     const same = byIdentity.get(key);
     if (same) same.push(fact); else byIdentity.set(key, [fact]);
   }
@@ -186,6 +187,23 @@ function mergeTarget(rows: LocalFact[] | undefined): LocalFact | undefined {
     if (rowLive !== bestLive ? rowLive : row.last_updated > best.last_updated) best = row;
   }
   return best;
+}
+
+/** The lines with those of one identity in the order they came to be, the one that says
+ *  how the fact stands now last. A fact that was corrected and then said again has an
+ *  ended line and a current one, and the file's order (valid_from, which not every save
+ *  writes) put either first: read last, the ended one took the fact away here. */
+function inOrderOfChange(remote: ExportedFact[]): ExportedFact[] {
+  const byIdentity = new Map<string, ExportedFact[]>();
+  for (const r of remote) byIdentity.set(identityKey(r), [...(byIdentity.get(identityKey(r)) ?? []), r]);
+  const current = (r: ExportedFact) => (r.valid_to == null ? 1 : 0);
+  return [...byIdentity.values()].flatMap((lines) => lines.sort((a, b) => a.last_updated - b.last_updated || current(a) - current(b)));
+}
+
+/** Whether a synced line is a later statement of the current or ended fact here. */
+function saidLater(r: ExportedFact, here: LocalFact): boolean {
+  return r.valid_to == null && r.timestamp > here.timestamp
+    && mayTakePlaceOf({ sourceFile: r.source_file, provenance: r.provenance }, { sourceFile: here.source_file, provenance: here.provenance });
 }
 
 /** The quotes in the synced lines, by fact and source. After a merge of two machines'
@@ -248,10 +266,12 @@ export function importFactsFromSync(dataDir: string, syncDir: string): { inserte
       );
       const updateStmt = db.prepare(
         `UPDATE facts SET valid_to = ?, invalidation_reason = ?, last_updated = ?
-         WHERE id = ? AND last_updated < ?`
+         WHERE id = ? AND last_updated <= ?`
       );
+      // The sweeps judge which of two facts is newer by this time.
+      const sayLaterStmt = db.prepare("UPDATE facts SET timestamp = ? WHERE id = ?");
 
-      for (const r of remote) {
+      for (const r of inOrderOfChange(remote)) {
         const key = identityKey(r);
         const existing = mergeTarget(local.get(key));
 
@@ -274,7 +294,7 @@ export function importFactsFromSync(dataDir: string, syncDir: string): { inserte
             idForKey.set(key, newId);
             // A later line with the same identity must find this row, as a
             // query would have.
-            local.set(key, [...(local.get(key) ?? []), { id: newId, last_updated: r.last_updated, valid_to: r.valid_to ?? null, source_file: r.source_file }]);
+            local.set(key, [...(local.get(key) ?? []), { id: newId, timestamp: r.timestamp, last_updated: r.last_updated, valid_to: r.valid_to ?? null, source_file: r.source_file, provenance: r.provenance ?? null }]);
             // No trigger writes a fact's search row, mentions or relation
             // edges: without them it is invisible to search, name recall and
             // graph traversal on this machine. The same call a locally
@@ -308,7 +328,8 @@ export function importFactsFromSync(dataDir: string, syncDir: string): { inserte
           gainTheirWords(db, existing.id, { sourceFile: r.source_file, labelSource: labelSourceOf(r), provenance: r.provenance ?? null, quote: words.text, heard: words.heard });
           existing.source_file = r.source_file;
         }
-        const remoteNewer = r.last_updated > existing.last_updated;
+        const later = saidLater(r, existing);
+        const remoteNewer = r.last_updated > existing.last_updated || (later && r.last_updated === existing.last_updated);
         const validityDiffers = (existing.valid_to ?? null) !== (r.valid_to ?? null);
         if (remoteNewer && validityDiffers) {
           updateStmt.run(r.valid_to, r.invalidation_reason, r.last_updated, existing.id, r.last_updated);
@@ -318,11 +339,15 @@ export function importFactsFromSync(dataDir: string, syncDir: string): { inserte
         } else {
           skipped++;
         }
+        if (later && existing.valid_to === null) {
+          sayLaterStmt.run(r.timestamp, existing.id);
+          existing.timestamp = r.timestamp;
+        }
       }
 
       // Pass 2: resolve invalidated_by references using the freshly-built
       // identity → local-id map.
-      const linkStmt = db.prepare("UPDATE facts SET invalidated_by = ? WHERE id = ?");
+      const linkStmt = db.prepare("UPDATE facts SET invalidated_by = ? WHERE id = ? AND valid_to IS NOT NULL");
       for (const r of remote) {
         if (!r.invalidated_by_key) continue;
         const factId = idForKey.get(identityKey(r));

@@ -384,7 +384,7 @@ describe("a fact saved with nothing found of the user, said again with their wor
     const things = ["harbor", "violin", "tomato", "glacier", "lantern"];
     const batch = things.map((t) => `User keeps one ${t} for @Odalys`);
     const typed = things.map((t) => `a ${t}`).join(", ");
-    await call("remember", { facts: batch }, [said("hm")]);
+    await call("remember", { facts: batch, _userMessageId: "um-1" }, [said("hm")]);
     const result = await call("remember", { facts: batch, quotes: things.map((t) => `a ${t}`) }, [said(typed)]);
     expect(result.content.match(/ALREADY SAVED; their words are now kept with it: #/g)).toHaveLength(5);
     expect(facts().map((f) => [f.userQuote, isUserReported(f)]).sort()).toEqual(things.map((t) => [`a ${t}`, true]).sort());

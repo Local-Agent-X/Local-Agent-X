@@ -7,6 +7,7 @@ import { backgroundMayEnd } from "./index-facts-invalidate.js";
 import { isUserReported } from "./fact-provenance-label.js";
 import { findContradictions } from "./contradiction-sweep.js";
 import { findRepeatOf } from "./fact-repeats.js";
+import { copiesOfText, copiesToReplace, endCorrected, mayTakePlaceOf, replaceCopies } from "./fact-corrections.js";
 import { deriveEntitySlugs, loadKnownEntitySlugs } from "./entity-derive.js";
 
 import { createLogger } from "../logger.js";
@@ -53,6 +54,8 @@ export interface OneFactResult {
   gained?: boolean;
   newFactId?: number;
   oldFactId?: number;
+  /** The facts this one corrected and ended (fact-corrections.ts), beside `oldFactId`. */
+  ended?: RetainedFact[];
   indexFailed?: boolean;
   indexError?: string;
 }
@@ -77,29 +80,32 @@ export function rememberFact(
   db: InstanceType<typeof Database>,
   hasFts: boolean,
   content: string,
-  opts?: { kind?: FactKind; confidence?: number; sourceFile?: string; promotion?: MemoryPromotionContext; by?: "agent" | "background" }
+  opts?: { kind?: FactKind; confidence?: number; sourceFile?: string; promotion?: MemoryPromotionContext; sourceMessageId?: string; by?: "agent" | "background" }
 ): OneFactResult {
   const trimmed = content.trim();
   if (trimmed.length < 3) return { ok: false, error: "content too short (min 3 chars)" };
 
-  const kind = opts?.kind ?? "observation";
   const confidence = opts?.confidence ?? 1.0;
-  const bullet = formatBullet(trimmed, kind, confidence);
+  let bullet = formatBullet(trimmed, opts?.kind ?? "observation", confidence);
   if (bulletSpansLines(bullet)) {
     return { ok: false, error: "fact must be a single line (one fact per remember call)" };
   }
   // A current fact that already says this, word for word, is the answer: such
   // copies are what filled memory with repeats (fact-repeats.ts). It is
-  // reinforced, as a fact that came up again, and nothing new is saved.
+  // reinforced, as a fact that came up again, and nothing new is saved; unless
+  // something else was said since, and saying it again makes it the newest
+  // (fact-corrections.ts). A job without the user says nothing again: it reads
+  // old transcripts.
   const sourceFile = opts?.sourceFile ?? "agent-tool";
   const entities = deriveEntitySlugs(trimmed, [], loadKnownEntitySlugs(db));
   const source = sourceToStore(sourceFile, opts?.promotion);
   const asStored = parseFactLine(bullet.slice(2))?.content ?? trimmed;
   const same = sameTextBacked(db, asStored, source, opts?.promotion);
-  const said = same?.fact ?? findRepeatOf(db, hasFts, {
-    content: asStored, entities, provenance: opts?.promotion?.origin ?? null, sourceFile: source.sourceFile,
-  });
-  if (said?.id !== undefined) {
+  const statement = { content: asStored, entities, provenance: opts?.promotion?.origin ?? null, sourceFile: source.sourceFile };
+  const said = same?.fact ?? findRepeatOf(db, hasFts, statement);
+  const copies = opts?.by === "background" ? []
+    : copiesToReplace(db, hasFts, { ...statement, kind: opts?.kind ?? "observation", at: Date.now(), sourceMessageId: opts?.sourceMessageId }, said);
+  if (said?.id !== undefined && copies.length === 0) {
     // The save was asked for and answered: its capability is checked and spent
     // here exactly as retain() would, so a replay is refused the same way.
     assertMemoryPromotionAllowed(bullet, opts?.promotion?.target ?? "memory:retain", opts?.promotion);
@@ -107,17 +113,22 @@ export function rememberFact(
     reinforceFacts(db, [said.id]);
     return { ok: true, fact: gained ?? said, alreadySaved: true, ...(gained ? { gained: true } : {}) };
   }
-  const facts = retain(db, hasFts, bullet, sourceFile, 0, opts?.promotion);
-  if (facts.length === 0) {
+  if (copies.length > 0) bullet = formatBullet(trimmed, opts?.kind ?? copies[0].kind, Math.max(confidence, copies[0].confidence));
+  const insert = () => retain(db, hasFts, bullet, sourceFile, 0, opts?.promotion)[0] as RetainedFact | undefined;
+  const newFact = copies.length > 0
+    ? replaceCopies(db, copies, { by: "agent" }, () => { const fact = insert(); return fact && inheritEntities(db, fact, copies[0].entities); })
+    : insert();
+  if (!newFact) {
     return { ok: false, error: "fact already exists or failed to insert" };
   }
-  const newFact = facts[0];
+  const ended = opts?.by === "background" ? [] : endCorrected(db, hasFts, newFact, { by: "agent" });
   if (newFact.id !== undefined) autoInvalidateContradicting(db, newFact, opts?.by ?? "agent");
   const tagged = newFact as RetainedFact & { indexFailed?: boolean; indexError?: string };
   return {
     ok: true,
     fact: newFact,
     newFactId: newFact.id,
+    ended,
     indexFailed: tagged.indexFailed,
     indexError: tagged.indexError,
   };
@@ -219,7 +230,7 @@ export function updateFact(
   hasFts: boolean,
   query: string,
   newContent: string,
-  opts?: { kind?: FactKind; confidence?: number; sourceFile?: string; promotion?: MemoryPromotionContext; by?: "agent" | "background" }
+  opts?: { kind?: FactKind; confidence?: number; sourceFile?: string; promotion?: MemoryPromotionContext; sourceMessageId?: string; by?: "agent" | "background" }
 ): OneFactResult {
   const trimmed = newContent.trim();
   if (trimmed.length < 3) return { ok: false, error: "new content too short (min 3 chars)" };
@@ -249,17 +260,26 @@ export function updateFact(
   }
   const source = opts?.sourceFile ?? "agent-tool";
   const told = oldFact.provenance == null || isUserReported(oldFact);
-  const newFacts = retain(db, hasFts, bullet, source, 0, opts?.promotion, undefined, told);
-  if (newFacts.length === 0) {
+  const insert = () => {
+    const fact = retain(db, hasFts, bullet, source, 0, opts?.promotion, undefined, told)[0] as RetainedFact | undefined;
+    return fact && inheritEntities(db, fact, oldFact.entities);
+  };
+  // The corrected text may already be a fact of its own (said before the one it
+  // corrects, or saved beside it): then this statement replaces that copy too.
+  const copies = copiesOfText(db, hasFts, parseFactLine(bullet.slice(2))?.content ?? trimmed, oldFact);
+  const stored = { sourceFile: sourceToStore(source, opts?.promotion, told).sourceFile, provenance: opts?.promotion?.origin ?? null };
+  const replacesAll = by !== "background" && copies.every((copy) => mayTakePlaceOf(stored, copy));
+  const newFact = copies.length > 0 && replacesAll ? replaceCopies(db, copies, { by }, insert) : insert();
+  if (!newFact) {
     return { ok: false, error: "new content is duplicate of an existing fact" };
   }
-  const newFact = inheritEntities(db, newFacts[0], oldFact.entities);
   invalidateFact(db, oldFact.id!, {
     by,
     reason: `superseded by ${newFact.id}: agent update_fact`,
     replacedBy: newFact.id,
   });
-  return { ok: true, fact: newFact, newFactId: newFact.id, oldFactId: oldFact.id };
+  const ended = by === "background" ? [] : endCorrected(db, hasFts, newFact, { by });
+  return { ok: true, fact: newFact, newFactId: newFact.id, oldFactId: oldFact.id, ended };
 }
 
 /**

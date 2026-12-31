@@ -16,7 +16,8 @@ const logger = createLogger("memory.index-facts");
  *  the harness wrote, so it is not the user's say-so. "user": the user, in
  *  their own controls (undo, an explicit request handled in code). "repeat":
  *  the repeat sweep ending a statement an older current fact already says
- *  (fact-repeats.ts); `replacedBy` names that older fact. "conduct-rule": the
+ *  (fact-repeats.ts), or the older of the two when the user said it again after
+ *  something else; `replacedBy` names the one that stays. "conduct-rule": the
  *  sweep taking out a model-written rule for how to treat the user
  *  (conduct-rule-sweep.ts); `replacedBy`, when there is one, is the same fact
  *  without the rule. */
@@ -83,8 +84,9 @@ export function backgroundMayEnd(db: InstanceType<typeof Database>, id: number):
 
 /**
  * Whether fact `id` may be ended as a repeat of fact `keptId`: the kept fact is
- * current, older, a different fact, says everything `id` says (repeatsFact),
- * and stands at least as high (standsAsHigh). Nothing is lost: the kept fact
+ * current, a different fact, says everything `id` says (repeatsFact), and stands
+ * at least as high (standsAsHigh). It is the older one, unless it is the user
+ * saying it again. Nothing is lost: the kept fact
  * says it, and the ended one stays as history naming it.
  */
 export function repeatMayEnd(db: InstanceType<typeof Database>, id: number, keptId: number | undefined): boolean {
@@ -93,7 +95,8 @@ export function repeatMayEnd(db: InstanceType<typeof Database>, id: number, kept
   type Row = { content: string; provenance: string | null; source_file: string; timestamp: number; valid_to: number | null };
   const ended = read.get(id) as Row | undefined;
   const kept = read.get(keptId) as Row | undefined;
-  if (!ended || !kept || kept.valid_to !== null || kept.timestamp > ended.timestamp) return false;
+  if (!ended || !kept || kept.valid_to !== null) return false;
+  if (kept.timestamp > ended.timestamp && !isUserReported({ provenance: kept.provenance, sourceFile: kept.source_file })) return false;
   return repeatsFact(ended.content, kept)
     && standsAsHigh({ provenance: kept.provenance, sourceFile: kept.source_file }, { provenance: ended.provenance, sourceFile: ended.source_file });
 }
@@ -278,7 +281,7 @@ function withoutClosingMarks(word: string, greek: boolean): string {
  *  itself: claimWords reads a "not" in "５not" and none in "5not". "The" is left out only of English, and with a capital only as the
  *  first word: "The Office" is a name. "A" stays: "has a few friends" is not "has
  *  few friends". A mark on its own stays. */
-function sameTextKey(text: string, english: boolean): string {
+export function sameTextKey(text: string, english: boolean): string {
   const written = text.normalize("NFC").replaceAll("\uff0e", ".")
     .replace(/[\u2018-\u201B]/g, "'").replace(/[\u201C-\u201F]/g, '"').split(/\s+/).filter(Boolean)
     .map((word) => (MIXED_DIGITS.test(word) || /[\p{L}\p{M}]/u.test(word) ? word : asciiDigits(word)));

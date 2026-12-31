@@ -82,7 +82,12 @@ describe("saving a fact whose number is in another script's digits", () => {
     const second = memory.rememberFact(content);
     expect(second.alreadySaved).toBeFalsy();
     expect(second.newFactId).toBeDefined();
-    expect(memory.rememberFact(`${known}.`)).toMatchObject({ alreadySaved: true, fact: { id: first.fact!.id } });
+    // Said again after the other number, it is the newest, and still one copy.
+    const again = memory.rememberFact(`${known}.`);
+    expect(again.alreadySaved).toBeFalsy();
+    const row = memory["db"].prepare("SELECT invalidated_by FROM facts WHERE id = ?");
+    expect(row.get(first.fact!.id)).toEqual({ invalidated_by: again.newFactId });
+    expect(memory.rememberFact(known)).toMatchObject({ alreadySaved: true, fact: { id: again.newFactId } });
   });
 
   it("the extraction of a message keeps a number the agent did not save from it", () => {

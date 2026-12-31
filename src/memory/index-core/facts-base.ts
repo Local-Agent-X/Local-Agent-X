@@ -51,10 +51,10 @@ export abstract class MemoryFactsBase {
     text: string,
     sourceFile: string,
     sourceLine = 0,
-    opts?: { candidateLimit?: number; resolverOpts?: { provider?: "ollama" | "anthropic" | "openai" | "auto"; model?: string }; promotion?: MemoryPromotionContext; occurredAt?: number | null; sourceMessageId?: string }
+    opts?: { candidateLimit?: number; resolverOpts?: { provider?: "ollama" | "anthropic" | "openai" | "auto"; model?: string }; promotion?: MemoryPromotionContext; occurredAt?: number | null; sourceMessageId?: string; saidAt?: number }
   ): Promise<{ facts: RetainedFact[]; decisions: Array<{ content: string; op: string; targetId?: number; reason: string }> }> {
     const result = await Facts.retainSmart(this.db, this.hasFts, text, sourceFile, sourceLine, { ...opts, userNames: this.userNames() });
-    this.refreshEntityPages(result.facts);
+    this.refreshEntityPages([...result.facts, ...result.ended]);
     return result;
   }
 
@@ -123,7 +123,7 @@ export abstract class MemoryFactsBase {
     const result = withFactActor(this.db, opts?.by ?? "agent", () => FactsMutate.rememberFact(this.db, this.hasFts, content, opts), { unlessSet: true });
     // A fact that was already saved keeps the message it came from, and its page did not change.
     if (result.fact && !result.alreadySaved) this.recordSourceMessage(result.fact, opts?.sourceMessageId);
-    if (result.fact && (!result.alreadySaved || result.gained)) this.refreshEntityPages([result.fact]);
+    if (result.fact && (!result.alreadySaved || result.gained)) this.refreshEntityPages([result.fact, ...(result.ended ?? [])]);
     return result;
   }
 
@@ -134,7 +134,7 @@ export abstract class MemoryFactsBase {
   ): FactsMutate.OneFactResult {
     const result = withFactActor(this.db, opts?.by ?? "agent", () => FactsMutate.updateFact(this.db, this.hasFts, query, newContent, opts), { unlessSet: true });
     if (result.fact) this.recordSourceMessage(result.fact, opts?.sourceMessageId);
-    if (result.fact) this.refreshEntityPages([result.fact, ...this.factsById([result.oldFactId])]);
+    if (result.fact) this.refreshEntityPages([result.fact, ...this.factsById([result.oldFactId]), ...(result.ended ?? [])]);
     return result;
   }
 

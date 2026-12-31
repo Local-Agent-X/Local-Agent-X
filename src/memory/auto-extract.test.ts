@@ -462,6 +462,15 @@ describe("autoExtractAndSave — Phase 2 write paths", () => {
     expect(liveFactsCount()).toBe(2);
     expect(resolveFactSpy).not.toHaveBeenCalled();
   });
+
+  it("a mind changed back over three turns leaves the last statement current, with no resolver verdict", async () => {
+    for (const [fact, typed] of [["User can swim", "I can swim"], ["User can't swim", "I can't swim"], ["User can swim", "ok, I can swim"]]) {
+      __nextReturn = { ongoing_state: [fact] };
+      await autoExtractAndSave(memory, typed, "ok");
+      expect(liveFactsWhere("1").map((f) => f.content)).toHaveLength(1);
+    }
+    expect(liveFactsWhere("content LIKE '%can swim%'")).toHaveLength(1);
+  });
 });
 
 // Session external-content gate (D6), decided per fact against the ingested

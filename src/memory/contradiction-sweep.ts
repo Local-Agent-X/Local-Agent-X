@@ -88,7 +88,7 @@ export interface ContradictionPair<T> {
 // (history, compatible with a new value) never match. Expanding this set
 // trades recall for false supersedes that silently delete true facts;
 // every addition needs the same exclusivity argument.
-const EXCLUSIVE_PREDICATES = new Set(["works", "lives", "reports"]);
+export const EXCLUSIVE_PREDICATES = new Set(["works", "lives", "reports"]);
 
 // `${subjectSlug}|${predicate}` → object slug for each exclusive triple in
 // the text. subjectHint names the implicit subject (a fact's primary

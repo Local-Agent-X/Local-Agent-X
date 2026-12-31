@@ -176,6 +176,8 @@ export async function autoExtractAndSave(
   /** The message is a transcript of what the user said aloud. */
   heard = false,
 ): Promise<void> {
+  // The turn has just ended; the classifier's call below takes its time.
+  const saidAt = Date.now();
   // Session-level external-content gate (D6), decided PER FACT. When the
   // SESSION ingested external content (web/http/browser/MCP; see
   // data-lineage/external.ts), a fact whose text carries bytes of that content
@@ -312,13 +314,13 @@ export async function autoExtractAndSave(
   // no near-duplicate candidate).
   if (facts.preference_rule) {
     const promotion = promotionFor(facts.preference_rule, "memory:retain", "preference_rule", 0.85);
-    if (promotion && await saveFactSmart(memory, facts.preference_rule, "opinion", 0.85, promotion, heard, userMessageId)) {
+    if (promotion && await saveFactSmart(memory, facts.preference_rule, "opinion", 0.85, promotion, heard, saidAt, userMessageId)) {
       logger.info(`[memory] Auto-saved preference: ${facts.preference_rule}`);
     }
   }
   if (facts.biographical_event) {
     const promotion = promotionFor(facts.biographical_event, "memory:retain", "biographical_event", 0.9);
-    if (promotion && await saveFactSmart(memory, facts.biographical_event, "experience", 0.9, promotion, heard, userMessageId)) {
+    if (promotion && await saveFactSmart(memory, facts.biographical_event, "experience", 0.9, promotion, heard, saidAt, userMessageId)) {
       logger.info(`[memory] Auto-saved biographical event: ${facts.biographical_event}`);
     }
   }
@@ -332,7 +334,7 @@ export async function autoExtractAndSave(
     for (const [index, rel] of facts.relationships.entries()) {
       const content = `@${rel.name} is the user's ${rel.relation}`;
       const promotion = promotionFor(content, "memory:retain", "relationships", 0.95, index);
-      if (promotion && await saveFactSmart(memory, content, "world", 0.95, promotion, heard, userMessageId)) {
+      if (promotion && await saveFactSmart(memory, content, "world", 0.95, promotion, heard, saidAt, userMessageId)) {
         logger.info(`[memory] Auto-saved relationship: ${rel.relation} = ${rel.name}`);
       }
     }
@@ -349,7 +351,7 @@ export async function autoExtractAndSave(
   if (facts.personal_affinity) {
     for (const [index, affinity] of facts.personal_affinity.entries()) {
       const promotion = promotionFor(affinity, "memory:retain", "personal_affinity", 0.85, index);
-      if (promotion && await saveFactSmart(memory, affinity, "opinion", 0.85, promotion, heard, userMessageId)) {
+      if (promotion && await saveFactSmart(memory, affinity, "opinion", 0.85, promotion, heard, saidAt, userMessageId)) {
         logger.info(`[memory] Auto-saved affinity: ${affinity}`);
       }
     }
@@ -367,7 +369,7 @@ export async function autoExtractAndSave(
   if (facts.ongoing_state) {
     for (const [index, state] of facts.ongoing_state.entries()) {
       const promotion = promotionFor(state, "memory:retain", "ongoing_state", 0.9, index);
-      if (promotion && await saveFactSmart(memory, state, "observation", 0.9, promotion, heard, userMessageId)) {
+      if (promotion && await saveFactSmart(memory, state, "observation", 0.9, promotion, heard, saidAt, userMessageId)) {
         logger.info(`[memory] Auto-saved ongoing state: ${state}`);
       }
     }
@@ -406,7 +408,7 @@ const KIND_LETTER: Record<FactKind, string> = {
 // The persisted audit label recall keys its trust rendering off is
 // extractedSource's. `sourceMessageId` is the
 // user message extracted from: what the agent already saved from it this turn
-// is not saved a second time (savedFromMessage).
+// is not saved a second time (savedFromMessage). `saidAt` is when it was sent.
 async function saveFactSmart(
   memory: MemoryIndex,
   content: string,
@@ -414,6 +416,7 @@ async function saveFactSmart(
   confidence: number,
   promotion: MemoryPromotionContext,
   heard: boolean,
+  saidAt: number,
   sourceMessageId?: string,
 ): Promise<boolean> {
   try {
@@ -427,7 +430,7 @@ async function saveFactSmart(
     // True only when a fact was stored: the resolver may NOOP or be refused,
     // and the callers' "Auto-saved …" line read as a save that never happened.
     const { facts } = await memory.retainSmart(
-      `- ${KIND_LETTER[kind]}(c=${confidence.toFixed(2)}) ${gated}`, extractedSource(promotion, heard), 0, { promotion, sourceMessageId });
+      `- ${KIND_LETTER[kind]}(c=${confidence.toFixed(2)}) ${gated}`, extractedSource(promotion, heard), 0, { promotion, sourceMessageId, saidAt });
     return facts.length > 0;
   } catch (e) {
     logger.warn(`[memory] ${kind} write failed: ${(e as Error).message}`);

@@ -25,7 +25,8 @@ const RANKED_POOL = 200;
  *
  * `olderThan` keeps only facts saved at or before that time (the sweep asks
  * what an existing fact replaces, never what replaces it); `excludeId` drops
- * the statement itself.
+ * the statement itself; `replaced` looks among ended facts that name what
+ * replaced them instead of current ones.
  */
 export function findResolverCandidates(
   db: InstanceType<typeof Database>,
@@ -33,12 +34,13 @@ export function findResolverCandidates(
   content: string,
   entities: string[],
   limit: number,
-  opts: { olderThan?: number; excludeId?: number } = {},
+  opts: { olderThan?: number; excludeId?: number; replaced?: boolean } = {},
 ): ResolverCandidateRow[] {
   const byId = new Map<number, ResolverCandidateRow>();
   const add = (rows: ResolverCandidateRow[]) => {
     for (const r of rows) if (r.id !== opts.excludeId && !byId.has(r.id)) byId.set(r.id, r);
   };
+  const standing = opts.replaced ? "f.valid_to IS NOT NULL AND f.invalidated_by IS NOT NULL" : "f.valid_to IS NULL";
   const older = opts.olderThan !== undefined ? "AND f.timestamp <= ?" : "";
   const olderArgs = opts.olderThan !== undefined ? [opts.olderThan] : [];
 
@@ -53,7 +55,7 @@ export function findResolverCandidates(
         `SELECT f.id, f.content, f.kind, f.timestamp
          FROM (SELECT rowid, rank FROM facts_fts WHERE facts_fts MATCH ? ORDER BY rank LIMIT ?) m
          JOIN facts f ON f.id = m.rowid
-         WHERE f.valid_to IS NULL ${older}
+         WHERE ${standing} ${older}
          ORDER BY m.rank LIMIT ?`,
       ).all(words.map((w) => `"${w}"`).join(" OR "), RANKED_POOL, ...olderArgs, limit + 1) as ResolverCandidateRow[]);
     } catch { /* FTS unavailable or the query rejected: the entity pass still runs */ }
@@ -64,7 +66,7 @@ export function findResolverCandidates(
     add(db.prepare(
       `SELECT DISTINCT f.id, f.content, f.kind, f.timestamp FROM facts f
        JOIN entity_mentions em ON em.fact_id = f.id
-       WHERE em.entity_slug IN (${slugs.map(() => "?").join(",")}) AND f.valid_to IS NULL ${older}
+       WHERE em.entity_slug IN (${slugs.map(() => "?").join(",")}) AND ${standing} ${older}
        ORDER BY f.timestamp DESC LIMIT ?`,
     ).all(...slugs, ...olderArgs, limit + 1) as ResolverCandidateRow[]);
   }

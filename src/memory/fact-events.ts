@@ -38,7 +38,7 @@ const NOW_MS = "CAST(ROUND((julianday('now') - 2440587.5) * 86400000) AS INTEGER
  *  (bumped by every recall reinforcement), evidence_for (re-added by
  *  reflection every few hours) and source_message_id (stamped just after a
  *  save) are upkeep, and logging them would bury the changes that matter. */
-const MEANINGFUL = ["kind", "content", "entities", "confidence", "valid_to", "invalidated_by", "provenance", "occurred_at", "user_quote", "source_file"];
+const MEANINGFUL = ["kind", "content", "entities", "confidence", "valid_to", "invalidated_by", "provenance", "timestamp", "occurred_at", "user_quote", "source_file"];
 
 /**
  * Create the log tables and (re)create the triggers. Run on every open: the
@@ -178,19 +178,30 @@ export function listFactEvents(db: Db, opts: { limit?: number; ops?: FactEventOp
   return (db.prepare(sql).all(...args, Math.min(opts.limit ?? 50, 500)) as Array<Record<string, unknown>>).map(toEvent);
 }
 
+/** The undo of an end of fact `id` that still holds: the change that reopened it, not undone since. */
+function undoneEnd(db: Db, id: number): { id: number; at: number } | undefined {
+  // The time is the row's own, by the clock its other times are by.
+  return db.prepare(`SELECT u.id, COALESCE(json_extract(u.after, '$.last_updated'), u.at) AS at FROM fact_events e
+    JOIN fact_events u ON u.id = e.undone_by
+    WHERE e.fact_id = ? AND e.op = 'end' AND u.undone_by IS NULL ORDER BY u.id DESC LIMIT 1`).get(id) as { id: number; at: number } | undefined;
+}
+
+/** When the user last undid an end of fact `id`, if that holds. */
+export const undoneEndAt = (db: Db, id: number): number | undefined => undoneEnd(db, id)?.at;
+
 /**
  * Whether the user undid an end of fact `id`, and so wants it kept: no sweep and no
  * rule in code may end it again. `by`, the fact it would be ended for, may when it was
- * saved after that undo, being newer than what the user decided. Read from the order
- * of the log, not from clocks.
+ * saved after that undo, being newer than what the user decided; unless what it says was
+ * said before it (`saidAt`), as when an older message is read late.
  */
-export function endUndone(db: Db, id: number, by?: number): boolean {
-  const { undo } = db.prepare("SELECT MAX(undone_by) AS undo FROM fact_events WHERE fact_id = ? AND op = 'end'").get(id) as { undo: number | null };
-  if (undo === null) return false;
-  if (by === undefined) return true;
+export function endUndone(db: Db, id: number, by?: number, saidAt?: number): boolean {
+  const undo = undoneEnd(db, id);
+  if (!undo) return false;
+  if (by === undefined || (saidAt !== undefined && saidAt < undo.at)) return true;
   const saved = db.prepare("SELECT MIN(e.id) AS id FROM facts f LEFT JOIN fact_events e ON e.fact_id = f.id AND e.op = 'create' WHERE f.id = ? GROUP BY f.id").get(by) as { id: number | null } | undefined;
   // No such row: the one about to be written.
-  return saved !== undefined && (saved.id === null || saved.id < undo);
+  return saved !== undefined && (saved.id === null || saved.id < undo.id);
 }
 
 /** A fact's identity across machines, as sync matches it (facts-sync.ts). */

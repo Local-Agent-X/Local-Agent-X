@@ -26,7 +26,7 @@ import { findResolverCandidates, type ResolverCandidateRow } from "./resolver-ca
 import { invalidateFact } from "./index-facts-invalidate.js";
 import { withFactActor } from "./fact-events.js";
 import { findRepeatOf } from "./fact-repeats.js";
-import { endCorrected, saidAgain, sayLater } from "./fact-corrections.js";
+import { endCorrected, saidAgain } from "./fact-corrections.js";
 import { isUserReported } from "./fact-provenance-label.js";
 import { createLogger } from "../logger.js";
 
@@ -143,9 +143,8 @@ export interface RepeatSweepResult {
 /**
  * End each of up to `budget` stored facts that an older current fact already
  * says (fact-repeats.ts), as a repeat of it. When the later one is the user saying
- * it again after something else (fact-corrections.ts), the older fact takes its
- * time, so it is the newest statement still; one whose time is an event's stays
- * beside it. No model call, so it can take far
+ * it again after something else (fact-corrections.ts), both stay: ending it would
+ * lose when they last said so, and nothing here proves they did. No model call, so it can take far
  * more facts per run than the resolver sweep; it has its own place in the
  * facts and works through everything stored once, newest first, then keeps up
  * with new saves. Runs before the resolver sweep so no model call is spent on
@@ -167,11 +166,10 @@ export async function sweepRepeatedFacts(db: InstanceType<typeof Database>, hasF
       if (kept?.id !== undefined) {
         const at = fact.occurredAt ?? fact.timestamp;
         const again = isUserReported(fact) && saidAgain(db, hasFts, kept, { sourceFile: fact.sourceFile, provenance: fact.provenance, at, sourceMessageId: fact.sourceMessageId ?? undefined });
-        const ended = withFactActor(db, "sweep", () => (!again || kept.occurredAt == null) && invalidateFact(db, id, {
+        const ended = withFactActor(db, "sweep", () => !again && invalidateFact(db, id, {
           by: "repeat", reason: `repeats #${kept.id} (repeat sweep)`, replacedBy: kept.id,
         }));
         if (ended) {
-          if (again) sayLater(db, kept, at);
           logger.info(`[memory] fact #${id} ended as a repeat of #${kept.id}`);
           result.ended.push(rowToFact(factById.get(id) as Record<string, unknown>));
           result.kept.push(kept);

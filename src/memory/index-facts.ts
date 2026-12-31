@@ -10,7 +10,7 @@ import { backedSource, fromUntrustedSource, isUnbacked, isUserReported, unbacked
 import { sameWords } from "./owner-quote.js";
 import { findResolverCandidates } from "./resolver-candidates.js";
 import { findRepeatOf } from "./fact-repeats.js";
-import { copiesToReplace, endCorrected, kindOfReplacing, replaceCopies, sayLater } from "./fact-corrections.js";
+import { copiesToReplace, endCorrected, kindOfReplacing, replaceCopies } from "./fact-corrections.js";
 export { invalidateFact, validityStats, type InvalidationActor } from "./index-facts-invalidate.js";
 
 import { createLogger } from "../logger.js";
@@ -210,11 +210,15 @@ export async function retainSmart(
     const same = sameTextBacked(db, parsed.content, stored, opts?.promotion);
     const said = at === undefined ? undefined : same?.fact ?? findRepeatOf(db, hasFts, replacing);
     const ownerSays = () => ownerSaysExactly(opts?.promotion, parsed.content);
-    const { replace: copies, renew } = said && at !== undefined ? copiesToReplace(db, hasFts, { ...replacing, at, sourceMessageId: opts?.sourceMessageId }, said, ownerSays) : { replace: [], renew: undefined };
-    if (same && copies.length === 0 && !renew) {
+    const { replace: copies } = said && at !== undefined ? copiesToReplace(db, hasFts, { ...replacing, at, sourceMessageId: opts?.sourceMessageId }, said, ownerSays) : { replace: [] };
+    if (same && copies.length === 0) {
       same.gain?.();
       logger.info(`[memory] nothing saved — fact #${same.fact.id} has this text${same.gain ? ", and now the user's words for it" : ""}`);
       decisions.push({ content: parsed.content, op: "NOOP", reason: "a fact has this text" });
+      continue;
+    }
+    if (said && copies.length === 0) {
+      decisions.push({ content: parsed.content, op: "NOOP", reason: `fact #${said.id} says this` });
       continue;
     }
     if (opts?.sourceMessageId && savedFromMessage(db, parsed.content, opts.sourceMessageId)) {
@@ -222,12 +226,11 @@ export async function retainSmart(
       decisions.push({ content: parsed.content, op: "NOOP", reason: "already saved from the same message" });
       continue;
     }
-    const candidates = findResolverCandidates(db, hasFts, parsed.content, validEntities, candidateLimit).filter((c) => c.id !== renew?.id && !copies.some((copy) => copy.id === c.id));
+    const candidates = findResolverCandidates(db, hasFts, parsed.content, validEntities, candidateLimit).filter((c) => !copies.some((copy) => copy.id === c.id));
     const decision = await resolveFact(parsed.content, candidates, opts?.resolverOpts);
     decisions.push({ content: parsed.content, op: decision.op, targetId: decision.targetId, reason: decision.reason });
 
-    if (renew && at !== undefined) sayLater(db, renew, at);
-    if (decision.op === "NOOP" && copies.length === 0 && !renew) continue;
+    if (decision.op === "NOOP" && copies.length === 0) continue;
     // A change the resolver may not make (index-facts-invalidate.ts) ends
     // nothing. The new statement is kept as a fact of its own unless a current
     // fact it may trust as much is a copy of it (fact-repeats.ts): kept unconditionally, a background copy of what
@@ -239,7 +242,7 @@ export async function retainSmart(
     let op = decision.op;
     if ((op === "UPDATE" || op === "DELETE") && decision.targetId !== undefined
       && !resolverMayEnd(db, decision.targetId, replacing)) {
-      if (copies.length === 0 && !renew && findRepeatOf(db, hasFts, replacing)) {
+      if (copies.length === 0 && findRepeatOf(db, hasFts, replacing)) {
         logger.info(`[memory] resolver may not end fact #${decision.targetId}; nothing saved — already stored: ${decision.reason}`);
         continue;
       }
@@ -257,8 +260,7 @@ export async function retainSmart(
         validFrom: now, validTo: null, provenance: opts?.promotion?.origin ?? null,
         userQuote: quote?.text ?? null, userQuoteHeard: quote?.heard ?? false,
       });
-      // Said again by the user, with nothing proving these are their words: their fact stays.
-      const saved = renew ? { ...renew, timestamp: Math.max(renew.timestamp, at ?? 0) } : copies.length > 0 ? replaceCopies(db, copies, { by: "resolver", replacing }, insert) : insert();
+      const saved = copies.length > 0 ? replaceCopies(db, copies, { by: "resolver", replacing }, insert) : insert();
       if (!saved) continue;
       const factId = saved.id!;
 
@@ -269,10 +271,8 @@ export async function retainSmart(
         logger.info(`[memory] fact #${decision.targetId} replaced by #${factId}: ${decision.reason}`);
       }
 
-      if (!renew) {
-        linkFact(db, hasFts, factId, parsed.content, validEntities);
-        facts.push(saved);
-      }
+      linkFact(db, hasFts, factId, parsed.content, validEntities);
+      facts.push(saved);
       if (at !== undefined) ended.push(...endCorrected(db, hasFts, saved, { by: "resolver", ownerSays, sourceMessageId: opts?.sourceMessageId, replacing: { ...replacing, savedAt: at } }));
     } catch (e) {
       const msg = (e as Error).message;

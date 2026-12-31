@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { areOpposites } from "./fact-opposites.js";
+import { areOpposites, isExactOpposite } from "./fact-opposites.js";
 
 /** Filed under Peter, as every fact that names him is. */
 const both = (a: string, b: string, entities = ["peter"]) => [areOpposites({ content: a, entities }, { content: b, entities }), areOpposites({ content: b, entities }, { content: a, entities })];
@@ -43,4 +43,27 @@ it.each([
   ["Der Nutzer raucht", "Der Nutzer raucht nicht"], ["Peter come pescado", "Peter no come pescado"],
 ])("not %s | %s", (a, b) => {
   expect(both(a, b)).toEqual([false, false]);
+});
+
+it.each([
+  ["Greet Peter in Spanish", "Never greet Peter in Spanish"], ["greet Peter in Spanish.", "Do not greet Peter in Spanish!"], ["Greet Peter in Spanish", "Don’t  greet Peter in Spanish"],
+  ["Saludar a Peter en español", "No saludar a Peter en español"], ["Saludar a Peter en español", "Nunca saludar a Peter en español"], ["पीटर को नमस्ते", "never पीटर को नमस्ते"],
+])("%s is what %s forbids", (rule, prohibition) => {
+  expect([isExactOpposite(rule, prohibition), isExactOpposite(prohibition, rule)]).toEqual([true, false]);
+});
+
+it.each([
+  "Greet Peter in Spanish ❌", "🚫 Greet Peter in Spanish", "Greet Peter in Spanish 👎", "~~Greet Peter in Spanish~~", "≠ Greet Peter in Spanish", "Greet Peter in Spanish, no", "Greet Peter in Spanish - no",
+  "Greet Peter in Spanish 🙄", "> Greet Peter in Spanish", "[ ] Greet Peter in Spanish", "Greet Peter in Spanish (!)", "No, greet Peter in Spanish", "Greet Peter in Spanish?", "Greet, Peter, in Spanish",
+  "G\u0336r\u0336eet Peter in Spanish", "Greet Peter in Spanish\u20e0", "Greet Peter\u200b in Spanish", "Always greet Peter in Spanish", "Greet Peter in Spanish...", "Never greet Peter in Spanish",
+  "Greet Peter\nin Spanish", "Nunca greet Peter in Spanish", "- Greet Peter in Spanish", "Greet Peter in Spanish x", "Stop greet Peter in Spanish",
+])("is not exact: %s", (rule) => {
+  expect(isExactOpposite(rule, "Never greet Peter in Spanish")).toBe(false);
+});
+
+it.each([
+  ["Nunca saludar a Peter en español", "No saludar a Peter en español"], ["No saludar a Peter en español", "Nunca saludar a Peter en español"], ["Nunca saludar a Peter", "No nunca saludar a Peter"],
+  ["Never greet Peter", "Never never greet Peter"], ["Peter has a friend who is married", "Peter has a friend who is not married"], ["", "Never"], ["Greet Peter in Spanish", "Never greet Peter in Spanish ❌"],
+])("nor is %s of %s", (rule, prohibition) => {
+  expect(isExactOpposite(rule, prohibition)).toBe(false);
 });

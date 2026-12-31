@@ -463,11 +463,11 @@ describe("autoExtractAndSave — Phase 2 write paths", () => {
     expect(resolveFactSpy).not.toHaveBeenCalled();
   });
 
-  it("a mind changed back over three turns leaves the last statement current and the newest, with no resolver verdict", async () => {
-    for (const [fact, typed] of [["User can swim", "I can swim"], ["User can't swim", "I can't swim"], ["User can swim", "ok, I can swim"]]) {
+  it("a mind changed keeps both statements, the last the newest, and a repeat nothing proves moves neither", async () => {
+    for (const [fact, typed, newest] of [["User can swim", "I can swim", "User can swim"], ["User can't swim", "I can't swim", "User can't swim"], ["User can swim", "ok, I can swim", "User can't swim"]]) {
       __nextReturn = { ongoing_state: [fact] };
       await autoExtractAndSave(memory, typed, "ok");
-      expect(liveFactsWhere(`content = '${fact.replace("'", "''")}' AND timestamp = (SELECT MAX(timestamp) FROM facts WHERE valid_to IS NULL)`)).toHaveLength(1);
+      expect(liveFactsWhere(`content = '${newest.replace("'", "''")}' AND timestamp = (SELECT MAX(timestamp) FROM facts WHERE valid_to IS NULL)`)).toHaveLength(1);
     }
   });
 });

@@ -11,15 +11,17 @@
  * coffee" looked older than the coffee, and the sweep ended it.
  *
  * A fact is ended here on two grounds only, neither a likeness:
- * - it says the opposite of the statement (fact-opposites.ts);
+ * - it says the opposite of the statement (fact-opposites.ts), which for a rule and its
+ *   prohibition ("Greet Peter", "Never greet Peter") takes the same proof as below;
  * - it is on record as having shown this very statement to be false, and the
  *   statement has now been made again.
  * And a fact the user gave, of whatever kind and wording, only when the save proves
  * besides that the user says exactly the new statement (`ownerSays`, which is
  * promotion-gate.ts ownerSaysExactly). A quote found somewhere in their message is
- * no such proof: "buy some nuts for Ana" does not end "is allergic to nuts". Without
- * the proof a copy of the user's is not replaced either: it keeps its row, kind and
- * quote, and only its time moves.
+ * no such proof: "buy some nuts for Ana" does not end "is allergic to nuts". Nor does
+ * a repeat without it change anything: "buy some tea for Ana" does not make "prefers tea"
+ * newer than the coffee they told since. With it the repeat is a new fact in place of
+ * its copy, so the change log shows it and it can be undone.
  *
  * Whatever this does not show stays current beside the statement, for the resolver:
  * two facts of one message, a fact update_fact put in the statement's place (it may
@@ -33,8 +35,8 @@ import { rowToFact } from "./utils.js";
 import { findResolverCandidates } from "./resolver-candidates.js";
 import { invalidateFact, repeatsFact, sameTextKey, type InvalidationActor, type ReplacingStatement } from "./index-facts-invalidate.js";
 import { isUserReported, standsAsHigh } from "./fact-provenance-label.js";
-import { areOpposites, deniedBy } from "./fact-opposites.js";
-import { endUndone } from "./fact-events.js";
+import { areOpposites, deniedBy, isExactOpposite } from "./fact-opposites.js";
+import { endUndone, undoneEndAt } from "./fact-events.js";
 
 type Db = InstanceType<typeof Database>;
 type Origin = { sourceFile: string; provenance?: string | null };
@@ -56,6 +58,9 @@ function factsById(db: Db, ids: number[]): RetainedFact[] {
   return ids.flatMap((id) => { const row = byId.get(id) as Record<string, unknown> | undefined; return row ? [rowToFact(row)] : []; });
 }
 
+/** The user gave this fact, or may have: its origin is not on record. */
+export const mayBeTheirs = (fact: RetainedFact): boolean => fact.provenance == null || isUserReported(fact);
+
 /** Whether a statement of origin `newer` may stand where `older` stood: the user's word,
  *  and one of no recorded origin, gives way only to the user's. */
 export function mayTakePlaceOf(newer: Origin, older: Origin): boolean {
@@ -64,13 +69,14 @@ export function mayTakePlaceOf(newer: Origin, older: Origin): boolean {
 
 /** Whether a fact that may be about the same thing (a resolver candidate, so one it could
  *  be judged against) was said after `copy` and no later than `until`. Facts of `copy`'s own
- *  message, or of the one being saved, do not count: a message says all of its facts at once. */
+ *  message, or of the one being saved, do not count: a message says all of its facts at once.
+ *  A fact whose end the user undid after `copy` was saved was said again by that undo. */
 export function otherSaidSince(db: Db, hasFts: boolean, copy: RetainedFact, until: number, sourceMessageId?: string): boolean {
   const near = findResolverCandidates(db, hasFts, copy.content, copy.entities, POOL, { excludeId: copy.id });
   return factsById(db, near.map((c) => c.id)).some((other) =>
     !repeatsFact(other.content, copy)
-    && (saidAt(other) > saidAt(copy) || (saidAt(other) === saidAt(copy) && other.id! > copy.id!))
-    && saidAt(other) <= until
+    && (saidAt(other) > saidAt(copy) ? saidAt(other) <= until : (saidAt(other) === saidAt(copy) && other.id! > copy.id!)
+      || (endUndone(db, other.id!, copy.id) && undoneEndAt(db, other.id!)! <= until))
     && !(other.sourceMessageId && [copy.sourceMessageId, sourceMessageId].includes(other.sourceMessageId)));
 }
 
@@ -81,17 +87,11 @@ export function saidAgain(db: Db, hasFts: boolean, copy: RetainedFact, statement
     && otherSaidSince(db, hasFts, copy, statement.at, statement.sourceMessageId);
 }
 
-/** Make `copy` as new as the statement that says it again: its words are the same, so only
- *  its time changes. False for a fact with an event date, whose time that date is. */
-export function sayLater(db: Db, copy: RetainedFact, at: number): boolean {
-  return db.prepare("UPDATE facts SET timestamp = MAX(timestamp, ?) WHERE id = ? AND occurred_at IS NULL AND valid_to IS NULL").run(at, copy.id).changes > 0;
-}
-
 export interface SaidAgain {
   /** The current copies the statement is to replace. */
   replace: RetainedFact[];
-  /** The user's own copy, which stays: only its time is to move (sayLater). */
-  renew?: RetainedFact;
+  /** The user's own copy, which stays as it is: nothing proves they say it again. */
+  kept?: RetainedFact;
 }
 
 /**
@@ -111,8 +111,8 @@ export function copiesToReplace(
     copy.kind === statement.kind && copy.content === statement.content && JSON.stringify(copy.entities) === JSON.stringify(statement.entities));
   if (said && !saidAgain(db, hasFts, said, statement)) return { replace: [] };
   if (!replaced.every((copy) => mayTakePlaceOf(statement, copy))) return { replace: [] };
-  const theirs = replaced.find(isUserReported);
-  return theirs && !ownerSays?.() ? { replace: [], renew: theirs } : { replace: replaced };
+  const kept = replaced.find(mayBeTheirs);
+  return kept && !ownerSays?.() ? { replace: [], kept } : { replace: replaced };
 }
 
 /** The kind of the fact that replaces `copies`: a rule among them stays a rule. */
@@ -153,11 +153,14 @@ function searchWords(fact: RetainedFact): string {
   return [...deniedBy(fact), ...bare, fact.content].join(" ");
 }
 
-function oppositesOf(db: Db, hasFts: boolean, fact: RetainedFact): RetainedFact[] {
-  // What happened once is not undone by what happened another time.
-  if (fact.kind === "experience") return [];
+function oppositesOf(db: Db, hasFts: boolean, fact: RetainedFact, ownerSays?: () => boolean): RetainedFact[] {
   const near = findResolverCandidates(db, hasFts, searchWords(fact), fact.entities, POOL, { excludeId: fact.id });
-  return factsById(db, near.map((c) => c.id)).filter((other) => other.kind !== "experience" && areOpposites(fact, other));
+  return factsById(db, near.map((c) => c.id)).filter((other) => {
+    const events = [fact, other].filter((one) => one.kind === "experience").length;
+    // What happened once is not undone by what happened another time.
+    if (events === 0 && areOpposites(fact, other)) return true;
+    return events < 2 && (isExactOpposite(fact.content, other.content) || isExactOpposite(other.content, fact.content)) && !!ownerSays?.();
+  });
 }
 
 /** `correction` says all of `statement` and more, so it may only have added to it. */
@@ -200,16 +203,14 @@ export interface EndCorrectedBy {
 export function endCorrected(db: Db, hasFts: boolean, fact: RetainedFact, by: EndCorrectedBy): RetainedFact[] {
   const { ownerSays, sourceMessageId, ...ending } = by;
   const messages = [fact.sourceMessageId, sourceMessageId];
-  // One of no recorded origin may be the user's.
-  const theirs = (old: RetainedFact) => old.provenance == null || isUserReported(old);
   const mayEnd = (old: RetainedFact) => mayTakePlaceOf(fact, old) && saidAt(old) <= saidAt(fact)
     && !(old.sourceMessageId && messages.includes(old.sourceMessageId))
-    && !endUndone(db, old.id!, fact.id)
-    && (!theirs(old) || !!ownerSays?.());
+    && !endUndone(db, old.id!, fact.id, by.replacing?.savedAt)
+    && (!mayBeTheirs(old) || !!ownerSays?.());
   const end = (facts: RetainedFact[], why: string) => factsById(db, facts.filter((old) => mayEnd(old)
     && invalidateFact(db, old.id!, { ...ending, reason: `superseded by #${fact.id}: ${why}`, replacedBy: fact.id })).map((old) => old.id!));
   return [
-    ...end(oppositesOf(db, hasFts, fact), "the opposite was said"),
+    ...end(oppositesOf(db, hasFts, fact, ownerSays), "the opposite was said"),
     ...end(correctionsOf(db, hasFts, fact), "what it had corrected was said again"),
   ];
 }

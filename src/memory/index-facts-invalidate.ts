@@ -136,7 +136,7 @@ export function invalidateFact(
   opts: { by: InvalidationActor; reason?: string; replacedBy?: number; at?: Date; replacing?: ReplacingStatement }
 ): boolean {
   // An undo is the user's decision. A new one of theirs ("agent", in a turn) may change it.
-  if (opts.by !== "agent" && opts.by !== "user" && endUndone(db, id, opts.by === "conduct-rule" ? undefined : opts.replacedBy)) {
+  if (opts.by !== "agent" && opts.by !== "user" && endUndone(db, id, opts.by === "conduct-rule" ? undefined : opts.replacedBy, opts.replacing?.savedAt)) {
     logger.info(`[memory] the user undid an end of fact #${id}, so it stays: ${opts.reason ?? ""}`);
     return false;
   }

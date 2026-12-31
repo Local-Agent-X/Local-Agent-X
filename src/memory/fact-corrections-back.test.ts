@@ -12,7 +12,7 @@ vi.mock("./resolver.js", async (original) => ({ ...(await original<typeof import
 
 import { exportFactsForSync, importFactsFromSync } from "../sync/facts-sync.js";
 import { MemoryIndex } from "./index.js";
-import { describeMemoryPromotionRequest, stampCleanModelPromotion } from "./promotion-gate.js";
+import { createInternalMemoryContext, describeMemoryPromotionRequest, stampCleanModelPromotion } from "./promotion-gate.js";
 import { resolveFact } from "./resolver.js";
 import { sweepRepeatedFacts, sweepSupersededFacts } from "./supersede-sweep.js";
 import type { UndoResult } from "./fact-undo.js";
@@ -59,6 +59,7 @@ const judge = (op: "UPDATE" | "DELETE", old: string) => vi.mocked(resolveFact).m
 });
 
 beforeEach(() => {
+  proven = [];
   vi.useFakeTimers({ toFake: ["Date"] });
   clock = Date.UTC(2026, 11, 1);
   vi.setSystemTime(clock);
@@ -227,11 +228,11 @@ describe("a fact the user gave, where the save does not prove they say exactly t
     expect(current()).toEqual(["User can swim"]);
   });
 
-  it("said again keeps its row and kind, and is the newest", async () => {
+  it("said again with no proof changes nothing: not its row, its kind or its time", async () => {
     await owner("remember", { content: "@Peter never eats fish at work", kind: "opinion" });
     await owner("remember", { content: "@Peter likes fish on Fridays" });
     await weak("remember", { content: "@Peter never eats fish at work", kind: "observation" });
-    expect(byTime()).toEqual(["Peter likes fish on Fridays", "Peter never eats fish at work"]);
+    expect(byTime()).toEqual(["Peter never eats fish at work", "Peter likes fish on Fridays"]);
     expect(db().prepare("SELECT id, kind FROM facts WHERE content LIKE '%never%'").all()).toEqual([{ id: 1, kind: "opinion" }]);
   });
 
@@ -247,6 +248,70 @@ describe("a fact the user gave, where the save does not prove they say exactly t
     await owner("remember", { content: "User prefers coffee" });
     await weak("update_fact", { query: "prefers coffee", content: "User prefers tea" });
     expect([row(1), row(2)]).toEqual([{ current: 1, invalidated_by: null }, { current: 0, invalidated_by: 1 }]);
+  });
+});
+
+describe("a repeat nothing proves", () => {
+  it("does not make the tea newer than the coffee, so the sweep keeps the coffee", async () => {
+    await owner("remember", { content: "User prefers tea" });
+    await owner("remember", { content: "User prefers coffee" });
+    const events = memory.memoryChanges({ ops: ["create", "change", "end", "reopen", "delete"] }).length;
+    await weak("remember", { content: "User prefers tea" });
+    expect(memory.memoryChanges({ ops: ["create", "change", "end", "reopen", "delete"] })).toHaveLength(events);
+    await sweepSupersededFacts(db(), hasFts(), eager, 50);
+    expect(current()).toEqual(["User prefers coffee"]);
+  });
+
+  it("proven, is a change the log shows and an undo takes back", async () => {
+    for (const text of ["User prefers tea", "User prefers coffee", "User prefers tea"]) await owner("remember", { content: text });
+    expect(byTime()).toEqual(["User prefers coffee", "User prefers tea"]);
+    memory.undoMemoryChange(memory.memoryChanges({ factId: 3, ops: ["create"] })[0].id, "user:undo");
+    expect(byTime()).toEqual(["User prefers tea", "User prefers coffee"]);
+  });
+});
+
+describe("a rule and its prohibition, where the user says exactly the new one", () => {
+  const KINDS = ["observation", "opinion", "world"];
+  it.each(KINDS.flatMap((a) => KINDS.map((b) => [a, b])))("the old one is ended whatever the kinds: %s, then %s", async (first, second) => {
+    await owner("remember", { content: "Never greet @Peter in Spanish", kind: first });
+    await weak("remember", { content: "Greet @Peter in Spanish", kind: second });
+    expect(current()).toContain("Never greet Peter in Spanish");
+    await owner("remember", { content: "Greet @Peter in Spanish", kind: second });
+    expect(current()).toEqual(["Greet Peter in Spanish"]);
+    await owner("remember", { content: "Never greet @Peter in Spanish", kind: first });
+    expect(current()).toEqual(["Never greet Peter in Spanish"]);
+  });
+});
+
+describe("a fact with no recorded origin, which may be the user's", () => {
+  const unknown = () => db().prepare("UPDATE facts SET provenance = NULL, source_file = 'agent-tool' WHERE id = 1").run();
+
+  it("is ended by its opposite only with the proof", async () => {
+    await owner("remember", { content: "User can't swim" });
+    unknown();
+    await weak("remember", { content: "User can swim" });
+    await sweepSupersededFacts(db(), hasFts(), async () => ({ op: "ADD", reason: "no answer" }), 50);
+    expect(row(1)).toEqual({ current: 1, invalidated_by: null });
+    await owner("remember", { content: "User can swim" });
+    expect(current()).toEqual(["User can swim"]);
+  });
+
+  it("is not renewed by a repeat without it", async () => {
+    await owner("remember", { content: "User prefers tea" });
+    unknown();
+    await owner("remember", { content: "User prefers coffee" });
+    expect(await weak("remember", { content: "User prefers tea" })).toMatch(/^Already saved as #1/);
+    expect(byTime()).toEqual(["User prefers tea", "User prefers coffee"]);
+    await owner("remember", { content: "User prefers tea" });
+    expect(byTime()).toEqual(["User prefers coffee", "User prefers tea"]);
+  });
+
+  it("ends nothing the user gave", async () => {
+    await owner("remember", { content: "User can't swim" });
+    await owner("remember", { content: "User likes jazz" });
+    db().prepare("UPDATE facts SET content = 'User can swim', provenance = NULL, source_file = 'agent-tool' WHERE id = 2").run();
+    await sweepSupersededFacts(db(), hasFts(), async () => ({ op: "ADD", reason: "no answer" }), 50);
+    expect(row(1)).toEqual({ current: 1, invalidated_by: null });
   });
 });
 
@@ -291,17 +356,81 @@ describe("undo", () => {
     expect(current()).toEqual(["User can swim", "User hates water"]);
   });
 
-  it("of an end holds: no sweep and no repeat of the old save ends it again, a newer statement of theirs does", async () => {
+  it("of an end holds against the sweep and an unproven repeat, and gives way to what they say after it", async () => {
     await owner("remember", { content: "User can swim" });
     await owner("remember", { content: "User can't swim" });
     expect(undo(1, "end").ok).toBe(true);
     await sweepSupersededFacts(db(), hasFts(), eager, 50);
-    await owner("remember", { content: "User can't swim" });
+    await weak("remember", { content: "User can't swim" });
     expect(current()).toEqual(["User can swim", "User can't swim"]);
-    await owner("remember", { content: "User likes jazz" });
+    await owner("remember", { content: "User can't swim" });
+    expect(current()).toEqual(["User can't swim"]);
+  });
+
+  it("of an end holds against a message sent before it and read after", async () => {
     await owner("remember", { content: "User can swim" });
     await owner("remember", { content: "User can't swim" });
-    expect(current()).toEqual(["User likes jazz", "User can't swim"]);
+    const sent = clock;
+    undo(1, "end");
+    tick();
+    proven = ["User can't swim"];
+    await memory.retainSmart("- S User can't swim", "agent-tool:auto-model-clean-user-statement", 0, { saidAt: sent, promotion: createInternalMemoryContext("- S User can't swim", "memory:retain", "test") });
+    expect(current()).toContain("User can swim");
+  });
+
+  const undoEvent = (id: number) => { tick(); return memory.undoMemoryChange(id, "user:undo"); };
+  const last = (factId: number, op: "create" | "end" | "reopen") => memory.memoryChanges({ factId, ops: [op] })[0].id;
+
+  it.each([["remember", { content: "User can't swim" }], ["update_fact", { query: "can swim", content: "User can't swim" }]] as const)("of a save made with %s restores what it ended after its end was undone and that undone too", async (tool, args) => {
+    await owner("remember", { content: "User can swim" });
+    await owner(tool, args);
+    undoEvent(last(1, "end"));
+    undoEvent(last(1, "reopen"));
+    expect(row(1)).toEqual({ current: 0, invalidated_by: 2 });
+    undoEvent(last(2, "create"));
+    expect(current()).toEqual(["User can swim"]);
+    // Nor does taking that back leave neither.
+    expect(undoEvent(last(1, "reopen"))).toMatchObject({ ok: false, message: expect.stringContaining("#2, which had replaced #1, was itself undone") });
+    expect(current()).toEqual(["User can swim"]);
+  });
+
+  it("of a save restores what stood before it, though an identical later statement held its place", async () => {
+    for (const text of ["User can swim", "User can't swim", "User can swim"]) await owner("remember", { content: text });
+    undoEvent(last(2, "end"));
+    undoEvent(last(2, "create"));
+    undoEvent(last(3, "create"));
+    expect(current()).toEqual(["User can swim"]);
+  });
+
+  it.each(["remember", "update_fact"] as const)("in any order never leaves a fact ended for a save that is undone (%s)", async (tool) => {
+    let seed = 7;
+    const pick = (n: number) => (seed = (seed * 1103515245 + 12345) % 2147483648) % n;
+    for (let round = 0; round < 25; round++) {
+      memory.close();
+      memory = open(join(dir, `round-${round}`));
+      await owner("remember", { content: "User can swim" });
+      await owner(tool, { content: "User can't swim", query: "can swim" });
+      await owner("remember", { content: "User can swim" });
+      for (let step = 0; step < 8; step++) {
+        const open = memory.memoryChanges({ ops: ["create", "end", "reopen"] }).filter((e) => e.undoneBy === null);
+        undoEvent(open[pick(open.length)].id);
+        const lost = db().prepare(`SELECT f.id FROM facts f JOIN facts r ON r.id = f.invalidated_by
+          WHERE f.valid_to IS NOT NULL AND r.valid_to IS NOT NULL AND r.invalidation_reason LIKE 'undid change #% (create)'`).all();
+        expect(lost).toEqual([]);
+      }
+    }
+  });
+
+  it("of a save does not bring back a later copy of its text, and brings back what that copy ended", async () => {
+    await weak("remember", { content: "User doesn't own a boat" });
+    await weak("remember", { content: "User owns a boat", kind: "world" });
+    const at = clock + 1;
+    const copy = db().prepare("INSERT INTO facts (kind, content, entities, source_file, timestamp, last_updated, provenance) VALUES ('observation', 'User owns a boat', '[]', 'agent-tool:user-statement', ?, ?, 'user_statement')").run(at, at).lastInsertRowid as number;
+    db().prepare("UPDATE facts SET valid_to = ?, invalidated_by = ?, invalidation_reason = 'judged' WHERE id = 1").run(at, copy);
+    await sweepRepeatedFacts(db(), hasFts(), 50);
+    expect(row(copy)).toEqual({ current: 0, invalidated_by: 2 });
+    undoEvent(last(2, "create"));
+    expect(current()).toEqual(["User doesn't own a boat"]);
   });
 
   it("holds for what a model wrote, which the sweep may otherwise end with no model answer", async () => {
@@ -357,25 +486,29 @@ describe("background extraction", () => {
     judge("UPDATE", "User prefers coffee");
     await extract("User prefers tea");
     expect(current()).toEqual(["User prefers tea"]);
-    // And where the tea still stood, it is that fact which takes the coffee's place.
+    // Where the tea still stood, only proof that they say it again moves it.
     await extract("User prefers trains");
-    judge("UPDATE", "User prefers trains");
     expect((await extract("User prefers tea")).facts).toEqual([]);
+    expect(byTime()).toEqual(["User prefers tea", "User prefers trains"]);
+    proven = ["User prefers tea"];
+    judge("UPDATE", "User prefers trains");
+    expect((await extract("User prefers tea")).facts).toHaveLength(1);
     expect(current()).toEqual(["User prefers tea"]);
   });
 
-  it("is not dropped by a resolver that calls it a duplicate", async () => {
+  it("proven said again, is not dropped by a resolver that calls it a duplicate", async () => {
     const first = (await extract("User prefers tea")).facts[0].id!;
     await extract("User prefers coffee");
     vi.mocked(resolveFact).mockResolvedValueOnce({ op: "NOOP", reason: "duplicate" });
-    await extract("User prefers tea.");
-    expect(row(first)).toEqual({ current: 1, invalidated_by: null });
-    expect(byTime()).toEqual(["User prefers coffee", "User prefers tea"]);
+    proven = ["User prefers tea."];
+    const { facts } = await extract("User prefers tea.");
+    expect(row(first)).toEqual({ current: 0, invalidated_by: facts[0].id });
+    expect(byTime()).toEqual(["User prefers coffee", "User prefers tea."]);
   });
 
-  it.each(FLIPS)("with no model to ask keeps both of the user's, the one said last the newest: %s, %s", async (a, b) => {
+  it.each(FLIPS)("with no model to ask and no proof keeps both of the user's as they were: %s, %s", async (a, b) => {
     for (const text of [a, b, a]) await extract(text);
-    expect(byTime()).toEqual([b, a].map((text) => text.replace("@", "")));
+    expect(byTime()).toEqual([a, b].map((text) => text.replace("@", "")));
   });
 
   it.each(FLIPS)("ends the opposite a model wrote, with no model to ask: %s, %s", async (a, b) => {
@@ -439,18 +572,8 @@ describe("facts already stored", () => {
     expect(current()).toEqual(["User smokes", "User can't swim", "User doesn't smoke"]);
   });
 
-  it("the repeat sweep gives the older copy the later one's time when something was said in between", async () => {
+  it("the repeat sweep leaves both copies when something was said in between: ending one would lose when it was said", async () => {
     const first = stored("User prefers tea", 1_000);
-    stored("User prefers coffee", 2_000);
-    const last = stored("User prefers tea", 3_000, "opinion");
-    await sweepRepeatedFacts(db(), hasFts(), 50);
-    expect([row(first), row(last)]).toEqual([{ current: 1, invalidated_by: null }, { current: 0, invalidated_by: first }]);
-    expect(byTime()).toEqual(["User prefers coffee", "User prefers tea"]);
-  });
-
-  it("the repeat sweep leaves both when the older one's time is an event's", async () => {
-    const first = stored("User prefers tea", 1_000);
-    db().prepare("UPDATE facts SET occurred_at = 1000").run();
     stored("User prefers coffee", 2_000);
     const last = stored("User prefers tea", 3_000, "opinion");
     await sweepRepeatedFacts(db(), hasFts(), 50);
@@ -515,6 +638,8 @@ describe("another machine", () => {
     const other = open(there);
     try {
       expect(other["db"].prepare("SELECT content FROM facts WHERE valid_to IS NULL ORDER BY timestamp").pluck().all()).toEqual(["User prefers coffee", "User prefers tea"]);
+      // The new time is a change the log shows.
+      expect(other.memoryChanges({ ops: ["change"], contains: "User prefers tea" })).toEqual(expect.arrayContaining([expect.objectContaining({ actor: "sync" })]));
     } finally { other.close(); }
   });
 });

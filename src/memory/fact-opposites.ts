@@ -21,7 +21,6 @@
  * reverse.
  */
 import { hasNegation, withoutPolarity } from "./contradiction-sweep.js";
-import { splitWords } from "./text-utils.js";
 import { slugify } from "./utils.js";
 import { sameTextKey } from "./index-facts-invalidate.js";
 
@@ -76,12 +75,21 @@ export function areOpposites(a: Said, b: Said): boolean {
   return deniedBy(a).includes(sameTextKey(b.content, true)) || deniedBy(b).includes(sameTextKey(a.content, true));
 }
 
-/** Whether `rule` is `prohibition` without its "never": the same words in the same
- *  order. What stands in for a second opinion where nobody can give one. It reads
- *  every negation the never-rule reads (hasNegation), other languages' too, where
- *  areOpposites knows English only: it is asked of a rule against a prohibition,
- *  never to end a fact on its own. */
+/** What opens a prohibition, English or not. Taken away, the rest is the rule it forbids. */
+const PROHIBITS = /^(?:never|nunca|do not|don't|dont|no) /;
+/** Letters, digits, spaces and plain sentence marks. A sign ("❌", "≠", "~~"), a question
+ *  mark, a bracket, or a mark that is written over any letter (struck out) says more. */
+const PLAIN = /^(?:[\p{L}\p{Nd} .,!':;-]|(?!\p{Script=Inherited})\p{M})+$/u;
+
+/** Whether `rule` is `prohibition` with its opening "never" or "do not" taken away and
+ *  nothing else: the same words and marks in the same order, but for letter case, spacing
+ *  and what ends the sentence. A rule that holds a word of denial or "always" is none,
+ *  whatever the prohibition says. A negation further in is areOpposites' to judge, by
+ *  whose it is. fact-corrections.ts and promotion-gate.ts ask it, and both want proof
+ *  besides that the user says the rule. */
 export function isExactOpposite(rule: string, prohibition: string): boolean {
-  const words = (text: string) => splitWords(withoutPolarity(text)).join(" ");
-  return hasNegation(prohibition) && !hasNegation(rule) && words(rule) !== "" && words(rule) === words(prohibition);
+  const [said, forbidden] = [rule, prohibition].map((text) => text.normalize("NFC").replace(/[\u2018\u2019]/g, "'")
+    .trim().replace(/[ \t\u00a0]+/g, " ").replace(/(?:\.|!+)$/, "").toLowerCase());
+  return PLAIN.test(said) && PLAIN.test(forbidden) && PROHIBITS.test(forbidden) && forbidden.replace(PROHIBITS, "") === said
+    && !hasNegation(said) && withoutPolarity(said) === said && !said.split(" ").some((word) => word === "nunca" || CONTRACTIONS.has(word));
 }

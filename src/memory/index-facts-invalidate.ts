@@ -35,6 +35,16 @@ export interface ReplacingStatement {
   userNames: string[];
 }
 
+/** When a fact was said, as far as is known: its event date when it has one, else when it was
+ *  saved. A fact that took the place of its copy because it was said again keeps that copy's
+ *  event date (fact-corrections.ts replaceCopies), and was said when it was saved. On another
+ *  machine the two are one row, which has the event date only. */
+export function factSaidAt(db: InstanceType<typeof Database>, fact: { id?: number; occurredAt?: number | null; timestamp: number }): number {
+  if (fact.occurredAt == null) return fact.timestamp;
+  const again = db.prepare("SELECT 1 FROM facts WHERE invalidated_by = ? AND occurred_at = ? AND invalidation_reason LIKE 'superseded by #%: said again'").get(fact.id ?? null, fact.occurredAt);
+  return again ? fact.timestamp : fact.occurredAt;
+}
+
 /**
  * Whether a resolver (a model's off-turn judgement) may end fact `id` in
  * favour of `replacing`. Two rules, both on code facts, never on the model's
@@ -60,7 +70,7 @@ export function resolverMayEnd(db: InstanceType<typeof Database>, id: number, re
   const row = db.prepare("SELECT provenance, source_file, occurred_at, timestamp, entities FROM facts WHERE id = ?")
     .get(id) as { provenance: string | null; source_file: string; occurred_at: number | null; timestamp: number; entities: string | null } | undefined;
   if (!row) return true;
-  if ((row.occurred_at ?? row.timestamp) > (replacing.occurredAt ?? replacing.savedAt)) return false;
+  if (factSaidAt(db, { id, occurredAt: row.occurred_at, timestamp: row.timestamp }) > (replacing.occurredAt ?? replacing.savedAt)) return false;
   if (!namesSameSubject({ entities: JSON.parse(row.entities || "[]") as string[] }, replacing, replacing.userNames)) return false;
   const modelsOwn = row.provenance === "assistant" && !isUserReported({ provenance: row.provenance, sourceFile: row.source_file });
   return modelsOwn || isUserReported({ provenance: replacing.provenance, sourceFile: replacing.sourceFile });

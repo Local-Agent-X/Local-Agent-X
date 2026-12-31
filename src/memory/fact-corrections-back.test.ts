@@ -270,6 +270,51 @@ describe("a repeat nothing proves", () => {
   });
 });
 
+describe("a proven repeat keeps what its copy knew", () => {
+  const latest = () => db().prepare("SELECT * FROM facts WHERE valid_to IS NULL ORDER BY id DESC LIMIT 1").get() as Record<string, unknown>;
+  const DATE = Date.UTC(2026, 4, 3);
+  const older = async (more = "") => {
+    await owner("remember", { content: "User prefers tea", kind: "world" });
+    db().prepare(`UPDATE facts SET occurred_at = ?, evidence_for = '["talk.md"]', evidence_against = '["note.md"]', entities = '["reta"]', confidence = 0.7${more} WHERE id = 1`).run(DATE);
+    await owner("remember", { content: "User prefers coffee" });
+  };
+
+  it("the event date, the evidence, the kind, the names and how sure it was", async () => {
+    await older();
+    await owner("remember", { content: "User prefers tea" });
+    expect(latest()).toMatchObject({ id: 3, kind: "world", occurred_at: DATE, evidence_for: '["talk.md"]', evidence_against: '["note.md"]', entities: '["reta"]', confidence: 0.7, provenance: "user_statement" });
+    expect(memory.recallByEntity("reta").map((f) => f.id)).toEqual([3]);
+  });
+
+  it("by extraction and by update_fact too", async () => {
+    await older();
+    tick();
+    proven = ["User prefers tea"];
+    await memory.retainSmart("- S User prefers tea", "agent-tool:auto-model-clean-user-statement", 0, { saidAt: clock, promotion: createInternalMemoryContext("- S User prefers tea", "memory:retain", "test") });
+    await owner("update_fact", { query: "prefers coffee", content: "User prefers tea" });
+    expect(current()).toEqual(["User prefers tea"]);
+    expect(latest()).toMatchObject({ occurred_at: DATE, evidence_for: '["talk.md"]', confidence: 0.7 });
+  });
+
+  it("and is still the newest: the event's date is not when it was said", async () => {
+    await older();
+    await owner("remember", { content: "User prefers tea" });
+    await sweepSupersededFacts(db(), hasFts(), eager, 50);
+    expect(current()).toEqual(["User prefers tea"]);
+    await owner("remember", { content: "User prefers coffee" });
+    await owner("remember", { content: "User prefers tea" });
+    expect(latest()).toMatchObject({ content: "User prefers tea", occurred_at: DATE });
+    expect(byTime()).toEqual(["User prefers coffee", "User prefers tea"]);
+  });
+
+  it("but a model's guess gives way to the user's own confidence", async () => {
+    await owner("remember", { content: "User prefers tea" });
+    db().prepare("UPDATE facts SET provenance = 'assistant', source_file = 'agent-tool:inference', confidence = 0.6, user_quote = NULL, label_source = NULL").run();
+    await owner("remember", { content: "User prefers tea" });
+    expect(latest()).toMatchObject({ confidence: 1 });
+  });
+});
+
 describe("a rule and its prohibition, where the user says exactly the new one", () => {
   const KINDS = ["observation", "opinion", "world"];
   it.each(KINDS.flatMap((a) => KINDS.map((b) => [a, b])))("the old one is ended whatever the kinds: %s, then %s", async (first, second) => {
@@ -390,8 +435,13 @@ describe("undo", () => {
     undoEvent(last(2, "create"));
     expect(current()).toEqual(["User can swim"]);
     // Nor does taking that back leave neither.
-    expect(undoEvent(last(1, "reopen"))).toMatchObject({ ok: false, message: expect.stringContaining("#2, which had replaced #1, was itself undone") });
+    expect(undoEvent(last(1, "reopen"))).toMatchObject({ ok: false, message: expect.stringMatching(/#2, which had replaced #1, was itself undone.*Undo change #\d+ first/) });
+    const step = Number(/Undo change #(\d+) first/.exec(undoEvent(last(1, "reopen")).message)![1]);
     expect(current()).toEqual(["User can swim"]);
+    // The step it names makes it work.
+    expect(undoEvent(step).ok).toBe(true);
+    expect(undoEvent(last(1, "reopen")).ok).toBe(true);
+    expect(current()).toEqual(["User can't swim"]);
   });
 
   it("of a save restores what stood before it, though an identical later statement held its place", async () => {
@@ -640,6 +690,10 @@ describe("another machine", () => {
       expect(other["db"].prepare("SELECT content FROM facts WHERE valid_to IS NULL ORDER BY timestamp").pluck().all()).toEqual(["User prefers coffee", "User prefers tea"]);
       // The new time is a change the log shows.
       expect(other.memoryChanges({ ops: ["change"], contains: "User prefers tea" })).toEqual(expect.arrayContaining([expect.objectContaining({ actor: "sync" })]));
+      // Nothing to put back: undone, the tea would look older than the coffee it answered.
+      const [moved] = other.memoryChanges({ ops: ["change"], contains: "User prefers tea" }).filter((e) => e.before!.timestamp !== e.after!.timestamp);
+      expect(other.undoMemoryChange(moved.id, "user:undo")).toMatchObject({ ok: false, message: expect.stringContaining("only noted that memory #") });
+      expect(other["db"].prepare("SELECT content FROM facts WHERE valid_to IS NULL ORDER BY timestamp").pluck().all()).toEqual(["User prefers coffee", "User prefers tea"]);
     } finally { other.close(); }
   });
 });

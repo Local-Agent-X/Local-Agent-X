@@ -433,3 +433,42 @@ describe("facts", () => {
     expect(current()).toContain("No saludar a Peter en español");
   });
 });
+
+describe("facts of any two kinds, the user's whole message being the rule or its prohibition", () => {
+  const current = () => (memory as unknown as { db: { prepare(sql: string): { all(): Array<{ content: string }> } } }).db.prepare("SELECT content FROM facts WHERE valid_to IS NULL ORDER BY id").all().map((r) => r.content);
+  const remember = (content: string, kind: string | undefined, message: string) =>
+    call("remember", { content: content.replace("Peter", "@Peter"), quote: message.replace(/^Please /, "").replace(/[.!]$/, ""), provenance: "user_statement", ...(kind ? { kind } : {}) }, [said(message)]);
+  const KINDS = [undefined, "opinion"].flatMap((first) => [undefined, "opinion"].map((second) => [first, second] as const));
+  const BAN = "Do not greet Peter in Spanish";
+
+  describe.each(KINDS)("%s, then %s", (first, second) => {
+    it.each(["Greet me in Spanish.", "greet me in Spanish from now on", "Please greet me in Spanish from now on."])("the prohibition is ended: %s", async (message) => {
+      await remember(NEVER, first, "Never greet me in Spanish");
+      await remember(GREET, second, message);
+      expect(current()).toEqual([GREET]);
+    });
+
+    it.each(["Do not greet me in Spanish.", "Do not greet me in Spanish from now on."])("the rule is ended: %s", async (message) => {
+      await remember(GREET, first, "Greet me in Spanish");
+      await remember(BAN, second, message);
+      expect(current()).toEqual([BAN]);
+    });
+  });
+
+  it("a rule on file that they say again so, after the prohibition, ends it", async () => {
+    await remember(GREET, undefined, "Greet me in Spanish");
+    await remember(NEVER, undefined, "I read somewhere never greet me in Spanish");
+    expect(current()).toEqual([GREET, NEVER]);
+    await remember(GREET, undefined, "Please greet me in Spanish from now on.");
+    expect(current()).toEqual([GREET]);
+  });
+
+  it.each([
+    ["No Doubt is my favourite band", "Doubt is my favourite band"], ["No Frills is where I shop", "Frills is where I shop"], ["No 7 is my locker", "7 is my locker"], ["No Time to Die is the best Bond film", "Time to Die is the best Bond film"],
+    ["No one knows", "One knows"], ["Never Eat Alone is a book I own", "Eat Alone is a book I own"], ["Don't Starve is a game I play", "Starve is a game I play"],
+  ])("a name that opens like a prohibition is none: %s, %s", async (a, b) => {
+    await remember(a, undefined, a);
+    await remember(b, undefined, b);
+    expect(current()).toEqual([a, b]);
+  });
+});

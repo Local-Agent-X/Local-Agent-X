@@ -10,7 +10,7 @@ import { backedSource, fromUntrustedSource, isUnbacked, isUserReported, unbacked
 import { sameWords } from "./owner-quote.js";
 import { findResolverCandidates } from "./resolver-candidates.js";
 import { findRepeatOf } from "./fact-repeats.js";
-import { copiesToReplace, endCorrected, kindOfReplacing, replaceCopies } from "./fact-corrections.js";
+import { confidenceOfReplacing, copiesToReplace, endCorrected, kindOfReplacing, replaceCopies } from "./fact-corrections.js";
 export { invalidateFact, validityStats, type InvalidationActor } from "./index-facts-invalidate.js";
 
 import { createLogger } from "../logger.js";
@@ -254,7 +254,7 @@ export async function retainSmart(
     try {
       const insert = () => insertStatement(db, {
         kind: kindOfReplacing(copies, parsed.kind), content: parsed.content, entities: validEntities,
-        confidence: parsed.confidence, evidenceFor: [], evidenceAgainst: [],
+        confidence: copies.length > 0 ? confidenceOfReplacing(copies, parsed.confidence) : parsed.confidence, evidenceFor: [], evidenceAgainst: [],
         sourceFile: stored.sourceFile, labelSource: stored.labelSource ?? null, sourceLine: sourceLine + i + 1, timestamp: now, lastUpdated: now,
         occurredAt: opts?.occurredAt ?? null,
         validFrom: now, validTo: null, provenance: opts?.promotion?.origin ?? null,
@@ -271,7 +271,7 @@ export async function retainSmart(
         logger.info(`[memory] fact #${decision.targetId} replaced by #${factId}: ${decision.reason}`);
       }
 
-      linkFact(db, hasFts, factId, parsed.content, validEntities);
+      linkFact(db, hasFts, factId, parsed.content, saved.entities);
       facts.push(saved);
       if (at !== undefined) ended.push(...endCorrected(db, hasFts, saved, { by: "resolver", ownerSays, sourceMessageId: opts?.sourceMessageId, replacing: { ...replacing, savedAt: at } }));
     } catch (e) {

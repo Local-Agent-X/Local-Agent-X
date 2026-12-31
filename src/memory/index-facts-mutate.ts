@@ -8,7 +8,7 @@ import { endUndone } from "./fact-events.js";
 import { isUserReported } from "./fact-provenance-label.js";
 import { findContradictions } from "./contradiction-sweep.js";
 import { findRepeatOf } from "./fact-repeats.js";
-import { copiesOfText, copiesToReplace, endCorrected, kindOfReplacing, mayBeTheirs, mayTakePlaceOf, replaceCopies } from "./fact-corrections.js";
+import { confidenceOfReplacing, copiesOfText, copiesToReplace, endCorrected, inheritEntities, kindOfReplacing, mayBeTheirs, mayTakePlaceOf, replaceCopies } from "./fact-corrections.js";
 import { deriveEntitySlugs, loadKnownEntitySlugs } from "./entity-derive.js";
 
 import { createLogger } from "../logger.js";
@@ -118,10 +118,10 @@ export function rememberFact(
     const ended = opts?.by === "background" ? [] : endCorrected(db, hasFts, fact, { by: "agent", ownerSays, sourceMessageId: opts?.sourceMessageId });
     return { ok: true, fact, alreadySaved: true, ended, ...(gained ? { gained: true } : {}) };
   }
-  if (copies.length > 0) bullet = formatBullet(trimmed, kindOfReplacing(copies, opts?.kind ?? copies[0].kind), Math.max(confidence, copies[0].confidence));
+  if (copies.length > 0) bullet = formatBullet(trimmed, kindOfReplacing(copies, opts?.kind ?? copies[0].kind), confidenceOfReplacing(copies, confidence));
   const insert = () => retain(db, hasFts, bullet, sourceFile, 0, opts?.promotion)[0] as RetainedFact | undefined;
   const newFact = copies.length > 0
-    ? replaceCopies(db, copies, { by: "agent" }, () => { const fact = insert(); return fact && inheritEntities(db, fact, copies[0].entities); })
+    ? replaceCopies(db, copies, { by: "agent" }, insert)
     : insert();
   if (!newFact) {
     return { ok: false, error: "fact already exists or failed to insert" };
@@ -272,7 +272,7 @@ export function updateFact(
   const source = opts?.sourceFile ?? "agent-tool";
   const told = oldFact.provenance == null || isUserReported(oldFact);
   const insert = () => {
-    bullet = formatBullet(trimmed, kindOfReplacing(copies, kind), confidence);
+    if (copies.length > 0 && replacesAll) bullet = formatBullet(trimmed, kindOfReplacing(copies, kind), confidenceOfReplacing(copies, confidence));
     const fact = retain(db, hasFts, bullet, source, 0, opts?.promotion, undefined, told)[0] as RetainedFact | undefined;
     return fact && inheritEntities(db, fact, oldFact.entities);
   };
@@ -298,26 +298,6 @@ export function updateFact(
   });
   const ended = by === "background" ? [] : endCorrected(db, hasFts, newFact, { by, ownerSays, sourceMessageId: opts?.sourceMessageId });
   return { ok: true, fact: newFact, ...(theirs ? { alreadySaved: true } : {}), newFactId: newFact.id, oldFactId: oldFact.id, ended };
-}
-
-/**
- * A correction is still about what the fact it replaces was about, so it keeps
- * that fact's entities as well as any its own wording yields. Entities are
- * derived from the text, and a lowercase name never links ("reta" in "Peter
- * uses a 50 mg reta vial"), so an update left the user's dose record off the
- * reta page and name recall never showed it again (2026-10-21, found 11-08).
- */
-function inheritEntities(db: InstanceType<typeof Database>, fact: RetainedFact, from: string[]): RetainedFact {
-  const entities = [...fact.entities];
-  for (const e of from) if (!entities.includes(e)) entities.push(e);
-  if (entities.length === fact.entities.length) return fact;
-  db.prepare("UPDATE facts SET entities = ? WHERE id = ?").run(JSON.stringify(entities), fact.id);
-  const mention = db.prepare("INSERT OR IGNORE INTO entity_mentions (fact_id, entity_slug) VALUES (?, ?)");
-  for (const e of entities) {
-    const slug = slugify(e);
-    if (slug) mention.run(fact.id, slug);
-  }
-  return { ...fact, entities };
 }
 
 export function forgetFact(

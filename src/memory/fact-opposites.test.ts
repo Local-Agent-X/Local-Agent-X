@@ -47,7 +47,7 @@ it.each([
 
 it.each([
   ["Greet Peter in Spanish", "Never greet Peter in Spanish"], ["greet Peter in Spanish.", "Do not greet Peter in Spanish!"], ["Greet Peter in Spanish", "Don’t  greet Peter in Spanish"],
-  ["Saludar a Peter en español", "No saludar a Peter en español"], ["Saludar a Peter en español", "Nunca saludar a Peter en español"], ["पीटर को नमस्ते", "never पीटर को नमस्ते"],
+  ["Saludar a Peter en español", "Nunca saludar a Peter en español"], ["Étudier le soir", "never étudier le soir"],
 ])("%s is what %s forbids", (rule, prohibition) => {
   expect([isExactOpposite(rule, prohibition), isExactOpposite(prohibition, rule)]).toEqual([true, false]);
 });
@@ -63,7 +63,13 @@ it.each([
 
 it.each([
   ["Nunca saludar a Peter en español", "No saludar a Peter en español"], ["No saludar a Peter en español", "Nunca saludar a Peter en español"], ["Nunca saludar a Peter", "No nunca saludar a Peter"],
+  ["Saludar a Peter en español", "No saludar a Peter en español"], ["Doubt is my favourite band", "No Doubt is my favourite band"], ["7 is my locker", "No 7 is my locker"], ["One knows", "No one knows"],
+  ["Eat Alone is a book I own", "Never Eat Alone is a book I own"], ["Google people", "Never Google people"], ["GREET PETER", "NEVER GREET PETER"], ["पीटर को नमस्ते", "never पीटर को नमस्ते"],
   ["Never greet Peter", "Never never greet Peter"], ["Peter has a friend who is married", "Peter has a friend who is not married"], ["", "Never"], ["Greet Peter in Spanish", "Never greet Peter in Spanish ❌"],
 ])("nor is %s of %s", (rule, prohibition) => {
   expect(isExactOpposite(rule, prohibition)).toBe(false);
+});
+
+it("still reads a prohibition in words that only run into a name: a known limit", () => {
+  expect(isExactOpposite("Disturb mode is on", "Do not disturb mode is on")).toBe(true);
 });

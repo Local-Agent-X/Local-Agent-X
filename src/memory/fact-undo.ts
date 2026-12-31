@@ -6,7 +6,9 @@
  * - end: the fact is current again. What replaced it stays current; the result
  *   names it so the user can decide about it.
  * - delete: the row comes back as it was, with its keyword and topic links.
- * - change: the changed fields go back to what they were.
+ * - change: the changed fields go back to what they were, but not when the fact was last
+ *   said: put back, the newest statement would look older than what it answered, and a
+ *   sweep end it. A change of that time alone (sync writes one) is not undone.
  * - create: the save is undone: the fact is ended (not deleted), and every fact that
  *   ended in its favour is current again, whatever was undone in between. A later copy
  *   of the undone text is not: it was ended only for saying the same.
@@ -119,7 +121,9 @@ function undoCreateOrReopen(db: Db, ev: FactEvent): UndoResult {
   };
   const replacement = ended.by === null ? undefined : db.prepare("SELECT valid_to, invalidation_reason FROM facts WHERE id = ?").get(ended.by) as { valid_to: number | null; invalidation_reason: string | null } | undefined;
   if (replacement?.valid_to != null && UNSAVED.test(replacement.invalidation_reason ?? "")) {
-    return fail(`memory #${ended.by}, which had replaced #${ev.factId}, was itself undone, so #${ev.factId} stays; forget it if it is wrong`);
+    const { id } = db.prepare("SELECT MAX(id) AS id FROM fact_events WHERE fact_id = ? AND op = 'end' AND undone_by IS NULL").get(ended.by) as { id: number | null };
+    const step = id === null ? "Forget it if it is wrong" : `Undo change #${id} first, which brings #${ended.by} back, then this one`;
+    return fail(`memory #${ended.by}, which had replaced #${ev.factId}, was itself undone, so #${ev.factId} stays. ${step}`);
   }
   if (!end(db, ev.factId, ended)) return fail(`memory #${ev.factId} is not current`);
   const back = UNSAVED.test(ended.reason) ? reopenEndedFor(db, ev.factId) : [];
@@ -148,9 +152,11 @@ function restoreDeleted(db: Db, hasFts: boolean, ev: FactEvent): UndoResult {
 function revertChange(db: Db, hasFts: boolean, ev: FactEvent): UndoResult {
   if (!ev.before || !ev.after) return fail(`change #${ev.id} has no record of what it changed`);
   const fields = Object.keys(ev.before).filter((k) => k !== "id" && JSON.stringify(ev.before![k]) !== JSON.stringify(ev.after![k]));
+  const restored = fields.filter((f) => f !== "timestamp");
   if (fields.length === 0) return fail(`change #${ev.id} changed nothing`);
+  if (fields.every((f) => f === "timestamp" || f === "last_updated")) return fail(`change #${ev.id} only noted that memory #${ev.factId} was said again later; what it says did not change, so there is nothing to put back`);
   if (!db.prepare("SELECT 1 FROM facts WHERE id = ?").get(ev.factId)) return fail(`memory #${ev.factId} no longer exists`);
-  db.prepare(`UPDATE facts SET ${fields.map((f) => `${f} = ?`).join(", ")} WHERE id = ?`).run(...fields.map((f) => ev.before![f] as never), ev.factId);
+  db.prepare(`UPDATE facts SET ${restored.map((f) => `${f} = ?`).join(", ")} WHERE id = ?`).run(...restored.map((f) => ev.before![f] as never), ev.factId);
   const entities = [...new Set([...entitiesOf(ev.before), ...entitiesOf(ev.after)])];
   relink(db, hasFts, ev.factId, String(ev.before.content), entitiesOf(ev.before));
   return { ok: true, factId: ev.factId, message: `Memory #${ev.factId} is back to: "${String(ev.before.content).slice(0, 160)}".`, entities };

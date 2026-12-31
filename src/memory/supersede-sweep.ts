@@ -23,7 +23,7 @@ import type { RetainedFact } from "./types.js";
 import type { ResolverDecision } from "./resolver.js";
 import { rowToFact } from "./utils.js";
 import { findResolverCandidates, type ResolverCandidateRow } from "./resolver-candidates.js";
-import { invalidateFact } from "./index-facts-invalidate.js";
+import { invalidateFact, factSaidAt } from "./index-facts-invalidate.js";
 import { withFactActor } from "./fact-events.js";
 import { findRepeatOf } from "./fact-repeats.js";
 import { endCorrected, saidAgain } from "./fact-corrections.js";
@@ -93,7 +93,7 @@ export async function sweepSupersededFacts(
     if (stillCurrent) {
       result.examined++;
       const replacing = {
-        provenance: fact.provenance ?? null, sourceFile: fact.sourceFile, occurredAt: fact.occurredAt ?? null, savedAt: fact.timestamp,
+        provenance: fact.provenance ?? null, sourceFile: fact.sourceFile, occurredAt: null, savedAt: factSaidAt(db, fact),
         content: fact.content, entities: fact.entities, userNames,
       };
       // What a model wrote and the user's own statement denies needs no model to say so
@@ -164,7 +164,7 @@ export async function sweepRepeatedFacts(db: InstanceType<typeof Database>, hasF
         content: fact.content, entities: fact.entities, provenance: fact.provenance ?? null, sourceFile: fact.sourceFile,
       }, { olderThan: fact.timestamp, excludeId: id });
       if (kept?.id !== undefined) {
-        const at = fact.occurredAt ?? fact.timestamp;
+        const at = factSaidAt(db, fact);
         const again = isUserReported(fact) && saidAgain(db, hasFts, kept, { sourceFile: fact.sourceFile, provenance: fact.provenance, at, sourceMessageId: fact.sourceMessageId ?? undefined });
         const ended = withFactActor(db, "sweep", () => !again && invalidateFact(db, id, {
           by: "repeat", reason: `repeats #${kept.id} (repeat sweep)`, replacedBy: kept.id,

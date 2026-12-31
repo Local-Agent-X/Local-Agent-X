@@ -75,8 +75,11 @@ export function areOpposites(a: Said, b: Said): boolean {
   return deniedBy(a).includes(sameTextKey(b.content, true)) || deniedBy(b).includes(sameTextKey(a.content, true));
 }
 
-/** What opens a prohibition, English or not. Taken away, the rest is the rule it forbids. */
-const PROHIBITS = /^(?:never|nunca|do not|don't|dont|no) /;
+/** What opens a prohibition, English or not, and the lower-case word it must open: in "Never
+ *  Eat Alone is a book I own" it opens a name, which nothing but its capital tells. A rule
+ *  about a name ("Never Google people") is missed for it, to the safe side. "No" is not here:
+ *  "No Doubt", "no 7" and "no one" are no rules, so "No saludar a Peter" has no opposite. */
+const PROHIBITS = /^(?:[Nn]ever|[Nn]unca|[Dd]o not|[Dd]on't|[Dd]ont) (?=\p{Ll})/u;
 /** Letters, digits, spaces and plain sentence marks. A sign ("❌", "≠", "~~"), a question
  *  mark, a bracket, or a mark that is written over any letter (struck out) says more. */
 const PLAIN = /^(?:[\p{L}\p{Nd} .,!':;-]|(?!\p{Script=Inherited})\p{M})+$/u;
@@ -86,10 +89,13 @@ const PLAIN = /^(?:[\p{L}\p{Nd} .,!':;-]|(?!\p{Script=Inherited})\p{M})+$/u;
  *  and what ends the sentence. A rule that holds a word of denial or "always" is none,
  *  whatever the prohibition says. A negation further in is areOpposites' to judge, by
  *  whose it is. fact-corrections.ts and promotion-gate.ts ask it, and both want proof
- *  besides that the user says the rule. */
+ *  besides that the user says the rule. A name written small, or one the words run into
+ *  ("Do not disturb mode is on"), is still read as a prohibition: the user would have to
+ *  say the rest of it alone, word for word. */
 export function isExactOpposite(rule: string, prohibition: string): boolean {
   const [said, forbidden] = [rule, prohibition].map((text) => text.normalize("NFC").replace(/[\u2018\u2019]/g, "'")
-    .trim().replace(/[ \t\u00a0]+/g, " ").replace(/(?:\.|!+)$/, "").toLowerCase());
-  return PLAIN.test(said) && PLAIN.test(forbidden) && PROHIBITS.test(forbidden) && forbidden.replace(PROHIBITS, "") === said
-    && !hasNegation(said) && withoutPolarity(said) === said && !said.split(" ").some((word) => word === "nunca" || CONTRACTIONS.has(word));
+    .trim().replace(/[ \t\u00a0]+/g, " ").replace(/(?:\.|!+)$/, ""));
+  const words = said.toLowerCase();
+  return PLAIN.test(said) && PLAIN.test(forbidden) && PROHIBITS.test(forbidden) && forbidden.replace(PROHIBITS, "").toLowerCase() === words
+    && !hasNegation(words) && withoutPolarity(words) === words && !words.split(" ").some((word) => word === "nunca" || CONTRACTIONS.has(word));
 }

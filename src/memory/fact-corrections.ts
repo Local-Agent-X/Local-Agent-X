@@ -31,9 +31,9 @@
 import type Database from "better-sqlite3";
 import type { FactKind, RetainedFact } from "./types.js";
 import type { Statement } from "./fact-repeats.js";
-import { rowToFact } from "./utils.js";
+import { rowToFact, slugify } from "./utils.js";
 import { findResolverCandidates } from "./resolver-candidates.js";
-import { invalidateFact, repeatsFact, sameTextKey, type InvalidationActor, type ReplacingStatement } from "./index-facts-invalidate.js";
+import { invalidateFact, repeatsFact, sameTextKey, factSaidAt, type InvalidationActor, type ReplacingStatement } from "./index-facts-invalidate.js";
 import { isUserReported, standsAsHigh } from "./fact-provenance-label.js";
 import { areOpposites, deniedBy, isExactOpposite } from "./fact-opposites.js";
 import { endUndone, undoneEndAt } from "./fact-events.js";
@@ -49,9 +49,6 @@ const POOL = 50;
 const CORRECTED = /^superseded by #?\d+: (?:said to be false: |the opposite was said$|what it had corrected was said again$)/;
 /** The replacing fact has the ended one's text. */
 const SAID_AGAIN = /^(?:superseded by #\d+: said again$|repeats #\d+ )/;
-
-/** When a fact was said, as far as is known. */
-const saidAt = (fact: RetainedFact): number => fact.occurredAt ?? fact.timestamp;
 
 function factsById(db: Db, ids: number[]): RetainedFact[] {
   const byId = db.prepare("SELECT * FROM facts WHERE id = ?");
@@ -73,9 +70,11 @@ export function mayTakePlaceOf(newer: Origin, older: Origin): boolean {
  *  A fact whose end the user undid after `copy` was saved was said again by that undo. */
 export function otherSaidSince(db: Db, hasFts: boolean, copy: RetainedFact, until: number, sourceMessageId?: string): boolean {
   const near = findResolverCandidates(db, hasFts, copy.content, copy.entities, POOL, { excludeId: copy.id });
+  const since = factSaidAt(db, copy);
+  const later = (other: RetainedFact) => { const at = factSaidAt(db, other); return at > since ? at <= until : at === since && other.id! > copy.id!; };
   return factsById(db, near.map((c) => c.id)).some((other) =>
     !repeatsFact(other.content, copy)
-    && (saidAt(other) > saidAt(copy) ? saidAt(other) <= until : (saidAt(other) === saidAt(copy) && other.id! > copy.id!)
+    && (later(other)
       || (endUndone(db, other.id!, copy.id) && undoneEndAt(db, other.id!)! <= until))
     && !(other.sourceMessageId && [copy.sourceMessageId, sourceMessageId].includes(other.sourceMessageId)));
 }
@@ -83,7 +82,7 @@ export function otherSaidSince(db: Db, hasFts: boolean, copy: RetainedFact, unti
 /** Whether `copy`, a current fact with the statement's words, is to be replaced by it. */
 export function saidAgain(db: Db, hasFts: boolean, copy: RetainedFact, statement: Origin & { at: number; sourceMessageId?: string }): boolean {
   if (statement.sourceMessageId && copy.sourceMessageId === statement.sourceMessageId) return false;
-  return saidAt(copy) <= statement.at && mayTakePlaceOf(statement, copy)
+  return factSaidAt(db, copy) <= statement.at && mayTakePlaceOf(statement, copy)
     && otherSaidSince(db, hasFts, copy, statement.at, statement.sourceMessageId);
 }
 
@@ -112,11 +111,56 @@ export function copiesToReplace(
   if (said && !saidAgain(db, hasFts, said, statement)) return { replace: [] };
   if (!replaced.every((copy) => mayTakePlaceOf(statement, copy))) return { replace: [] };
   const kept = replaced.find(mayBeTheirs);
-  return kept && !ownerSays?.() ? { replace: [], kept } : { replace: replaced };
+  if (!kept) return { replace: replaced };
+  const wholeRule = factsById(db, near.map((c) => c.id)).some((other) => areRuleAndBan(statement.content, other.content));
+  return ownerSays?.(wholeRule) ? { replace: replaced } : { replace: [], kept };
 }
 
 /** The kind of the fact that replaces `copies`: a rule among them stays a rule. */
 export const kindOfReplacing = (copies: RetainedFact[], kind: FactKind): FactKind => (copies.some((copy) => copy.kind === "opinion") ? "opinion" : kind);
+
+/** How sure the fact that replaces `copies` is. As sure as the user's own copy was: saying a
+ *  thing again does not say how sure it is, and a save that names no confidence comes with
+ *  the most there is, which would undo what the evidence since had made of it. A model's
+ *  copy was capped as a guess, so there the save's own counts when it is higher. */
+export const confidenceOfReplacing = (copies: RetainedFact[], stated: number): number =>
+  copies.find(mayBeTheirs)?.confidence ?? Math.max(stated, ...copies.map((copy) => copy.confidence));
+
+/**
+ * A correction is still about what the fact it replaces was about, so it keeps
+ * that fact's entities as well as any its own wording yields. Entities are
+ * derived from the text, and a lowercase name never links ("reta" in "Peter
+ * uses a 50 mg reta vial"), so an update left the user's dose record off the
+ * reta page and name recall never showed it again (2026-10-21, found 11-08).
+ */
+export function inheritEntities<T extends RetainedFact>(db: Db, fact: T, from: string[]): T {
+  const entities = [...new Set([...fact.entities, ...from])];
+  if (entities.length === fact.entities.length) return fact;
+  db.prepare("UPDATE facts SET entities = ? WHERE id = ?").run(JSON.stringify(entities), fact.id);
+  const mention = db.prepare("INSERT OR IGNORE INTO entity_mentions (fact_id, entity_slug) VALUES (?, ?)");
+  for (const e of entities) {
+    const slug = slugify(e);
+    if (slug) mention.run(fact.id, slug);
+  }
+  return { ...fact, entities };
+}
+
+/** `fact` with what its `copies` knew and its own save does not say: what they are filed
+ *  under, the date of the event, the evidence, the user's words. Its time stays its own
+ *  (factSaidAt), and so does the message it is from. */
+function inheritKnown<T extends RetainedFact>(db: Db, fact: T, copies: RetainedFact[]): T {
+  const quoted = fact.userQuote ? fact : copies.find((copy) => copy.userQuote) ?? fact;
+  const evidence = (of: "evidenceFor" | "evidenceAgainst") => [...new Set([...copies.flatMap((copy) => copy[of]), ...fact[of]])];
+  const known = {
+    ...inheritEntities(db, fact, copies.flatMap((copy) => copy.entities)),
+    occurredAt: fact.occurredAt ?? copies.find((copy) => copy.occurredAt != null)?.occurredAt ?? null,
+    evidenceFor: evidence("evidenceFor"), evidenceAgainst: evidence("evidenceAgainst"),
+    userQuote: quoted.userQuote ?? null, userQuoteHeard: quoted.userQuoteHeard ?? false,
+  };
+  db.prepare("UPDATE facts SET occurred_at = ?, evidence_for = ?, evidence_against = ?, user_quote = ?, user_quote_heard = ? WHERE id = ?")
+    .run(known.occurredAt, JSON.stringify(known.evidenceFor), JSON.stringify(known.evidenceAgainst), known.userQuote, known.userQuoteHeard ? 1 : null, fact.id);
+  return known;
+}
 
 /** The current facts, other than `old`, with the text a correction gives `old`. */
 export function copiesOfText(db: Db, hasFts: boolean, content: string, old: RetainedFact): RetainedFact[] {
@@ -125,8 +169,9 @@ export function copiesOfText(db: Db, hasFts: boolean, content: string, old: Reta
 }
 
 /** Save a statement in place of its current `copies`. One current row may hold a text, so
- *  they end first, naming the row `insert` is about to write; all of it or none. */
-export function replaceCopies<T extends { id?: number }>(
+ *  they end first, naming the row `insert` is about to write, which keeps what they knew
+ *  (inheritKnown); all of it or none. */
+export function replaceCopies<T extends RetainedFact>(
   db: Db, copies: RetainedFact[], by: { by: InvalidationActor; replacing?: ReplacingStatement }, insert: () => T | undefined,
 ): T | undefined {
   const refused = new Error("a copy could not be replaced");
@@ -138,7 +183,7 @@ export function replaceCopies<T extends { id?: number }>(
       }
       const saved = insert();
       if (saved?.id !== next) throw refused;
-      return saved;
+      return inheritKnown(db, saved, copies);
     })();
   } catch (e) {
     if (e === refused) return undefined;
@@ -149,6 +194,9 @@ export function replaceCopies<T extends { id?: number }>(
 /** Whether the user is proven to say the new statement (promotion-gate.ts
  *  ownerSaysExactly). `wholeRule`: what it would end is its exact opposite. */
 export type OwnerSays = (wholeRule?: boolean) => boolean;
+
+/** One is the other's prohibition, word for word. */
+const areRuleAndBan = (a: string, b: string): boolean => isExactOpposite(a, b) || isExactOpposite(b, a);
 
 /** The words a fact with the opposite of `fact` may be found by: its verb may have
  *  another ending ("smokes", "doesn't smoke"). */
@@ -163,7 +211,7 @@ function oppositesOf(db: Db, hasFts: boolean, fact: RetainedFact, ownerSays?: Ow
     const events = [fact, other].filter((one) => one.kind === "experience").length;
     // What happened once is not undone by what happened another time.
     if (events === 0 && areOpposites(fact, other)) return true;
-    return events < 2 && (isExactOpposite(fact.content, other.content) || isExactOpposite(other.content, fact.content)) && !!ownerSays?.(true);
+    return events < 2 && areRuleAndBan(fact.content, other.content) && !!ownerSays?.(true);
   });
 }
 
@@ -207,10 +255,10 @@ export interface EndCorrectedBy {
 export function endCorrected(db: Db, hasFts: boolean, fact: RetainedFact, by: EndCorrectedBy): RetainedFact[] {
   const { ownerSays, sourceMessageId, ...ending } = by;
   const messages = [fact.sourceMessageId, sourceMessageId];
-  const mayEnd = (old: RetainedFact) => mayTakePlaceOf(fact, old) && saidAt(old) <= saidAt(fact)
+  const mayEnd = (old: RetainedFact) => mayTakePlaceOf(fact, old) && factSaidAt(db, old) <= factSaidAt(db, fact)
     && !(old.sourceMessageId && messages.includes(old.sourceMessageId))
     && !endUndone(db, old.id!, fact.id, by.replacing?.savedAt)
-    && (!mayBeTheirs(old) || !!ownerSays?.());
+    && (!mayBeTheirs(old) || !!ownerSays?.(areRuleAndBan(fact.content, old.content)));
   const end = (facts: RetainedFact[], why: string) => factsById(db, facts.filter((old) => mayEnd(old)
     && invalidateFact(db, old.id!, { ...ending, reason: `superseded by #${fact.id}: ${why}`, replacedBy: fact.id })).map((old) => old.id!));
   return [

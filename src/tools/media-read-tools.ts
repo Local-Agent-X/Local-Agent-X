@@ -15,14 +15,16 @@ import { wrapExternalContent } from "../sanitize.js";
 import { sessionIdOf } from "../workspace/paths.js";
 import { unattendedCall } from "../tool-execution/internal-args.js";
 import { isUserChat } from "../chat-ws/app-message.js";
+import { pathAsChecked } from "./shared/checked-bytes.js";
 import { resolveMediaPath } from "./shared/media-path.js";
 import { TRANSCRIBABLE_EXTS, VIDEO_EXTS } from "./shared/media-formats.js";
 
 /** Bind a model-supplied media path to the validated canonical inode, so the
  *  bytes ffmpeg opens are the bytes the file-access gate approved and a
- *  symlink swapped in afterwards (R4-19) is rejected here. */
+ *  symlink swapped in afterwards (R4-19) is rejected here. `opens`: the file
+ *  ffmpeg is given, a copy where the call was judged by its content. */
 function openMediaPath(args: Record<string, unknown>, allowed: ReadonlySet<string>, kind: string):
-  { canonicalPath: string } | { error: string } {
+  { canonicalPath: string; opens: string } | { error: string } {
   let filePath: string;
   try {
     filePath = resolveMediaPath(String(args.path || ""), sessionIdOf(args));
@@ -37,7 +39,7 @@ function openMediaPath(args: Record<string, unknown>, allowed: ReadonlySet<strin
   try {
     const { fd, canonicalPath } = openValidatedRead(filePath);
     closeSync(fd);
-    return { canonicalPath };
+    return { canonicalPath, opens: pathAsChecked(args, canonicalPath) };
   } catch (e) {
     return { error: `Cannot read ${filePath}: ${(e as Error).message}` };
   }
@@ -69,7 +71,7 @@ export const transcribeMediaTool: ToolDefinition = {
     try {
       const { transcribeMediaFile, formatTranscript } = await import("./transcribe-media.js");
       const sessionId = sessionIdOf(args);
-      const result = await transcribeMediaFile(opened.canonicalPath, {
+      const result = await transcribeMediaFile(opened.opens, {
         startSec: args.start_at != null ? Number(args.start_at) : 0,
         // A person's chat is woken when a long job ends; a run nobody watches
         // keeps calling until it has the whole file.
@@ -147,7 +149,7 @@ export const readVideoFramesTool: ToolDefinition = {
     try {
       const { sampleVideoFrames, DEFAULT_FRAMES } = await import("./video-frames.js");
       const sample = await sampleVideoFrames(
-        opened.canonicalPath,
+        opened.opens,
         args.frames != null ? Number(args.frames) : DEFAULT_FRAMES,
       );
       const question = String(args.question || "Describe what happens in this video.");

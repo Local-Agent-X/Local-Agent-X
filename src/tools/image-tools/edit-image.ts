@@ -1,4 +1,4 @@
-import { writeFileSync, readFileSync, mkdirSync, existsSync } from "node:fs";
+import { writeFileSync, mkdirSync, existsSync } from "node:fs";
 import { join } from "node:path";
 import type { ToolDefinition, ToolResult } from "../../types.js";
 import { sessionIdOf } from "../../workspace/paths.js";
@@ -6,6 +6,7 @@ import { pickedFileOf } from "../../tool-execution/internal-args.js";
 import { FormData } from "undici";
 import { canonicalFetch } from "../web-egress.js";
 import { imageMimeOf, okWithImage, resolveMediaProvider, mediaProviderLabel, withMediaNote, findRecentLocalImage, workspaceDir, mediaCallFailed } from "./shared.js";
+import { readAsChecked } from "../shared/checked-bytes.js";
 import { resolveLocalImagePath } from "../shared/media-path.js";
 import { ok, err } from "../result-helpers.js";
 import { requestCodexImage } from "./codex-images.js";
@@ -28,7 +29,7 @@ const EXT_FOR_MIME: Record<string, string> = { "image/png": "png", "image/jpeg":
 
 /** Resolve an image reference (data URL, local path/URL, or remote http URL)
  *  into bytes + mime. Returns null if it can't be loaded. */
-async function loadImage(ref: string, sessionId: string | undefined): Promise<LoadedImage | null> {
+async function loadImage(ref: string, args: Record<string, unknown>): Promise<LoadedImage | null> {
   const s = (ref || "").trim();
   if (!s) return null;
 
@@ -37,9 +38,9 @@ async function loadImage(ref: string, sessionId: string | undefined): Promise<Lo
     return { buf: Buffer.from(data[2], "base64"), mime: data[1].toLowerCase(), source: "inline data URL" };
   }
 
-  const local = resolveLocalImagePath(s, sessionId);
+  const local = resolveLocalImagePath(s, sessionIdOf(args));
   if (local) {
-    const buf = readFileSync(local);
+    const buf = readAsChecked(args, local);
     return { buf, mime: imageMimeOf(buf, local), source: local };
   }
 
@@ -249,9 +250,9 @@ export const editImageTool: ToolDefinition = {
     let loaded: LoadedImage | null = null;
     let mask: LoadedImage | null = null;
     try {
-      loaded = imageRef ? await loadImage(imageRef, sessionId) : null;
+      loaded = imageRef ? await loadImage(imageRef, args) : null;
       if (loaded && pickedFileOf(args)) loaded.source += " (the most recent image: the call named none)";
-      if (loaded && maskRef) mask = await loadImage(maskRef, sessionId);
+      if (loaded && maskRef) mask = await loadImage(maskRef, args);
     } catch (e) {
       return mediaCallFailed(e, "Could not load the image to edit");
     }

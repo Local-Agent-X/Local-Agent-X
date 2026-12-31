@@ -7,6 +7,9 @@ const nameAt = (bytes: Buffer, at: number): string => bytes.toString("latin1", a
 /** More than any coder makes of so many points. */
 const mostFor = (points: number): number => 1024 + points * 4;
 
+/** The same for a GIF, whose codes have twelve bits at most. */
+const mostForGif = (points: number): number => 16 + points * 2;
+
 /** A GIF's description lies there as it is, with this ladder after it, which a
  *  reader of pieces climbs down: 1, 255, 254 ... 0. */
 const XMP_LADDER = Buffer.from([1, ...Array.from({ length: 256 }, (_, i) => 255 - i)]);
@@ -30,11 +33,14 @@ export function readGif(r: MediaReading, bytes: Buffer): void {
     if (mark === 0x2c) {
       const w = bytes.readUInt16LE(at + 5), h = bytes.readUInt16LE(at + 7);
       r.need(w > 0 && h > 0 && bytes.readUInt16LE(at + 1) + w <= wide && bytes.readUInt16LE(at + 3) + h <= high, "a frame past the edge");
-      at += 10 + palette(bytes[at + 9]);
+      const own = palette(bytes[at + 9]);
+      // Colours of its own, and no more than it has points for.
+      r.need(own <= 3 * Math.max(4, 4 * w * h), "a palette that is none");
+      at += 10 + own;
       r.need(bytes[at] >= 2 && bytes[at] <= 8, "a frame that is none");
       at++;
       const data = pieces();
-      r.need(data.length > 0 && data.length <= mostFor(w * h), "a frame that is none");
+      r.need(data.length > 0 && data.length <= mostForGif(w * h), "a frame that is none");
       r.coded(data);
       pictures++;
       continue;

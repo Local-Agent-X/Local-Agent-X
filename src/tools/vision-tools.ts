@@ -5,7 +5,8 @@ import { createLogger } from "../logger.js";
 // (workspace anchored, no ~ expansion) so the gated path == the opened path.
 import { resolveAgentPath, sessionIdOf } from "../workspace/paths.js";
 import { frameLine, frameOf, recordFrame, screenOf } from "./computer-frame.js";
-import { openValidatedRead, readValidatedFile } from "../security/layer/index.js";
+import { openValidatedRead } from "../security/layer/index.js";
+import { readAsChecked } from "./shared/checked-bytes.js";
 import { detectMime } from "./shared/image-binary-meta.js";
 import { bytesAreOfKind } from "./shared/media-kind.js";
 import { wrapExternalContent } from "../sanitize.js";
@@ -44,7 +45,7 @@ export const viewImageTool: ToolDefinition = {
       // Read the VALIDATED canonical inode (realpath + O_NOFOLLOW leaf) — closes
       // this sink's R4-19 leg, so a symlink swapped in after the gate is rejected
       // here instead of base64-shipped off-box to the vision provider.
-      const data = readValidatedFile(filePath);
+      const data = readAsChecked(args, filePath);
 
       // Magic-byte content gate (R4-20): the extension is attacker-controlled —
       // a renamed secret/sqlite/json `foo.png` passes the .png check but is NOT

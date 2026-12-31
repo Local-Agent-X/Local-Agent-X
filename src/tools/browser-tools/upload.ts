@@ -25,6 +25,7 @@ import type { ToolResult } from "../../types.js";
 import { USER_HINTS } from "../../types.js";
 import type { BrowserBackend } from "../../browser/index.js";
 import { canonicalizeAttachmentPath, checkAttachmentPaths } from "../http-egress-guard.js";
+import { pathAsChecked } from "../shared/checked-bytes.js";
 import { blocked, ok, err } from "../result-helpers.js";
 import { refArgument } from "../../browser/ref-argument.js";
 
@@ -90,6 +91,9 @@ export async function handleUpload(
     return blocked(guard.message, { layer: "egress-guard", recovery: UPLOAD_REFUSED_RECOVERY, userHint: USER_HINTS.outboundContent, ...guard.meta });
   }
 
-  const result = await manager.uploadByRef(ref, files);
+  // The page reads the file when it likes, so it is given one that stays as it was.
+  let given: string[];
+  try { given = files.map((file) => pathAsChecked(args, file)); } catch (e) { return err(`Cannot upload: ${(e as Error).message}`); }
+  const result = await manager.uploadByRef(ref, given);
   return result.ok ? ok(result.text) : err(result.text);
 }

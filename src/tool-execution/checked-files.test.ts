@@ -1,6 +1,7 @@
 // In a chat restricted after a leak a tool sends the very content its call was
 // judged by: a file that changed since is not sent, and what is served is a copy of
 // it, never the file itself, which can change after.
+import { createHash } from "node:crypto";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -80,6 +81,19 @@ describe("a file sent in a restricted chat", () => {
     expect(served).not.toBe(path);
     writeFileSync(path, OTHER);
     expect(readFileSync(served)).toEqual(REAL_MEDIA.png);
+  });
+
+  it("is named by the whole of its content, and keeps that name when it is sent again", async () => {
+    const path = join(workspace, "again.png"), sha = createHash("sha256").update(REAL_MEDIA.png).digest("hex");
+    // One that was staged over and over before keeps one hash.
+    const grown = join(workspace, `${sha.slice(0, 8)}-${sha.slice(0, 8)}-${sha.slice(0, 8)}-again.png`);
+    writeFileSync(grown, REAL_MEDIA.png);
+    expect(servedPath((await send(sendImageTool, grown, false)).result)).toBe(join(images, `${sha.slice(0, 8)}-again.png`));
+    writeFileSync(path, REAL_MEDIA.png);
+    const served = servedPath((await send(sendImageTool, path)).result);
+    expect(served).toBe(join(images, `checked-${sha}-again.png`));
+    expect(servedPath((await send(sendImageTool, served)).result)).toBe(served);
+    expect(servedPath((await send(sendImageTool, grown)).result)).toBe(served);
   });
 
   it("is read by its format once for each content it has", async () => {

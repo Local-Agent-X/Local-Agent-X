@@ -1,26 +1,29 @@
 /** An MP4 or MOV from end to end (reading.ts). Every byte of its frame data must be
- *  a frame one of its tracks points at. A track of anything but pictures and sound
- *  is not read, nor is a file in fragments. */
+ *  a frame one of its tracks points at, once. A track of anything but pictures and
+ *  sound is not read. */
+import { readFragment, readFragmentList, readPartList, readUsual, type Placed } from "./fragments.js";
 import { readAvcSettings, readFrame, readHevcSettings, type Codec } from "./frames.js";
 import { readColourProfile } from "./picture-notes.js";
 import { allTaken, isZeros, type MediaReading } from "./reading.js";
 
-interface Track { handler: string; codec: Codec | null; sizes: Buffer | null; places: Buffer | null; longPlaces: boolean; perPlace: Buffer | null; timing: Buffer[]; starts: Buffer | null }
+interface Track { no: number; handler: string; codec: Codec | null; sizes: Buffer | null; places: Buffer | null; longPlaces: boolean; perPlace: Buffer | null; timing: Buffer[]; starts: Buffer | null }
 type Leaf = (r: MediaReading, data: Buffer, track: Track, reach: Reach) => void;
 /** Read the boxes in `data` as those of `parent`. */
 type Reach = (data: Buffer, parent: string) => void;
+
+const newTrack = (): Track => ({ no: 0, handler: "", codec: null, sizes: null, places: null, longPlaces: false, perPlace: null, timing: [], starts: null });
 
 const nameAt = (bytes: Buffer, at: number): string => bytes.toString("latin1", at, at + 4);
 
 /** What may stand in each box that holds boxes. */
 const HOLDS: Record<string, string> = {
-  moov: "mvhd trak udta meta", trak: "tkhd edts tref tapt mdia udta", edts: "elst", tapt: "clef prof enof", mdia: "mdhd hdlr elng minf",
+  moov: "mvhd trak mvex udta meta", mvex: "mehd trex", trak: "tkhd edts tref tapt mdia udta", edts: "elst", tapt: "clef prof enof", mdia: "mdhd hdlr elng minf",
   minf: "vmhd smhd hdlr dinf stbl", dinf: "dref", stbl: "stsd stts ctts stss stsc stsz stco co64 sdtp sgpd sbgp cslg",
   visual: "avcC hvcC vpcC av1C pasp colr btrt fiel clap mdcv clli dvcC dvvC SmDm CoLL", sound: "esds wave chan btrt dOps dac3 dec3 srat", wave: "frma mp4a esds",
 };
 /** Boxes of a few numbers, and their sizes. */
 const NUMBERS: Record<string, number[]> = {
-  mvhd: [100, 112], tkhd: [84, 96], mdhd: [24, 36], vmhd: [12], smhd: [8], clef: [12], prof: [12], enof: [12], cslg: [24, 44], pasp: [8], btrt: [12], fiel: [2], clap: [32],
+  mvhd: [100, 112], mehd: [8, 12], mdhd: [24, 36], vmhd: [12], smhd: [8], clef: [12], prof: [12], enof: [12], cslg: [24, 44], pasp: [8], btrt: [12], fiel: [2], clap: [32],
   mdcv: [24], clli: [4], SmDm: [28], CoLL: [8], dvcC: [24], dvvC: [24], vpcC: [12], av1C: Array.from({ length: 29 }, (_, i) => 4 + i), chan: [12, 16, 24], frma: [4], mp4a: [4], srat: [8],
   dOps: [11, 19], dac3: [3], dec3: [5, 6], tref: [12, 16, 20],
 };
@@ -35,6 +38,7 @@ function rows(r: MediaReading, data: Buffer, row: number, head = 8): number {
 }
 
 const LEAVES: Record<string, Leaf> = {
+  tkhd: (r: MediaReading, data: Buffer, track: Track) => { r.need([84, 96].includes(data.length), "a track that is none"); track.no = data.readUInt32BE(data[0] === 1 ? 20 : 12); },
   hdlr: (r: MediaReading, data: Buffer, track: Track) => {
     if (nameAt(data, 4) !== "dhlr") track.handler ||= nameAt(data, 8);
     const name = data.subarray(24);
@@ -109,6 +113,14 @@ function readOwnWords(r: MediaReading, data: Buffer): void {
   r.need(isZeros(data.subarray(at)), "a tag that is not read");
 }
 
+/** Where it was made: a name, what the place was to it, three numbers, and two more
+ *  texts, each ended by a zero. */
+function readPlace(r: MediaReading, data: Buffer): void {
+  const name = data.indexOf(0, 6), body = name < 0 ? -1 : data.indexOf(0, name + 14), notes = body < 0 ? -1 : data.indexOf(0, body + 1);
+  r.need(notes === data.length - 1, "a tag that is not read");
+  for (const [from, to] of [[6, name], [name + 14, body], [body + 1, notes]]) r.text("tags", data.subarray(from, to));
+}
+
 function* boxesIn(r: MediaReading, bytes: Buffer): Generator<[string, Buffer, number]> {
   let at = 0;
   while (at < bytes.length) {
@@ -149,8 +161,8 @@ function placesOf(r: MediaReading, { sizes, places, longPlaces, perPlace }: Trac
   return frames;
 }
 
-function readFrames(r: MediaReading, bytes: Buffer, tracks: readonly Track[], data: ReadonlyArray<[number, number]>): void {
-  const taken: Array<[number, number]> = [];
+function readFrames(r: MediaReading, bytes: Buffer, tracks: readonly Track[], data: ReadonlyArray<[number, number]>, placed: readonly Placed[]): void {
+  const all: Array<[number, number, Codec]> = [], codecs = new Map<number, Codec>();
   for (const track of tracks) {
     const frames = placesOf(r, track), count = track.sizes!.readUInt32BE(8);
     r.need(track.codec && ["vide", "soun"].includes(track.handler), "a track that is not read");
@@ -160,9 +172,15 @@ function readFrames(r: MediaReading, bytes: Buffer, tracks: readonly Track[], da
       r.need(sum === count, "a table that does not add up");
     }
     for (let at = 8, last = 0; track.starts && at < track.starts.length; at += 4) { const no = track.starts.readUInt32BE(at); r.need(no > last && no <= count, "a table that does not add up"); last = no; }
-    for (const [from, to] of frames) { r.need(to <= bytes.length, "a frame past the end"); readFrame(r, track.codec, bytes.subarray(from, to)); taken.push([from, to]); }
+    for (const [from, to] of frames) all.push([from, to, track.codec]);
+    r.need(!codecs.has(track.no), "two tracks of one number");
+    codecs.set(track.no, track.codec);
   }
-  taken.sort((a, b) => a[0] - b[0]);
+  for (const { track, from, to } of placed) { const codec = codecs.get(track); r.need(codec, "frames of no track"); all.push([from, to, codec]); }
+  const taken = all.filter(([from, to]) => to > from).sort((a, b) => a[0] - b[0]);
+  // Each byte is told once: a frame listed again and again would be read as often.
+  for (const [i, [from, to]] of taken.entries()) r.need(from >= (i > 0 ? taken[i - 1][1] : 0) && to <= bytes.length, "a frame in the place of another");
+  for (const [from, to, codec] of taken) readFrame(r, codec, bytes.subarray(from, to));
   let next = 0;
   for (const [from, to] of [...data].sort((a, b) => a[0] - b[0])) {
     const own: Array<[number, number]> = [];
@@ -173,22 +191,24 @@ function readFrames(r: MediaReading, bytes: Buffer, tracks: readonly Track[], da
 }
 
 export function readMp4(r: MediaReading, bytes: Buffer): void {
-  const tracks: Track[] = [], frames: Array<[number, number]> = [];
+  const tracks: Track[] = [], frames: Array<[number, number]> = [], usual = new Map<number, number>(), starts = new Set<number>(), fragments: Array<[number, Buffer]> = [];
   const reach = (data: Buffer, parent: string, track: Track): void => r.later(() => {
     const allowed = HOLDS[parent].split(" "), once = new Set<string>();
     for (const [type, part] of boxesIn(r, data)) {
       // An old list in a sound track ends with an empty box of no name.
       if (["free", "skip", "wide", "\0\0\0\0"].includes(type)) { r.need(isZeros(part), "data in the free space"); continue; }
-      r.need(allowed.includes(type) && (type === "trak" || !once.has(type)), `a part that is not read: ${JSON.stringify(type)}`);
+      r.need(allowed.includes(type) && (type === "trak" || type === "trex" || !once.has(type)), `a part that is not read: ${JSON.stringify(type)}`);
       once.add(type);
       readBox(type, part, track);
     }
   });
   const readBox = (type: string, part: Buffer, track: Track): void => {
-    if (type === "trak") { track = { handler: "", codec: null, sizes: null, places: null, longPlaces: false, perPlace: null, timing: [], starts: null }; tracks.push(track); }
+    if (type === "trak") { track = newTrack(); tracks.push(track); }
     if (type === "meta") readTags(r, part);
+    else if (type === "trex") readUsual(r, part, usual);
     else if (type === "udta") for (const [name, value] of boxesIn(r, part)) {
       if (name === "meta") readTags(r, value);
+      else if (name === "loci") readPlace(r, value);
       else { r.need(name.startsWith("\xa9"), "a tag that is not read"); readOwnWords(r, value); }
     } else if (NUMBERS[type]) r.need(NUMBERS[type].includes(part.length), `a part that is not read: ${type}`);
     else if (LEAVES[type]) LEAVES[type](r, part, track, (data, parent) => reach(data, parent, track));
@@ -197,11 +217,14 @@ export function readMp4(r: MediaReading, bytes: Buffer): void {
   let movies = 0;
   for (const [type, part, at] of boxesIn(r, bytes)) {
     if (type === "ftyp") { r.need(part.length % 4 === 0 && part.length <= 128, "a kind that is none"); r.text("tags", Buffer.concat([part.subarray(0, 4), part.subarray(8)]).toString("latin1").replaceAll("\0", " ")); }
-    else if (type === "moov") { r.need(++movies === 1, "two movies"); reach(part, "moov", { handler: "", codec: null, sizes: null, places: null, longPlaces: false, perPlace: null, timing: [], starts: null }); }
+    else if (type === "moov") { r.need(++movies === 1, "two movies"); reach(part, "moov", newTrack()); }
     else if (type === "mdat") frames.push([at, at + part.length]);
+    else if (type === "moof") { starts.add(at - 8); fragments.push([at - 8, part]); }
+    else if (type === "sidx") readPartList(r, part, bytes.length - at - part.length);
+    else if (type === "mfra") r.last(() => readFragmentList(r, boxesIn(r, part), part.length + 8, starts));
     else r.need(["free", "skip", "wide"].includes(type) && isZeros(part), "a part that is not read");
   }
   r.need(movies === 1, "a video without a description");
   // Last, when the whole description has been read.
-  r.last(() => readFrames(r, bytes, tracks, frames));
+  r.last(() => readFrames(r, bytes, tracks, frames, fragments.flatMap(([start, part]) => readFragment(r, start, (data) => boxesIn(r, data), part, usual))));
 }

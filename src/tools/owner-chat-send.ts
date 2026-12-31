@@ -12,7 +12,7 @@ import { formatForChannel } from "../channel-formatter.js";
 import { recentlyDone, markDone, fingerprintOf, describeAge } from "./idempotency.js";
 import { callContextOf, sessionIdOf } from "../tool-execution/internal-args.js";
 import { whoAsked } from "../tool-execution/who-asked.js";
-import { readValidatedFile } from "../security/layer/index.js";
+import { readAsChecked } from "./shared/checked-bytes.js";
 import { resolveMediaPath } from "./shared/media-path.js";
 import { detectMime } from "./shared/image-binary-meta.js";
 import { bytesAreOfKind, notOfKind } from "./shared/media-kind.js";
@@ -139,7 +139,7 @@ function attachedMedia(channel: OwnerChatChannel, args: Record<string, unknown>)
   if (!given) return null;
   try {
     const path = resolveMediaPath(given, sessionIdOf(args));
-    const bytes = readValidatedFile(path);
+    const bytes = readAsChecked(args, path);
     if (image) {
       if (!detectMime(bytes) || detectMime(bytes) === "image/svg+xml") return failure(`${channel.tool}: ${given} is not a png, jpg, gif or webp picture.`);
       if (bytes.length > IMAGE_LIMIT_BYTES) return failure(`${channel.tool}: ${given} is over 16 MB, too large to send as a picture.`);

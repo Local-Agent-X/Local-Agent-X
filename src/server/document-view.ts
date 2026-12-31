@@ -22,6 +22,7 @@ import { basename, extname } from "node:path";
 import { Readable } from "node:stream";
 import { escapeHtml } from "../app-renderer/sanitize.js";
 import { extractOfficeText } from "../tools/office-text.js";
+import { holdsWhatItsNameSays } from "../tools/shared/staged-name.js";
 
 /** The CSP the page is served with: nothing runs, nothing loads. */
 export const DOCUMENT_VIEW_CSP = "default-src 'none'; style-src 'unsafe-inline'; img-src data:";
@@ -100,7 +101,9 @@ export async function serveDocumentView(file: string, res: ServerResponse): Prom
   const name = basename(file);
   let html: string | null;
   try {
-    html = await documentViewHtml(name, readFileSync(file));
+    const bytes = readFileSync(file);
+    if (!holdsWhatItsNameSays(file, bytes)) throw new Error("it is not the file that was checked");
+    html = await documentViewHtml(name, bytes);
   } catch (e) {
     res.writeHead(422, { "Content-Type": "application/json" });
     res.end(JSON.stringify({ error: `Could not read ${name} as a document: ${(e as Error).message}` }));

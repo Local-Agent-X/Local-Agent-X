@@ -89,7 +89,7 @@ export function commandGrantOf(args: Args): string | undefined {
 }
 
 /** What came of reading a call's `body_file` (tools/http-body-file.ts). */
-export type BodyFromFile = { body: string } | { error: string; why: BodyUnsent };
+export type BodyFromFile = { body: string; /** Of the file (sha256). */ digest?: string } | { error: string; why: BodyUnsent };
 /** Why a call with a `body_file` sends nothing. */
 export type BodyUnsent = "unread" | "two bodies" | "too large";
 
@@ -97,8 +97,8 @@ export type BodyUnsent = "unread" | "two bodies" | "too large";
  *  (payment-call-gate.ts): that text is what is sent, whatever the file holds
  *  by then, and a file it could not read is not sent at all. */
 export function bodyReadOf(args: Args): BodyFromFile | undefined {
-  const read = args._bodyRead as Partial<{ body: unknown; error: unknown; why: BodyUnsent }> | undefined;
-  if (typeof read?.body === "string") return { body: read.body };
+  const read = args._bodyRead as Partial<{ body: unknown; digest: unknown; error: unknown; why: BodyUnsent }> | undefined;
+  if (typeof read?.body === "string") return { body: read.body, ...(typeof read.digest === "string" ? { digest: read.digest } : {}) };
   return typeof read?.error === "string" ? { error: read.error, why: read.why ?? "unread" } : undefined;
 }
 

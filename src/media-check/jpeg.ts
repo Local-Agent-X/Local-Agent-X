@@ -25,15 +25,36 @@ function frameOf(r: MediaReading, data: Buffer): { blocks: number; colours: numb
   return { colours, blocks: shares.reduce((sum, [h, v]) => sum + Math.ceil((high * wide * h * v) / (64 * most)), 0) };
 }
 
-function tables(r: MediaReading, marker: number, data: Buffer): void {
+/** Tables of steps: a picture has four at most, each given once. Tables of codes:
+ *  eight, which a picture that comes in passes may give anew for each. */
+const MOST_CODES = 64;
+
+function tables(r: MediaReading, marker: number, data: Buffer, given: Map<string, number>): void {
   let at = 0;
+  const count = (name: string, most: number): void => { const now = (given.get(name) ?? 0) + 1; given.set(name, now); r.need(now <= most, "more tables than a picture has"); };
   while (at < data.length) {
     r.part();
-    if (marker === 0xdb) { r.need(data[at] >> 4 <= 1 && (data[at] & 15) <= 3, "a table that is none"); at += data[at] >> 4 ? 129 : 65; continue; }
-    r.need(data[at] >> 4 <= 1 && (data[at] & 15) <= 3 && at + 17 <= data.length, "a table that is none");
-    at += 17 + data.subarray(at + 1, at + 17).reduce((sum, count) => sum + count, 0);
+    r.need(data[at] >> 4 <= 1 && (data[at] & 15) <= 3, "a table that is none");
+    if (marker === 0xdb) { count(`steps ${data[at] & 15}`, 1); at += data[at] >> 4 ? 129 : 65; continue; }
+    const counts = data.subarray(at + 1, at + 17), many = counts.reduce((sum, one) => sum + one, 0), values = data.subarray(at + 17, at + 17 + many);
+    count("codes", MOST_CODES);
+    // No more codes than their lengths leave room for, and each for a value of its own.
+    r.need(counts.length === 16 && counts.reduce((sum, one, i) => sum + one * 2 ** (15 - i), 0) <= 65536 && new Set(values).size === many, "a table that is none");
+    at += 17 + many;
   }
   r.need(at === data.length, "a table that is none");
+}
+
+/** The notes of an older program: a quality, a comment and a line of rights. */
+function readDucky(r: MediaReading, data: Buffer): void {
+  let at = 5;
+  for (let kind = data.readUInt16BE(at); kind !== 0; kind = data.readUInt16BE(at)) {
+    const size = data.readUInt16BE(at + 2), value = data.subarray(at + 4, at + 4 + size);
+    r.need(kind <= 3 && value.length === size && (kind === 1 ? size === 4 : size >= 4 && size === 4 + 2 * value.readUInt32BE(0)), "a segment that is not read");
+    if (kind > 1) r.text("comment", Buffer.from(value.subarray(4)).swap16().toString("utf16le"));
+    at += 4 + size;
+  }
+  r.need(at + 2 === data.length, "a segment that is not read");
 }
 
 /** Notes that come in several segments, put together before they are read. */
@@ -41,10 +62,12 @@ class Pieces {
   private readonly icc: Array<{ no: number; of: number; data: Buffer }> = [];
   private readonly more = new Map<string, { size: number; pieces: Array<{ from: number; data: Buffer }> }>();
   private readonly photoshop: Buffer[] = [];
+  private readonly given = new Set<number>();
   constructor(private readonly r: MediaReading) {}
 
   segment(marker: number, data: Buffer): void {
     const r: MediaReading = this.r;
+    if ([0xe0, 0xec, 0xee].includes(marker)) { r.need(!this.given.has(marker), "a segment twice"); this.given.add(marker); }
     if (marker === 0xe0) r.need(opens(data, "JFIF\0") && data.length === 14 && data[12] * data[13] === 0, "a first segment that is not read");
     else if (marker === 0xe1 && opens(data, EXIF)) r.later(() => readExif(r, data.subarray(EXIF.length), (small) => r.later(() => readJpeg(r, small))));
     else if (marker === 0xe1 && opens(data, XMP)) readXmp(r, data.subarray(XMP.length));
@@ -56,6 +79,7 @@ class Pieces {
     } else if (marker === 0xe2 && opens(data, ICC)) this.icc.push({ no: data[12], of: data[13], data: data.subarray(14) });
     else if (marker === 0xe2 && opens(data, MPF)) r.later(() => readExif(r, data.subarray(MPF.length), () => r.need(false, "a small picture in a list of pictures")));
     else if (marker === 0xed && opens(data, PHOTOSHOP)) this.photoshop.push(data.subarray(PHOTOSHOP.length));
+    else if (marker === 0xec && opens(data, "Ducky")) readDucky(r, data);
     else if (marker === 0xee) r.need(opens(data, "Adobe") && data.length === 12, "a segment that is not read");
     else if (marker === 0xfe) r.text("comment", data);
     else r.need(false, "a segment that is not read");
@@ -76,13 +100,13 @@ class Pieces {
       for (const { from, data } of pieces) { r.need(from === at, "a long description that does not hold together"); at += data.length; }
       r.need(at === size, "a long description that does not hold together");
     }
-    if (this.photoshop.length > 0) readPhotoshop(r, Buffer.concat(this.photoshop));
+    if (this.photoshop.length > 0) readPhotoshop(r, Buffer.concat(this.photoshop), (small) => r.later(() => readJpeg(r, small)));
   }
 }
 
 /** `after`: reads what follows the picture, when it is more than padding. */
 export function readJpeg(r: MediaReading, bytes: Buffer, after?: (rest: Buffer) => void): void {
-  const pieces = new Pieces(r);
+  const pieces = new Pieces(r), given = new Map<string, number>();
   let frame: { blocks: number; colours: number } | null = null, coded = 0, at = 2;
   r.need(bytes[0] === 0xff && bytes[1] === 0xd8, "a picture that is none");
   for (;;) {
@@ -96,13 +120,13 @@ export function readJpeg(r: MediaReading, bytes: Buffer, after?: (rest: Buffer) 
     at = end;
     if (marker >= 0xe0) pieces.segment(marker, data);
     else if (FRAMES.has(marker)) { r.need(!frame, "two frames"); frame = frameOf(r, data); }
-    else if (marker === 0xdb || marker === 0xc4) tables(r, marker, data);
+    else if (marker === 0xdb || marker === 0xc4) tables(r, marker, data, given);
     else if (marker === 0xda) {
       r.need(frame && data[0] >= 1 && data[0] <= frame.colours && data.length === 4 + 2 * data[0], "a scan that is none");
       at = afterScan(bytes, end);
       coded += at - end;
       r.coded(bytes.subarray(end, at));
-    } else r.need(marker === 0xdd && data.length === 2, "a segment that is not read");
+    } else { r.need(marker === 0xdd && data.length === 2 && !given.has("pauses"), "a segment that is not read"); given.set("pauses", 1); }
   }
   // At least a bit for each block, and no more than a block can come to.
   r.need(frame && coded * 8 >= frame.blocks && coded <= 1024 + frame.blocks * 256, "a picture without its pixels");

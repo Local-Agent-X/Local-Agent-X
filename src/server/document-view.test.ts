@@ -4,6 +4,7 @@
  * with no Word). The page must be the document's text, inert, and never the
  * raw bytes.
  */
+import { createHash } from "node:crypto";
 import { describe, expect, it } from "vitest";
 import { mkdtempSync, mkdirSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -11,7 +12,7 @@ import { join } from "node:path";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { Document, Packer, Paragraph, TextRun } from "docx";
 import ExcelJSDefault from "exceljs";
-import { DOCUMENT_VIEW_CSP, documentViewHtml } from "./document-view.js";
+import { DOCUMENT_VIEW_CSP, documentViewHtml, serveDocumentView } from "./document-view.js";
 import { serveProtectedAssets } from "./static-assets.js";
 import type { LAXConfig } from "../types.js";
 
@@ -91,4 +92,16 @@ describe("GET /uploads/<file>?view=html", () => {
     expect((await get("/uploads/old.doc")).body).toBe("legacy");
     expect((await get("/uploads/old.doc?view=html")).status).toBe(415);
   });
+});
+
+it("a document named by its content is shown only while it holds that", async () => {
+  const path = join(mkdtempSync(join(tmpdir(), "lax-doc-checked-")), `checked-${createHash("sha256").update("harbour").digest("hex")}-notes.txt`);
+  const shown = async (holds: string): Promise<{ status: number; body: string }> => {
+    const out = { status: 0, body: "" };
+    writeFileSync(path, holds);
+    await serveDocumentView(path, { writeHead: (status: number) => { out.status = status; }, end: (body: string) => { out.body = body; } } as unknown as ServerResponse);
+    return out;
+  };
+  expect(await shown("harbour")).toMatchObject({ status: 200, body: expect.stringContaining("harbour") });
+  expect(await shown("another word")).toMatchObject({ status: 422, body: expect.not.stringContaining("another word") });
 });

@@ -69,14 +69,15 @@ async function awaitXaiVideo(requestId: string, headers: Record<string, string>)
  *  video URL, which we fetch and save as MP4. What a model takes is
  *  xai-video-models.ts; when xAI says no, its answer is the result, and no
  *  other model, resolution or backend is tried in its place. */
-async function generateViaXaiVideo(prompt: string, apiKey: string, call: XaiVideoOptions, sessionId: string | undefined, usedFallback: boolean): Promise<ToolResult> {
+async function generateViaXaiVideo(prompt: string, apiKey: string, call: XaiVideoOptions, args: Record<string, unknown>): Promise<ToolResult> {
   const headers = { "Content-Type": "application/json", "Authorization": `Bearer ${apiKey}` };
+  const sessionId = sessionIdOf(args), usedFallback = pickedFileOf(args) !== undefined;
 
-  const first = call.firstFrame ? await pinnedFrame("first_frame", call.firstFrame, sessionId) : undefined;
+  const first = call.firstFrame ? await pinnedFrame("first_frame", call.firstFrame, sessionId, args) : undefined;
   if (first && "error" in first) return err(first.error);
-  const last = call.lastFrame ? await pinnedFrame("last_frame", call.lastFrame, sessionId) : undefined;
+  const last = call.lastFrame ? await pinnedFrame("last_frame", call.lastFrame, sessionId, args) : undefined;
   if (last && "error" in last) return err(last.error);
-  const { refs, sources: refSources } = await videoReferenceImages(call.referenceImages, sessionId);
+  const { refs, sources: refSources } = await videoReferenceImages(call.referenceImages, sessionId, args);
 
   const request = xaiVideoBody({
     model: call.model, prompt, seconds: call.seconds, resolution: call.resolution, aspectRatio: call.aspectRatio,
@@ -250,7 +251,7 @@ export const generateVideoTool: ToolDefinition = {
       // A failed xAI call is the answer. It is never retried on local
       // CogVideoX, which would return a different clip than the one asked for.
       try {
-        return await generateViaXaiVideo(prompt, apiKey, xaiVideoOptions(args), sessionIdOf(args), pickedFileOf(args) !== undefined);
+        return await generateViaXaiVideo(prompt, apiKey, xaiVideoOptions(args), args);
       } catch (e) {
         return mediaCallFailed(e, "xAI video generation failed");
       }

@@ -1,4 +1,5 @@
 import { afterAll, describe, expect, it } from "vitest";
+import { createHash } from "node:crypto";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -42,18 +43,31 @@ describe("sendFileOrRange", () => {
   writeFileSync(file, MP4_START);
   afterAll(() => rmSync(dir, { recursive: true, force: true }));
 
-  function send(range?: string): { status: number; headers: Record<string, string>; body: string } {
+  function send(range?: string, path = file): { status: number; headers: Record<string, string>; body: string } {
     const out = { status: 0, headers: {} as Record<string, string>, body: "" };
     const res = {
       writeHead: (status: number, headers: Record<string, string>) => { out.status = status; out.headers = headers; },
       end: (body?: Buffer) => { out.body = body ? body.toString() : ""; },
     } as unknown as ServerResponse;
-    sendFileOrRange({ headers: range === undefined ? {} : { range } } as IncomingMessage, res, file, { "Content-Type": "video/mp4" });
+    sendFileOrRange({ headers: range === undefined ? {} : { range } } as IncomingMessage, res, path, { "Content-Type": "video/mp4" });
     return out;
   }
 
   it("sends the piece asked for, with where it sits in the file", () => {
     expect(send("bytes=4-7")).toEqual({ status: 206, headers: { "Content-Type": "video/mp4", "Accept-Ranges": "bytes", "Content-Range": "bytes 4-7/16" }, body: "ftyp" });
+  });
+
+  it("sends a file named by its content only while it holds that, whole or in a piece", () => {
+    const named = join(dir, `checked-${createHash("sha256").update(MP4_START).digest("hex")}-clip.mp4`);
+    writeFileSync(named, MP4_START);
+    expect(send("bytes=4-7", named)).toMatchObject({ status: 206, body: "ftyp" });
+    expect(send(undefined, named)).toMatchObject({ status: 200, body: MP4_START.toString() });
+    writeFileSync(named, Buffer.concat([MP4_START, Buffer.from("and more")]));
+    for (const range of ["bytes=4-7", undefined]) {
+      const refused = send(range, named);
+      expect(refused.status).toBe(415);
+      expect(refused.body).toBe(JSON.stringify({ error: "Not the file that was checked" }));
+    }
   });
 
   it("sends the whole file, as before, when no range is asked", () => {

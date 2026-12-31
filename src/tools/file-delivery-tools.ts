@@ -20,6 +20,7 @@ import { openValidatedRead, readValidatedFile } from "../security/layer/index.js
 import { getLaxDir } from "../lax-data-dir.js";
 import { leaveBytesAt } from "../util/leave-bytes.js";
 import { sameAsChecked } from "./shared/checked-bytes.js";
+import { stagedName } from "./shared/staged-name.js";
 import { sessionIdOf } from "../workspace/paths.js";
 import { resolveMediaPath } from "./shared/media-path.js";
 import { TUNNEL_MAX_BODY_BYTES } from "../broker-transport/vendor/protocol.js";
@@ -50,14 +51,6 @@ export const DOC_MIME: Record<string, string> = {
 const PHONE_LIMIT_MB = TUNNEL_MAX_BODY_BYTES / (1024 * 1024);
 /** Hard cap — same ceiling as send_video's Telegram limit. */
 const MAX_SIZE_MB = 50;
-
-/** Staged name: short content hash + the sanitized original name. Keeps the
- *  extension (the phone's viewer routing needs it), stays unique per content,
- *  and passes /uploads' strict filename regex. */
-export function stagedName(originalName: string, contentSha256Hex: string): string {
-  const safe = originalName.replace(/[^a-zA-Z0-9._-]/g, "_").replace(/^[._-]+/, "");
-  return `${contentSha256Hex.slice(0, 8)}-${safe || "file"}`;
-}
 
 export const sendFileTool: ToolDefinition = {
   name: "send_file",
@@ -117,9 +110,9 @@ export const sendFileTool: ToolDefinition = {
     const displayName = String(args.name || "").trim() || basename(canonicalPath);
     try {
       const bytes = readValidatedFile(canonicalPath);
-      sameAsChecked(args, bytes);
+      const judged = sameAsChecked(args, bytes);
       const sha = createHash("sha256").update(bytes).digest("hex");
-      const staged = stagedName(basename(canonicalPath), sha);
+      const staged = stagedName(basename(canonicalPath), sha, judged);
       const uploadsDir = join(getLaxDir(), "uploads");
       mkdirSync(uploadsDir, { recursive: true });
       stagedPath = join(uploadsDir, staged);

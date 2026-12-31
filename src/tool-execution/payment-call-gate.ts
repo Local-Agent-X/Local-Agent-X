@@ -19,7 +19,7 @@ import { mcpWriteHosts } from "../mcp-client/tool-facts.js";
 import { destinationSpecsOf, isMcpServerTool, outputOf, requestMethodOf } from "../tool-registry.js";
 import type { DestinationSpec } from "../tool-policy/tool-policies.types.js";
 import { createHash } from "node:crypto";
-import { bodyFromFile } from "../tools/http-body-file.js";
+import { readBodyFile } from "../tools/http-body-file.js";
 import type { ToolCallContext } from "./context.js";
 import { addAsk } from "./standing-asks.js";
 
@@ -58,7 +58,7 @@ export function paymentCallGate(ctx: Pick<ToolCallContext, "tc" | "args" | "asks
   ctx.args._bodyRead = undefined;
   ctx.asks = ctx.asks?.filter((ask) => ask.kind !== "money" || ask.about === undefined);
   const fromFile = (): string | undefined => {
-    const read = (ctx.args._bodyRead ??= bodyFromFile(ctx.args, ctx.sessionId) ?? undefined) as ReturnType<typeof bodyFromFile>;
+    const read = (ctx.args._bodyRead ??= readBodyFile(ctx.args, ctx.sessionId) ?? undefined) as ReturnType<typeof readBodyFile>;
     return read && "body" in read ? read.body : undefined;
   };
   const reason = paymentCallReason(ctx.tc.name, ctx.args, fromFile);

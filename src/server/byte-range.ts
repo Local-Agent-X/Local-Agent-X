@@ -19,6 +19,7 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import { extname } from "node:path";
 import { AUDIO_EXTS, IMAGE_EXTS, VIDEO_EXTS } from "../tools/shared/media-formats.js";
 import { isPlaylistFile, openFileIsOfKind } from "../tools/shared/media-kind.js";
+import { holdsWhatItsNameSays, namesItsContent } from "../tools/shared/staged-name.js";
 
 /** The largest piece one range answer sends: well under the tunnel's 8 MB answer, and
  *  inside the phone's 15 s wait per request even on a 1 Mbit/s link. A player asks
@@ -85,12 +86,15 @@ export function sendFileOrRange(req: IncomingMessage, res: ServerResponse, file:
 function sendOpenFile(req: IncomingMessage, res: ServerResponse, fd: number, file: string, headers: Record<string, string>): void {
   const why = unplayable(fd, file, headers["Content-Type"] ?? "");
   if (why !== null) { sendUnplayable(res, headers, why); return; }
-  const size = fstatSync(fd).size;
+  // One staged in a restricted chat is what was checked there, or it is not sent.
+  const checked = namesItsContent(file) ? readFileSync(fd) : null;
+  if (checked && !holdsWhatItsNameSays(file, checked)) { sendUnplayable(res, headers, "Not the file that was checked"); return; }
+  const size = checked ? checked.length : fstatSync(fd).size;
   const range = byteRangeOf(req.headers.range, size);
   const out = { ...headers, "Accept-Ranges": "bytes" };
   if (range === null) {
     res.writeHead(200, out);
-    res.end(readFileSync(fd));
+    res.end(checked ?? readFileSync(fd));
     return;
   }
   if (range === "unsatisfiable") {
@@ -99,5 +103,5 @@ function sendOpenFile(req: IncomingMessage, res: ServerResponse, fd: number, fil
     return;
   }
   res.writeHead(206, { ...out, "Content-Range": `bytes ${range.start}-${range.end}/${size}` });
-  res.end(readPiece(fd, range));
+  res.end(checked ? checked.subarray(range.start, range.end + 1) : readPiece(fd, range));
 }

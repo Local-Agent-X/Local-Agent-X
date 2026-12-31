@@ -14,7 +14,9 @@
  * agent downloaded must not be able to pull a vault secret into a request.
  * Only the model-written `body` and headers bind secrets.
  */
+import { createHash } from "node:crypto";
 import { readValidatedFile } from "../security/layer/index.js";
+import { digestAsChecked } from "./shared/checked-bytes.js";
 import { resolveAgentPath } from "../workspace/paths.js";
 import { bodyReadOf, type BodyFromFile, type BodyUnsent } from "../tool-execution/internal-args.js";
 import { quotedEnds, quotedName, quotedText } from "../tool-execution/card-words.js";
@@ -51,7 +53,17 @@ export function heldBodyShown(args: Record<string, unknown>): string | undefined
     : UNSENT[read.why](file);
 }
 
+/** The body, as the call's file was when it was checked, in a chat restricted after a
+ *  leak (shared/checked-bytes.ts). */
 export function bodyFromFile(args: Record<string, unknown>, sessionId: string | undefined): BodyFromFile | null {
+  const read = readBodyFile(args, sessionId);
+  if (!read || "error" in read) return read;
+  try { digestAsChecked(args, read.digest); } catch (e) { return { error: `body_file ${args.body_file}: ${(e as Error).message}`, why: "unread" }; }
+  return { body: read.body };
+}
+
+/** The body with the digest of its file, for the gate that holds the call to it. */
+export function readBodyFile(args: Record<string, unknown>, sessionId: string | undefined): BodyFromFile | null {
   if (typeof args.body_file !== "string" || !args.body_file.trim()) return null;
   if (args.body !== undefined && args.body !== null && args.body !== "") {
     return { error: "Pass the body either inline (`body`) or from a file (`body_file`), not both.", why: "two bodies" };
@@ -67,5 +79,5 @@ export function bodyFromFile(args: Record<string, unknown>, sessionId: string | 
   if (data.length > MAX_BODY_FILE_BYTES) return { error: `body_file is ${data.length} bytes; the limit is ${MAX_BODY_FILE_BYTES}.`, why: "too large" };
   const text = data.toString("utf-8");
   const field = typeof args.body_file_field === "string" ? args.body_file_field.trim() : "";
-  return { body: field ? JSON.stringify({ [field]: text }) : text };
+  return { body: field ? JSON.stringify({ [field]: text }) : text, digest: createHash("sha256").update(data).digest("hex") };
 }

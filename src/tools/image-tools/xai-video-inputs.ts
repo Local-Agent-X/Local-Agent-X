@@ -16,6 +16,7 @@ import { resolveLocalImagePath } from "../shared/media-path.js";
 export async function videoReferenceImages(
   referenceImageUrls: string[] | undefined,
   sessionId: string | undefined,
+  args: Record<string, unknown> = {},
 ): Promise<{ refs: string[]; sources: string[] }> {
   const refs: string[] = [];
   const refSources: string[] = []; // for telemetry in the result
@@ -24,7 +25,7 @@ export async function videoReferenceImages(
     if (!u) continue;
     const local = resolveLocalImagePath(u, sessionId);
     if (local) {
-      refs.push(await imageFileToDataUrl(local));
+      refs.push(await imageFileToDataUrl(local, args));
       refSources.push(local);
       continue;
     }
@@ -38,9 +39,9 @@ export async function videoReferenceImages(
 /** A pinned frame as xAI takes it: a local file as a data URL, an http(s) or
  *  data URL as given. Anything else is a path that names no file here, and an
  *  error: a frame the caller asked for exactly is never dropped or guessed. */
-export async function pinnedFrame(arg: string, raw: string, sessionId: string | undefined): Promise<{ url: string; source: string } | { error: string }> {
+export async function pinnedFrame(arg: string, raw: string, sessionId: string | undefined, args: Record<string, unknown> = {}): Promise<{ url: string; source: string } | { error: string }> {
   const local = resolveLocalImagePath(raw, sessionId);
-  if (local) return { url: await imageFileToDataUrl(local), source: local };
+  if (local) return { url: await imageFileToDataUrl(local, args), source: local };
   if (/^(https?:\/\/|data:image\/)/i.test(raw)) return { url: await solidDataUrl(raw), source: raw.startsWith("data:") ? "an inline image" : raw };
   return { error: `${arg}: no image file at "${raw}". Pass a path to an existing image or an https URL.` };
 }

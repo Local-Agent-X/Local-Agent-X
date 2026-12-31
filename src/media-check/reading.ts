@@ -11,14 +11,25 @@
  */
 import { inflateSync, createInflate } from "node:zlib";
 
-/** What one file may cost: bytes of text unpacked from it, bytes of pixels
- *  unpacked (counted and thrown away), parts of any size, and time. */
+/** What one file may cost: letters of text in it, bytes of pixels unpacked
+ *  (counted and thrown away), parts of any size, and time. */
 export const MEDIA_BUDGET = { unpacked: 512 * 1024, pixels: 128 * 1024 * 1024, parts: 200_000, ms: 2_000 } as const;
 
 /** The file is not whole, or is more than this reads. */
 export class NotWholeError extends Error {}
 
-export const isZeros = (bytes: Buffer): boolean => bytes.every((byte) => byte === 0);
+export function isZeros(bytes: Buffer): boolean {
+  for (let at = 0; at < bytes.length; at++) if (bytes[at] !== 0) return false;
+  return true;
+}
+
+/** A text without the zeros it ends with. Counted, not matched: a pattern that is
+ *  tied to the end of a text begins anew at every zero before it. */
+export function withoutEndZeros(text: string): string {
+  let end = text.length;
+  while (end > 0 && text.charCodeAt(end - 1) === 0) end--;
+  return text.slice(0, end);
+}
 
 /** Letters that carry other bytes: one long run, or as many in lines. Hex names of
  *  one version of a picture are short; a run of the same few letters is a pattern. */
@@ -38,10 +49,13 @@ export class MediaReading {
   private readonly words = new Map<string, string[]>();
   private readonly waiting: Array<() => void | Promise<void>> = [];
   private readonly final: Array<() => void> = [];
-  private readonly started = performance.now();
+  private readonly until: number;
   private parts = 0;
   private unpacked = 0;
   private pixelBytes = 0;
+
+  /** `until`: when the call this file belongs to must be judged (performance.now). */
+  constructor(until = Infinity) { this.until = Math.min(until, performance.now() + MEDIA_BUDGET.ms); }
 
   need(holds: unknown, what: string): asserts holds {
     if (!holds) throw new NotWholeError(what);
@@ -50,10 +64,10 @@ export class MediaReading {
   /** One more part, of any size. */
   part(): void {
     this.need(++this.parts <= MEDIA_BUDGET.parts, "more parts than are read");
-    if (this.parts % 256 === 0) this.inTime();
+    this.inTime();
   }
 
-  private inTime(): void { this.need(performance.now() - this.started <= MEDIA_BUDGET.ms, "takes too long to read"); }
+  inTime(): void { this.need(performance.now() <= this.until, "takes too long to read"); }
 
   /** Read this part after the one at hand. */
   later(walk: () => void | Promise<void>): void { this.part(); this.waiting.push(walk); }
@@ -67,17 +81,19 @@ export class MediaReading {
     for (const walk of this.final) walk();
   }
 
-  /** Words of one kind, as a reader of that kind would have them: kept first, then
-   *  held to being words. */
+  /** Words of one kind, as a reader of that kind would have them: kept first, as
+   *  many as are read, then held to being words. */
   text(kind: string, words: string | Buffer): void {
     this.part();
-    const text = typeof words === "string" ? words : words.toString("utf8").includes("\ufffd") ? words.toString("latin1") : words.toString("utf8");
-    const said = text.replace(/^\ufeff/, "").replace(/\0+$/, "");
-    if (said === "") return;
+    const room = MEDIA_BUDGET.unpacked - this.unpacked, all = words.length <= room;
+    const some = all ? words : typeof words === "string" ? words.slice(0, room) : words.subarray(0, room);
+    const text = typeof some === "string" ? some : some.toString("utf8").includes("\ufffd") ? some.toString("latin1") : some.toString("utf8");
+    const said = withoutEndZeros(text.charCodeAt(0) === 0xfeff ? text.slice(1) : text);
+    this.unpacked += some.length;
+    if (said === "") return this.need(all, "more text than is read");
     const list = this.words.get(kind);
     if (list) list.push(said); else this.words.set(kind, [said]);
-    this.unpacked += said.length;
-    this.need(this.unpacked <= MEDIA_BUDGET.unpacked, "more text than is read");
+    this.need(all, "more text than is read");
     this.need(!/[\0-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f\ufffd]/.test(said), `${kind} is not words`);
     this.need(!looksPacked(said), `${kind} holds packed data`);
   }
@@ -92,16 +108,16 @@ export class MediaReading {
   /** Packed pixels, which must come to `size` bytes and end there. Unpacked a piece
    *  at a time and thrown away. */
   async pixels(packed: readonly Buffer[], size: number): Promise<void> {
+    this.part();
     this.pixelBytes += size;
     this.need(size > 0 && this.pixelBytes <= MEDIA_BUDGET.pixels, "more pixels than are read");
-    const inflate = createInflate();
+    const inflate = createInflate(), whole = Buffer.concat(packed);
     try {
       let came = 0;
-      for (const piece of packed) inflate.write(piece);
-      inflate.end();
+      inflate.end(whole);
       for await (const piece of inflate) { came += (piece as Buffer).length; this.need(came <= size, "more pixels than it says"); this.inTime(); }
       this.need(came === size, "fewer pixels than it says");
-      this.need(inflate.bytesWritten === packed.reduce((sum, piece) => sum + piece.length, 0), "data after the pixels");
+      this.need(inflate.bytesWritten === whole.length, "data after the pixels");
     } finally { inflate.destroy(); }
   }
 
@@ -119,15 +135,16 @@ export class MediaReading {
 
   /** All the words, each kind as one text, and each again with nothing between its
    *  pieces, without its markup, with what the markup spells out spelled, and
-   *  backwards. */
-  allWords(): string[] {
-    const views = new Set<string>();
-    for (const list of [...this.words.values(), [...this.words.values()].flat()]) {
+   *  backwards. One at a time, for a look at the clock in between. */
+  *allWords(): Generator<string> {
+    const said = new Set<string>([""]);
+    for (const list of [[...this.words.values()].flat(), ...this.words.values()]) {
       const joined = list.join("");
-      for (const view of [list.join("\n"), joined, withoutComments(joined), joined.replace(/<[^<>]*>/g, ""), [...joined].reverse().join("")]) { views.add(view); views.add(spelledOut(view)); }
+      for (const view of [() => list.join("\n"), () => joined, () => withoutComments(joined), () => joined.replace(/<[^<>]*>/g, ""), () => [...joined].reverse().join("")]) {
+        const plain = view();
+        for (const one of [plain, spelledOut(plain)]) if (!said.has(one)) { said.add(one); yield one; }
+      }
     }
-    views.delete("");
-    return [...views];
   }
 }
 

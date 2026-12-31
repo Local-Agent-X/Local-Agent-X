@@ -1,7 +1,8 @@
-import { readFile } from "node:fs/promises";
+import { readFileSync } from "node:fs";
 import { basename } from "node:path";
 import type { ToolDefinition, ToolResult } from "../types.js";
 import { canonicalizeAttachmentPath } from "./http-egress-guard.js";
+import { readAsChecked } from "./shared/checked-bytes.js";
 import { fingerprintOf } from "./idempotency.js";
 import { smtpConfigured } from "./email-config.js";
 import { describeMailLoginError } from "./email-login-help.js";
@@ -218,7 +219,7 @@ export const emailSend: ToolDefinition = {
             // so a symlink can't be checked-as-innocent then read-as-secret. The
             // filename keeps the user-facing basename of the supplied path.
             const abs = canonicalizeAttachmentPath(p, sessionIdOf(args));
-            return { filename: basename(resolveAgentPath(p, sessionIdOf(args))), content: await readFile(abs) };
+            return { filename: basename(resolveAgentPath(p, sessionIdOf(args))), content: readAsChecked(args, abs, (path) => readFileSync(path)) };
           }),
         );
       }

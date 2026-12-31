@@ -6,7 +6,8 @@ import { describe, it, expect, beforeEach, afterEach } from "vitest";
 import { mkdtempSync, rmSync, writeFileSync, readFileSync, existsSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { sendFileTool, stagedName, DOC_MIME } from "./file-delivery-tools.js";
+import { sendFileTool, DOC_MIME } from "./file-delivery-tools.js";
+import { stagedName } from "./shared/staged-name.js";
 
 let tmpRoot: string;
 let srcDir: string;

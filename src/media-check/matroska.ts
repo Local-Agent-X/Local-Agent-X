@@ -2,7 +2,7 @@
  *  each a number, words, or a frame of a track of pictures or sound. A track that
  *  packs its frames, subtitles, an attached file and any other element are not read. */
 import { readAvcSettings, readFrame, readHevcSettings, type Codec } from "./frames.js";
-import { isZeros, type MediaReading } from "./reading.js";
+import { isZeros, withoutEndZeros, type MediaReading } from "./reading.js";
 
 const ids = (list: string): Set<number> => new Set(list.split(" ").map((id) => parseInt(id, 16)));
 const EBML = 0x1a45dfa3, SEGMENT = 0x18538067, CLUSTER = 0x1f43b675, TRACK = 0xae;
@@ -75,7 +75,7 @@ export function readMatroska(r: MediaReading, bytes: Buffer): void {
     if (id === FRAME || id === FRAME_IN_GROUP) { readBlock(r, data, codecs); frames++; }
     else if (id === FREE) r.need(isZeros(data), "data in the free space");
     else if (id === SETTINGS && track) track.settings = data;
-    else if (WORDS.has(id)) { r.text("tags", data); if (id === CODEC && track) track.codec = data.toString("latin1").replace(/\0+$/, ""); }
+    else if (WORDS.has(id)) { r.text("tags", data); if (id === CODEC && track) track.codec = withoutEndZeros(data.toString("latin1")); }
     else if (NUMBERS.has(id)) {
       r.need(data.length <= 8, "a number that is none");
       if (track && id === TRACK_NO) track.no = data[data.length - 1];

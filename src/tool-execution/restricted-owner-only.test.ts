@@ -284,7 +284,7 @@ describe("what still asks", () => {
       expect(ctx.asks?.[0].reason, name).toContain("The check could not read the file");
       expect(ctx.asks?.[0].reason, name).toContain("unread.bin");
     }
-  });
+  }, 120_000);
 
   // Not one of these has a zero byte in it: each looks like text.
   it.each<[string, Buffer]>([

@@ -5,6 +5,10 @@
 // sends a one-line text notice over the SAME bridge on block. These pin: a
 // blocked send emits a notice (and no media), and a clean send emits no notice.
 
+import { createHash } from "node:crypto";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { describe, it, expect, vi, beforeEach } from "vitest";
 
 // Force the secret-scan gate to trip so we exercise the block path deterministically.
@@ -20,6 +24,7 @@ vi.mock("../threat/canaries.js", () => ({
 
 import { forwardBridgeMedia } from "./bridge-media-forward.js";
 import { enqueueBridgeMedia } from "../bridge-media-queue.js";
+import { REAL_MEDIA } from "../tools/shared/real-media.test-helper.js";
 
 function makeBridges() {
   const wa = { sendMessage: vi.fn().mockResolvedValue(true), sendImage: vi.fn().mockResolvedValue(true), sendVideo: vi.fn().mockResolvedValue(true) };
@@ -121,5 +126,22 @@ describe("forwardBridgeMedia block-notice (BR-8)", () => {
       getWhatsappBridge: () => wa as never, getTelegramBridge: () => tg as never,
     });
     expect(wa.sendMessage).toHaveBeenCalledWith("owner@lid", expect.stringContaining("Couldn't send"));
+  });
+});
+
+describe("a picture or video staged in a restricted chat", () => {
+  it.each([["image", "png"], ["video", "mp4"]] as const)("goes to the bridge only while it is the %s that was checked", async (kind, ext) => {
+    const dir = mkdtempSync(join(tmpdir(), "lax-forward-")), bytes = REAL_MEDIA[ext];
+    const path = join(dir, `checked-${createHash("sha256").update(bytes).digest("hex")}-it.${ext}`);
+    try {
+      for (const [holds, goes] of [[bytes, true], [Buffer.concat([bytes, Buffer.from("and more")]), false]] as const) {
+        writeFileSync(path, holds);
+        const { wa, tg } = makeBridges(), opId = `op-checked-${kind}-${goes}`;
+        enqueueBridgeMedia(opId, kind === "image" ? { imagePath: path } : { videoPath: path });
+        await forwardBridgeMedia({ canonicalOpId: opId, channelType: "whatsapp", platform: "whatsapp", from: "user@wa", sessionKey: "sess-1", getWhatsappBridge: () => wa as never, getTelegramBridge: () => tg as never });
+        expect((kind === "image" ? wa.sendImage : wa.sendVideo).mock.calls.length).toBe(goes ? 1 : 0);
+        if (!goes) expect(String(wa.sendMessage.mock.calls[0][1])).toContain("changed after it was checked");
+      }
+    } finally { rmSync(dir, { recursive: true, force: true }); }
   });
 });

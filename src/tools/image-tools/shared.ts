@@ -20,6 +20,7 @@ import { EgressRedirectBlocked, egressBlockedResult } from "../web-egress.js";
 import { ok, err } from "../result-helpers.js";
 import { maskErrorText } from "../../security/secrets/index.js";
 import { refuseCloudModelSend } from "../../session/private-session.js";
+import { readAsChecked } from "../shared/checked-bytes.js";
 import { detectMime } from "../shared/image-binary-meta.js";
 import { fileIsOfKind, notOfKind } from "../shared/media-kind.js";
 import { onSolidBackground } from "./solid-background.js";
@@ -268,9 +269,10 @@ export function imageMimeOf(buf: Buffer, pathOrUrl: string, claimed = ""): strin
   return detectMime(buf) || (claimed.startsWith("image/") ? claimed : ext === "jpg" || ext === "jpeg" ? "image/jpeg" : ext === "webp" ? "image/webp" : "image/png");
 }
 
-/** Read a local image file into a `data:` URL an image engine can read: see-through parts filled (solid-background.ts). */
-export async function imageFileToDataUrl(filePath: string): Promise<string> {
-  const buf = readFileSync(filePath);
+/** Read a local image file into a `data:` URL an image engine can read: see-through parts filled (solid-background.ts).
+ *  `args`: the call's, whose check may have read the file (checked-bytes.ts). */
+export async function imageFileToDataUrl(filePath: string, args: Record<string, unknown> = {}): Promise<string> {
+  const buf = readAsChecked(args, filePath);
   const solid = await onSolidBackground(buf, imageMimeOf(buf, filePath));
   return `data:${solid.mime};base64,${solid.buf.toString("base64")}`;
 }

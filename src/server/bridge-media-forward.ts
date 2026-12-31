@@ -5,6 +5,7 @@ import { checkpointBridgeMedia, discardBridgeMedia, readBridgeMedia } from "../b
 import { opIdsWhere, warmOpIndex } from "../ops/op-index.js";
 import { inboundDeliveryOpIds } from "./inbound-delivery-store.js";
 import { imageIsTextBearing } from "../tools/shared/image-binary-meta.js";
+import { holdsWhatItsNameSays } from "../tools/shared/staged-name.js";
 import { judgeUserChannelEgress } from "../net/egress-user-channel.js";
 import { checkAttachmentPaths } from "../tools/http-egress-guard.js";
 import type { WhatsAppBridge } from "../whatsapp-bridge/index.js";
@@ -104,7 +105,9 @@ export async function forwardBridgeMedia(opts: ForwardOptions): Promise<boolean>
           let image: Buffer | null = null;
           try { image = readFileSync(absolute); }
           catch (error) { logger.warn(`[bridge:${opts.platform}] image read failed for ${path}: ${(error as Error).message}`); }
-          if (image && image.length > IMAGE_MAX_BYTES) {
+          if (image && !holdsWhatItsNameSays(absolute, image)) {
+            await notifyMediaBlocked(opts, "the image changed after it was checked");
+          } else if (image && image.length > IMAGE_MAX_BYTES) {
             await notifyMediaBlocked(opts, `the image is ${Math.round(image.length / 1048576)}MB, over the 10MB limit`);
           } else if (image && !(await sendImage(image, opts))) {
             return false;
@@ -129,7 +132,9 @@ export async function forwardBridgeMedia(opts: ForwardOptions): Promise<boolean>
           let video: Buffer | null = null;
           try { video = readFileSync(absolute); }
           catch (error) { logger.warn(`[bridge:${opts.platform}] video read failed for ${path}: ${(error as Error).message}`); }
-          if (video && video.length > maxBytes) {
+          if (video && !holdsWhatItsNameSays(absolute, video)) {
+            await notifyMediaBlocked(opts, "the video changed after it was checked");
+          } else if (video && video.length > maxBytes) {
             await notifyMediaBlocked(opts, `the video is ${Math.round(video.length / 1048576)}MB, over the ${Math.round(maxBytes / 1048576)}MB limit`);
           } else if (video) {
             const sent = await channelMedia(opts)?.video(video);

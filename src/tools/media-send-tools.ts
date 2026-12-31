@@ -14,12 +14,12 @@ import type { ToolDefinition, ToolResult } from "../types.js";
 import { createLogger } from "../logger.js";
 import { workspacePath } from "../config.js";
 import { openValidatedRead, readValidatedFile } from "../security/layer/index.js";
-import { stagedName } from "./file-delivery-tools.js";
 import { leaveBytesAt } from "../util/leave-bytes.js";
 import { sessionIdOf } from "../workspace/paths.js";
 import { sameAsChecked } from "./shared/checked-bytes.js";
 import { parseMessagingSessionTarget } from "../session/channel-registry.js";
 import { resolveMediaPath } from "./shared/media-path.js";
+import { stagedName } from "./shared/staged-name.js";
 import { bytesAreOfKind, notOfKind, type MediaKind } from "./shared/media-kind.js";
 import { IMAGE_EXTS, IMAGE_MIME, VIDEO_EXTS, VIDEO_MIME } from "./shared/media-formats.js";
 
@@ -47,8 +47,8 @@ function videoLimit(args: Record<string, unknown>): { channel: string; limitMb: 
  * anything else is copied in under a content-hashed name. Either way the bytes
  * must be of the kind the chat will show them as (media-kind.ts), or it throws;
  * the copy is the very bytes looked at. In a chat restricted after a leak they
- * must be the bytes the call was judged by, and are copied wherever they come from:
- * a file used in place can change after it was judged.
+ * must be the bytes the call was judged by, and are copied wherever they come from, under
+ * a name that says them (staged-name.ts): a file can change after it was judged.
  */
 function servedMediaCopy(canonicalPath: string, kind: MediaKind, args: Record<string, unknown>): { path: string; ref: string } {
   const bytes = readValidatedFile(canonicalPath);
@@ -59,7 +59,7 @@ function servedMediaCopy(canonicalPath: string, kind: MediaKind, args: Record<st
   const inPlace = !judged && dirname(canonicalPath).toLowerCase() === dir.toLowerCase() && /^[A-Za-z0-9._-]+$/.test(name);
   if (inPlace) return { path: canonicalPath, ref: `/${kind}s/${name}` };
   const sha = createHash("sha256").update(bytes).digest("hex");
-  const staged = stagedName(name, sha);
+  const staged = stagedName(name, sha, judged);
   const path = join(dir, staged);
   mkdirSync(dir, { recursive: true });
   leaveBytesAt(path, bytes);

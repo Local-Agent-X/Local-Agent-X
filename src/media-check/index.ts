@@ -35,9 +35,15 @@ function readBytes(r: MediaReading, bytes: Buffer): void | Promise<void> {
   return readMp4(r, bytes);
 }
 
-export async function readMedia(bytes: Buffer): Promise<MediaRead> {
-  const r = new MediaReading();
-  let whole = false;
+/** `until`: when it must be done, by performance.now(). */
+export async function readMedia(bytes: Buffer, until?: number): Promise<MediaRead> {
+  const r = new MediaReading(until);
+  const words: string[] = [];
+  let whole = false, notes = "";
   try { await r.run(() => readBytes(r, bytes)); whole = true; } catch { /* not whole: what was found is kept */ }
-  try { return { whole, words: r.allWords(), notes: r.notes() }; } catch { return { whole: false, words: [], notes: "" }; }
+  try {
+    notes = r.notes();
+    for (const view of r.allWords()) { words.push(view); r.inTime(); }
+  } catch { whole = false; }
+  return { whole, words, notes };
 }

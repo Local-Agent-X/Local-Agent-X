@@ -3,23 +3,26 @@ import { crc32 } from "node:zlib";
 import { readColourProfile, readExif, readXmp } from "./picture-notes.js";
 import { readJpeg } from "./jpeg.js";
 import type { MediaReading } from "./reading.js";
+import { readSignedRecord } from "./signed-record.js";
 
 /** The parts that are a few numbers, and their sizes. Any other part that is not
  *  handled below is not read. */
 const NUMBERS: Record<string, number[]> = {
   gAMA: [4], cHRM: [32], sRGB: [1], sBIT: [1, 2, 3, 4], bKGD: [1, 2, 6], pHYs: [9], tIME: [7], cICP: [4], mDCV: [24], cLLI: [8],
-  oFFs: [9], sTER: [1], vpAg: [9], caNv: [16], orNT: [1], iDOT: [28], acTL: [8],
+  oFFs: [9], gIFg: [4], sTER: [1], vpAg: [9], caNv: [16], orNT: [1], iDOT: [28], acTL: [8],
 };
 const CHANNELS: Record<number, number> = { 0: 1, 2: 3, 3: 1, 4: 2, 6: 4 };
+/** One colour that is see-through; a picture of a palette has one for each. */
+const SEE_THROUGH: Record<number, number> = { 0: 2, 2: 6 };
 /** The seven passes of an interlaced picture: where each starts, and its steps. */
 const PASSES = [[0, 0, 8, 8], [4, 0, 8, 8], [0, 4, 4, 8], [2, 0, 4, 4], [0, 2, 2, 4], [1, 0, 2, 2], [0, 1, 1, 2]];
 
-interface Header { wide: number; high: number; bits: number; interlaced: boolean }
+interface Header { wide: number; high: number; bits: number; kind: number; interlaced: boolean }
 
 function headerOf(r: MediaReading, data: Buffer): Header {
   const wide = data.readUInt32BE(0), high = data.readUInt32BE(4), channels = CHANNELS[data[9]];
   r.need(data.length === 13 && wide > 0 && high > 0 && channels && [1, 2, 4, 8, 16].includes(data[8]) && data[10] === 0 && data[11] === 0 && data[12] <= 1, "a header that is none");
-  return { wide, high, bits: data[8] * channels, interlaced: data[12] === 1 };
+  return { wide, high, bits: data[8] * channels, kind: data[9], interlaced: data[12] === 1 };
 }
 
 function pixelBytes({ bits, interlaced }: Header, wide: number, high: number): number {
@@ -46,7 +49,7 @@ function readText(r: MediaReading, type: string, data: Buffer): void {
 
 export async function readPng(r: MediaReading, bytes: Buffer): Promise<void> {
   const once = new Set<string>(), frames: Array<{ size: number; data: Buffer[] }> = [], pixels: Buffer[] = [];
-  let header: Header | null = null, last = "", order = 0, animated = false, colours = 0;
+  let header: Header | null = null, last = "", order = 0, moving = -1, colours = 0;
   for (let at = 8; ;) {
     r.part();
     r.need(at + 12 <= bytes.length, "a picture without an end");
@@ -59,7 +62,7 @@ export async function readPng(r: MediaReading, bytes: Buffer): Promise<void> {
     else if (type === "IEND") { r.need(size === 0 && end === bytes.length, "data after the picture"); break; }
     else if (["tEXt", "zTXt", "iTXt"].includes(type)) readText(r, type, data);
     else if (type === "fcTL") {
-      r.need(animated && data.length === 26 && data.readUInt32BE(0) === order++, "a frame out of place");
+      r.need(moving >= 0 && data.length === 26 && data.readUInt32BE(0) === order++, "a frame out of place");
       frames.push({ size: pixelBytes(header!, data.readUInt32BE(4), data.readUInt32BE(8)), data: [] });
     } else if (type === "fdAT") {
       r.need(frames.length > 0 && pixels.length > 0 && data.readUInt32BE(0) === order++, "a frame out of place");
@@ -68,14 +71,16 @@ export async function readPng(r: MediaReading, bytes: Buffer): Promise<void> {
       once.add(type);
       if (type === "iCCP") { const name = keyword(r, data); r.text("text names", data.subarray(0, name)); r.need(data[name + 1] === 0, "a profile packed another way"); readColourProfile(r, r.unpack(data.subarray(name + 2))); }
       else if (type === "eXIf") readExif(r, data, (small) => r.later(() => readJpeg(r, small)));
-      else if (type === "PLTE") { colours = size / 3; r.need(size % 3 === 0 && colours >= 1 && colours <= 256, "a palette that is none"); }
-      else if (type === "tRNS") r.need(size <= Math.max(6, colours), "a palette that is none");
+      else if (type === "PLTE") { colours = size / 3; r.need(size % 3 === 0 && colours >= 1 && colours <= (header!.kind === 3 ? 2 ** header!.bits : 256) && (header!.kind & 2) !== 0, "a palette that is none"); }
+      else if (type === "tRNS") r.need(header!.kind === 3 ? size <= colours : size === SEE_THROUGH[header!.kind], "a palette that is none");
+      else if (type === "caBX") readSignedRecord(r, data);
       else r.need(NUMBERS[type]?.includes(size), "a part that is not read");
-      if (type === "acTL") animated = true;
+      if (type === "acTL") moving = data.readUInt32BE(0);
     }
     last = type;
     at = end;
   }
+  r.need(moving < 0 || moving === frames.length, "more frames than there are");
   await r.pixels(pixels, pixelBytes(header!, header!.wide, header!.high));
   for (const [i, { size, data }] of frames.entries()) {
     // The first frame may be the picture itself.

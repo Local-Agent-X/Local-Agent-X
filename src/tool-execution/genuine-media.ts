@@ -14,6 +14,23 @@
  * is one with something worked into its pixels, its frames or its numbers (a time, a
  * place, a colour curve), or a few letters of code in its notes. Nothing here speaks for
  * a call that reaches anyone else, the model included.
+ *
+ * How much can ride along that way, with no card to you, in a file of 10 MB at most:
+ * - Pixels, sound and frames: all of it. A bitmap's points, a lossless WebP (4 bytes a
+ *   point), a GIF (2 bytes a point), and a video whose frames or sound are noise under
+ *   the name of a known codec (H.264 and H.265 must still be laid out in their parts).
+ *   They are held to their place, their size and to holding no writing, and are not
+ *   decoded.
+ * - Colours: 768 bytes in a PNG, and as much again for each frame of a GIF that has
+ *   the points for them. A PNG's or GIF's list is not held to the colours it uses.
+ * - A JPEG's tables: 4 of steps (516 bytes) and 64 of codes (at most 18 KB).
+ * - A screen's colour profile: 6 KB of curves and 2 KB of its own numbers.
+ * - Times and marks of a video's frames: 12 bytes for each frame.
+ * - A signed record of who made it: 48 KB of hashes, keys and signatures, which are
+ *   not checked to be true ones.
+ * In its notes, a hidden marker or private text that was cut up, put in another order
+ * or mixed with other letters is not known for what it is. Whole, backwards, spelled in
+ * codes or split between two notes that follow each other, it is.
  */
 import { closeSync, openSync } from "node:fs";
 import { extname } from "node:path";
@@ -33,14 +50,15 @@ function served(path: string, type: string): boolean {
 
 /** What reading the file at `path`, whose whole content is `bytes`, adds to a
  *  search of its bytes: whether it is genuine, and its words. It never throws, and
- *  a no takes nothing away from that search. */
-export async function readGenuineMedia(path: string, bytes: Buffer): Promise<{ genuine: boolean; words: string[]; notes: string }> {
+ *  a no takes nothing away from that search. Past `until` (performance.now) it is
+ *  a no, with the words found by then. */
+export async function readGenuineMedia(path: string, bytes: Buffer, until: number): Promise<{ genuine: boolean; words: string[]; notes: string }> {
   const none = { genuine: false, words: [], notes: "" };
   try {
     const ext = extname(path).slice(1).toLowerCase();
     const kind = bytesAreOfKind("image", bytes) ? "image" : bytesAreOfKind("video", bytes) ? "video" : null;
     if (kind === null) return none;
-    const { whole, words, notes } = await readMedia(bytes);
+    const { whole, words, notes } = await readMedia(bytes, until);
     const named = kind === "image" ? IMAGE_EXTS.has(ext) : VIDEO_EXTS.has(ext);
     try {
       return { words, notes, genuine: whole && named && served(path, (kind === "image" ? IMAGE_MIME : VIDEO_MIME)[ext]) && !ANOTHER_FORMAT.test(bytes.toString("latin1")) };

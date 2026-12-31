@@ -3,6 +3,7 @@
  * choices its Settings card has. An error when the button could not work, so
  * the agent is told what is missing instead of the user pressing a dead one.
  */
+import { splitWords } from "../memory/text-utils.js";
 import { getSecretsStoreSingleton } from "../secrets.js";
 import { oauthClientFor } from "./oauth-clients.js";
 import { activeIntegrationRegistry } from "./registry.js";
@@ -22,7 +23,7 @@ function signInNamed(service: string, all: readonly IntegrationConfig[]): Integr
   const signIns = all.filter((integration) => integration.builtin && integration.auth?.type === "oauth");
   return signIns.find((integration) => integration.name.toLowerCase() === asked)
     ?? signIns.find((integration) => integration.id === asked)
-    ?? signIns.find((integration) => asked !== "" && `${integration.id} ${integration.name}`.toLowerCase().split(/[^a-z0-9]+/).includes(asked));
+    ?? signIns.find((integration) => asked !== "" && splitWords(`${integration.id} ${integration.name}`).includes(asked));
 }
 
 export function signInOffer(service: string): SignInOffer | { error: string } {

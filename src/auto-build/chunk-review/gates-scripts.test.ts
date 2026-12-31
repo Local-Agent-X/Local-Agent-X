@@ -373,15 +373,25 @@ describe("a reviewer that gives no usable answer", () => {
     expect((await gateAdditiveDiff(diffOf("a", "b")))!.reasoning).toContain("socket closed");
   });
 
-  // The real classifier: a provider it has no route to is the owner's to change, so the halt names it.
-  it.each(PROVIDER_IDS)("names the provider when it cannot be asked: %s", async (provider) => {
-    const routed = !["gemini", "custom", "ollama-cloud"].includes(provider);
-    const real = await vi.importActual<typeof import("../../classifiers/classify-with-llm.js")>("../../classifiers/classify-with-llm.js");
-    if (!routed) ask.mockImplementation(async (asked) => { await expect(real.classifyWithLLM(asked as never)).resolves.toBeNull(); return null; });
-    const finding = await runWithJudgmentProvider(async () => ({ provider, apiKey: "test", model: "m" }), () => gateAdditiveDiff(diffOf("Five attempts", "Ten attempts")));
+  const haltOn = (provider: string) =>
+    runWithJudgmentProvider(async () => ({ provider, apiKey: "test", model: "m" }), () => gateAdditiveDiff(diffOf("Five attempts", "Ten attempts")));
+
+  it.each(PROVIDER_IDS)("blames the answer, not the provider, on one that can be asked: %s", async (provider) => {
+    const finding = await haltOn(provider);
     expect(finding!.action).toBe("halt");
-    expect(finding!.reasoning.includes(`provider "${provider}"`)).toBe(!routed);
-    expect(finding!.reasoning.includes("no usable answer")).toBe(routed);
+    expect(finding!.reasoning).toContain("no usable answer");
+    expect(finding!.reasoning).not.toContain(`provider "${provider}"`);
+  });
+
+  // The real classifier: a provider it has no route to is the owner's to change, so the halt names it.
+  it("names the provider when it cannot be asked", async () => {
+    const real = await vi.importActual<typeof import("../../classifiers/classify-with-llm.js")>("../../classifiers/classify-with-llm.js");
+    ask.mockImplementation(async (asked) => { await expect(real.classifyWithLLM(asked as never)).resolves.toBeNull(); return null; });
+    const finding = await haltOn("not-a-provider");
+    expect(ask).toHaveBeenCalledTimes(1);
+    expect(finding!.action).toBe("halt");
+    expect(finding!.reasoning).toContain('provider "not-a-provider"');
+    expect(finding!.reasoning).not.toContain("no usable answer");
   });
 });
 

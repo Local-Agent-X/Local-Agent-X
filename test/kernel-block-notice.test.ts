@@ -41,13 +41,15 @@ beforeEach(() => {
   g.apiPost = async () => ({ ok: true, cleared: 1 });
   g.activeChat = { id: "chat-mukgvypc-r1tbc" };
   console.error = (...a: unknown[]) => { throw new Error("render error: " + a.map(String).join(" ")); };
-  Object.assign(g, load<object>("chat-tool-cards.js", "{ appendToolCardGrouped, attachMediaPreview, toolSummary }"));
+  Object.assign(g, load<object>("chat-tool-cards.js", "{ makeToolCard, appendToolChip, updateToolProgress, attachMediaPreview, toolSummary }"));
+  Object.assign(g, load<object>("chat-activity-group.js", "{ activityCallsOf, drawActivityGroups, drawDeferred, setDrawnOpen, toggleActivityGroup }"));
   Object.assign(g, load<object>("chat-declassify-action.js", "{ isDeclassifiable, isKernelBlockNotice, renderKernelBlockNotice, appendDeclassifyAction, standingBlockEnd }"));
   Object.assign(g, load<object>("chat-file-changes.js", "{ fileChangesOf, renderFileChangesCard, changesNoticeCovers }"));
   Object.assign(g, load<object>("chat-cards.js", "{ cardsOf, renderChatCards }"));
   Object.assign(g, load<object>("chat-progress.js", "{ isProgressTool, planOf, wrapUpOf, renderPlanList, renderWrapUp, sessionOffersOf, renderSessionOffer, renderReplyClose }"));
   Object.assign(g, load<object>("chat-turn-flow.js", "{ isSegmentBreak, toolSegmentsOf, renderTurnNow, activitySummaryOf, turnTokenEstimate, placeTurnNow, formatElapsed }"));
-  artifacts = load<Artifacts>("chat-render-artifacts.js", "{ _renderAssistantToolArtifacts }");
+  artifacts = load<Artifacts>("chat-render-artifacts.js", "{ _renderAssistantToolArtifacts, _updateActivityOutcome, toolOutcomeOf }");
+  Object.assign(g, artifacts);
 });
 
 function render(toolEvents: ToolEvent[]): HTMLElement {
@@ -141,6 +143,9 @@ describe("the security-block notice is on the row, not in the collapsed group", 
       { type: "start", name: "weather_lookup", toolCallId: "p", args: {} },
       { type: "end", name: "weather_lookup", toolCallId: "p", status: "blocked", result: "[blocked, layer=\"plugin\", plugin=\"weather-plugin\"]\nquota exceeded", metadata: { layer: "plugin", plugin: "weather-plugin" } },
     ]);
+    const { setDrawnOpen } = g as unknown as { setDrawnOpen: (el: Element, open: boolean) => void };
+    setDrawnOpen(body.querySelector(".activity-group")!, true);
+    setDrawnOpen(body.querySelector(".tool-card")!, true);
     expect(body.querySelector(".tool-detail")!.textContent).toMatch(/^Plugin weather-plugin refused: /);
     expect(body.querySelector(".kernel-block-notice")).toBeNull();
   });

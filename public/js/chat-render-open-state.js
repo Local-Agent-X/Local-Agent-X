@@ -15,27 +15,24 @@
 // shrink or restructure the rebuilt bubble, shifting indices so open-state
 // lands on the wrong card. Keyless elements (legacy paints) still fall back
 // to their index.
+//
+// Groups go first: opening one draws its cards (chat-activity-group.js), which
+// the second pass then matches. One the reader had opened and closed again is
+// drawn too, so a card left open in it is still open.
 function preserveOpenState(oldNode, fresh) {
   for (const sel of ['.activity-group', '.tool-card']) {
-    const olds = oldNode.querySelectorAll(sel);
-    const news = fresh.querySelectorAll(sel);
-    // One pass over each list (this runs per animation frame): collect the
-    // open old elements' keys (or index when unkeyed), then match new ones.
-    const openKeys = new Set();
-    const openIdx = new Set();
-    olds.forEach((el, i) => {
-      if (!el.classList.contains('open')) return;
-      if (el.dataset.key) openKeys.add(el.dataset.key);
-      else openIdx.add(i);
+    const byKey = new Map();
+    const byIdx = [];
+    oldNode.querySelectorAll(sel).forEach((el, i) => {
+      if (el.dataset.key) byKey.set(el.dataset.key, el);
+      else byIdx[i] = el;
     });
-    if (!openKeys.size && !openIdx.size) continue;
-    news.forEach((el, i) => {
-      const open = el.dataset.key ? openKeys.has(el.dataset.key) : openIdx.has(i);
-      if (!open) return;
-      el.classList.add('open');
-      // The chevron turns by CSS on .open; the header says it is expanded.
-      const header = el.querySelector('.activity-group-header');
-      if (header) header.setAttribute('aria-expanded', 'true');
+    if (!byKey.size && !byIdx.length) continue;
+    fresh.querySelectorAll(sel).forEach((el, i) => {
+      const old = el.dataset.key ? byKey.get(el.dataset.key) : byIdx[i];
+      if (!old) return;
+      if (old.classList.contains('open')) setDrawnOpen(el, true);
+      else if (old.dataset.drawn && sel === '.activity-group') drawDeferred(el);
     });
   }
   // Reasoning blocks are native <details> keyed per block. The BUILD decides

@@ -25,20 +25,19 @@ const _liveMessageNodes = new Map();      // sessionId → .msg.assistant elemen
 // per frame. The latest store state is read at flush time.
 const _rerenderRafs = new Map();          // sessionId → rAF token
 
-// Every swap rebuilds the whole live bubble, including a full markdown parse
-// of ALL accumulated content — O(content length) per frame. Fine for short
-// answers, but a tens-of-KB reply re-parsed up to 60×/second is the late-
-// stream jank on big answers. Past this size, degrade from per-rAF to a time
-// throttle. ~24k chars is a few screens of markdown — comfortably past where
-// per-frame parse cost starts eating the frame budget, and short answers
-// (the common case) never hit it.
-const LIVE_THROTTLE_THRESHOLD_CHARS = 24_000;
-// Minimum gap between swaps once throttled. 150ms is imperceptible during a
-// long-answer tail — the reader is skimming a wall of text, not watching
-// individual tokens land — and cuts the parse work ~10× vs 60fps.
-const MIN_SWAP_INTERVAL_MS = 150;
+// Every swap rebuilds the live bubble, so its cost grows with the reply. The
+// gap to the next one is set by what the last one took, not by a guess at what
+// makes a reply heavy: a limit on text length alone let a turn of 160 calls and
+// little text rebuild on every frame (2026-12-31). A swap this cheap goes out
+// with every frame; past it, drawing keeps to about a sixth of the page's time.
+const CHEAP_SWAP_MS = 4;
+const SWAP_REST_FACTOR = 5;
+const MAX_SWAP_GAP_MS = 1000;
+function liveSwapGapMs(costMs) {
+  return costMs > CHEAP_SWAP_MS ? Math.min(MAX_SWAP_GAP_MS, costMs * SWAP_REST_FACTOR) : 0;
+}
 const _rerenderTimers = new Map();        // sessionId → trailing setTimeout id
-const _lastSwapAt = new Map();            // sessionId → ts of last completed swap
+const _lastSwap = new Map();              // sessionId → { at, costMs } of the last completed swap
 
 // ── Content-idle repaint ticker ──
 // Swaps only fire when WS events arrive, so a turn that goes content-idle
@@ -67,7 +66,8 @@ setInterval(() => {
 // Paint + record the swap time so the throttle above measures from the last
 // COMPLETED swap, not from when one was queued.
 function _paintLiveSwap(sessionId) {
-  if (_swapLiveMessage(sessionId)) _lastSwapAt.set(sessionId, Date.now());
+  const began = performance.now();
+  if (_swapLiveMessage(sessionId)) _lastSwap.set(sessionId, { at: Date.now(), costMs: performance.now() - began });
 }
 
 // rAF-batched swap of the live assistant bubble from ChatStreamStore state.
@@ -130,23 +130,17 @@ function rerenderLiveMessage(sessionId) {
   // A pending trailing timer already guarantees the latest store state paints;
   // stacking a rAF on top would defeat the throttle.
   if (_rerenderRafs.has(sessionId) || _rerenderTimers.has(sessionId)) return;
-  const store = ChatStreamStore.get(sessionId);
-  const size = store
-    ? (store.content || '').length + (store.reasoning || '').length
-    : 0;
-  if (size > LIVE_THROTTLE_THRESHOLD_CHARS) {
-    const elapsed = Date.now() - (_lastSwapAt.get(sessionId) || 0);
-    if (elapsed < MIN_SWAP_INTERVAL_MS) {
-      // Too soon after the last swap: arm a single trailing timer for the
-      // remainder instead of dropping the delta — the LAST tokens of a turn
-      // must always paint even if no further event arrives to trigger it.
-      const timer = setTimeout(() => {
-        _rerenderTimers.delete(sessionId);
-        _paintLiveSwap(sessionId);
-      }, MIN_SWAP_INTERVAL_MS - elapsed);
-      _rerenderTimers.set(sessionId, timer);
-      return;
-    }
+  const last = _lastSwap.get(sessionId);
+  const wait = last ? liveSwapGapMs(last.costMs) - (Date.now() - last.at) : 0;
+  if (wait > 0) {
+    // Too soon after the last swap: arm a single trailing timer for the
+    // remainder instead of dropping the delta — the LAST tokens of a turn
+    // must always paint even if no further event arrives to trigger it.
+    _rerenderTimers.set(sessionId, setTimeout(() => {
+      _rerenderTimers.delete(sessionId);
+      _paintLiveSwap(sessionId);
+    }, wait));
+    return;
   }
   const token = requestAnimationFrame(() => {
     _rerenderRafs.delete(sessionId);
@@ -204,7 +198,7 @@ function finalizeLiveMessageInPlace(sessionId, finalizedMsg) {
   // the stream it belongs to.
   const timer = _rerenderTimers.get(sessionId);
   if (timer !== undefined) { clearTimeout(timer); _rerenderTimers.delete(sessionId); }
-  _lastSwapAt.delete(sessionId);
+  _lastSwap.delete(sessionId);
   _lastIdlePainted.delete(sessionId);
   const el = document.getElementById('messages');
   if (!el || !finalizedMsg) return false;

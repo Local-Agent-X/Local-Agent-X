@@ -285,6 +285,12 @@ function addMessageEl(role, text, attachments) {
   const timeHtml = timeStr ? `<span class="msg-time">${timeStr}</span>` : '';
   div.innerHTML = `<div class="msg-label">${role === 'user' ? 'You' : 'Assistant'}</div><div class="msg-body">${attachHtml}${bodyContent}</div><div class="msg-footer">${timeHtml}</div>`;
   el.appendChild(div);
+  const imgs = div.querySelectorAll('.msg-attachments img');
+  // Scroll after images load (they change height)
+  imgs.forEach(img => img.onload = () => autoScroll());
+  // One of many rows: whoever draws them pins and scrolls once they are all in
+  // (chat-render-window.js).
+  if (typeof rowsAreInBulk === 'function' && rowsAreInBulk()) return div;
   // Migrate the viewport-height pin to the newest assistant bubble. Without
   // this, an agent-emitted follow-up message (build progress, multi-stage
   // reply, op-status update — anything that doesn't go through the user-send
@@ -297,11 +303,6 @@ function addMessageEl(role, text, attachments) {
   // Spring entrance for new messages
   if (typeof Spring !== 'undefined') {
     Spring.fadeIn(div, { preset: 'stiff', slide: true, slideFrom: 8 });
-  }
-  // Scroll after images load (they change height)
-  const imgs = div.querySelectorAll('.msg-attachments img');
-  if (imgs.length) {
-    imgs.forEach(img => img.onload = () => autoScroll());
   }
   autoScroll();
   return div;

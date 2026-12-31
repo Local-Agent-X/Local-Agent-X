@@ -4,7 +4,7 @@
 // changed while the agent worked. Three mechanisms stacked up:
 //   • .activity-group-body is a fixed 320px scroller, so past ~5 cards every
 //     new card lands below the fold;
-//   • consecutive same-tool calls don't append a card at all — appendToolCardGrouped
+//   • consecutive same-tool calls don't append a card at all — chat-activity-group.js
 //     edits "×3"→"×4" IN PLACE on a card that is already out of view;
 //   • restoreActivityScroll only follows the tail while the reader is within
 //     8px of the bottom, so a reader parked anywhere else stays parked (correct)
@@ -68,7 +68,8 @@ beforeEach(() => {
   console.error = (...a: unknown[]) => { throw new Error("render error: " + a.map(String).join(" ")); };
   // Script order in app.html: chat-tool-cards.js loads first and its helpers are
   // plain globals by the time chat-render-artifacts.js calls them.
-  Object.assign(g, load<object>("chat-tool-cards.js", "{ appendToolCardGrouped, attachMediaPreview, toolSummary }"));
+  Object.assign(g, load<object>("chat-tool-cards.js", "{ makeToolCard, appendToolChip, updateToolProgress, attachMediaPreview, toolSummary }"));
+  Object.assign(g, load<object>("chat-activity-group.js", "{ activityCallsOf, drawActivityGroups, drawDeferred, setDrawnOpen, toggleActivityGroup }"));
   // chat-declassify-action.js also precedes it in app.html: the row renderer
   // asks it which ended calls warrant the security-block notice.
   Object.assign(g, load<object>("chat-declassify-action.js", "{ isKernelBlockNotice, renderKernelBlockNotice, standingBlockEnd }"));
@@ -77,7 +78,8 @@ beforeEach(() => {
   Object.assign(g, load<object>("chat-cards.js", "{ cardsOf, renderChatCards }"));
   Object.assign(g, load<object>("chat-progress.js", "{ isProgressTool, planOf, wrapUpOf, renderPlanList, renderWrapUp, sessionOffersOf, renderSessionOffer, renderReplyClose }"));
   Object.assign(g, load<object>("chat-turn-flow.js", "{ isSegmentBreak, toolSegmentsOf, renderTurnNow, activitySummaryOf, turnTokenEstimate, placeTurnNow, formatElapsed }"));
-  artifacts = load<Artifacts>("chat-render-artifacts.js", "{ _renderAssistantToolArtifacts }");
+  artifacts = load<Artifacts>("chat-render-artifacts.js", "{ _renderAssistantToolArtifacts, _updateActivityOutcome, toolOutcomeOf }");
+  Object.assign(g, artifacts);
   openState = load<OpenState>("chat-render-open-state.js", "{ captureActivityScroll, restoreActivityScroll }");
 });
 
@@ -101,6 +103,7 @@ function paint(events: ToolEvent[], extra: Omit<RenderData, "toolEvents"> = {}) 
   artifacts._renderAssistantToolArtifacts(node, { toolEvents: events, ...extra });
   const group = node.querySelector(".activity-group") as HTMLElement;
   expect(group).toBeTruthy();
+  (g as unknown as { drawDeferred: (el: Element) => void }).drawDeferred(group); // its cards are drawn when it opens
   return { node, group, body: group.querySelector(".activity-group-body") as HTMLElement };
 }
 

@@ -25,14 +25,16 @@ beforeEach(() => {
 	document.body.innerHTML = "";
 	g.esc = (s: unknown) => String(s ?? "");
 	console.error = (...a: unknown[]) => { throw new Error("render error: " + a.map(String).join(" ")); };
-	Object.assign(g, load<object>("chat-tool-cards.js", "{ appendToolCardGrouped, attachMediaPreview, toolSummary }"));
+	Object.assign(g, load<object>("chat-tool-cards.js", "{ makeToolCard, appendToolChip, updateToolProgress, attachMediaPreview, toolSummary }"));
+	Object.assign(g, load<object>("chat-activity-group.js", "{ activityCallsOf, drawActivityGroups, drawDeferred, setDrawnOpen, toggleActivityGroup }"));
 	Object.assign(g, load<object>("chat-declassify-action.js", "{ isKernelBlockNotice, renderKernelBlockNotice, standingBlockEnd }"));
 	Object.assign(g, load<object>("chat-file-changes.js", "{ fileChangesOf, renderFileChangesCard, changesNoticeCovers }"));
 	Object.assign(g, load<object>("chat-cards.js", "{ cardsOf, renderChatCards }"));
 	Object.assign(g, load<object>("chat-progress.js", "{ isProgressTool, planOf, wrapUpOf, renderPlanList, renderWrapUp, sessionOffersOf, renderSessionOffer, renderReplyClose }"));
 	Object.assign(g, load<object>("chat-render-notices.js", "{ renderDeleteNotice, renderLearningNotice, renderReviewNotice }"));
 	Object.assign(g, load<object>("chat-turn-flow.js", "{ isSegmentBreak, toolSegmentsOf, renderTurnNow, activitySummaryOf, turnTokenEstimate, placeTurnNow, formatElapsed }"));
-	artifacts = load<Artifacts>("chat-render-artifacts.js", "{ _renderAssistantToolArtifacts }");
+	artifacts = load<Artifacts>("chat-render-artifacts.js", "{ _renderAssistantToolArtifacts, _updateActivityOutcome, toolOutcomeOf }");
+	Object.assign(g, artifacts);
 });
 
 const notice: Notice = { id: "dn-d1", files: ["C:\\w\\shared\\src\\.probe-check.mjs"], restored: false };
@@ -45,6 +47,7 @@ describe("a delete of the agent's own scratch file", () => {
 	it("is a line inside the activity group, with its Undo, not a strip on the row", () => {
 		const body = document.createElement("div");
 		artifacts._renderAssistantToolArtifacts(body, { toolEvents: deleteCall, notices: [notice] });
+		(g as unknown as { drawDeferred: (el: Element) => void }).drawDeferred(body.querySelector(".activity-group")!); // drawn when it opens
 		const inGroup = body.querySelector(".activity-group .activity-group-body .delete-notice") as HTMLElement;
 		expect(inGroup).not.toBeNull();
 		expect(inGroup.classList.contains("in-activity")).toBe(true);

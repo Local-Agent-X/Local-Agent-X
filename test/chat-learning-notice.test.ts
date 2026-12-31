@@ -154,8 +154,8 @@ describe("the notice attaches to the saved conversation, once", () => {
 		// The row's notice list (_renderRowNotices): a learning notice stays on
 		// the row itself, beside the review notices; only a delete notice folds
 		// into the activity group.
-		expect(artifacts).toContain("if (n.kind === 'learning') bodyEl.appendChild(renderLearningNotice(n));");
-		expect(artifacts).toContain("else if (n.kind === 'review') bodyEl.appendChild(renderReviewNotice(n));");
+		expect(artifacts).toContain("learning: (n) => renderLearningNotice(n),");
+		expect(artifacts).toContain("review: (n) => renderReviewNotice(n),");
 		const handler = src("chat-ws-handler.js");
 		expect(handler).toContain("attachLearningNotices(msg.sessionId, [msg.event])");
 		expect(handler).toContain("attachLearningNotices(sessionId, msg.learningNotices)");

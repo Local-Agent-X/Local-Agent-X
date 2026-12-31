@@ -20,8 +20,8 @@
 //   - activeChat, saveChats                   (app.js)
 //   - pendingUploads, userScrolledUp          (chat.js — closure-bound at call time)
 //   - ChatStreamStore                          (chat-stream-store.js — per-session stream state)
-//   - addMessageEl, appendStaticWorkerBubble, appendToolCardGrouped
-//                                             (chat-helpers.js / chat-tool-cards.js — auto-window)
+//   - addMessageEl, appendStaticWorkerBubble
+//                                             (chat-helpers.js — auto-window)
 
 // The last on-screen CONTENT element — the streaming bubble's body while a
 // turn runs, else the final message's body. Distinct from the scroll
@@ -199,9 +199,8 @@ function renderMessages() {
   const scrollToBottom = !!window._chatScrollBottomNext;
   window._chatScrollBottomNext = false;
   const prevScrollTop = el.scrollTop;
-  // Read before the wipe: every row the rebuild adds runs autoScroll, which
-  // re-reads "scrolled up" from the half-built list, where a reader far up
-  // is a short distance from its end and reads as following.
+  // Read before the wipe: "scrolled up" re-read from a half-built list says a
+  // reader far up is a short distance from its end, so following.
   const wasFollowing = !userScrolledUp;
   if (!activeChat || activeChat.messages.length === 0) {
     // Empty-state markup is owned by home-greeting.js (the wordmark and the
@@ -237,13 +236,15 @@ function renderMessages() {
   const media = typeof captureMedia === 'function' ? captureMedia(el) : null;
   el.innerHTML = '';
   if (typeof _appendEarlierSentinel === 'function') _appendEarlierSentinel(el, activeChat);
-  for (let i = windowStart; i < activeChat.messages.length; i++) {
-    if (i === anchor) {
-      const liveNode = renderMessage(null, { parent: el, isLiveSynth: true, store });
-      if (liveNode) _liveMessageNodes.set(activeChat.id, liveNode);
+  drawRowsInBulk(() => {
+    for (let i = windowStart; i < activeChat.messages.length; i++) {
+      if (i === anchor) {
+        const liveNode = renderMessage(null, { parent: el, isLiveSynth: true, store });
+        if (liveNode) _liveMessageNodes.set(activeChat.id, liveNode);
+      }
+      renderMessage(activeChat.messages[i], { parent: el });
     }
-    renderMessage(activeChat.messages[i], { parent: el });
-  }
+  });
   // Anchor at end-of-array — live row goes after every persisted row.
   if (streaming && store && anchor === activeChat.messages.length) {
     const liveNode = renderMessage(null, { parent: el, isLiveSynth: true, store });

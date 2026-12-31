@@ -40,7 +40,8 @@ beforeEach(() => {
   g.mdPreviewMode = true;
   g.thinkingHTML = () => '<div class="thinking">…</div>';
   console.error = (...a: unknown[]) => { throw new Error("render error: " + a.map(String).join(" ")); };
-  Object.assign(g, load<object>("chat-tool-cards.js", "{ appendToolCardGrouped, attachMediaPreview, toolSummary, toggleActivityGroup }"));
+  Object.assign(g, load<object>("chat-tool-cards.js", "{ makeToolCard, appendToolChip, updateToolProgress, attachMediaPreview, toolSummary }"));
+  Object.assign(g, load<object>("chat-activity-group.js", "{ activityCallsOf, drawActivityGroups, drawDeferred, setDrawnOpen, toggleActivityGroup }"));
   Object.assign(g, load<object>("chat-declassify-action.js", "{ isKernelBlockNotice, renderKernelBlockNotice, standingBlockEnd }"));
   Object.assign(g, load<object>("chat-file-changes.js", "{ fileChangesOf, renderFileChangesCard, changesNoticeCovers }"));
   Object.assign(g, load<object>("chat-cards.js", "{ cardsOf, renderChatCards }"));
@@ -50,7 +51,8 @@ beforeEach(() => {
   Object.assign(g, flow);
   formatElapsed = flow.formatElapsed;
   Object.assign(g, load<object>("chat-still-working.js", "{ heldByFiguresCheck, placeStillWorking }"));
-  A = load<Artifacts>("chat-render-artifacts.js", "{ renderTimelineBlocks, _renderAssistantToolArtifacts, _buildLiveAssistantInto }");
+  A = load<Artifacts>("chat-render-artifacts.js", "{ renderTimelineBlocks, _renderAssistantToolArtifacts, _buildLiveAssistantInto, _updateActivityOutcome, toolOutcomeOf }");
+  Object.assign(g, A);
 });
 
 const text = (id: string, t: string): Block => ({ id, type: "text", text: t });
@@ -75,7 +77,10 @@ function outline(body: HTMLElement): string[] {
     for (const c of [...el.children]) {
       if (c.classList.contains("tool-segment")) { walk(c); continue; }
       if (c.classList.contains("block-text")) out.push("text:" + c.textContent);
-      else if (c.classList.contains("activity-group")) out.push("tools:" + c.querySelectorAll(".tool-card").length);
+      else if (c.classList.contains("activity-group")) {
+        (g as unknown as { drawDeferred: (el: Element) => void }).drawDeferred(c); // its cards are drawn when it opens
+        out.push("tools:" + c.querySelectorAll(".tool-card").length);
+      }
       else if (c.classList.contains("reasoning-block")) out.push("thinking");
       else out.push(c.className.split(" ")[0]);
     }

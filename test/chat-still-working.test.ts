@@ -28,13 +28,15 @@ beforeEach(() => {
 	g.md = (s: string) => `<p>${s}</p>`;
 	g.mdPreviewMode = true;
 	g.thinkingHTML = () => '<div class="thinking">…</div>';
-	Object.assign(g, load<object>("chat-tool-cards.js", "{ appendToolCardGrouped, attachMediaPreview, toolSummary }"));
+	Object.assign(g, load<object>("chat-tool-cards.js", "{ makeToolCard, appendToolChip, updateToolProgress, attachMediaPreview, toolSummary }"));
+	Object.assign(g, load<object>("chat-activity-group.js", "{ activityCallsOf, drawActivityGroups, drawDeferred, setDrawnOpen, toggleActivityGroup }"));
 	Object.assign(g, load<object>("chat-declassify-action.js", "{ isKernelBlockNotice, renderKernelBlockNotice, standingBlockEnd }"));
 	Object.assign(g, load<object>("chat-file-changes.js", "{ fileChangesOf, renderFileChangesCard, changesNoticeCovers }"));
 	Object.assign(g, load<object>("chat-progress.js", "{ isProgressTool, renderReplyClose }"));
 	Object.assign(g, load<object>("chat-turn-flow.js", "{ isSegmentBreak, toolSegmentsOf, renderTurnNow, activitySummaryOf, turnTokenEstimate, placeTurnNow, formatElapsed }"));
 	Object.assign(g, load<object>("chat-still-working.js", "{ heldByFiguresCheck, placeStillWorking }"));
-	artifacts = load<Artifacts>("chat-render-artifacts.js", "{ _buildLiveAssistantInto }");
+	artifacts = load<Artifacts>("chat-render-artifacts.js", "{ _buildLiveAssistantInto, _updateActivityOutcome, toolOutcomeOf }");
+	Object.assign(g, artifacts);
 });
 
 const question = { type: "text", text: "Ready to start the database tables?", id: "t1" };

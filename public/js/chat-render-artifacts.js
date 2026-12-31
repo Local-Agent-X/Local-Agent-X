@@ -15,8 +15,8 @@
 //
 // External deps (resolved at call time, runtime-only):
 //   - md, esc, mdPreviewMode                   (shared.js / chat.js)
-//   - appendToolCardGrouped, appendToolChip, toolSummary,
-//     updateToolProgress, attachMediaPreview   (chat-tool-cards.js)
+//   - toolSummary                              (chat-tool-cards.js)
+//   - activityCallsOf, drawActivityGroups      (chat-activity-group.js)
 //   - renderApproval                           (chat-render-approvals.js)
 //   - fileChangesOf, renderFileChangesCard, changesNoticeCovers (chat-file-changes.js)
 //   - cardsOf, renderChatCards                 (chat-cards.js)
@@ -89,6 +89,17 @@ function prependReasoningBlock(bodyEl, reasoning, open) {
   bodyEl.insertBefore(_makeReasoningDetails(reasoning, open, null), bodyEl.firstChild);
 }
 
+// A text block's markup, kept while its text stands: a live reply is rebuilt on
+// every event, and only its newest block has new words to parse.
+const _blockHtmlKept = new WeakMap(); // block → { text, preview, html }
+function _blockHtml(b) {
+  const kept = _blockHtmlKept.get(b);
+  if (kept && kept.text === b.text && kept.preview === mdPreviewMode) return kept.html;
+  const html = mdPreviewMode ? md(b.text) : `<pre class="raw-md">${esc(b.text)}</pre>`;
+  _blockHtmlKept.set(b, { text: b.text, preview: mdPreviewMode, html });
+  return html;
+}
+
 // Walk the turn's ordered block timeline (reasoning / text / inject) into
 // bodyEl, in ARRIVAL order — the fix for the "wall of thinking pinned to the
 // top" render. While live, only the TRAILING reasoning block starts open (it
@@ -145,7 +156,7 @@ function renderTimelineBlocks(bodyEl, blocks, opts) {
       const div = document.createElement('div');
       div.className = 'block-text';
       if (b.id) div.dataset.key = 't:' + b.id;
-      div.innerHTML = mdPreviewMode ? md(b.text) : `<pre class="raw-md">${esc(b.text)}</pre>`;
+      div.innerHTML = _blockHtml(b);
       bodyEl.appendChild(div);
       rendered = true;
     } else if (b.type === 'inject') {
@@ -329,30 +340,21 @@ function _updateActivityLatest(group, starts, ends, live) {
   }
 }
 
-// The turn's notices. Learning and review notices sit beside the approvals,
-// outside the collapsible activity block: a notice scrolled away inside it is
-// no notice. A delete notice is different: it names a file this request
-// created and then removed — the agent's own scratch, which the gate already
-// let go without a card. That is a line of agent activity with an Undo, so it
-// joins the activity group (outside it only when the turn ran no other tool).
+// The turn's notices that sit beside the approvals, outside the collapsible
+// activity block: a notice scrolled away inside it is no notice. Any other kind
+// is a delete notice (see _renderAssistantToolArtifacts).
+const _ROW_NOTICES = {
+  learning: (n) => renderLearningNotice(n),
+  review: (n) => renderReviewNotice(n),
+  handoff: (n) => renderHandoffNotice(n),
+  changes: (n) => renderChangesNotice(n),
+  figures: (n) => renderFigureNotice(n),
+  repair: (n) => renderRepairNotice(n),
+};
 function _renderRowNotices(bodyEl, notices) {
-  const bodies = bodyEl.querySelectorAll('.activity-group .activity-group-body');
-  const activityBody = bodies[bodies.length - 1] || null;
   for (const n of notices) {
-    try {
-      if (n.kind === 'learning') bodyEl.appendChild(renderLearningNotice(n));
-      else if (n.kind === 'review') bodyEl.appendChild(renderReviewNotice(n));
-      else if (n.kind === 'handoff') bodyEl.appendChild(renderHandoffNotice(n));
-      else if (n.kind === 'changes') bodyEl.appendChild(renderChangesNotice(n));
-      else if (n.kind === 'figures') bodyEl.appendChild(renderFigureNotice(n));
-      else if (n.kind === 'repair') bodyEl.appendChild(renderRepairNotice(n));
-      else {
-        const notice = renderDeleteNotice(n);
-        if (activityBody) { notice.classList.add('in-activity'); activityBody.appendChild(notice); }
-        else bodyEl.appendChild(notice);
-      }
-    }
-    catch (noticeRenderErr) { console.error('[chat] delete notice render error:', noticeRenderErr); }
+    try { bodyEl.appendChild((_ROW_NOTICES[n.kind] || renderDeleteNotice)(n)); }
+    catch (noticeRenderErr) { console.error('[chat] notice render error:', noticeRenderErr); }
   }
 }
 
@@ -367,81 +369,15 @@ function _renderAssistantToolArtifacts(bodyEl, data) {
   const allEvents = data.toolEvents || [];
   const toolEvents = allEvents.filter((t) => !isProgressTool(t.name));
   const foldedNotices = new Set(); // drawn inside a card instead of on their own
+  // A delete notice names a file this request created and then removed: the
+  // agent's own scratch, which the gate already let go without a card. That is
+  // a line of agent activity with an Undo, so it joins the newest group (it is
+  // on the row only when the turn ran no other tool).
+  const activityNotices = toolEvents.some((t) => t.type === 'start') ? (data.notices || []).filter((n) => !_ROW_NOTICES[n.kind]) : [];
+  for (const n of activityNotices) foldedNotices.add(n);
   if (allEvents.length > 0) {
     try {
-      // Pair each start with a DISTINCT end. A plain name-match via .find()
-      // resolved every same-named start to the FIRST end — so when one tool
-      // ran N times in a turn (e.g. 11× generate_image), the first result and
-      // its image rendered N times while the other N-1 never showed. Prefer
-      // the tool call id when both sides carry a matching one; otherwise fall
-      // back to consuming ends in order per tool name (codex ids are composite
-      // and don't always line up start↔end, so id-only pairing can miss).
-      const endsById = new Map();
-      const endsByName = new Map();
-      for (const t of toolEvents) {
-        if (t.type !== 'end') continue;
-        if (t.toolCallId) endsById.set(t.toolCallId, t);
-        if (!endsByName.has(t.name)) endsByName.set(t.name, []);
-        endsByName.get(t.name).push(t);
-      }
-      const nameCursor = new Map();
-      const usedEnds = new Set();
-      const startOrdinal = new Map();
-      const segments = toolSegmentsOf(data.blocks);
-      const byGroup = new Map(); // activity group → { starts, ends }
-      for (const te of toolEvents) {
-        if (te.type !== 'start') continue;
-        // Route through appendToolCardGrouped so the swap matches the
-        // per-event paint path: cards land inside the collapsible
-        // "Agent activity" group of the stretch they ran in, consecutive
-        // same-tool calls collapse into a single ×N card.
-        const card = appendToolCardGrouped(_segmentSlot(bodyEl, segments.of(te)), te.name, te.args || '', te.riskLevel);
-        // Stable identity for preserveOpenState / restoreActivityScroll in
-        // chat-render-live.js. Index matching breaks when a `stream replace`
-        // event restructures the rebuilt bubble mid-turn; keying off the
-        // toolCallId (already deduped in the store) survives that. Only stamp
-        // a card once — a deduped ×N card keeps the key of the start that
-        // created it, so folding later same-name calls in doesn't re-key it.
-        // Id-less events (some providers) fall back to name + per-name start
-        // ordinal, which is deterministic from the append-only toolEvents.
-        const ord = startOrdinal.get(te.name) || 0;
-        startOrdinal.set(te.name, ord + 1);
-        if (!card.dataset.key) {
-          card.dataset.key = te.toolCallId ? 'id:' + te.toolCallId : te.name + '#' + ord;
-        }
-        // The group inherits its first card's key: ensureActivityGroup only
-        // ever appends, so "first card" is a stable identity for the group.
-        const group = card.closest('.activity-group');
-        if (group && !group.dataset.key) group.dataset.key = 'g:' + card.dataset.key;
-        let endEvt = (te.toolCallId && endsById.get(te.toolCallId)) || null;
-        if (!endEvt) {
-          // An end already paired by id is not this call's: a second
-          // same-named call still running was handed the first one's end.
-          const list = endsByName.get(te.name) || [];
-          let i = nameCursor.get(te.name) || 0;
-          while (i < list.length && usedEnds.has(list[i])) i++;
-          endEvt = list[i] || null;
-          nameCursor.set(te.name, i + 1);
-        }
-        if (endEvt) usedEnds.add(endEvt);
-        if (group) {
-          if (!byGroup.has(group)) byGroup.set(group, { starts: [], ends: [] });
-          byGroup.get(group).starts.push(te);
-          if (endEvt) byGroup.get(group).ends.push(endEvt);
-        }
-        if (endEvt) _showCallOutcome(card, te, endEvt);
-        // The call itself above its result: command, diff, clock, Copy (chat-tool-call-view.js).
-        if (typeof decorateToolCard === 'function') {
-          try { decorateToolCard(card, te, endEvt, (data.progressByTool || {})[te.name]); } catch (e) { console.error('[chat] tool call view error:', e); }
-        }
-      }
-      // Each group says how its own stretch went; only the newest one can
-      // still be running.
-      const groups = [...byGroup.keys()];
-      groups.forEach((group, i) => {
-        const { starts, ends } = byGroup.get(group);
-        _updateActivityOutcome(group, starts, ends, !data.stopNote && i === groups.length - 1);
-      });
+      drawActivityGroups(bodyEl, activityCallsOf(toolEvents, data.blocks), { ...data, activityNotices });
       // The security-block notice sits on the row, AFTER the group and outside
       // it: a run-rule quarantine's only control used to be a chip inside the
       // collapsed group, on the card of the blocked call. One notice per row,
@@ -463,25 +399,6 @@ function _renderAssistantToolArtifacts(bodyEl, data) {
       const cards = cardsOf(toolEvents);
       if (cards.length > 0) bodyEl.appendChild(renderChatCards(cards));
     } catch (toolRenderErr) { console.error('[chat] tool card render error:', toolRenderErr); }
-  }
-  // Chips attach to the last tool card matching the chip's emit time. The
-  // store keeps insertion order, so appendToolChip's "last card" heuristic
-  // matches the live arrival order for the common single-chip case. (Cards
-  // and chips can interleave in the rare multi-chip-multi-tool case; not
-  // worth tracking exact targets until that bites someone.)
-  const chips = data.chips || [];
-  for (const chip of chips) { try { appendToolChip(bodyEl, chip); } catch {} }
-  // Progress: latest message per tool name. Skip tools that already ended —
-  // their tool-detail carries the final result, so progress would just
-  // clobber it.
-  const progressByTool = data.progressByTool || {};
-  for (const toolName of Object.keys(progressByTool)) {
-    const ended = toolEvents.some(t => t.type === 'end' && t.name === toolName);
-    if (ended) continue;
-    const entry = progressByTool[toolName];
-    if (entry && typeof entry.message === 'string') {
-      try { updateToolProgress(bodyEl, toolName, entry.message); } catch {}
-    }
   }
   // Approvals and the stop note hang off bodyEl directly (NOT inside the
   // activity group) — they need to render outside the collapsible block. The
@@ -510,21 +427,20 @@ function _renderAssistantToolArtifacts(bodyEl, data) {
   }
 }
 
-// An ended call's result on its card: the dot, and the result text (or what
-// happened, when there is none).
-function _showCallOutcome(card, te, endEvt) {
+// How an ended call went, for its card: the dot (`ok`), and the result text, or
+// what happened when there is none.
+function toolOutcomeOf(endEvt) {
   // Execution outcome, not just the approval decision. A tool can be
   // allowed-then-fail (bash exit 1, edit no-match, http 500); the
   // status discriminator carries that. Reuse the existing
   // allowed(green)/blocked(red) dot styles — failure maps to red.
   const failed = endEvt.status === 'error' || endEvt.status === 'timeout';
   const ok = endEvt.allowed !== false && !failed && endEvt.status !== 'blocked' && endEvt.status !== 'declined';
-  card.querySelector('.indicator').className = 'indicator ' + (ok ? 'allowed' : 'blocked');
   // Clean the agent-safety scaffolding off the tool-detail text but
-  // leave the raw result in place for attachMediaPreview's URL scan —
-  // generate_image results can wrap their /images/foo.png path inside
-  // an EXTERNAL_UNTRUSTED_CONTENT block, so cleaning before scanning
-  // would lose the URL.
+  // leave the raw result in place for attachMediaPreview's URL scan
+  // (chat-activity-group.js): generate_image results can wrap their
+  // /images/foo.png path inside an EXTERNAL_UNTRUSTED_CONTENT block, so
+  // cleaning before scanning would lose the URL.
   const rawResult = endEvt.result || '';
   const detailText = rawResult
     .replace(/<<<EXTERNAL_UNTRUSTED_CONTENT[\s\S]*?<<<END_EXTERNAL_UNTRUSTED_CONTENT[^>]*>>>/g, '[content loaded]')
@@ -543,8 +459,7 @@ function _showCallOutcome(card, te, endEvt) {
   // layer "plugin"), so the card says which one refused.
   const md = endEvt.metadata || {};
   const refusedBy = endEvt.status === 'blocked' && md.layer === 'plugin' && md.plugin ? 'Plugin ' + md.plugin + ' refused: ' : '';
-  card.querySelector('.tool-detail').textContent = refusedBy + (detailText || fallback);
-  attachMediaPreview(card, te.name, rawResult, endEvt.media, endEvt.metadata);
+  return { ok, text: refusedBy + (detailText || fallback) };
 }
 
 // The files the turn wrote, outside the collapsed groups like the notices:
@@ -564,12 +479,4 @@ function _drawFileChanges(bodyEl, toolEvents, notices) {
   }
   bodyEl.appendChild(card);
   return undo;
-}
-
-// The slot of segment `seg` (renderTimelineBlocks), the last one when the row
-// has fewer, or the bubble body itself for a row without a block timeline.
-function _segmentSlot(bodyEl, seg) {
-  const slots = [...bodyEl.children].filter(c => c.classList.contains('tool-segment'));
-  if (slots.length === 0) return bodyEl;
-  return slots.find(s => s.dataset.seg === String(seg)) || slots[slots.length - 1];
 }

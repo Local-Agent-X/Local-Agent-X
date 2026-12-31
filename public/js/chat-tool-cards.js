@@ -1,7 +1,7 @@
 // ── Chat tool cards ──
 //
-// Tool-card UI: per-tool summary lines, the activity-group collapsible
-// wrapper that groups consecutive tool calls, the approval card that asks
+// Tool-card UI: per-tool summary lines, one call's card (the group of cards
+// it sits in is chat-activity-group.js), the approval card that asks
 // the user to allow a high-risk call, and the structured chip that surfaces
 // out-of-band metadata (e.g. blocked-by-op with a kill button) WITHOUT
 // putting machine identifiers in the model's text channel — see
@@ -140,7 +140,7 @@ function applyApprovalRecordedState(card, approved) {
 function makeToolCard(name, args, riskLevel, context) {
   const card = document.createElement('div'); card.className = 'tool-card'; card.setAttribute('data-tool-name', name);
   card.setAttribute('data-call-count', '1');
-  card.innerHTML = `<div class="tool-header" onclick="this.parentElement.classList.toggle('open')"><span class="indicator"></span><span class="tool-name">${esc(name)}</span><span class="tool-count" style="font-size:.7rem;margin-right:.3rem"></span><span class="tool-summary" title="${esc(toolCallFull(name, args))}" style="color:var(--muted);font-size:.72rem;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1">${esc(toolSummary(name, args))}</span><span class="chevron">&#9654;</span></div>`
+  card.innerHTML = `<div class="tool-header" onclick="toggleToolCard(this)"><span class="indicator"></span><span class="tool-name">${esc(name)}</span><span class="tool-count" style="font-size:.7rem;margin-right:.3rem"></span><span class="tool-summary" title="${esc(toolCallFull(name, args))}" style="color:var(--muted);font-size:.72rem;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1">${esc(toolSummary(name, args))}</span><span class="chevron">&#9654;</span></div>`
     + `<div class="tool-detail">executing...</div>`;
   return card;
 }
@@ -189,98 +189,6 @@ function appendToolChip(bodyEl, chip) {
   last.appendChild(el);
 }
 
-/**
- * Find or create the last activity-group inside this container. Activity
- * groups consolidate ALL consecutive tool calls of one stretch of a response
- * into one line of text, "Read 2 files, ran 1 command ›", that opens to the
- * calls (chat-turn-flow.js writes the words; app.css draws it as text, not a
- * box). The count is kept, hidden, for the "new actions" badge
- * (chat-render-open-state.js).
- */
-function ensureActivityGroup(container) {
-  const last = container.lastElementChild;
-  if (last && last.classList && last.classList.contains('activity-group')) {
-    return last;
-  }
-  const group = document.createElement('div');
-  group.className = 'activity-group';
-  group.innerHTML =
-    `<div class="activity-group-header" role="button" tabindex="0" aria-expanded="false" onclick="toggleActivityGroup(this)" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();toggleActivityGroup(this)}">` +
-      `<span class="activity-tick">⚙</span>` +
-      `<span class="activity-label">Working</span>` +
-      `<span class="activity-count" data-total="0">0</span>` +
-      `<span class="activity-chevron">›</span>` +
-    `</div>` +
-    // Status line OUTSIDE the collapsible body, so it survives both a collapsed
-    // group and the body's 320px fold. This module owns the MARKUP only; each
-    // half is written by the module that owns its data — the latest action and
-    // the .activity-tick state by _updateActivityOutcome (chat-render-artifacts.js,
-    // the only pass that has the tool END events), the "landed below the fold"
-    // badge by chat-render-open-state.js (the only module that knows where the
-    // reader is parked). A card append knows neither, so it writes neither.
-    `<div class="activity-latest"><span class="activity-latest-text"></span><span class="activity-unseen" style="display:none"></span></div>` +
-    `<div class="activity-group-body"></div>`;
-  container.appendChild(group);
-  return group;
-}
-
-/** Open or close a group from its header line. */
-function toggleActivityGroup(header) {
-  const group = header.parentElement;
-  const open = group.classList.toggle('open');
-  header.setAttribute('aria-expanded', open ? 'true' : 'false');
-}
-if (typeof window !== 'undefined') window.toggleActivityGroup = toggleActivityGroup;
-
-function appendToolCardGrouped(container, name, args, riskLevel, context) {
-  const group = ensureActivityGroup(container);
-  const body = group.querySelector('.activity-group-body');
-  const cards = body.querySelectorAll('.tool-card');
-  const last = cards[cards.length - 1];
-
-  // Same-name dedup INSIDE the group (preserves the legacy "bash x6" UX).
-  if (last && last.getAttribute('data-tool-name') === name) {
-    const count = parseInt(last.getAttribute('data-call-count') || '1', 10) + 1;
-    last.setAttribute('data-call-count', String(count));
-    const countEl = last.querySelector('.tool-count');
-    if (countEl) countEl.textContent = '×' + count;
-    const summary = last.querySelector('.tool-summary');
-    if (summary) { summary.textContent = toolSummary(name, args); summary.title = toolCallFull(name, args); }
-    const detail = last.querySelector('.tool-detail');
-    if (detail) {
-      const sub = document.createElement('div');
-      sub.style.cssText = 'font-size:.72rem;color:var(--muted);padding:.2rem 0;border-top:1px solid var(--border,#333);margin-top:.2rem';
-      sub.textContent = '#' + count + ' ' + toolSummary(name, args);
-      detail.appendChild(sub);
-    }
-    bumpActivityCount(group);
-    return last;
-  }
-  const card = makeToolCard(name, args, riskLevel, context);
-  body.appendChild(card);
-  bumpActivityCount(group);
-  return card;
-}
-
-function bumpActivityCount(group) {
-  const countEl = group.querySelector('.activity-count');
-  if (!countEl) return;
-  const cur = parseInt(countEl.getAttribute('data-total') || '0', 10) + 1;
-  countEl.setAttribute('data-total', String(cur));
-  countEl.textContent = String(cur);
-  // The same words the full repaint writes (chat-render-artifacts.js), from
-  // the cards: one name per call, a ×N card counting N.
-  const label = group.querySelector('.activity-label');
-  if (label && typeof activitySummaryOf === 'function') {
-    const names = [];
-    for (const card of group.querySelectorAll('.activity-group-body .tool-card')) {
-      const n = parseInt(card.getAttribute('data-call-count') || '1', 10) || 1;
-      for (let i = 0; i < n; i++) names.push(card.getAttribute('data-tool-name') || '');
-    }
-    label.textContent = activitySummaryOf(names);
-  }
-}
-
 function updateToolProgress(container, toolName, message) {
   // Find the last tool card matching this tool name
   const cards = container.querySelectorAll('.tool-card[data-tool-name="' + toolName + '"]');
@@ -288,6 +196,7 @@ function updateToolProgress(container, toolName, message) {
   if (!card) { const all = container.querySelectorAll('.tool-card'); card = all.length > 0 ? all[all.length - 1] : null; }
   if (!card) return;
 
+  drawDeferred(card); // chat-activity-group.js: progress writes over a drawn card
   const detailEl = card.querySelector('.tool-detail');
   if (!detailEl) return;
   const summary = card.querySelector('.tool-summary');

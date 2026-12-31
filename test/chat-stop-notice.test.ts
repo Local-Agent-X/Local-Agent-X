@@ -38,11 +38,12 @@ beforeEach(() => {
   g.autoScroll = () => {};
   // The renderers log what they catch: make a missing global a failure.
   console.error = (...a: unknown[]) => { throw new Error("render error: " + a.map(String).join(" ")); };
-  Object.assign(g, load<object>(["chat-tool-cards.js"], "{ appendToolCardGrouped, attachMediaPreview, toolSummary }"));
+  Object.assign(g, load<object>(["chat-tool-cards.js"], "{ makeToolCard, appendToolChip, updateToolProgress, attachMediaPreview, toolSummary }"));
+  Object.assign(g, load<object>(["chat-activity-group.js"], "{ activityCallsOf, drawActivityGroups, drawDeferred, setDrawnOpen, toggleActivityGroup }"));
   Object.assign(g, load<object>(["chat-progress.js"], "{ isProgressTool, renderReplyClose }"));
   Object.assign(g, load<object>(["chat-turn-flow.js"], "{ isSegmentBreak, toolSegmentsOf, renderTurnNow, activitySummaryOf, turnTokenEstimate, placeTurnNow }"));
   Object.assign(g, load<object>(["chat-still-working.js"], "{ heldByFiguresCheck, placeStillWorking }"));
-  Object.assign(g, load<object>(["chat-render-artifacts.js"], "{ _buildLiveAssistantInto, _renderAssistantToolArtifacts, renderTimelineBlocks }"));
+  Object.assign(g, load<object>(["chat-render-artifacts.js"], "{ _buildLiveAssistantInto, _renderAssistantToolArtifacts, renderTimelineBlocks, _updateActivityOutcome, toolOutcomeOf }"));
   Object.assign(g, load<object>(["chat-helpers.js"], "{ addMessageEl, messageAttachmentsHtml }"));
   renderMessage = load(["chat-render.js"], "renderMessage");
   buildLive = g._buildLiveAssistantInto as typeof buildLive;

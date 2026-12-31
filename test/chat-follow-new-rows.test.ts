@@ -47,6 +47,7 @@ beforeEach(() => {
 		return div;
 	};
 	g.renderMessage = (msg: { role: string; content: string }) => (g.addMessageEl as (r: string, t: string) => HTMLElement)(msg.role, msg.content);
+	Object.assign(g, load<object>("chat-render-window.js", "{ drawRowsInBulk, rowsAreInBulk }"));
 	Object.assign(g, load<object>("chat-render.js", "{ autoScroll, _applyPinBottom, renderMessages }"));
 	api = {
 		...load<{ appendMessagesInPlace: (from: number) => boolean }>("chat-render-live.js", "{ appendMessagesInPlace }"),

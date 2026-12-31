@@ -77,11 +77,12 @@ beforeEach(() => {
   g.saveChats = vi.fn();
   g.renderMessages = vi.fn();
 
-  Object.assign(g, load<object>("chat-tool-cards.js", "{ appendToolCardGrouped, attachMediaPreview, toolSummary }"));
+  Object.assign(g, load<object>("chat-tool-cards.js", "{ makeToolCard, appendToolChip, updateToolProgress, attachMediaPreview, toolSummary }"));
+  Object.assign(g, load<object>("chat-activity-group.js", "{ activityCallsOf, drawActivityGroups, drawDeferred, setDrawnOpen, toggleActivityGroup }"));
   Object.assign(g, load<object>("chat-progress.js", "{ isProgressTool, planOf, wrapUpOf, renderPlanList, renderWrapUp, renderReplyClose }"));
   Object.assign(g, load<object>("chat-turn-flow.js", "{ isSegmentBreak, toolSegmentsOf, renderTurnNow, activitySummaryOf, turnTokenEstimate, placeTurnNow, formatElapsed }"));
   Object.assign(g, load<object>("chat-still-working.js", "{ heldByFiguresCheck, placeStillWorking }"));
-  Object.assign(g, load<object>("chat-render-artifacts.js", "{ _buildLiveAssistantInto, _renderAssistantToolArtifacts }"));
+  Object.assign(g, load<object>("chat-render-artifacts.js", "{ _buildLiveAssistantInto, _renderAssistantToolArtifacts, _updateActivityOutcome, toolOutcomeOf }"));
   Object.assign(g, load<object>("chat-render-open-state.js", "{ preserveOpenState, swapBubble }"));
   Object.assign(g, load<object>("chat-render.js", "{ appendReadAloudBtn, _applyPinBottom }"));
   load<void>("chat-retract-actions.js", "undefined"); // attaches appendLastTurnControls to window

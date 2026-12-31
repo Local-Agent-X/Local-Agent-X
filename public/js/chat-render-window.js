@@ -2,7 +2,7 @@
 //
 // Entry renders of long threads used to build every row — markdown parse +
 // syntax highlight per message — which hitched the renderer for seconds on
-// chat switch. renderMessages now paints only the last CHAT_WINDOW_SIZE rows;
+// chat switch. renderMessages now paints only the tail window;
 // a sentinel at the top of the thread loads earlier chunks in place (click,
 // or scrolling near the top) with the scroll position preserved.
 //
@@ -14,7 +14,44 @@
 // _applyPinBottom (chat-render.js — loads after this file; all refs resolve
 // at call time).
 
+// A window holds at most this many messages, and at most this many drawn
+// pieces: a reply is one message however long it is, so counted by messages
+// alone an 89-message chat of agent turns was drawn whole (2026-12-31).
 const CHAT_WINDOW_SIZE = 80;
+const CHAT_WINDOW_PIECES = 240;
+// The newest prompt and its reply are always drawn together.
+const CHAT_WINDOW_MIN = 2;
+
+// Rows drawn together: a rebuild, or a chunk of earlier history. A row that
+// arrives alone is pinned, faded in and scrolled to (addMessageEl), and each of
+// those reads the page's layout; done per row, loading one chunk of a long chat
+// measured the whole thread once for every row in it, 0.8 s of the reader's
+// scroll (2026-12-31). The caller does all of it once, when the rows are in.
+let _rowsInBulk = false;
+function drawRowsInBulk(draw) {
+  const outer = _rowsInBulk;
+  _rowsInBulk = true;
+  try { draw(); } finally { _rowsInBulk = outer; }
+}
+function rowsAreInBulk() { return _rowsInBulk; }
+
+// What a message puts on the page: itself, and each stretch of a reply's text
+// or mid-turn message, which has its own line of calls.
+function _piecesOf(msg) {
+  return 1 + ((msg && msg._blocks) || []).filter((b) => b && b.type !== 'reasoning').length;
+}
+
+// Where the window that ends before messages[end] starts.
+function _windowStartBefore(messages, end) {
+  let start = end;
+  let pieces = 0;
+  while (start > 0 && end - start < CHAT_WINDOW_SIZE) {
+    pieces += _piecesOf(messages[start - 1]);
+    if (pieces > CHAT_WINDOW_PIECES && end - start >= CHAT_WINDOW_MIN) break;
+    start--;
+  }
+  return start;
+}
 
 // Compute + persist the window start for this render. anchor is the live
 // streaming row's index (-1 when not streaming); the window must always
@@ -22,7 +59,7 @@ const CHAT_WINDOW_SIZE = 80;
 function _resolveWindowStart(chat, isEntry, anchor) {
   const total = chat.messages.length;
   let start = (isEntry || typeof chat._renderWindowStart !== 'number')
-    ? Math.max(0, total - CHAT_WINDOW_SIZE)
+    ? _windowStartBefore(chat.messages, total)
     : Math.max(0, Math.min(chat._renderWindowStart, total));
   if (anchor >= 0 && anchor < start) start = anchor;
   chat._renderWindowStart = start;
@@ -63,20 +100,21 @@ function loadEarlierMessages() {
   if (start <= 0) return;
   _loadingEarlier = true;
   try {
-    const newStart = Math.max(0, start - CHAT_WINDOW_SIZE);
+    const newStart = _windowStartBefore(activeChat.messages, start);
     const sentinel = document.getElementById('earlier-sentinel');
     // First rendered row — the prepend target. renderMessage appends to
     // #messages, so each new node is relocated up here in order.
     const anchorNode = sentinel ? sentinel.nextSibling : el.firstChild;
     const prevHeight = el.scrollHeight;
     const prevTop = el.scrollTop;
-    for (let i = newStart; i < start; i++) {
-      const node = renderMessage(activeChat.messages[i], {});
-      if (node && anchorNode) el.insertBefore(node, anchorNode);
-    }
+    drawRowsInBulk(() => {
+      for (let i = newStart; i < start; i++) {
+        const node = renderMessage(activeChat.messages[i], {});
+        if (node && anchorNode) el.insertBefore(node, anchorNode);
+      }
+    });
     activeChat._renderWindowStart = newStart;
-    // addMessageEl migrates pin-bottom onto whatever assistant it just built;
-    // re-derive from final DOM order so the true last reply keeps the pin.
+    // From final DOM order, so the true last reply keeps the pin.
     _applyPinBottom(el);
     // Keep the reader anchored on the row they were looking at.
     el.scrollTop = prevTop + (el.scrollHeight - prevHeight);

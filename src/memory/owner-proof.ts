@@ -4,11 +4,15 @@
  * ask here. Two proofs, both of the newest message, which the save has to quote and which
  * has to be wholly the user's: it is the statement word for word (owner-statement.ts), or a
  * model judged that it says it (owner-judged.ts).
+ *
+ * Either proves it as of when that message arrived, however late the save runs: what the
+ * user said after it, in any chat, is not ended or outranked by it. A message with no
+ * time on record is not known to be the later, and proves nothing against what has one.
  */
 import { isExactOpposite } from "./fact-opposites.js";
-import { judgedToSay, type Hangs } from "./owner-judged.js";
+import { judgedToSay, saidBy, type Hangs } from "./owner-judged.js";
 import { saysOnly } from "./owner-statement.js";
-import { quotedMessageOf, type MemoryPromotionContext } from "./promotion-gate.js";
+import { quotedMessageOf, unprovenOf, type MemoryPromotionContext } from "./promotion-gate.js";
 
 /** Whether the user themselves, in the message this save answers, says `statement`
  *  and nothing else. The save must quote that message, but a quote found somewhere in it
@@ -31,12 +35,15 @@ export type OwnerProof = boolean | "judged";
 
 /** Whether it does, which is what lets it end a fact the user gave before: the one place
  *  that says so. Ask it last, once all else says the outcome hangs on it: what it cannot
- *  prove word for word is what a model is asked about (owner-judged.ts). `hangs`: what
- *  the model's reading has to be good enough for. */
+ *  prove word for word is what a model is asked about (owner-judged.ts), and what neither
+ *  proves is noted, for the agent to be told to ask (ownerJudgedNote). `hangs`: when the newest
+ *  thing it would end or outrank was said, and what the model's reading has to be good enough for. */
 export function ownerNowSays(context: MemoryPromotionContext | undefined, statement: string, wholeRule = false, hangs: Omit<Hangs, "wholeRule"> = {}): OwnerProof {
-  if (ownerSaysWordForWord(context, statement, wholeRule)) return true;
   const newest = quotedMessageOf(context);
-  return !!newest && judgedToSay(newest, statement, { wholeRule, ...hangs }) && "judged";
+  if (newest && saidBy(newest, hangs.latest) && ownerSaysWordForWord(context, statement, wholeRule)) return true;
+  if (newest && judgedToSay(newest, statement, { wholeRule, ...hangs })) return "judged";
+  unprovenOf(context).add(statement);
+  return false;
 }
 
 /** Whether the user themselves says `rule` against an older `prohibition`: just it, and

@@ -90,6 +90,8 @@ interface ExportedFact {
   /** That it is the newest was only judged: when it was last proven to be said
    *  (index-facts-invalidate.ts orderProvenAt). Absent when it was proven. */
   order_proven_at?: number;
+  /** Of such a fact, when it was said (withOwnTime). */
+  judged_said_at?: number;
   // `invalidated_by` is encoded as the natural identity of the
   // replacement fact, not a local row ID — IDs differ per machine. The
   // import resolves this to a local row ID in a second pass.
@@ -104,6 +106,15 @@ function entityNames(entitiesJson: string): string[] {
   } catch {
     return [];
   }
+}
+
+/** A fact whose place among the others is only judged is written with the time it is proven
+ *  from as its `timestamp`, and when it was said beside that. A machine on an older version
+ *  knows neither of the two fields and drops them: it then holds the fact as it stood without
+ *  the judgement, so a sweep there never ends what was said since for it, and nothing of the kind
+ *  comes back. It may end this fact for the newer one, as it would had nobody judged. */
+function withOwnTime(line: ExportedFact): ExportedFact {
+  return typeof line.order_proven_at === "number" && typeof line.judged_said_at === "number" ? { ...line, timestamp: line.judged_said_at } : line;
 }
 
 function identityKey(f: { kind: string; content: string; entities: string }): string {
@@ -150,7 +161,7 @@ export function exportFactsForSync(dataDir: string, syncDir: string): { exported
         evidence_against: f.evidence_against,
         source_file: f.source_file,
         source_line: f.source_line,
-        timestamp: f.timestamp,
+        timestamp: f.order_proven_at ?? f.timestamp,
         last_updated: changedAt(f),
         valid_from: f.valid_from,
         valid_to: f.valid_to,
@@ -159,7 +170,7 @@ export function exportFactsForSync(dataDir: string, syncDir: string): { exported
         occurred_at: f.occurred_at,
         source_message_id: f.source_message_id,
         ...(f.label_source ? { label_source: f.label_source } : {}),
-        ...(f.order_proven_at ? { order_proven_at: f.order_proven_at } : {}),
+        ...(f.order_proven_at != null ? { order_proven_at: f.order_proven_at, judged_said_at: f.timestamp } : {}),
         ...(f.user_quote ? { user_quote: f.user_quote, ...(f.user_quote_heard === 1 ? { user_quote_heard: true as const } : {}) } : {}),
         invalidated_by_key: invalidatedByKey,
       };
@@ -247,7 +258,7 @@ export function importFactsFromSync(dataDir: string, syncDir: string): { inserte
     const trimmed = line.trim();
     if (!trimmed) continue;
     try {
-      remote.push(JSON.parse(trimmed));
+      remote.push(withOwnTime(JSON.parse(trimmed)));
     } catch (e) {
       logger.warn(`[sync.facts] skipped malformed line: ${(e as Error).message}`);
     }

@@ -77,8 +77,8 @@ const bridged = new Map<string, MessagingChannelId>();
 /** When the owner last sent each chat a message, and its number (noteOwnerMessage);
  *  kept for the chat's life, as its outside reads are (data-lineage/external.ts). */
 const ownerSpoke = new Map<string, { at: number; number: number }>();
-/** How many messages the owner has sent, in all chats: each is numbered as it arrives. */
-let ownerMessages = 0;
+/** When each message of the owner's arrived, in all chats: its place is its number, from 1. */
+const ownerMessages: number[] = [];
 /** Chats whose latest turn answered a spoken message; kept past the turn, until
  *  the next one starts, for a call that lands after a stop released it. */
 const heardLatest = new Set<string>();
@@ -104,10 +104,13 @@ export function recordTurnStarter(sessionId: string, starter: TurnStarter, bridg
 /** The owner sent a message just now, in any chat: its number. For one that waits for a
  *  running turn, on its arrival (chat-ws/inject-router.ts); one that starts a turn is
  *  numbered here, when the turn starts. */
-export function noteOwnerMessage(): number { return ++ownerMessages; }
+export function noteOwnerMessage(): number { return ownerMessages.push(Date.now()); }
 
 /** The number of the owner's newest message, in any chat; 0 before the first of this run. */
-export function newestOwnerMessage(): number { return ownerMessages; }
+export function newestOwnerMessage(): number { return ownerMessages.length; }
+
+/** When the owner's message of this number arrived; nothing for 0. */
+export function ownerMessageAt(number: number): number | undefined { return ownerMessages[number - 1]; }
 
 /** The number of the owner's message that `sessionId`'s latest turn answers: the last one it
  *  read while op `opId` ran, else the one it started from; 0 when none is on record. */

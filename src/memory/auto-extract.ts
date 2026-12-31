@@ -19,7 +19,7 @@ import { outsidePastes, pastesIn, wordsIn } from "../session/typed-parts.js";
 import type { ChatCompletionMessageParam } from "openai/resources/chat/completions.js";
 import { isHarnessRow } from "../harness-rows.js";
 import { sentByOf } from "../sent-by.js";
-import { answeredOwnerMessage, newestOwnerMessage } from "../session/turn-starter.js";
+import { answeredOwnerMessage, newestOwnerMessage, ownerMessageAt } from "../session/turn-starter.js";
 import type { NewestMessage } from "./owner-judged.js";
 import { quoteMatcher, type OwnerQuote } from "./owner-quote.js";
 import { supportedBy } from "./span-support.js";
@@ -200,9 +200,10 @@ export async function autoExtractAndSave(
   /** The turn's own rows, by which the message is known to be the user's (newestIn). */
   turnRows?: readonly unknown[] | null,
 ): Promise<void> {
-  // The turn has just ended; the classifier's call below takes its time.
-  const saidAt = Date.now();
+  // When the message arrived. Without a record, now: the turn has just ended, and the
+  // classifier's call below takes its time.
   const number = answeredOwnerMessage(sessionId);
+  const saidAt = ownerMessageAt(number) ?? Date.now();
   // Session-level external-content gate (D6), decided PER FACT. When the
   // SESSION ingested external content (web/http/browser/MCP; see
   // data-lineage/external.ts), a fact whose text carries bytes of that content

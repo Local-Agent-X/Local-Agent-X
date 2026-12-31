@@ -1,5 +1,6 @@
 import type { MemoryIndex } from "../../memory/index.js";
-import type { FactKind } from "../types.js";
+import type { FactKind, RetainedFact } from "../types.js";
+import type { OneFactResult } from "../index-facts-mutate.js";
 import { displayContent } from "../utils.js";
 import { userStatementSource } from "../fact-provenance-label.js";
 import { looksLikeMultiFactBlob, splitDeclaredFacts, splitMultiFactBlob } from "../fact-split.js";
@@ -8,7 +9,6 @@ import { ownerJudgedNote } from "../owner-judged.js";
 import { confirmForget, confirmUpdate } from "./fact-confirmation.js";
 import { runMemoryGate, MemoryWriteBlocked } from "../write-safely.js";
 import {
-  newestMessageOf,
   promotionContextFromToolArgs,
   rememberRequestOf,
   splitBatchPromotionContext,
@@ -208,7 +208,7 @@ function rememberTool(memory: MemoryIndex) {
           const opts = { kind, confidence, promotion, sourceFile: authorizedSource(provenance, promotion, sessionIdOf(args)), sourceMessageId: userMessageIdOf(args), by: actorOf(args) };
           await memory.askOwnerFirst([{ content: gated, opts }]);
           const result = memory.rememberFact(gated, opts);
-          const judged = ownerJudgedNote(newestMessageOf(promotion));
+          const judged = ownerJudgedNote(promotion);
           if (!result.ok) {
             return { content: formatToolError("remember failed", result), isError: true };
           }
@@ -245,7 +245,7 @@ function rememberTool(memory: MemoryIndex) {
         });
         const report = batchReport(results, `${kind ?? "observation"}, c=${confidence}, provenance=${provenance}`);
         if (!report.isError) memory.markDirty();
-        return { content: report.content + ownerJudgedNote(newestMessageOf(promotion)), isError: report.isError };
+        return { content: report.content + ownerJudgedNote(promotion), isError: report.isError };
       } catch (e) {
         if (e instanceof MemoryWriteBlocked) {
           return { content: `BLOCKED: ${e.reason}`, isError: true };
@@ -259,6 +259,13 @@ function rememberTool(memory: MemoryIndex) {
   };
 }
 
+function updateReport({ fact, stays, alreadySaved, oldFactId, newFactId }: OneFactResult): string {
+  const said = (of: RetainedFact) => `"${displayContent(of).slice(0, 80)}"`;
+  if (!stays) return `Updated fact #${oldFactId} → #${newFactId}: ${displayContent(fact!).slice(0, 80)}`;
+  return alreadySaved ? `Kept both: #${oldFactId} ${said(stays)}, which the user told you, and #${newFactId} ${said(fact!)}, which was already saved.`
+    : `Saved #${newFactId} beside #${oldFactId}: ${said(fact!)}. Not replaced: ${said(stays)}, which the user told you.`;
+}
+
 export function createFactsTools(memory: MemoryIndex) {
   return [
     rememberTool(memory),
@@ -268,6 +275,7 @@ export function createFactsTools(memory: MemoryIndex) {
       description:
         "Correct a fact already in memory. Finds the existing fact whose content contains `query` (substring match) " +
         "and replaces it with `content`. Old version is preserved as superseded (bitemporal) so history isn't lost. " +
+        "What the user told you is replaced only when their newest message is the new statement and nothing else; otherwise both are kept and the result says to ask them. " +
         "\n\n" +
         "Use when the user corrects a previous statement ('actually my wife is @Sam not @Sammy', " +
         "'we switched from postgres to sqlite', 'the deadline moved to Friday'). " +
@@ -337,9 +345,7 @@ export function createFactsTools(memory: MemoryIndex) {
             return { content: formatToolError("update_fact failed", result), isError: true };
           }
           memory.markDirty();
-          return {
-            content: `Updated fact #${result.oldFactId} → #${result.newFactId}: ${displayContent(result.fact!).slice(0, 80)}${ownerJudgedNote(newestMessageOf(promotion))}`,
-          };
+          return { content: updateReport(result) + ownerJudgedNote(promotion) + (result.stays ? " Once they have said, `forget` the other one." : "") };
         } catch (e) {
           if (e instanceof MemoryWriteBlocked) {
             return { content: `BLOCKED: ${e.reason}`, isError: true };

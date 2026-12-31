@@ -19,7 +19,7 @@ import type { EarlierMessage } from "../classifiers/owner-now-says.js";
 import { isAppWritten, isHarnessRow } from "../harness-rows.js";
 import { sentByOf } from "../sent-by.js";
 import { outsidePastes, wordsIn } from "../session/typed-parts.js";
-import { answeredOwnerMessage, newestOwnerMessage, ownerLastSpokeAt, turnWasHeard, typedMidTurnOf } from "../session/turn-starter.js";
+import { answeredOwnerMessage, newestOwnerMessage, ownerMessageAt, turnWasHeard, typedMidTurnOf } from "../session/turn-starter.js";
 import type { ToolCallContext } from "./context.js";
 import { ownerTypedSpans } from "./unnamed-delete-gate.js";
 
@@ -84,11 +84,9 @@ function newestOf(ctx: ToolCallContext, { turn, onRecord }: ReturnType<typeof ow
   const [message, piece] = [turn.messages[0]?.text.trim(), turn.pieces[0]?.trim()];
   const whole = turn.messages.length === 1 && turn.pieces.length === 1 && message === piece;
   if (!message || !whole || !isWholeMessage(ctx, message) || onRecord.messages.at(-1)?.text.trim() !== message) return {};
-  // The turn's start: one typed since has no time on record, and was sent later than that.
-  const at = ownerLastSpokeAt(ctx.sessionId);
   const number = answeredOwnerMessage(ctx.sessionId, ctx.operationId);
   return { newest: {
-    message, name: userNameIn(join(getLaxDir(), "memory")), earlier: earlierThan(ctx.priorMessages ?? [], message), chat: ctx.sessionId, ...(at > 0 ? { at } : {}),
+    message, name: userNameIn(join(getLaxDir(), "memory")), earlier: earlierThan(ctx.priorMessages ?? [], message), chat: ctx.sessionId, at: ownerMessageAt(number),
     isNewest: () => newestOwnerMessage() === number,
   } };
 }

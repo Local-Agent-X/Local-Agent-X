@@ -111,28 +111,47 @@ async function approved(name: string, input: Record<string, unknown>, rows: Chat
   expect((await requireApprovalPhase(ctx)).kind).toBe("continue");
   return args;
 }
-async function call(name: string, input: Record<string, unknown>, rows: ChatCompletionMessageParam[], callContext?: string): Promise<string> {
+/** The message has arrived and its save is allowed; what is returned runs it. */
+async function begun(name: string, input: Record<string, unknown>, rows: ChatCompletionMessageParam[], callContext?: string): Promise<() => Promise<string>> {
   const args = await approved(name, input, rows, callContext);
   const tool = [...createFactsTools(memory), ...createSaveTools(memory)].find((t) => t.name === name)!;
-  const result = await (tool.execute as (a: Record<string, unknown>) => Promise<{ content: string; isError?: boolean }>)(args);
-  expect(result.isError, result.content).toBeFalsy();
-  return result.content;
+  return async () => {
+    const result = await (tool.execute as (a: Record<string, unknown>) => Promise<{ content: string; isError?: boolean }>)(args);
+    expect(result.isError, result.content).toBeFalsy();
+    return result.content;
+  };
+}
+const call = async (...given: Parameters<typeof begun>): Promise<string> => (await begun(...given))();
+/** Run `fn` in another chat of the user's, a moment later. */
+async function elsewhere<T>(fn: () => Promise<T>): Promise<T> {
+  const here = session;
+  await new Promise((done) => setTimeout(done, 5));
+  session = `${here}-other`;
+  setSessionProfile(session, "Power");
+  getTurnRegistry().acquireTurn(session, new AbortController(), "chat");
+  try { return await fn(); } finally {
+    releaseTurn(session);
+    session = here;
+    await new Promise((done) => setTimeout(done, 5));
+  }
 }
 const remember = (content: string, quote: string, rows: ChatCompletionMessageParam[] = [said(quote)], callContext?: string) =>
   call("remember", { content, quote, kind: "opinion", provenance: "user_statement" }, rows, callContext);
 const rows = (of = memory) => of["db"].prepare("SELECT * FROM facts ORDER BY id").all() as Row[];
 const current = (of = memory) => rows(of).filter((r) => r.valid_to === null).map((r) => r.content);
 
-const TEA = "User prefers tea in the morning";
-const COFFEE = "User prefers coffee in the morning";
+const TEA = "User prefers tea";
+const COFFEE = "User prefers coffee";
 /** Tea, then coffee, each word for word: nobody is asked. */
 async function teaThenCoffee(): Promise<void> {
-  await remember(TEA, "I prefer tea in the morning");
-  await remember(COFFEE, "I prefer coffee in the morning");
+  await remember(TEA, "I prefer tea");
+  await remember(COFFEE, "I prefer coffee");
   expect(current()).toEqual([TEA, COFFEE]);
   expect(asked).toEqual([]);
 }
 const BACK = "actually, back to tea";
+const update = (content: string, message: string, quote = message, query = "coffee", more = {}) =>
+  call("update_fact", { query, content, quote, provenance: "user_statement", ...more }, [said(message)]);
 
 describe("a fact the user goes back to in loose words", () => {
   it.each([
@@ -144,30 +163,30 @@ describe("a fact the user goes back to in loose words", () => {
     ["I'm drinking tea again", "drinking tea again"],
     ["going back to tea", "going back to tea"],
     ["I'm back on tea", "I'm back on tea"],
-    ["back to tea in the mornings", "back to tea in the mornings"],
     ["I changed my mind \u2014 back to tea, thanks!", "back to tea"],
-    ["I prefer tea in the morning again", "I prefer tea in the morning again"],
+    ["I prefer tea again", "I prefer tea again"],
   ])("is the newest again, on one question: %s", async (message, quote) => {
     await teaThenCoffee();
     reply = yes(quote);
-    const told = await remember(TEA, quote, [said("I prefer coffee in the morning"), agent("Noted."), said(message)]);
+    const told = await remember(TEA, quote, [said("I prefer coffee"), agent("Noted."), said(message)]);
     expect(current()).toEqual([COFFEE, TEA]);
     expect(rows()[0]).toMatchObject({ content: TEA, invalidated_by: rows()[2].id, invalidation_reason: `superseded by #${rows()[2].id} (judged from the user's message): said again` });
     expect(told).toContain(`The user's newest message was judged to say "${TEA}"`);
     expect(asked).toEqual([{
       user_name: "Peter", newest_message: message, statements: [{ n: 1, statement: TEA }],
-      earlier: [{ from: "user", text: "I prefer coffee in the morning" }, { from: "assistant", text: "Noted." }],
+      earlier: [{ from: "user", text: "I prefer coffee" }, { from: "assistant", text: "Noted." }],
     }]);
     expect(chats).toEqual([session]);
   });
 
-  it("through update_fact", async () => {
+  it("through update_fact, which ends the other no more than a save does", async () => {
     await teaThenCoffee();
     reply = yes("I went back to tea");
-    const told = await call("update_fact", { query: "coffee", content: TEA, quote: "I went back to tea", provenance: "user_statement" }, [said("I went back to tea, can you update that?")]);
-    expect(current()).toEqual([TEA]);
-    expect(rows().at(-1)).toMatchObject({ content: TEA, valid_to: null });
-    expect(told).toContain("was judged to say");
+    const told = await update(TEA, "I went back to tea, can you update that?", "I went back to tea");
+    expect(current()).toEqual([COFFEE, TEA]);
+    expect(rows()).toHaveLength(3);
+    expect(told).toMatch(/^Saved #3 beside #2: .*Ask the user which one stands\./s);
+    expect(told).toContain("judged to go back to");
     expect(asked).toHaveLength(1);
   });
 
@@ -223,7 +242,7 @@ describe("what does not count, so both stay and the agent is told to ask", () =>
     ...["still holds", "unclear", ""].map((before): [string, typeof reply] => [`clear but for what was said before: ${before}`, says({ before }, "back to tea")]),
     ["without a field", (input) => ({ answers: input.statements.map(({ n }) => ({ n, speaker: "the user", mood: "holds now", quote: "back to tea" })) })],
     ["with a field more", (input) => ({ answers: input.statements.map(({ n }) => ({ n, ...CLEAR, quote: "back to tea", note: "though it may be a joke" })) })],
-    ["yes, on words that are not in the message", yes("I prefer tea in the morning")],
+    ["yes, on words that are not in the message", yes("I prefer tea")],
     ["yes, on no words", yes("")],
     ["yes, on a mark", yes(",")],
     ["yes, on half a word", yes("back to te")],
@@ -301,14 +320,14 @@ describe("what does not count, so both stay and the agent is told to ask", () =>
 
   it("what the user said in another chat while the model was asked stays the newest", async () => {
     await teaThenCoffee();
-    const COCOA = "User prefers cocoa in the morning";
+    const COCOA = "User prefers cocoa";
     reply = async () => {
       await new Promise((done) => setTimeout(done, 5));
       const here = session;
       session = `${here}-elsewhere`;
       setSessionProfile(session, "Power");
       getTurnRegistry().acquireTurn(session, new AbortController(), "chat");
-      await remember(COCOA, "I prefer cocoa in the morning");
+      await remember(COCOA, "I prefer cocoa");
       releaseTurn(session);
       session = here;
       return says({}, "back to tea")(asked.at(-1)!);
@@ -363,22 +382,22 @@ describe("what was said in between is never ended on that reading", () => {
   it("by one after it was judged so twice", async () => {
     await teaThenCoffee();
     await back();
-    await remember("User prefers cocoa in the morning", "I prefer cocoa in the morning");
+    await remember("User prefers cocoa", "I prefer cocoa");
     await remember(TEA, "back to tea", [said(BACK)]);
     // Cocoa was said after coffee, so it may end that; tea may end neither.
-    for (const other of [COFFEE, "User prefers cocoa in the morning"]) {
+    for (const other of [COFFEE, "User prefers cocoa"]) {
       const of = rows().find((r) => r.content === other && r.valid_to === null)!.id;
       await sweepSupersededFacts(memory["db"], true, async (content, near) => (content === TEA && near.some(({ id }) => id === of) ? { op: "UPDATE", targetId: of, reason: "newer" } : add("", [])) as never, 50);
       memory["db"].prepare("DELETE FROM meta WHERE key LIKE '%sweep%' OR key LIKE '%supersede%'").run();
     }
-    expect(current()).toEqual([COFFEE, "User prefers cocoa in the morning", TEA]);
+    expect(current()).toEqual([COFFEE, "User prefers cocoa", TEA]);
   });
 
   it("but by one after the user said it word for word", async () => {
     await teaThenCoffee();
     await back();
     await new Promise((done) => setTimeout(done, 5));
-    await remember(TEA, "I prefer tea in the morning");
+    await remember(TEA, "I prefer tea");
     expect(current()).toEqual([COFFEE, TEA]);
     await sweep();
     expect(current()).toEqual([TEA]);
@@ -400,8 +419,36 @@ describe("what was said in between is never ended on that reading", () => {
     } finally { there.close(); rmSync(elsewhere, { recursive: true, force: true }); }
   });
 
+  // A machine not yet updated knows nothing of an order that is only judged, and drops it.
+  it("by a sweep on a machine that drops what the order rests on, nor when that comes back", async () => {
+    await teaThenCoffee();
+    const [carried, old] = [join(root, "sync"), mkdtempSync(join(tmpdir(), "lax-owner-judged-old-"))];
+    mkdirSync(carried);
+    const file = join(carried, "facts.jsonl");
+    const older = () => writeFileSync(file, readFileSync(file, "utf-8").trim().split("\n").map((line) => {
+      const { order_proven_at: _o, judged_said_at: _j, ...known } = JSON.parse(line) as Record<string, unknown>;
+      return JSON.stringify(known);
+    }).join("\n") + "\n", "utf-8");
+    let there = open(old);
+    const to = (from: string, at: string) => { exportFactsForSync(from, carried); older(); importFactsFromSync(at, carried); };
+    try {
+      for (const known of [true, false]) {
+        if (known) { to(root, old); await new Promise((done) => setTimeout(done, 5)); await back(); }
+        to(root, old);
+        there.close();
+        there = open(old);
+        await sweep(there);
+        expect(current(there)).toContain(COFFEE);
+        to(old, root);
+        memory.close();
+        memory = open(root);
+        expect(current()).toContain(COFFEE);
+      }
+    } finally { there.close(); rmSync(old, { recursive: true, force: true }); }
+  });
+
   it("in the background pass that learns it, or after", async () => {
-    const message = "I prefer tea in the morning again";
+    const message = "I prefer tea again";
     await teaThenCoffee();
     recordTurnStarter(session, OWNER_TURN);
     [decide, reply] = [endAll, yes(message)];
@@ -416,15 +463,186 @@ describe("what was said in between is never ended on that reading", () => {
 });
 
 it("a statement that stands, said again word for word, was last said then", async () => {
-  await remember(TEA, "I prefer tea in the morning");
+  await remember(TEA, "I prefer tea");
   const at = () => (memory["db"].prepare("SELECT timestamp FROM facts").all() as Array<{ timestamp: number }>).map((r) => r.timestamp);
   const [first] = at();
   await new Promise((done) => setTimeout(done, 5));
   await remember(TEA, "tea it is", [said("tea it is")]);
   expect(at()).toEqual([first]);
-  await remember(TEA, "I prefer tea in the morning");
+  await remember(TEA, "I prefer tea");
   expect(at()).toHaveLength(1);
   expect(at()[0]).toBeGreaterThan(first);
+});
+
+// An edit the agent makes by name is no way round the proof.
+describe("update_fact on something the user said", () => {
+  it("keeps it and saves the new one beside it, where nobody can judge their words", async () => {
+    await teaThenCoffee();
+    model = "none";
+    const told = await update(TEA, BACK, "back to tea");
+    expect(current()).toEqual([TEA, COFFEE]);
+    expect(told).toMatch(/^Kept both: #2 .*"User prefers coffee".*Ask the user which one stands\./s);
+    expect(told).not.toContain("Updated");
+  });
+
+  it.each([["slip 31", "it's at slip 31 now"], ["slip 31", "slip 31"]])("keeps it on a correction that is not the statement: %s, %s", async (quote, message) => {
+    await call("remember", { content: "User keeps the boat at slip 14", quote: "I keep the boat at slip 14", provenance: "user_statement" }, [said("I keep the boat at slip 14")]);
+    const told = await update("User keeps the boat at slip 31", message, quote, "slip 14");
+    expect(current()).toEqual(["User keeps the boat at slip 14", "User keeps the boat at slip 31"]);
+    expect(told).toMatch(/^Saved #2 beside #1: .*"User keeps the boat at slip 14".*Ask the user which one stands\./s);
+  });
+
+  it("ends it when they say the new one word for word", async () => {
+    await teaThenCoffee();
+    expect(await update(TEA, "I prefer tea")).toMatch(/^Updated fact #2 → #3/);
+    expect(current()).toEqual([TEA]);
+    expect(await update("User prefers cocoa", "I prefer cocoa", undefined, "tea")).not.toContain("Ask the user");
+    expect(current()).toEqual(["User prefers cocoa"]);
+    expect(asked).toEqual([]);
+  });
+
+  it("ends it when they are judged to say all of the new one, and the record says so", async () => {
+    await teaThenCoffee();
+    reply = yes("I prefer tea");
+    expect(await update(TEA, "I changed my mind, I prefer tea", "I prefer tea")).toMatch(/^Updated fact #2 → #3/);
+    expect(current()).toEqual([TEA]);
+    expect(rows()[1].invalidation_reason).toBe("superseded by 3 (judged from the user's message): agent update_fact");
+    expect(asked).toHaveLength(1);
+  });
+
+  it("ends it when only its marks or case change", async () => {
+    await remember(COFFEE, "I prefer coffee");
+    expect(await update("user prefers Coffee.", "write it properly")).toMatch(/^Updated fact #1/);
+    expect(current()).toHaveLength(1);
+  });
+
+  it("ends what a model wrote on its own account, as before", async () => {
+    await call("remember", { content: COFFEE, provenance: "inference" }, [said("hm")]);
+    expect(await update(TEA, "make that tea", "tea")).toMatch(/^Updated fact #1 → #2/);
+    expect(current()).toEqual([TEA]);
+    expect(asked).toEqual([]);
+  });
+});
+
+// A message counts from when it arrived, however late its save runs.
+describe("a save that runs after the user said something else in another chat", () => {
+  const NEVER = "Never greet Peter in Spanish";
+  const GREET = "Greet Peter in Spanish";
+  const path = () => join(memory.getMemoryDir(), "HEART.md");
+  const lines = () => readFileSync(path(), "utf-8").split(/\r?\n/).filter((l) => l.startsWith("- "));
+  const heart = (rule: string, quote: string): Parameters<typeof begun> => ["memory_update_profile", { file: "heart", action: "append", content: `## ${quote}\n- ${rule}`, quote }, [said(quote)]];
+
+  it("does not end the newer prohibition", async () => {
+    const late = await begun("remember", { content: GREET, quote: "Greet me in Spanish", kind: "opinion", provenance: "user_statement" }, [said("Greet me in Spanish")]);
+    await elsewhere(() => remember(NEVER, "Never greet me in Spanish"));
+    expect(await late()).toContain("Ask the user which one stands.");
+    expect(current()).toContain(NEVER);
+    expect(asked).toEqual([]);
+  });
+
+  it("does not end the newer rule by an older prohibition", async () => {
+    const late = await begun("remember", { content: NEVER, quote: "Never greet me in Spanish", kind: "opinion", provenance: "user_statement" }, [said("Never greet me in Spanish")]);
+    await elsewhere(() => remember(GREET, "Greet me in Spanish"));
+    await late();
+    expect(current()).toContain(GREET);
+  });
+
+  it("nor when the prohibition was already there and is said again", async () => {
+    await remember(NEVER, "Never greet me in Spanish");
+    const late = await begun("remember", { content: GREET, quote: "Greet me in Spanish", kind: "opinion", provenance: "user_statement" }, [said("Greet me in Spanish")]);
+    await elsewhere(() => remember(NEVER, "Never greet me in Spanish"));
+    await late();
+    expect(current()).toContain(NEVER);
+  });
+
+  it("does not outrank the newer of two, now or in a later sweep", async () => {
+    await remember(TEA, "I prefer tea");
+    const late = await begun("remember", { content: TEA, quote: "I prefer tea", kind: "opinion", provenance: "user_statement" }, [said("I prefer tea")]);
+    await elsewhere(() => remember(COFFEE, "I prefer coffee"));
+    expect(await late()).toContain("Ask the user which one stands.");
+    expect(rows()).toHaveLength(2);
+    await sweepSupersededFacts(memory["db"], true, async (content, near) => (content === TEA && near.length > 0 ? { op: "UPDATE", targetId: near[0].id, reason: "newer" } : add("", [])) as never, 50);
+    expect(current()).toEqual([TEA, COFFEE]);
+  });
+
+  it("nor when what it says is new", async () => {
+    const late = await begun("remember", { content: TEA, quote: "I prefer tea", kind: "opinion", provenance: "user_statement" }, [said("I prefer tea")]);
+    await elsewhere(() => remember(COFFEE, "I prefer coffee"));
+    await late();
+    await sweepSupersededFacts(memory["db"], true, async (content, near) => (content === TEA && near.length > 0 ? { op: "UPDATE", targetId: near[0].id, reason: "newer" } : add("", [])) as never, 50);
+    expect(current().sort()).toEqual([COFFEE, TEA]);
+  });
+
+  it("does not end it through update_fact", async () => {
+    await remember(TEA, "I prefer tea");
+    const late = await begun("update_fact", { query: "User prefers", content: "User prefers cocoa", quote: "I prefer cocoa", provenance: "user_statement" }, [said("I prefer cocoa")]);
+    await elsewhere(() => remember(TEA, "I prefer tea"));
+    expect(await late()).toMatch(/^Saved #2 beside #1.*Ask the user which one stands\./s);
+    expect(current()).toEqual([TEA, "User prefers cocoa"]);
+  });
+
+  it.each([["new", false], ["said again", true]])("does not retire a prohibition of a profile, %s", async (_what, there) => {
+    writeFileSync(path(), `# Heart\n\n## Rules\n- Keep it short\n${there ? `- ${NEVER}\n` : ""}`, "utf-8");
+    const late = await begun(...heart(GREET, "Greet me in Spanish"));
+    await elsewhere(() => call(...heart(NEVER, "Never greet me in Spanish")));
+    expect(await late()).toContain("Ask the user which one stands.");
+    expect(lines()).toContain(`- ${NEVER}`);
+    expect(lines()).not.toContain(`- ${GREET}`);
+  });
+
+  it("in the background pass, which runs later still", async () => {
+    recordTurnStarter(session, OWNER_TURN);
+    await elsewhere(() => call("remember", { content: "User can't swim", quote: "I can't swim", provenance: "user_statement" }, [said("I can't swim")]));
+    extracted = { ongoing_state: ["User can swim"], evidence_spans: { ongoing_state: ["I can swim"] } };
+    await autoExtractAndSave(memory, "I can swim", "Nice!", session, false, "um-late", false, [said("I can swim")]);
+    expect(current()).toContain("User can't swim");
+  });
+
+  it("but the one said last wins, whichever save runs first", async () => {
+    const first = await begun("remember", { content: NEVER, quote: "Never greet me in Spanish", kind: "opinion", provenance: "user_statement" }, [said("Never greet me in Spanish")]);
+    await elsewhere(async () => {
+      const second = await begun("remember", { content: GREET, quote: "Greet me in Spanish", kind: "opinion", provenance: "user_statement" }, [said("Greet me in Spanish")]);
+      await first();
+      await second();
+    });
+    expect(current()).toEqual([GREET]);
+  });
+});
+
+// A word both statements have may turn them round ("less"), so it has to be said too.
+describe("a return that leaves out a word of the statement", () => {
+  it.each([
+    ["User likes tea less", "User likes coffee less", "back to tea"], ["User likes tea the least", "User likes coffee the least", "back to tea"],
+    ["User eats meat rarely", "User eats fish rarely", "I'm eating meat again"], ["User prefers tea in the morning", "User prefers coffee in the morning", "back to tea"],
+    ["User drinks tea without sugar", "User drinks coffee without sugar", "tea again for me from now on"],
+  ])("asks: %s, %s, then %s", async (first, second, message) => {
+    for (const content of [first, second]) await remember(content, content.replace("User", "I").replace(/(like|eat|prefer|drink)s/, "$1"));
+    reply = yes(message);
+    expect(await remember(first, message)).toContain("Ask the user which one stands.");
+    expect(rows()).toHaveLength(2);
+  });
+
+  it.each([
+    ["User prefers tea in the morning", "User prefers coffee in the morning", "back to tea in the mornings"], ["User eats meat rarely", "User eats fish rarely", "back to meat rarely"],
+  ])("counts when it is said: %s, %s, then %s", async (first, second, message) => {
+    for (const content of [first, second]) await remember(content, content.replace("User", "I").replace(/(eat|prefer)s/, "$1"));
+    reply = yes(message);
+    await remember(first, message);
+    expect(current()).toEqual([second, first]);
+  });
+});
+
+it.each([
+  ["marks that are letters round it", "\u02BCgreet me in Spanish\u02BC", "greet me in Spanish"], ["a paste beside it", 'greet me in Spanish <pasted_content id="1">x</pasted_content>', "greet me in Spanish"],
+  ["words that are nowhere in the message", "hm", "greet me in Spanish"], ["no quote", "Greet me in Spanish", ""],
+])("a save that proves nothing says to ask, with %s", async (_what, message, quote) => {
+  const [NEVER, GREET] = ["Never greet Peter in Spanish", "Greet Peter in Spanish"];
+  await remember(NEVER, "Never greet me in Spanish");
+  const ask = (told: string) => { expect(told.match(/Ask the user which one stands\./g)).toHaveLength(1); expect(current()).toContain(NEVER); };
+  ask(await remember(GREET, quote, [said(message)]));
+  ask(await call("remember", { facts: [GREET, "User likes jazz"], quotes: [quote, quote], kind: "opinion", provenance: "user_statement" }, [said(message)]));
+  ask(await call("update_fact", { query: NEVER, content: GREET, quote, provenance: "user_statement" }, [said(message)]));
+  expect(asked).toEqual([]);
 });
 
 describe("nobody is asked", () => {
@@ -457,7 +675,7 @@ describe("nobody is asked", () => {
 
   it("where the message proves it word for word", async () => {
     await teaThenCoffee();
-    const told = await remember(TEA, "I prefer tea in the morning");
+    const told = await remember(TEA, "I prefer tea");
     expect(current()).toEqual([COFFEE, TEA]);
     expect(rows()[0].invalidation_reason).toBe(`superseded by #${rows()[2].id}: said again`);
     expect(told).not.toContain("judged");
@@ -468,8 +686,6 @@ describe("nobody is asked", () => {
     await remember(TEA, "tea, mostly", [said("tea, mostly")]);
     // Said again, with nothing said since.
     await remember(TEA, "tea it is", [said("tea it is")]);
-    await call("update_fact", { query: "tea", content: "User prefers tea at noon", quote: "tea at noon", provenance: "user_statement" }, [said("make that tea at noon")]);
-    expect(current()).toEqual(["User prefers tea at noon"]);
     expect(asked).toEqual([]);
   });
 });
@@ -640,7 +856,7 @@ it("several facts of one save are judged in one call, each by itself", async () 
   const told = await call("remember", { facts: [TEA, "User prefers trains to planes", "User likes jazz"], quotes: ["back to tea", "back to tea", "back to tea"], kind: "opinion", provenance: "user_statement" }, [said(BACK)]);
   expect(asked.map((a) => a.statements.map((s) => s.statement))).toEqual([[TEA, "User prefers trains to planes"]]);
   expect(current()).toEqual([COFFEE, "User prefers trains to planes", "User prefers planes to trains", TEA, "User likes jazz"]);
-  expect(told).toMatch(/was judged to say "User prefers tea in the morning"[\s\S]*What the user said before stays/);
+  expect(told).toMatch(/was judged to say "User prefers tea"[\s\S]*What the user said before stays/);
 });
 
 describe("the background pass over a finished turn", () => {

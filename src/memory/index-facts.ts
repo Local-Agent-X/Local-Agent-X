@@ -10,6 +10,7 @@ import { sameWords } from "./owner-quote.js";
 export { invalidateFact, validityStats, type InvalidationActor } from "./index-facts-invalidate.js";
 
 import { createLogger } from "../logger.js";
+import { ownerSaidAt } from "./owner-proof.js";
 import { assertMemoryPromotionAllowed, hasFoundQuote, keptQuoteOf, type MemoryPromotionContext } from "./promotion-gate.js";
 const logger = createLogger("memory.index-facts");
 
@@ -89,6 +90,8 @@ export function retain(
     for (const s of validEntities) knownSlugs.add(s);
 
     const now = Date.now();
+    // Word for word what the user said counts from when they said it, not from this save.
+    const saidAt = ownerSaidAt(promotion, parsed.content) ?? now;
     const entitiesJson = JSON.stringify(validEntities);
 
     try {
@@ -107,7 +110,7 @@ export function retain(
           "[]",
           stored.sourceFile,
           sourceLine + i + 1,
-          now,
+          saidAt,
           now,
           promotion?.origin ?? null,
           occurredAt ?? null,
@@ -129,7 +132,7 @@ export function retain(
         sourceFile: stored.sourceFile,
         labelSource: stored.labelSource ?? null,
         sourceLine: sourceLine + i + 1,
-        timestamp: now,
+        timestamp: saidAt,
         lastUpdated: now,
         occurredAt: occurredAt ?? null,
         provenance: promotion?.origin ?? null,

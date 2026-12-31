@@ -24,6 +24,7 @@ import { appendFileSync, existsSync, readFileSync, statSync, writeFileSync } fro
 import { basename, dirname, join } from "node:path";
 import { externalSourcesOf } from "../data-lineage/external.js";
 import { findContradictions, hasNegation } from "./contradiction-sweep.js";
+import { isExactOpposite } from "./fact-opposites.js";
 import type { RuleOverrules } from "./proven-rules.js";
 import { ruleBulletOf } from "./profile-text.js";
 import { ownerNowSays, ownerSaysWordForWord, saidAgainst, type OwnerProof } from "./owner-proof.js";
@@ -93,7 +94,9 @@ function ruleWrite({ target, before, promotion, saved }: { target: string; befor
   const said = (rule: string, prohibition: string): OwnerProof => given.has(rule) && had.has(prohibition) && saidAgainst(promotion, rule, prohibition, notedAt(target, prohibition));
   return {
     had, said,
-    proven: (rule: string): OwnerProof => given.has(rule) && ([...had].map((prohibition) => said(rule, prohibition)).find(Boolean) || ownerNowSays(promotion, rule)),
+    /** Beside a `prohibition` it may contradict, which was not said since. */
+    proven: (rule: string, prohibition: string): OwnerProof => given.has(rule)
+      && ownerNowSays(promotion, rule, [...had].some((other) => isExactOpposite(rule, other)), { latest: notedAt(target, prohibition) }),
     // No line of this write, so nothing a model is asked about.
     again: (prohibition: string) => given.has(prohibition) || ownerSaysWordForWord(promotion, prohibition),
   };
@@ -120,7 +123,7 @@ export function ownersRuleOver(args: { target: string; before: string; promotion
   let notes: ReturnType<typeof notesInForce> | undefined;
   return (rule, prohibition) => {
     if (said(rule, prohibition)) return "said";
-    if (proven(rule)) return "proven";
+    if (proven(rule, prohibition)) return "proven";
     if (!had.has(rule) || !had.has(prohibition) || again(prohibition)) return undefined;
     // A record that cannot be read says nothing, so the prohibition stays.
     try { notes ??= notesInForce(args.target); } catch { notes = []; }
@@ -138,9 +141,11 @@ function ruleNotes(args: { target: string; before: string; after: string; promot
   return [
     ...[...spent].map((value) => ({ field: RULE, value, spent: true as const })),
     ...[...has].flatMap((value): RuleNote[] => [
-      ...(hasNegation(value) && !had.has(value) ? [{ field: RULE, value }] : []),
-      ...(proven(value) ? [...had] : []).filter((prohibition) => mayContradict(value, prohibition))
-        .map((prohibition) => ({ field: RULE, value, over: prohibition, retired: !has.has(prohibition), ...(proven(value) === "judged" ? { judged: true as const } : {}) })),
+      ...(hasNegation(value) && (!had.has(value) || ownerSaysWordForWord(args.promotion, value)) ? [{ field: RULE, value }] : []),
+      ...[...had].filter((prohibition) => mayContradict(value, prohibition)).flatMap((prohibition) => {
+        const proof = proven(value, prohibition);
+        return proof ? [{ field: RULE, value, over: prohibition, retired: !has.has(prohibition), ...(proof === "judged" ? { judged: true as const } : {}) }] : [];
+      }),
     ]),
   ];
 }

@@ -42,7 +42,8 @@ export function confirmForget(memory: MemoryIndex): Confirm {
  * 31…"), so it runs when what is new in the replacement (whatIsNew) is, word for
  * word, in what they typed or said this turn (owner, 2026-12-26: one word of it in
  * their message let an invented value through). Anything else asks, a replacement
- * that only leaves something out too.
+ * that only leaves something out too. Running is not replacing: what they told is
+ * ended only on proof that they say the new statement (index-facts-mutate.ts updateFact).
  */
 export function confirmUpdate(memory: MemoryIndex): Confirm {
   return (args, { typed = [], onlyIn }) => {

@@ -59,8 +59,9 @@ function smartSave(
 ) {
   const quote = keptQuoteOf(opts?.promotion);
   const stored = sourceToStore(from.sourceFile, opts?.promotion);
+  const ownerSaid = () => ownerSaidAt(opts?.promotion, parsed.content);
   const replacing = {
-    provenance: opts?.promotion?.origin ?? null, sourceFile: stored.sourceFile, occurredAt: opts?.occurredAt ?? null, savedAt: Date.now(),
+    provenance: opts?.promotion?.origin ?? null, sourceFile: stored.sourceFile, occurredAt: opts?.occurredAt ?? null, savedAt: ownerSaid() ?? Date.now(),
     content: parsed.content, entities, userNames: opts?.userNames ?? [],
   };
   // Only a statement whose time is known can be newer than another (fact-corrections.ts).
@@ -71,7 +72,7 @@ function smartSave(
   const insert = (copies: RetainedFact[], now: number) => insertStatement(db, {
     kind: kindOfReplacing(copies, parsed.kind), content: parsed.content, entities,
     confidence: copies.length > 0 ? confidenceOfReplacing(copies, parsed.confidence) : parsed.confidence, evidenceFor: [], evidenceAgainst: [],
-    sourceFile: stored.sourceFile, labelSource: stored.labelSource ?? null, sourceLine: from.sourceLine, timestamp: now, lastUpdated: now,
+    sourceFile: stored.sourceFile, labelSource: stored.labelSource ?? null, sourceLine: from.sourceLine, timestamp: ownerSaid() ?? now, lastUpdated: now,
     occurredAt: opts?.occurredAt ?? null,
     validFrom: now, validTo: null, provenance: opts?.promotion?.origin ?? null,
     userQuote: quote?.text ?? null, userQuoteHeard: quote?.heard ?? false,
@@ -82,7 +83,7 @@ function smartSave(
     replacing: ({ replace: copies, judged }: SaidAgain) => (judged ? { ...replacing, occurredAt: null, savedAt: provenBefore(db, copies) } : replacing),
     same, said,
     /** When the user said just this, if they did: all there is to save of one that stands. */
-    ownerSaid: () => ownerSaidAt(opts?.promotion, parsed.content),
+    ownerSaid,
     /** The current copies it takes the place of. */
     repeats: (): SaidAgain => (said && at !== undefined ? copiesToReplace(db, hasFts, { ...replacing, at, sourceMessageId: opts?.sourceMessageId }, said, ownerSays) : { replace: [] }),
     save: ({ replace: copies, judged }: SaidAgain) => (copies.length > 0

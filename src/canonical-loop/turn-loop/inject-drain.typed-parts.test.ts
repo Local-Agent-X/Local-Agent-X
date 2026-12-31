@@ -12,7 +12,7 @@ vi.mock("../../ops/session-bridge.js", async (importOriginal) => ({ ...await imp
 import { drainInjectsIntoTurn } from "./inject-drain.js";
 import { MID_TURN_TEXT_PREFIX } from "../public/message-ids.js";
 import { pushInject } from "../../agent-loop/inject-queue.js";
-import { answeredOwnerMessage, newestOwnerMessage, noteOwnerMessage, takeTypedMidTurn } from "../../session/turn-starter.js";
+import { answeredOwnerMessage, newestOwnerMessage, noteOwnerMessage, ownerMessageAt, takeTypedMidTurn } from "../../session/turn-starter.js";
 import { ownerTyped, ownerTypedPieces } from "../../tool-execution/unnamed-delete-gate.js";
 import type { Op } from "../../ops/types.js";
 
@@ -39,7 +39,10 @@ it.each<[string, string, string[] | undefined, string[]]>([
 
 it("a message keeps its place among the owner's from when it arrived, not from when it is read", () => {
   pushInject("sess-parts", "back to tea", "inj-2", undefined, undefined, true, undefined, undefined, undefined, noteOwnerMessage());
+  const arrived = Date.now();
+  while (Date.now() <= arrived); // It is read a moment later.
   noteOwnerMessage(); // Meanwhile, in another chat.
   drainInjectsIntoTurn(op, 1);
   expect(answeredOwnerMessage("sess-parts", op.id)).toBe(newestOwnerMessage() - 1);
+  expect(ownerMessageAt(answeredOwnerMessage("sess-parts", op.id))).toBeLessThanOrEqual(arrived);
 });

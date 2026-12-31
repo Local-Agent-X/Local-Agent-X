@@ -32,6 +32,8 @@ export interface MemoryPromotionClaims {
    *  the name USER.md gives them, and what was said just before it. Proves something
    *  through owner-proof.ts only. */
   newest?: NewestMessage;
+  /** What this save hung on the user saying and did not prove, for the agent to be told. */
+  unproven?: Set<string>;
 }
 
 export interface MemoryPromotionCapability { readonly kind: "memory-promotion" }
@@ -57,7 +59,7 @@ const hash = (content: string): string => createHash("sha256").update(content).d
 
 function mint(claims: MemoryPromotionClaims): MemoryPromotionCapability {
   const capability = Object.freeze({ kind: "memory-promotion" as const });
-  states.set(capability, { claims: { ...claims }, consumed: false });
+  states.set(capability, { claims: { unproven: new Set(), ...claims }, consumed: false });
   return capability;
 }
 
@@ -529,6 +531,9 @@ export const typedRulesOf = (context?: MemoryPromotionContext): readonly string[
 
 /** The message this save answers, for a model to judge what it says (owner-judged.ts). */
 export const newestMessageOf = (context?: MemoryPromotionContext): NewestMessage | undefined => claimsOf(context)?.newest;
+
+/** What a save under `context`, or a fact of the same call, did not prove (owner-proof.ts). */
+export const unprovenOf = (context?: MemoryPromotionContext): Set<string> => claimsOf(context)?.unproven ?? new Set();
 
 /** Try a save out under `context` without spending it. */
 export function unspent(context: MemoryPromotionContext | undefined, tryOut: () => unknown): void {

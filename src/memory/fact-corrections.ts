@@ -235,14 +235,13 @@ function searchWords(fact: RetainedFact): string {
   return [...deniedBy(fact), ...bare, fact.content].join(" ");
 }
 
-/** `endable`: whether nothing but the proof stands in the way of ending a fact. */
-function oppositesOf(db: Db, hasFts: boolean, fact: RetainedFact, endable: (old: RetainedFact) => boolean, ownerSays?: OwnerSays): RetainedFact[] {
+function oppositesOf(db: Db, hasFts: boolean, fact: RetainedFact): RetainedFact[] {
   const near = findResolverCandidates(db, hasFts, searchWords(fact), fact.entities, POOL, { excludeId: fact.id });
   return factsById(db, near.map((c) => c.id)).filter((other) => {
     const events = [fact, other].filter((one) => one.kind === "experience").length;
     // What happened once is not undone by what happened another time.
     if (events === 0 && areOpposites(fact, other)) return true;
-    return events < 2 && areRuleAndBan(fact.content, other.content) && endable(other) && !!ownerSays?.(true, { latest: lastSaidAt(db, other) });
+    return events < 2 && areRuleAndBan(fact.content, other.content);
   });
 }
 
@@ -286,17 +285,19 @@ export interface EndCorrectedBy {
 export function endCorrected(db: Db, hasFts: boolean, fact: RetainedFact, by: EndCorrectedBy): RetainedFact[] {
   const { ownerSays, sourceMessageId, ...ending } = by;
   const messages = [fact.sourceMessageId, sourceMessageId];
-  const endable = (old: RetainedFact) => mayTakePlaceOf(fact, old) && factSaidAt(db, old) <= factSaidAt(db, fact)
-    && !(old.sourceMessageId && messages.includes(old.sourceMessageId))
-    && !endUndone(db, old.id!, fact.id, by.replacing?.savedAt);
+  const sameMessage = (old: RetainedFact) => !!old.sourceMessageId && messages.includes(old.sourceMessageId);
+  const outranks = (old: RetainedFact) => mayTakePlaceOf(fact, old) && factSaidAt(db, old) <= factSaidAt(db, fact);
+  const endable = (old: RetainedFact) => outranks(old) && !sameMessage(old) && !endUndone(db, old.id!, fact.id, by.replacing?.savedAt);
   const end = (facts: RetainedFact[], why: string) => factsById(db, facts.filter((old) => {
-    if (!endable(old)) return false;
     const ban = areRuleAndBan(fact.content, old.content);
+    // Something of the user's stands against it and no proof would do: only noted.
+    if (mayBeTheirs(old) && !sameMessage(old) && !outranks(old)) ownerSays?.(ban, { latest: Infinity });
+    if (!endable(old)) return false;
     const proof = !(ban || mayBeTheirs(old)) || ownerSays?.(ban, { latest: lastSaidAt(db, old) });
     return !!proof && invalidateFact(db, old.id!, { ...ending, reason: `superseded by #${fact.id}${proof === "judged" ? JUDGED : ""}: ${why}`, replacedBy: fact.id });
   }).map((old) => old.id!));
   return [
-    ...end(oppositesOf(db, hasFts, fact, endable, ownerSays), "the opposite was said"),
+    ...end(oppositesOf(db, hasFts, fact), "the opposite was said"),
     ...end(correctionsOf(db, hasFts, fact), "what it had corrected was said again"),
   ];
 }

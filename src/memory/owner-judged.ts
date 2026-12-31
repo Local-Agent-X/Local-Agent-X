@@ -34,6 +34,7 @@ import { createLogger } from "../logger.js";
 import { redactKnownSecrets } from "../sanitize.js";
 import type { EarlierMessage, NowSaysAnswer, NowSaysQuestion } from "../classifiers/owner-now-says.js";
 import { readsAsSaid, type Wanted } from "./owner-clause.js";
+import { newestMessageOf, unprovenOf, type MemoryPromotionContext } from "./promotion-gate.js";
 
 const logger = createLogger("memory.owner-judged");
 
@@ -54,11 +55,14 @@ const judgings = new WeakMap<NewestMessage, Judging>();
 /** In the reason of an end that rests on a model's reading, after the fact it names. */
 export const JUDGED = " (judged from the user's message)";
 
+/** Whether what was said at `latest` was said no later than `newest`. */
+export const saidBy = (newest: NewestMessage, latest: number | undefined): boolean => latest === undefined || (newest.at !== undefined && latest <= newest.at);
+
 function counts(newest: NewestMessage, { asks, answers = new Map() }: Judging, { statement, latest, wholeRule, apart }: Ask): boolean {
   const answer = answers.get(statement);
   // On record against one line of a save, it is so for the others.
   const wanted = { apart, wholeRule: wholeRule || (!apart && asks.some((ask) => ask.statement === statement && ask.wholeRule)) };
-  return !!answer?.clear && (latest === undefined || (newest.at !== undefined && latest <= newest.at)) && newest.isNewest?.() !== false
+  return !!answer?.clear && saidBy(newest, latest) && newest.isNewest?.() !== false
     && readsAsSaid(redactKnownSecrets(newest.message), answer.quote, statement, newest.name, wanted);
 }
 
@@ -100,7 +104,9 @@ export async function askOwnerJudge(newest: NewestMessage | undefined, tryOut: (
   // What fails here fails again in the save itself, which says so.
   try { tryOut(); } catch (e) { logger.debug(`trying a save out failed: ${(e as Error).message}`); }
   if (judging.asks.length === 0) judgings.delete(newest);
-  else judging.answers = await answersOn(newest, judging.asks);
+  // What the user said since the message stays, whatever a model reads in it.
+  const open = judging.asks.filter(({ latest }) => saidBy(newest, latest));
+  if (open.length > 0) judging.answers = await answersOn(newest, open);
 }
 
 /** Run `fn` and take back all it wrote to `db`. */
@@ -109,11 +115,27 @@ export function undone(db: InstanceType<typeof Database>, fn: () => unknown): vo
   try { db.transaction(() => { fn(); throw takeBack; })(); } catch (e) { if (e !== takeBack) throw e; }
 }
 
-/** What the agent is told of a save a model was asked about, "" of any other. */
-export function ownerJudgedNote(newest: NewestMessage | undefined): string {
-  const judging: Judging = (newest && judgings.get(newest)) ?? { asks: [] };
-  return [...(judging.answers ?? [])].map(([statement, answer]) => (judging.asks.every((ask) => ask.statement !== statement || counts(newest!, judging, ask))
-    ? `\nThe user's newest message was judged to say "${statement}", so it counts as their newest word on it.`
-    : `\nWhat the user said before stays: their newest message is not "${statement}" word for word, and ${answer
-      ? "was not judged to say it" : "whether it says it could not be judged"}. Ask the user which one stands.`)).join("");
+const ASK = "Ask the user which one stands.";
+
+function judgedLine(newest: NewestMessage, judging: Judging, statement: string): string {
+  const asks = judging.asks.filter((ask) => ask.statement === statement);
+  const counted = asks.filter((ask) => counts(newest, judging, ask)).length;
+  if (counted === asks.length) return `\nThe user's newest message was judged to say "${statement}", so it counts as their newest word on it.`;
+  if (asks.some(({ latest }) => !saidBy(newest, latest))) return `\nWhat the user said stays: it came after the message this save of "${statement}" answers, or is not for it to replace. ${ASK}`;
+  return `\nWhat the user said before stays: their newest message is not "${statement}" word for word, and ${counted > 0
+    ? "was judged to go back to it, which does not say that the rest is over" : judging.answers?.get(statement)
+      ? "was not judged to say it" : "whether it says it could not be judged"}. ${ASK}`;
+}
+
+/** What the agent is told of a save that hung on the user saying something: that a model
+ *  read it so, or that it was not proven and they are to be asked. "" of any other. */
+export function ownerJudgedNote(context: MemoryPromotionContext | undefined): string {
+  const newest = newestMessageOf(context);
+  const judging = newest && judgings.get(newest);
+  const judged = new Set(judging?.asks.map(({ statement }) => statement));
+  const unproven = [...unprovenOf(context)].filter((statement) => !judged.has(statement));
+  return [
+    ...[...judged].map((statement) => judgedLine(newest!, judging!, statement)),
+    ...unproven.map((statement) => `\nWhat the user said before stays: the save does not quote a newest message of theirs that is "${statement}" and nothing else. ${ASK}`),
+  ].join("");
 }

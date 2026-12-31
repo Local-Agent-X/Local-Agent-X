@@ -75,6 +75,7 @@ const agent = (content: string): ChatCompletionMessageParam => ({ role: "assista
 
 /** The arguments of a call as the real approval phase leaves them. */
 async function approved(name: string, input: Record<string, unknown>, rows: ChatCompletionMessageParam[], callContext = "local"): Promise<Record<string, unknown>> {
+  recordTurnStarter(session, OWNER_TURN); // Its message arrives now.
   const args: Record<string, unknown> = { ...input, _sessionId: session };
   const ctx = createContext({
     tc: { id: `tc-${session}`, name, arguments: JSON.stringify(args) }, toolMap: new Map(), security: {} as SecurityLayer,

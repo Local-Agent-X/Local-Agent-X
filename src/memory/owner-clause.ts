@@ -16,9 +16,10 @@
  * - High, for all that ends, retires or drops something the user said, a "never" above all:
  *   the change IS the statement, by the exact proof's own reading (owner-statement.ts).
  * - Low, only for which of two of the user's own statements is the newest: tea, then
- *   coffee, then "back to tea". The change may name what the statement says they hold to
- *   ("tea", of "User prefers tea in the morning"), in one of the forms of isReturnedTo, and
- *   has to hold what sets it apart from the other (`apart`). What was said in between stays
+ *   coffee, then "back to tea". The change may be all that the statement says they hold to
+ *   ("tea", of "User prefers tea"), in one of the forms of isReturnedTo. No word of that may
+ *   be missing, whatever the other statement has: it may limit the rest or turn it round
+ *   ("tea in the morning", "tea less"). And it has to hold what sets it apart (`apart`). What was said in between stays
  *   current, and is not ended later either on the strength of that order (`orderProvenAt`).
  *
  * Never on a list, and never to be added: a word that limits ("today", "this week", "for
@@ -103,10 +104,9 @@ function isReturnedTo(message: string, statement: string, name: string, apart: r
   const said = message.replace(UPDATE_REQUEST, "");
   if (apart.length > 0 && saysOnly(said, statement, name, false, RETURN)) return true;
   const held = heldTo(statedWords(statement), name);
-  const needed = apart.filter((word) => held.includes(word));
-  if (needed.length === 0) return false;
-  /** `words` are what is held to, from its first word on, with all that sets it apart. */
-  const names = (words: string[]) => words.length > 0 && needed.every((word) => words.includes(word))
+  if (!apart.some((word) => held.includes(word))) return false;
+  /** `words` are all of what is held to. */
+  const names = (words: string[]) => words.length === held.length
     && words.every((word, i) => word === held[i] || (TIMES.has(held[i]) && word === `${held[i]}s`));
   const between = (words: string[], before: string[][], after: string[][]) => before.some((start) => startsWith(words, start)
     && after.some((end) => startsWith(words.slice(words.length - end.length), end) && names(words.slice(start.length, words.length - end.length))));

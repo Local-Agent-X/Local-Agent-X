@@ -21,7 +21,7 @@ import type { ToolDefinition, ToolResult } from "../types.js";
 import { ProjectStore, type Project } from "../agent-store/index.js";
 import { seedProjectRosters } from "../project-rosters.js";
 import { readProjectBrief, updateProjectBrief } from "../memory/project-brief.js";
-import { newestMessageOf, promotionContextFromToolArgs } from "../memory/promotion-gate.js";
+import { promotionContextFromToolArgs } from "../memory/promotion-gate.js";
 import { ownerJudgedNote } from "../memory/owner-judged.js";
 import { OWNER_QUOTE_PARAM } from "../memory/owner-quote.js";
 import { settledRulesNote } from "../memory/settled-rules.js";
@@ -287,7 +287,7 @@ export function createProjectTools(): ToolDefinition[] {
           });
           await updateProjectBrief(project.id, content, {
             title: project.name,
-            onSettled: (settled) => { told = settledRulesNote(settled, content) + ownerJudgedNote(newestMessageOf(promotion)); },
+            onSettled: (settled) => { told = settledRulesNote(settled, content) + ownerJudgedNote(promotion); },
             promotion,
           });
           return ok(`Updated brief for '${project.name}'.${told}`);

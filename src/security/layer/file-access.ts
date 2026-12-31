@@ -5,7 +5,7 @@ import type { FileAccessMode } from "./types.js";
 import type { PathArgSpec } from "../../tool-registry.js";
 import { classifySensitivePath, isDotenvFile } from "./sensitive-paths.js";
 import { SYSTEM_DIR_PATTERNS } from "./catastrophic-paths.js";
-import { writesGitMetadata } from "./git-metadata.js";
+import { gitPlaceRefusal, namesGitPlace } from "./git-metadata.js";
 import { isLaxControlFile, isAppAtRestSecretUnderLax, leaksAppData } from "./lax-control-files.js";
 import { onDiskPath } from "./on-disk-name.js";
 import { resolveAgentPathFrom, realpathDeep, sessionWorkRootOf } from "../../workspace/paths.js";
@@ -391,7 +391,7 @@ export function evaluateFileAccess(
     }
   }
 
-  const sensitive = sensitivePathRefusal(resolved, realPath, action, sessionId);
+  const sensitive = sensitivePathRefusal(resolved, realPath, action, sessionId) ?? gitPlaceWriteRefusal(resolved, realPath, action);
   if (sensitive) return sensitive;
 
   // Hand back the canonical inode the checks above bound to (realPath). The
@@ -399,6 +399,13 @@ export function evaluateFileAccess(
   // of re-deriving a raw lexical path, so the inode validated here is the inode
   // opened — closing the symlink-swap TOCTOU (R4-19).
   return { allowed: true, reason: "File access allowed", canonicalPath: realPath };
+}
+
+/** The refusal of a write to a file that sends git to another place, or null. Not of a
+ *  delete, which leaves nothing for git to follow, nor of a read: it holds no secret. */
+function gitPlaceWriteRefusal(resolved: string, realPath: string, action: string): SecurityDecision | null {
+  if (!changesFile(action) || action === "delete_file" || !(namesGitPlace(resolved) || namesGitPlace(realPath))) return null;
+  return { allowed: false, reason: gitPlaceRefusal(realPath), userHint: USER_HINTS.gitPlace };
 }
 
 /** The sensitive-path refusal, checked against the resolved path, the real
@@ -410,7 +417,7 @@ export function evaluateFileAccess(
 function sensitivePathRefusal(resolved: string, realPath: string, action: string, sessionId: string | undefined): SecurityDecision | null {
   const normalizedResolved = process.platform === "win32" ? resolved.toLowerCase() : resolved;
   const normalizedRealPath = process.platform === "win32" ? realPath.toLowerCase() : realPath;
-  const refusal = (match: NonNullable<ReturnType<typeof matchesSensitivePath>> | "git-repository-metadata"): SecurityDecision => ({
+  const refusal = (match: NonNullable<ReturnType<typeof matchesSensitivePath>>): SecurityDecision => ({
     allowed: false,
     reason: `Blocked: matches sensitive path pattern ${typeof match === "string" ? match : match.source}`,
     userHint: USER_HINTS.secrets,
@@ -421,8 +428,6 @@ function sensitivePathRefusal(resolved: string, realPath: string, action: string
     if (isSanctionedWorkRootEnvFile(sessionId, realPath)) return null;
     return refusal(match);
   }
-  // Not a delete, which leaves nothing for git to follow; and a read of one holds no secret.
-  if (changesFile(action) && action !== "delete_file" && [resolved, realPath, onDiskPath(resolved)].some(writesGitMetadata)) return refusal("git-repository-metadata");
   // Neither spelling as written is sensitive; the file it reaches may be.
   const underOtherName = sensitiveOnDisk(resolved);
   return underOtherName ? refusal(underOtherName) : null;

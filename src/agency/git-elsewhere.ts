@@ -1,26 +1,25 @@
 /**
- * Whether git run in a folder would be pointed at another computer by the
- * repository's own files. Git follows what they name, and on Windows a look at such a
- * place contacts that computer, so no runner starts git there (refuseGitElsewhere,
- * git-safety.ts). Read from the files, never from the places they name.
+ * Whether git run in a folder would be pointed at another computer by one of the few
+ * files a repository names other places in. Git follows what they name, and on Windows
+ * a look at such a place contacts that computer, so no runner starts git there
+ * (refuseGitElsewhere, git-safety.ts). Read from the files, never from the places they
+ * name; the computer the checkout is on is the owner's own.
  *
- * What is read, for every repository git would take on its way up from the folder:
- * the `.git` pointer, `commondir`, the object stores it borrows from, its config and
- * what that includes; its submodules; the worktrees a `git worktree` command visits;
- * and, for a command that reads the working tree, each repository inside it. The computer the checkout is on is the owner's own.
- *
- * A config line or an object store this file cannot read with certainty is not
- * guessed at: git is not run there either. The plain subset it reads is all git
- * itself writes: one section or one setting a line, no value carried over to the next.
- *
- * Not seen: a repository nested deeper than the first SCANNED_FOLDERS folders, or in
- * `node_modules`; one the index records and .gitmodules does not, for a command
- * outside READS_WORK_TREE; a fetch from a promisor remote, which goes where the
- * remote's url says, as any fetch does; a link on this computer that leads to a
- * share; the user's own config; and a place named inside a command that a setting has
- * git run.
+ * A PARTIAL guard, for those files only, each read by its fixed name: the `.git` file's
+ * `gitdir:`, `commondir`, `objects/info/alternates`, the worktree records a
+ * `git worktree` command visits, and the config, for settings written plainly on one
+ * line. It never stops git over something it does not understand. Git can still follow:
+ *   - a setting the reading skips (carried over lines, in a section named oddly);
+ *   - a repository nested in the working tree, a submodule or one the index records;
+ *   - a promisor remote, whenever an object is missing;
+ *   - a junction or link on this computer that leads to a share;
+ *   - the worktree records of a bare repository;
+ *   - whatever the structure kit's own git is pointed at (src/app-scaffold/kit/);
+ *   - the user's own config, and a place named inside a command a setting has git run.
+ * Predicting git from a repository's files cannot be made complete. The complete answer
+ * is to run the harness's git where it has no reach to other computers.
  */
-import { type Dirent, existsSync, readdirSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { onOtherComputerThan } from "../security/layer/local-path.js";
@@ -28,50 +27,40 @@ import { gitCommand } from "../security/layer/shell-git-argv.js";
 
 /** How far a file that names another of its kind is followed; git stops at 5 to 10. */
 const MAX_NAMED_DEPTH = 10;
-/** Folders looked through for nested repositories, nearest first: ~30 ms on Windows. */
-const SCANNED_FOLDERS = 400;
-const READS_WORK_TREE = new Set(["status", "add", "commit", "stash", "clean", "ls-files", "diff", "checkout"]);
 
-const farAway = (named: string): string => `its repository points to ${named}, which is not on this computer`;
-const unread = (file: string, line: string): string => `a line of ${file} cannot be read with certainty: ${line.trim().slice(0, 120)}`;
-
-/** What a file that git may read holds: "" when there is none, or this account cannot
- *  open it, as git then cannot. Anything else (a file held open) stops the run. */
 function textOf(file: string): string {
-  try { return readFileSync(file, "utf-8"); } catch (e) {
-    if (/^(?:ENOENT|ENOTDIR|EISDIR|EACCES|EPERM|EINVAL)$/.test((e as NodeJS.ErrnoException).code ?? "")) return "";
-    throw e;
-  }
+  try { return readFileSync(file, "utf-8"); } catch { return ""; }
 }
 const linesOf = (file: string): string[] => textOf(file).split(/\r?\n/);
 
-/** What is wrong with the first of `named` (as written, relative to `base`) that is on
- *  another computer than `home`, or what `inside` finds in one that is not. */
+/** The first of `named` (as written, relative to `base`) that is on another computer
+ *  than `home`, or what `inside` finds in one that is not. */
 function firstElsewhere(named: string[], base: string, home: string, inside: (path: string) => string | null = () => null): string | null {
   for (const text of named) {
     const path = resolve(base, text);
-    const found = onOtherComputerThan([home], path) ? farAway(text) : inside(path);
+    const found = onOtherComputerThan([home], path) ? text : inside(path);
     if (found !== null) return found;
   }
   return null;
 }
 
+/** An alternates line as git reads it: a quoted one has its escapes undone, `\057` for a slash among them. */
+function alternateNamed(line: string): string {
+  if (!line.startsWith('"')) return line;
+  return line.replace(/^"|"$/g, "").replace(/\\([0-7]{3}|.)/g, (_, code: string) => (code.length === 3 ? String.fromCharCode(parseInt(code, 8)) : code));
+}
+
 /** The object stores a store borrows from (info/alternates), and theirs. */
 function alternateElsewhere(objects: string, home: string, depth = 0): string | null {
-  const file = join(objects, "info", "alternates");
-  const named = linesOf(file).filter((line) => line !== "" && !line.startsWith("#"));
-  // Git undoes C escapes in a quoted entry, and never writes one there itself.
-  const escaped = named.find((line) => line.startsWith('"') && line.includes("\\"));
-  if (escaped !== undefined) return unread(file, escaped);
-  return firstElsewhere(named.map((line) => line.replace(/^"|"$/g, "")), objects, home, (path) => (depth < MAX_NAMED_DEPTH ? alternateElsewhere(path, home, depth + 1) : null));
+  const named = linesOf(join(objects, "info", "alternates")).filter((line) => line !== "" && !line.startsWith("#")).map(alternateNamed);
+  return firstElsewhere(named, objects, home, (path) => (depth < MAX_NAMED_DEPTH ? alternateElsewhere(path, home, depth + 1) : null));
 }
 
 interface Setting { key: string; value: string }
 
-const SECTION = /^[ \t]*\[([A-Za-z0-9.-]+)(?:[ \t]+"[^"\\\]]*")?\][ \t]*(?:[#;].*)?$/;
-const SETTING = /^[ \t]*([A-Za-z][A-Za-z0-9-]*)[ \t]*(?:=(.*))?$/;
-const IGNORED = /^[ \t]*(?:[#;].*)?$/;
-const CONTROL = /[\x00-\x08\x0b-\x1f\x7f]/;
+const SECTION = /^[ \t]*\[([A-Za-z0-9.-]+)(?:[ \t]+"[^"\\\]]*")?\](.*)$/;
+const SETTING = /^[ \t]*([A-Za-z][A-Za-z0-9-]*)[ \t]*=(.*)$/;
+const COMMENT = /^[ \t]*[#;]/;
 const ESCAPES: Record<string, string> = { n: "\n", t: "\t", b: "\b", '"': '"', "\\": "\\" };
 
 /** A setting's value as git reads it, or null when it does not end on its line. */
@@ -90,48 +79,52 @@ function valueOf(raw: string): string | null {
   return quoted ? null : value.trim();
 }
 
-/** The settings a config's text holds, keyed `section.name`, or its first line outside
- *  the plain subset. */
-function settingsIn(text: string): Setting[] | { line: string } {
+/** The settings a config writes plainly, keyed `section.name`, on a line of their own or
+ *  after their section's. Any other line is skipped, with the lines it carries over to
+ *  and the settings of a section it opens. */
+function plainSettings(file: string): Setting[] {
   const settings: Setting[] = [];
-  let section: string | null = null;
-  for (const line of text.split(/\r?\n/)) {
-    if (CONTROL.test(line)) return { line };
-    if (IGNORED.test(line)) continue;
-    const opened = SECTION.exec(line);
-    if (opened) { section = opened[1].split(".")[0].toLowerCase(); continue; }
-    const set = SETTING.exec(line), value = valueOf(set?.[2] ?? "");
-    if (!set || value === null || section === null) return { line };
-    settings.push({ key: `${section}.${set[1].toLowerCase()}`, value });
+  let section: string | null = null, carried = false;
+  for (let line of linesOf(file)) {
+    const continues: boolean = line.endsWith("\\") && (carried || !COMMENT.test(line));
+    while (!carried && /^[ \t]*\[/.test(line)) {
+      const opened = SECTION.exec(line);
+      section = opened?.[1].split(".")[0].toLowerCase() ?? null;
+      line = opened?.[2] ?? "";
+    }
+    const set = carried || section === null ? null : SETTING.exec(line), value = set && valueOf(set[2]);
+    if (set && value) settings.push({ key: `${section}.${set[1].toLowerCase()}`, value });
+    carried = continues;
   }
   return settings;
 }
 
-/** Settings git never takes for a path: a remote's name or address, which only a fetch
- *  or a push goes to, and a person's name. */
+/** Settings git never goes to as a path: a remote's name or address, which only a fetch
+ *  or a push goes to, a person's name, and the folders the owner trusts. */
 const NOT_A_PATH = new Set([
   "remote.url", "remote.pushurl", "remote.pushdefault", "branch.remote", "branch.pushremote", "branch.description",
-  "url.insteadof", "url.pushinsteadof", "submodule.url", "user.name", "user.email",
+  "url.insteadof", "url.pushinsteadof", "submodule.url", "user.name", "user.email", "safe.directory",
 ]);
 const INCLUDES = new Set(["include.path", "includeif.path"]);
 
+/** The path a setting names, without what git puts or takes off in front of one. */
+function pathNamed({ key, value }: Setting): string {
+  const path = value.replace(/^:\(optional\)/, "").replace(/^%\(prefix\)\//, "").replace(/^~(?=[\\/])/, () => homedir());
+  return key === "extensions.refstorage" ? path.replace(/^[a-z]+:\/\//i, "") : path;
+}
+
 /** What a config file's settings name, and those of the files it includes. */
 function configElsewhere(file: string, home: string, depth = 0): string | null {
-  const settings = settingsIn(textOf(file));
-  if (!Array.isArray(settings)) return unread(file, settings.line);
-  const paths = settings.filter((s) => !NOT_A_PATH.has(s.key)).map((s) => ({ ...s, value: s.value.replace(/^:\(optional\)/, "").replace(/^~(?=[\\/])/, () => homedir()) }));
-  const far = firstElsewhere(paths.map((s) => s.value), dirname(file), home);
-  if (far !== null) return far;
-  const included = paths.filter((s) => INCLUDES.has(s.key) && s.value !== "").map((s) => s.value);
-  // `~name/` and `%(prefix)/` are folders only git works out.
-  const unknown = included.find((path) => /^(?:~|%\()/.test(path)) ?? (depth >= MAX_NAMED_DEPTH ? included[0] : undefined);
-  if (unknown !== undefined) return unread(file, unknown);
+  const settings = plainSettings(file).filter((s) => !NOT_A_PATH.has(s.key));
+  const far = firstElsewhere(settings.map(pathNamed), dirname(file), home);
+  if (far !== null || depth >= MAX_NAMED_DEPTH) return far;
+  const included = settings.filter((s) => INCLUDES.has(s.key)).map(pathNamed);
   return firstElsewhere(included, dirname(file), home, (path) => configElsewhere(path, home, depth + 1));
 }
 
-/** The git dir a `.git` file names, as written, or null for a folder or no such file. */
-function pointerIn(dotGit: string): string | null {
-  return /^gitdir:\s*(.+)$/m.exec(textOf(dotGit))?.[1].trim() ?? null;
+/** The git dir the text of a `.git` file names, as written, or null. */
+export function gitDirNamed(text: string): string | null {
+  return /^gitdir:\s*(.+)$/m.exec(text)?.[1].trim() ?? null;
 }
 
 /** The folder a git dir shares with its other worktrees, as `commondir` names it. */
@@ -153,56 +146,32 @@ function isGitDir(folder: string): boolean {
   return hasHead(folder) && existsSync(join(common, "objects")) && existsSync(join(common, "refs"));
 }
 
-function entriesOf(folder: string): Dirent[] {
-  try { return readdirSync(folder, { withFileTypes: true }); } catch { return []; }
-}
-const foldersIn = (folder: string): string[] => entriesOf(folder).filter((entry) => entry.isDirectory()).map((entry) => entry.name);
-
-/** What the repositories nested in a working tree name. Git asks each of them, tracked
- *  or not, for its HEAD, and runs itself in one that `git add` has recorded. */
-function nestedElsewhere(root: string): string | null {
-  const folders = [root];
-  for (let i = 0; i < folders.length && i < SCANNED_FOLDERS; i++) {
-    const folder = folders[i], entries = entriesOf(folder);
-    if (i > 0 && entries.some((entry) => entry.name.toLowerCase() === ".git")) {
-      const pointer = pointerIn(join(folder, ".git"));
-      const far = firstElsewhere([pointer ?? ".git"], folder, root, (gitDir) => gitDirElsewhere(gitDir, root));
-      if (far !== null) return far;
-      if (pointer !== null || isGitDir(join(folder, ".git"))) continue;
-    }
-    folders.push(...entries.filter((entry) => entry.isDirectory() && !/^(?:\.git|node_modules)$/i.test(entry.name)).map((entry) => join(folder, entry.name)));
-  }
-  return null;
-}
-
-/** What the repository checked out at `root` has git visit beyond its own git dir. */
-function visitedElsewhere(root: string, gitDir: string, command: string, depth: number): string | null {
+/** The folders of a repository's linked worktrees, as its records name them. */
+function worktreeElsewhere(gitDir: string, home: string): string | null {
   const common = resolve(gitDir, sharedBy(gitDir)), records = join(common, "worktrees");
-  const worktrees = command === "worktree" ? foldersIn(records).map((id) => linesOf(join(records, id, "gitdir"))[0] ?? "") : [];
-  const submodules = depth < MAX_NAMED_DEPTH ? linesOf(join(root, ".gitmodules")).flatMap((line) => /^\s*path\s*=\s*(.+)$/.exec(line)?.[1].replace(/"/g, "").trim() ?? []) : [];
-  return firstElsewhere(worktrees, common, root)
-    ?? firstElsewhere(submodules, root, root, (path) => (path !== root && existsSync(join(path, ".git")) ? repositoryElsewhere(path, "", depth + 1) : null))
-    ?? (READS_WORK_TREE.has(command) ? nestedElsewhere(root) : null);
+  let ids: string[];
+  try { ids = readdirSync(records); } catch { return null; }
+  return firstElsewhere(ids.map((id) => linesOf(join(records, id, "gitdir"))[0]), common, home);
 }
 
-function repositoryElsewhere(start: string, command: string, depth = 0): string | null {
+function repositoryElsewhere(start: string, visitsWorktrees: boolean): string | null {
   for (let folder = resolve(start); ; folder = dirname(folder)) {
-    const dotGit = join(folder, ".git"), pointer = pointerIn(dotGit), gitDir = resolve(folder, pointer ?? ".git");
+    const dotGit = join(folder, ".git"), pointer = gitDirNamed(textOf(dotGit)), gitDir = resolve(folder, pointer ?? ".git");
     const far = firstElsewhere([pointer ?? ".git"], folder, folder, () => gitDirElsewhere(gitDir, folder));
     if (far !== null) return far;
-    if (pointer !== null || isGitDir(gitDir)) return visitedElsewhere(folder, gitDir, command, depth);
+    if (pointer !== null || isGitDir(gitDir)) return visitsWorktrees ? worktreeElsewhere(gitDir, folder) : null;
     const bare = hasHead(folder) ? gitDirElsewhere(folder, folder) : null;
-    if (bare !== null || isGitDir(folder)) return bare;
-    if (dirname(folder) === folder) return null;
+    if (bare !== null || isGitDir(folder) || dirname(folder) === folder) return bare;
   }
 }
 
-/** Why git with `args` is not to be run in `cwd`, in words that follow "git was not run
- *  in <folder>: ", or null. */
+/** The place on another computer that git with `args` in `cwd` would be pointed at, as
+ *  the repository's own files write it, or null. */
 export function gitElsewhere(cwd: string, args: readonly string[]): string | null {
   const { sub, rest, dirs } = gitCommand([...args]);
-  const from = resolve(cwd, ...dirs);
+  const from = resolve(cwd, ...dirs), far = repositoryElsewhere(from, sub === "worktree");
+  if (far !== null || sub !== "worktree" || !/^(?:remove|move)$/.test(rest[0] ?? "")) return far;
   // Removing or moving a worktree runs git in it.
-  const visited = sub === "worktree" && /^(?:remove|move)$/.test(rest[0] ?? "") ? rest.slice(1).filter((arg) => !arg.startsWith("-")).map((arg) => resolve(from, arg)) : [];
-  return visited.reduce<string | null>((found, folder) => found ?? repositoryElsewhere(folder, "status"), repositoryElsewhere(from, sub));
+  return rest.slice(1).filter((arg) => !arg.startsWith("-"))
+    .reduce<string | null>((found, folder) => found ?? repositoryElsewhere(resolve(from, folder), false), null);
 }

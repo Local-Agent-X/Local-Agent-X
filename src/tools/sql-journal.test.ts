@@ -48,6 +48,18 @@ describe.runIf(process.platform === "win32")("a journal that names a place on an
     expect(existsSync(`${DB}-journal`)).toBe(true);
   });
 
+  it("is not followed when the database is named with a dot or a blank Windows drops", async () => {
+    journal(DB, FAR);
+    for (const end of [".", " ", " ."]) {
+      expect(await pipe!.opensDuring(() => { const db = new Database(DB + end); try { db.prepare("SELECT * FROM t").all(); } catch { /* the pipe hangs up */ } finally { db.close(); } }), `the engine, ${end}`).toBeGreaterThan(0);
+      journal(DB, FAR);
+      let said = "";
+      expect(await pipe!.opensDuring(async () => { said = String((await query({ database: DB + end, query: "SELECT 1" })).content); }), end).toBe(0);
+      expect(said).toContain("is not on this computer");
+      expect(await pipe!.opensDuring(async () => { said = String((await query({ database: OTHER, query: `ATTACH '${DB}${end}' AS z` })).content); }), `attached, ${end}`).toBe(0);
+    }
+  });
+
   it("is not followed from an attached file, or through a shared journal here that lists it", async () => {
     journal(OTHER, FAR);
     let said = "";

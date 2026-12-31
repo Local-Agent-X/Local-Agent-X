@@ -137,17 +137,10 @@ describe.runIf(process.platform === "win32")("on Windows, a place another comput
     ["a config an included config includes", () => { const dir = repo({ ".git/more": `[include] path = "${FAR}"\n` }); gitIn(dir, "config", "include.path", "more"); return dir; }],
     ["a config with a comment that ends in a backslash", () => configured(`# a \\\n[include]\n\tpath = ${FAR}\n`)],
     ["a config with two sections on a line", () => configured(`[a] [include] path = ${FAR}\n`)],
-    ["a config with a bracket in a subsection", () => configured(`[a "]"] [include] path = ${FAR}\n`)],
-    ["a config value on two lines", () => configured(`[include]\n\tpath = \\\n${FAR}\n`)],
+    ["the place a config keeps its refs", () => configured(`[core]\n\trepositoryformatversion = 1\n[extensions]\n\trefStorage = files://${FAR_GIT}\n`)],
+    ["an ignore file a config calls optional", () => configured(`[core]\n\texcludesFile = :(optional)${FAR}\n`)],
+    ["an ignore file under git's own folder", () => configured(`[core]\n\texcludesFile = %(prefix)/${FAR}\n`)],
     ["a worktree setting", () => { const dir = repo(); gitIn(dir, "config", "core.worktree", FAR_WIN); return dir; }],
-    ["a submodule's .git file", () => {
-      const dir = project({ ".gitmodules": '[submodule "s"]\n\tpath = s\n\turl = ./s\n', "s/a.txt": "a" });
-      gitIn(dir, "init", "-q"); gitIn(join(dir, "s"), "init", "-q"); gitIn(join(dir, "s"), "add", "-A"); gitIn(join(dir, "s"), "commit", "-qm", "a");
-      gitIn(dir, "add", "-A"); gitIn(dir, "commit", "-qm", "a");
-      rmSync(join(dir, "s/.git"), { recursive: true, force: true }); writeFileSync(join(dir, "s/.git"), `gitdir: ${FAR_GIT}\n`);
-      return dir;
-    }],
-    ["the .git file of a folder that is no submodule", () => repo({ "b/c/sub/.git": `gitdir: ${FAR_GIT}\n`, "b/c/sub/a.txt": "a" })],
     ["a folder that is itself a git dir", () => project({ HEAD: "ref: refs/heads/main\n", commondir: `${FAR_GIT}\n` })],
     ["a bare repository's config", () => { const dir = project({}); mkdirSync(dir); gitIn(dir, "init", "-q", "--bare"); appendFileSync(join(dir, "config"), `[include]\n\tpath = ${FAR}\n`); return dir; }],
     ["the repository around an empty .git folder", () => { const dir = join(configured(`[include]\n\tpath = ${FAR}\n`), "in"); mkdirSync(join(dir, ".git"), { recursive: true }); return dir; }],

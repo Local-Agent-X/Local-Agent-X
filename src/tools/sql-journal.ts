@@ -12,6 +12,7 @@
 import { closeSync, fstatSync, openSync, readFileSync, readSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { onOtherComputerThan } from "../security/layer/local-path.js";
+import { win32OpenedName } from "../security/layer/on-disk-name.js";
 import { notOnThisComputer } from "../security/layer/other-computer.js";
 
 const MAGIC = Buffer.from("d9d505f920a163d7", "hex");
@@ -35,15 +36,20 @@ function superJournalOf(journal: string): string | null {
   } finally { closeSync(fd); }
 }
 
-/** Why the database in `file` is not to be opened, or null. */
+/** Why the database in `file` is not to be opened, or null. Windows drops the dots and
+ *  blanks a name ends with, so the engine's journal is beside the name without them. */
 export function journalElsewhere(file: string): string | null {
+  return journalNamesElsewhere(file) ?? (process.platform === "win32" ? journalNamesElsewhere(win32OpenedName(file)) : null);
+}
+
+function journalNamesElsewhere(file: string): string | null {
   const far = (name: string): boolean => name !== "" && onOtherComputerThan([file], resolve(dirname(file), name));
   try {
     const shared = superJournalOf(`${file}-journal`);
     if (shared === null) return null;
-    if (far(shared)) return `the journal beside it names ${notOnThisComputer(shared)}`;
+    if (far(shared)) return `its journal names a file elsewhere. ${notOnThisComputer(shared)}`;
     const listed = readFileSync(resolve(shared), "utf-8").split("\0").find(far);
-    return listed === undefined ? null : `the journal beside it names ${notOnThisComputer(listed)}`;
+    return listed === undefined ? null : `its journal names a file elsewhere. ${notOnThisComputer(listed)}`;
   } catch (e) {
     return missing(e) ? null : `the journal beside it could not be read (${(e as Error).message})`;
   }

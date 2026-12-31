@@ -150,10 +150,10 @@ export function gitExecutable(): string {
 }
 
 /** Every runner's first step: git is not started in a repository whose own files
- *  point it at another computer, or cannot be read (gitElsewhere). The caller hears it as git failing. */
+ *  point it at another computer, as far as gitElsewhere reads them. The caller hears it as git failing. */
 export function refuseGitElsewhere(args: readonly string[], cwd: string): void {
-  const why = gitElsewhere(cwd, args);
-  if (why !== null) throw new Error(`git was not run in ${cwd}: ${why}`);
+  const place = gitElsewhere(cwd, args);
+  if (place !== null) throw new Error(`git was not run in ${cwd}: its repository points to ${place}, which is not on this computer`);
 }
 
 /**

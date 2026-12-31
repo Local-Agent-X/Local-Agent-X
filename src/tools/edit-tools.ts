@@ -6,6 +6,7 @@ import { resolveAgentPath, sessionIdOf } from "../workspace/paths.js";
 import { readValidatedFile } from "../security/layer/index.js";
 import { matchesSensitivePath } from "../security/layer/index.js";
 import { isLaxControlFile, laxApprovalGatedFile } from "../security/layer/lax-control-files.js";
+import { gitPointerRejection, namesGitPlace } from "../security/layer/git-metadata.js";
 import { persistenceLocationJudge } from "../security/layer/persistence-locations.js";
 import { isProtectedInstallPath } from "../security/layer/install-root.js";
 import type { ToolDefinition, ToolResult } from "../types.js";
@@ -108,6 +109,8 @@ function applyStringEdit(content: string, rawOld: string, rawNew: string, replac
 function commitEdit(filePath: string, updated: string, verb: string, allowSyntaxErrors: boolean, sessionId: string | undefined): ToolResult {
   const connectorRejection = connectorManifestWriteRejection(filePath);
   if (connectorRejection) return err(connectorRejection);
+  const pointerRejection = gitPointerRejection(filePath, updated);
+  if (pointerRejection) return err(pointerRejection);
   const guard = checkAppWrite(filePath, updated, sessionId, { edit: true });
   if (!guard.allow) return err(guard.message ?? writeGuardRejectionMessage(guard.reason ?? "policy violation"));
   const bytes = existsSync(filePath) ? readFileSync(filePath) : null;
@@ -336,6 +339,7 @@ export const bulkReplaceTool: ToolDefinition = {
     for (const file of files) {
       const normalized = process.platform === "win32" ? file.toLowerCase() : file;
       if (matchesSensitivePath(normalized)) { skipped.push(`${relative(root, file)} (sensitive path)`); continue; }
+      if (namesGitPlace(file)) { skipped.push(`${relative(root, file)} (git's own file)`); continue; }
       if (file !== root && (isLaxControlFile(file) || laxApprovalGatedFile(file))) {
         skipped.push(`${relative(root, file)} (app control file)`);
         continue;

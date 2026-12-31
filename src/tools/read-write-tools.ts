@@ -5,6 +5,7 @@ import { resolveAgentPath, sessionIdOf } from "../workspace/paths.js";
 import { moveToTrash, moveToTaskTrash } from "../safe-delete.js";
 import { isTaskArtifact, unrecordTaskArtifact } from "../data-lineage/task-artifacts.js";
 import { readValidatedFile, writeValidatedFile, FileAccessDeniedError } from "../security/layer/index.js";
+import { gitPointerRejection } from "../security/layer/git-metadata.js";
 import type { ToolDefinition } from "../types.js";
 import { detectInjection, injectionFinding } from "../sanitize.js";
 import { ok, err, blocked } from "./result-helpers.js";
@@ -216,6 +217,8 @@ export const writeTool: ToolDefinition = {
     const content = String(args.content);
     const connectorRejection = connectorManifestWriteRejection(filePath);
     if (connectorRejection) return err(connectorRejection);
+    const pointerRejection = gitPointerRejection(filePath, content);
+    if (pointerRejection) return err(pointerRejection);
     const containerRejection = binaryContainerRejection(filePath, content);
     if (containerRejection) return err(containerRejection);
     const guard = checkAppWrite(filePath, content, sessionIdOf(args));

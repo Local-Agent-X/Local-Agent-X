@@ -27,6 +27,7 @@ const UNGUARDED: readonly Starter[] = [
   { file: "src/doctor.ts", why: "`git --version`, which opens no repository" },
   { file: "src/machine-facts/probe.ts", why: "`git --version`, and the account's own name and email from the global config, in the server's own folder" },
   { file: "desktop/src/dist-freshness.ts", why: "a diff of two commits in the app's own checkout, which no session writes; the desktop app cannot import src/" },
+  { file: "src/app-scaffold/kit/check-doc-paths.mjs", why: "the structure kit's own check, a synced copy that runs alone in every project it is dropped into" },
 ];
 const REGISTRY = [...GUARDED, ...UNGUARDED];
 
@@ -58,7 +59,7 @@ function sourcesUnder(folder: string): string[] {
   return readdirSync(folder, { withFileTypes: true }).flatMap((entry) => {
     const path = `${folder}/${entry.name}`;
     if (entry.isDirectory()) return entry.name === "node_modules" ? [] : sourcesUnder(path);
-    return /\.tsx?$/.test(entry.name) && !/\.test\.|test-helper|\.d\.ts$/.test(entry.name) ? [path] : [];
+    return /\.(?:[cm]?[jt]s|[jt]sx)$/.test(entry.name) && !/\.test\.|test-helper|\.d\.ts$/.test(entry.name) ? [path] : [];
   });
 }
 

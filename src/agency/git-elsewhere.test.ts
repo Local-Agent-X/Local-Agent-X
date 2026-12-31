@@ -15,72 +15,51 @@ const git = (...args: string[]) => execFileSync("git", ["-c", "user.name=t", "-c
 const config = (text: string): string | null => { appendFileSync(join(repo, ".git/config"), text); return gitElsewhere(repo, ["status"]); };
 beforeEach(() => { repo = join(root, `r${++n}`); mkdirSync(repo); git("init", "-q"); });
 
-describe("a repository whose files name only this computer", () => {
+describe("ordinary work", () => {
   it("is let through with what git writes in its config", () => {
     writeFileSync(join(repo, "a.txt"), "a"); git("add", "-A"); git("commit", "-qm", "a");
     git("remote", "add", "origin", "//nas/repos/a.git"); git("config", "remote.pushDefault", "//nas/repos/b.git");
     git("config", "branch.main.description", 'two\nlines "quoted" # and ; marks'); git("config", "core.excludesFile", "C:\\Users\\a b\\.ignore");
     git("config", "http.https://x.example/.extraHeader", "a\tb"); git("config", "includeIf.gitdir:~/work/.path", "~/.gitconfig-work");
     git("config", "url.https://x.example/.insteadOf", "//short/"); git("config", "alias.l", "!git log \\\n --oneline");
+    git("config", "safe.directory", "//nas/repos/a");
     expect(gitElsewhere(repo, ["status"])).toBeNull();
   });
 
-  it("is let through with comments, values cut by a comment, and keys without a value", () => {
-    expect(config('# a \\\n; b "\n[core] # c\n\tbare\n\tpager = "less # x" ; y\n[a.b]\n\tc=d\r\n\n')).toBeNull();
-  });
-
-  it("is let through beside an ordinary nested repository, and an ordinary folder is", () => {
-    const inner = join(repo, "in/ner");
-    mkdirSync(inner, { recursive: true });
-    execFileSync("git", ["init", "-q"], { cwd: inner });
-    writeFileSync(join(repo, "HEAD"), "ref: refs/heads/main\n");
-    expect(gitElsewhere(repo, ["status"])).toBeNull();
-    expect(gitElsewhere(root, ["status"])).toBeNull();
-  });
-});
-
-describe("a config line that cannot be read with certainty", () => {
   it.each([
-    ["a value on two lines", "[a]\n\tb = c \\\n d\n"], ["two on a line", "[a] b = c\n"], ["two sections on a line", "[a] [b]\n"],
-    ["a bracket in a subsection", '[a "]"]\n'], ["an escape in a subsection", '[a "\\x"]\n'], ["an open quote", '[a]\n\tb = "c\n'],
-    ["an unknown escape", "[a]\n\tb = \\q\n"], ["a control character", "[a]\n\tb = c\u0001\n"], ["no key", "= a\n"],
-    ["a folder only git works out", "[include]\n\tpath = %(prefix)/a\n"], ["another user's folder", "[include]\n\tpath = ~other/a\n"],
-  ])("stops the run and says so: %s", (_name, text) => {
-    expect(config(text)).toMatch(/cannot be read with certainty/);
+    ["a value on two lines", "[a]\n\tb = c \\\n d = //nas/x\n"], ["a carried comment", "[a]\n\tb = c # \\\n d = //nas/x\n"], ["an odd section", '[remote "a\\\\]"]\n\turl = //nas/x\n'],
+    ["an open quote", '[a]\n\tb = "c\n'], ["an unknown escape", "[a]\n\tb = \\q\n"], ["a control character", "[a]\n\tb = c\u0001\n"], ["no key", "= a\n"], ["no section's", "what\n"],
+    ["git's own folder", "[include]\n\tpath = %(prefix)/a\n"], ["another user's folder", "[include]\n\tpath = ~other/a\n"],
+  ])("is never stopped over a config line that is not plain: %s", (_name, text) => {
+    expect(config(text)).toBeNull();
   });
 
-  it("does so in an included config, a worktree's, and an escaped alternates entry", () => {
-    writeFileSync(join(repo, ".git/more"), "[a] b = c\n");
-    expect(config("[include]\n\tpath = more\n")).toMatch(/more cannot be read with certainty/);
-    repo = join(root, `r${++n}`); mkdirSync(repo); git("init", "-q");
-    writeFileSync(join(repo, ".git/config.worktree"), "[a] b = c\n");
-    expect(gitElsewhere(repo, ["log"])).toMatch(/config\.worktree cannot be read/);
-    rmSync(join(repo, ".git/config.worktree"));
-    writeFileSync(join(repo, ".git/objects/info/alternates"), '"a\\057b"\n');
-    expect(gitElsewhere(repo, ["log"])).toMatch(/alternates cannot be read/);
+  it("is let through in an ordinary folder and in one beside nested repositories", () => {
+    mkdirSync(join(repo, "in/ner"), { recursive: true });
+    execFileSync("git", ["init", "-q"], { cwd: join(repo, "in/ner") });
+    for (const at of [repo, root]) expect(gitElsewhere(at, ["status"])).toBeNull();
   });
 });
 
 describe.runIf(process.platform === "win32")("a place on another computer", () => {
-  const FAR = "is not on this computer";
   it.each([
-    ["a setting that takes a path", "[core]\n\texcludesFile = //nas/x\n"], ["one marked optional", "[core]\n\texcludesFile = :(optional)//nas/x\n"],
-    ["one in quotes and escapes", '[core]\n\tworktree = "\\\\\\\\nas\\\\x"\n'], ["a conditional include", '[includeIf "onbranch:x"]\n\tpath = \\\\??\\\\UNC\\\\nas\\\\x\n'],
-  ])("is found in %s", (_name, text) => { expect(config(text)).toContain(FAR); });
+    ["a setting that takes a path", "[core]\n\texcludesFile = //nas/x\n", "//nas/x"], ["one marked optional", "[core]\n\texcludesFile = :(optional)//nas/x\n", "//nas/x"],
+    ["one after git's own prefix", "[core]\n\tattributesFile = %(prefix)///nas/x\n", "//nas/x"], ["the refs' place", "[extensions]\n\trefStorage = files:////nas/x\n", "//nas/x"],
+    ["one in quotes and escapes", '[core]\n\tworktree = "\\\\\\\\nas\\\\x" ; y\n', "\\\\nas\\x"], ["one after its section", "[core] worktree = //nas/x\n", "//nas/x"],
+    ["one after a line that is skipped", "[a]\n\tb = c \\\n d\n[core]\n\tworktree = //nas/x\n", "//nas/x"],
+    ["a conditional include", '[includeIf "onbranch:x"]\n\tpath = \\\\??\\\\UNC\\\\nas\\\\x\n', "\\??\\UNC\\nas\\x"],
+  ])("is found in %s", (_name, text, place) => { expect(config(text)).toBe(place); });
 
-  it("is found in a nested repository when the command reads the working tree, and in a worktree that is removed", () => {
-    mkdirSync(join(repo, "a/b"), { recursive: true });
-    writeFileSync(join(repo, "a/b/.git"), "gitdir: //nas/x\n");
-    for (const sub of ["status", "add", "stash"]) expect(gitElsewhere(repo, ["-c", "a=b", sub])).toContain(FAR);
+  it("is found in a worktree's record for a worktree command, and in a worktree that is removed", () => {
+    mkdirSync(join(repo, "wt"));
+    writeFileSync(join(repo, "wt/.git"), "gitdir: //nas/x\n");
     expect(gitElsewhere(repo, ["log"])).toBeNull();
-    mkdirSync(join(repo, "c"));
-    execFileSync("git", ["init", "-q"], { cwd: join(repo, "c") });
-    appendFileSync(join(repo, "c/.git/config"), "[include]\n\tpath = //nas/y\n");
-    rmSync(join(repo, "a/b/.git"));
-    expect(gitElsewhere(repo, ["diff"])).toContain("//nas/y");
-    writeFileSync(join(repo, "a/b/.git"), "gitdir: //nas/x\n");
-    expect(gitElsewhere(repo, ["worktree", "remove", "--force", "a/b"])).toContain(FAR);
-    expect(gitElsewhere(root, ["-C", join(repo, "a/b"), "log"])).toContain(FAR);
+    expect(gitElsewhere(repo, ["-c", "a=b", "worktree", "remove", "--force", "wt"])).toBe("//nas/x");
+    expect(gitElsewhere(root, ["-C", join(repo, "wt"), "log"])).toBe("//nas/x");
+    mkdirSync(join(repo, ".git/worktrees/w"), { recursive: true });
+    writeFileSync(join(repo, ".git/worktrees/w/gitdir"), "//nas/w/.git\n");
+    expect(gitElsewhere(repo, ["worktree", "list"])).toBe("//nas/w/.git");
+    expect(gitElsewhere(repo, ["log"])).toBeNull();
   });
 
   it("is found past a .git folder git does not take for one", () => {
@@ -88,6 +67,6 @@ describe.runIf(process.platform === "win32")("a place on another computer", () =
     const inner = join(repo, "in");
     for (const folder of ["objects", "refs"]) mkdirSync(join(inner, ".git", folder), { recursive: true });
     writeFileSync(join(inner, ".git/HEAD"), "nothing git reads");
-    expect(gitElsewhere(inner, ["log"])).toContain(FAR);
+    expect(gitElsewhere(inner, ["log"])).toBe("//nas/x");
   });
 });

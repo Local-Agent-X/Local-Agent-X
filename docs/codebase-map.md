@@ -13,7 +13,7 @@ code lines (comments and blank lines are free; tiers, not raw counts, so trivial
 *Oversized*: non-test files over 350 code lines and functions (`file#function`) over 100 of
 their own — the source-hygiene caps; each is held at its size in `.code-size-ratchet`.
 
-**Totals:** 86 top-level dirs · 86 live · 0 with no live importer · 2949 non-test source files · 13 oversized · 367 nearing the size cap.
+**Totals:** 86 top-level dirs · 86 live · 0 with no live importer · 2952 non-test source files · 13 oversized · 368 nearing the size cap.
 
 ## Live directories (by how wired-in they are)
 
@@ -23,8 +23,8 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 | `src/security/` | 260 | 98 | XL | 2 |
 | `src/session/` | 240 | 32 | L |  |
 | `src/tools/` | 234 | 340 | XL | 3 |
-| `src/tool-execution/` | 178 | 138 | XL | 1 |
-| `src/canonical-loop/` | 135 | 381 | XL |  |
+| `src/tool-execution/` | 179 | 139 | XL | 1 |
+| `src/canonical-loop/` | 135 | 382 | XL |  |
 | `src/providers/` | 126 | 33 | L |  |
 | `src/util/` | 124 | 7 | S |  |
 | `src/memory/` | 113 | 191 | XL | 1 |
@@ -34,7 +34,7 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 | `src/agency/` | 75 | 67 | XL |  |
 | `src/chat-ws/` | 75 | 30 | L |  |
 | `src/broker-transport/` | 64 | 60 | XL | 1 |
-| `src/local-runtimes/` | 62 | 39 | XL |  |
+| `src/local-runtimes/` | 62 | 40 | XL |  |
 | `src/tool-policy/` | 58 | 22 | L |  |
 | `src/threat/` | 51 | 18 | L |  |
 | `src/agent-store/` | 50 | 9 | M |  |
@@ -69,10 +69,10 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 | `src/auto-build/` | 16 | 113 | XL |  |
 | `src/sync/` | 15 | 30 | L |  |
 | `src/app-scaffold/` | 12 | 7 | M |  |
+| `src/agent-guards/` | 11 | 15 | L |  |
 | `src/calendar/` | 11 | 10 | M |  |
 | `src/codex-client/` | 11 | 8 | M |  |
 | `src/whatsapp-bridge/` | 11 | 9 | M |  |
-| `src/agent-guards/` | 10 | 15 | L |  |
 | `src/bridge-voice/` | 10 | 6 | M |  |
 | `src/publish-review/` | 10 | 10 | M |  |
 | `src/android/` | 9 | 8 | M |  |
@@ -147,6 +147,7 @@ Loose files at the root of `src/` (entry + cross-cutting surfaces).
 | `src/crash-analytics.ts` | S |
 | `src/datadir-lock.ts` | S |
 | `src/db-migrations.ts` | S |
+| `src/default-temperature.ts` | S |
 | `src/demo-recorder.ts` | S |
 | `src/desktop-bridge.ts` | S |
 | `src/desktop-prebuild-marker.ts` | S |
@@ -386,6 +387,7 @@ job. Comments are free: never cut them to fit.
 - `src/app-runtime/registry.ts` — 280+ code lines (cap 350)
 - `src/auto-build/finish-gates/run.ts` — 280+ code lines (cap 350)
 - `src/browser/single-press.ts` — 280+ code lines (cap 350)
+- `src/canonical-loop/adapters/openai-compat.ts` — 280+ code lines (cap 350)
 - `src/canonical-loop/index.ts` — 280+ code lines (cap 350)
 - `src/canonical-loop/process-relay-journal.ts` — 280+ code lines (cap 350)
 - `src/canonical-loop/runtime-failover.ts` — 280+ code lines (cap 350)

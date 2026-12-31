@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { repeatOutputMiddleware, normalizeForRepeat, outputsSimilar } from "./repeat-output.js";
+import { repeatOutputMiddleware, repeatsThisTurn, normalizeForRepeat, outputsSimilar } from "./repeat-output.js";
 import type { CanonicalLoopContext } from "./types.js";
 import { makeCanonicalLoopContext } from "./ctx.test-helper.js";
 
@@ -47,12 +47,12 @@ describe("outputsSimilar (token-set Jaccard ≥ 0.9)", () => {
 });
 
 describe("repeatOutputMiddleware", () => {
-  it("nudges on the 3rd identical reply and ABORTS on the 5th", () => {
+  it("nudges on the 3rd and 4th identical reply and ABORTS on the 5th", () => {
     const op = opId();
     expect(run(op, A)).toEqual({ kind: "continue" });                 // 1
     expect(run(op, A)).toEqual({ kind: "continue" });                 // 2
     expect(run(op, A)).toMatchObject({ kind: "nudge", reason: "repeat-output" }); // 3
-    expect(run(op, A)).toEqual({ kind: "continue" });                 // 4 (already nudged)
+    expect(run(op, A)).toMatchObject({ kind: "nudge", message: expect.stringContaining("4 times") }); // 4
     expect(run(op, A)).toMatchObject({ kind: "abort", reason: "repeat-output" }); // 5
   });
 
@@ -74,16 +74,32 @@ describe("repeatOutputMiddleware", () => {
     expect(run(op, B)).toEqual({ kind: "continue" });                 // 2
     expect(run(op, A)).toEqual({ kind: "continue" });                 // 3 repeats=1
     expect(run(op, B)).toMatchObject({ kind: "nudge" });              // 4 repeats=2
-    expect(run(op, A)).toEqual({ kind: "continue" });                 // 5 repeats=3
+    expect(run(op, A)).toMatchObject({ kind: "nudge" });              // 5 repeats=3
     expect(run(op, B)).toMatchObject({ kind: "abort" });              // 6 repeats=4
   });
 
-  it("nudges at most once (nudge fires on one strike, not every turn)", () => {
+  it("tells the model to check the claim, and the user what it was stuck on", () => {
     const op = opId();
     run(op, A); run(op, A);
-    expect(run(op, A)).toMatchObject({ kind: "nudge" }); // 3rd
-    // 4th is a continue, not a second nudge
-    expect(run(op, A)).toEqual({ kind: "continue" });
+    expect(run(op, A)).toMatchObject({ kind: "nudge", message: expect.stringContaining("open what the claim rests on") });
+    run(op, A);
+    expect(run(op, A)).toMatchObject({ kind: "abort", message: expect.stringContaining(A) });
+  });
+
+  it("counts a copy for its row, and none once a change landed or the model ended on words", () => {
+    const op = opId();
+    const turn = (turnIdx: number, over = {}) => {
+      repeatOutputMiddleware.afterModelCall!(makeCanonicalLoopContext({ op: { id: op }, turnIdx, assistantContent: A, ...over }));
+      return repeatsThisTurn(op, turnIdx);
+    };
+    expect([turn(0), turn(1), turn(2)]).toEqual([0, 1, 2]);
+    expect(repeatsThisTurn(op, 3)).toBe(0); // a turn that said nothing
+    expect(turn(4, { modelEnded: true })).toBe(0);
+    expect(turn(5)).toBe(4);
+    repeatOutputMiddleware.afterToolExecution!(makeCanonicalLoopContext({
+      op: { id: op }, turnIdx: 5, toolResults: [{ toolName: "write", toolCallId: "c", content: "", status: "ok" }],
+    }));
+    expect(repeatsThisTurn(op, 5)).toBe(0);
   });
 });
 
@@ -142,6 +158,6 @@ describe("a repeat in a turn the model ended with words only", () => {
   it("the same repeats in a turn that keeps going are still pushed and stopped", () => {
     const op = opId();
     const kinds = [1, 2, 3, 4, 5].map(() => (run(op, A) as { kind: string }).kind);
-    expect(kinds).toEqual(["continue", "continue", "nudge", "continue", "abort"]);
+    expect(kinds).toEqual(["continue", "continue", "nudge", "nudge", "abort"]);
   });
 });

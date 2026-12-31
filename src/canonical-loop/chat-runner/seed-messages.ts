@@ -8,7 +8,7 @@
 // agent runner kept a copy of this function that wrote harness rows untagged,
 // so inside its run a nudge, recall or digest row read as the user's own words.
 
-import { harnessRowKind, isAppWritten, isHarnessRow } from "../../harness-rows.js";
+import { copiedReplyCount, harnessRowKind, isAppWritten, isHarnessRow } from "../../harness-rows.js";
 import { sentByOf, type SentBy } from "../../sent-by.js";
 import { randomUUID } from "node:crypto";
 import type { ChatCompletionMessageParam } from "openai/resources/chat/completions.js";
@@ -122,6 +122,8 @@ export function historySeedRows(opId: string, cleanHistory: SeededConversation["
       const webSearches = searchesOn(msg);
       if (toolCalls) content = { text, toolCalls };
       if (webSearches.length > 0) content = { ...(content as object), webSearches };
+      const repeats = copiedReplyCount(msg);
+      if (repeats > 0) content = { ...(content as object), repeats };
     }
     // Same content shape as the current-message row below — adapters extract
     // `images` and hand them to the shared provider converters. Placeholder

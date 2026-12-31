@@ -256,7 +256,7 @@ export const HARNESS_MARKERS: readonly HarnessMarker[] = [
     // became a constant the contract test scans).
     pattern: /\[REPEATED CALL[^\]\n]{0,400}\]/g,
     sample: "[REPEATED CALL — identical to a tool call made earlier this session. Returning the previous result without re-executing. If you need fresh data, change the arguments. Otherwise, focus on the user's current question.]",
-    emitter: "tool-execution/resolve-tool.ts",
+    emitter: "tool-execution/repeated-call-note.ts REPEATED_CALL_NOTE",
   },
   // Observed 2026-09-20: a model closed a reply to the user by writing the
   // error boundary itself, so the user read the harness talking to the model.

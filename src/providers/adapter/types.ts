@@ -24,7 +24,9 @@ export interface ProviderRequest {
   systemPrompt: string;
   messages: ChatCompletionMessageParam[];
   tools: ToolDefinition[];
-  temperature?: number;
+  /** null = leave it to the runtime: a local model whose author's value nobody
+   *  states. Absent = the generic default. */
+  temperature?: number | null;
   /** Nucleus sampling. Sent only when set: Ollama's /v1 forces 1.0 when a
    *  request omits it, overriding the Modelfile — a model profile supplies it. */
   topP?: number;

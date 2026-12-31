@@ -4,12 +4,13 @@
 // turn-end (outbound: canonical → OpenAI, via opMessageRowToChatParam,
 // for appending to per-session.messages history).
 
-import { isHarnessRowKind, markAppWritten, markHarnessRow } from "../../harness-rows.js";
+import { isHarnessRowKind, markAppWritten, markCopiedReply, markHarnessRow } from "../../harness-rows.js";
 import { markSentBy } from "../../sent-by.js";
 import type { ChatCompletionMessageParam } from "openai/resources/chat/completions.js";
 import type { OpMessageRow } from "../types.js";
 import type { ToolBlockRecord } from "../../types.js";
 import type { ToolMessageCarry } from "../../tool-execution/tool-message-carry.js";
+import { repeatsOf } from "../turn-loop/repeated-steps.js";
 import { recordedToolResultStatus } from "../turn-loop/content-extract.js";
 import { addSearches, searchList } from "../../providers/provider-search-history.js";
 
@@ -151,7 +152,7 @@ export function opMessageRowToChatParam(row: OpMessageRow): ChatCompletionMessag
     // The provider's own searches in this step stay on its row (providers/provider-search-history.ts).
     const searches = searchList(content.webSearches);
     if (Array.isArray(content.toolCalls) && content.toolCalls.length > 0) {
-      return addSearches({
+      return markCopiedReply(addSearches({
         role: "assistant",
         content: text,
         tool_calls: content.toolCalls.map(tc => ({
@@ -159,10 +160,10 @@ export function opMessageRowToChatParam(row: OpMessageRow): ChatCompletionMessag
           type: "function" as const,
           function: { name: tc.name, arguments: tc.arguments },
         })),
-      } as ChatCompletionMessageParam, searches);
+      } as ChatCompletionMessageParam, searches), repeatsOf(content));
     }
     if (!text) return null;
-    const said = addSearches({ role: "assistant", content: text }, searches);
+    const said = markCopiedReply(addSearches({ role: "assistant", content: text }, searches), repeatsOf(content));
     return row.appWritten ? markAppWritten(said) : said;
   }
   if (row.role === "tool_result") {

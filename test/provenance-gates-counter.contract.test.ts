@@ -282,18 +282,17 @@ describe("E1 (c) — a guard that ABORTS is counted, once, beside its own earlie
     await drive(op, () => stuckLoopAdapter(turns));
 
     const fires = firesFor(op.id).filter(f => f.name === "repeat-output");
-    // Two fires, not one and not three: the nudge tier (fired on turn 2, filed
-    // under the turn it lands on) and the abort tier (filed under the turn it
-    // stopped) are counted separately, and neither is double-counted.
-    expect(fires.map(f => f.turnIdx)).toEqual([3, 4]);
+    // Three fires: the two nudges (fired on turns 2 and 3, filed under the turn
+    // each lands on) and the abort (filed under the turn it stopped), each
+    // counted once.
+    expect(fires.map(f => f.turnIdx)).toEqual([3, 4, 4]);
     expect(new Set(fires.map(f => f.reason))).toEqual(new Set(["repeat-output"]));
     // The abort really ended the op — the fire is not counted for a verdict
     // that never took effect (recordGuardFire is gated on emitErrorOnce).
     const errors = readCanonicalEvents(op.id).filter(e => e.type === "error");
     expect(errors.filter(e => (e.body as { code?: string }).code === "middleware-abort")).toHaveLength(1);
-    // Exactly one nudge row: the abort speaks through the error bubble, not a
-    // second op_message.
-    expect(nudgeRows(op.id)).toHaveLength(1);
+    // The abort speaks through the error bubble, not a third op_message.
+    expect(nudgeRows(op.id)).toHaveLength(2);
   }, 20_000);
 });
 

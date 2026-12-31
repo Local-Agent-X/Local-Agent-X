@@ -37,6 +37,16 @@ export interface ThinkingSpec {
   default: boolean | string;
 }
 
+/** Sampling a model's author recommends, as its runtime states it. */
+export interface RuntimeSampling {
+  temperature?: number;
+  topP?: number;
+  topK?: number;
+  minP?: number;
+  repeatPenalty?: number;
+  presencePenalty?: number;
+}
+
 export interface LocalModel {
   /** Model id exactly as the runtime's chat endpoint expects it. */
   id: string;
@@ -54,6 +64,11 @@ export interface LocalModel {
   /** The runtime's tool-call parser for this model (Ollama /api/show
    *  `parser`, e.g. "qwen3.5"). Absent = the runtime did not say. */
   toolParser?: string;
+  /** The author's sampling (runtime-declared.ts parseSampling). Absent = the
+   *  runtime did not say, and a request leaves sampling to the runtime. */
+  sampling?: RuntimeSampling;
+  /** Size in parameters. Absent = the runtime did not say. */
+  parameterCount?: number;
   /**
    * True only when the runtime AUTHORITATIVELY declares this model embeds
    * and cannot chat. Probes must report such models (marked), never drop

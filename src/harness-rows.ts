@@ -110,6 +110,20 @@ export function isAppWritten(row: ChatCompletionMessageParam): boolean {
   return (row as AppWritten)._appWritten === true;
 }
 
+type Copied = ChatCompletionMessageParam & { _repeats?: number };
+
+/** Marks a reply as the nth copy in a row of one before it, so the chat's next
+ *  message shows the model the loop collapsed too
+ *  (canonical-loop/turn-loop/repeated-steps.ts). */
+export function markCopiedReply<T extends ChatCompletionMessageParam>(row: T, repeats: number): T {
+  if (repeats > 0) (row as Copied)._repeats = repeats;
+  return row;
+}
+
+export function copiedReplyCount(row: ChatCompletionMessageParam): number {
+  return (row as Copied)._repeats ?? 0;
+}
+
 /** The user's own turns — what a human would call "the conversation". */
 export function userAuthoredRows(rows: readonly ChatCompletionMessageParam[]): ChatCompletionMessageParam[] {
   return rows.filter((row) => !isHarnessRow(row));

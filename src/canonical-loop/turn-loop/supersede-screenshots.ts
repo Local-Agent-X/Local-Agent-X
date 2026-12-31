@@ -58,6 +58,7 @@ import { screenshotOf } from "../../tool-registry.js";
 import type { ScreenShown } from "../../types.js";
 import { IMAGE_LIMITS, imageWireForBaseURL, type WireImageLimits } from "../adapters/image-repair/limits.js";
 import { extractToolResultText, toolResultImages } from "./content-extract.js";
+import { repeatsOf } from "./repeated-steps.js";
 import { providerRunning } from "./unreachable-provider.js";
 
 /** The newest pictures of a screen that stay, pages, and addresses of a page. */
@@ -153,9 +154,17 @@ function pinRewrite(opId: string, messageId: string): void {
 
 /** The op's view was rewritten this step (a prune batch, a new summary, a cut):
  *  every screenshot that is old by now goes with it, for good. Pinned to a tool
- *  row: a person's row can be merged into the next one, and its id be gone. */
+ *  row: a person's row can be merged into the next one, and its id be gone.
+ *  Never one of a copied reply's, which leave the view if it becomes a loop
+ *  (repeated-steps.ts): the pin gone, the pictures would come back. */
 export function dropWithRewrite(opId: string, messages: CanonicalMessage[]): void {
-  for (let i = messages.length - 1; i >= 0; i--) if (messages[i].role === "tool_result") return pinRewrite(opId, messages[i].messageId);
+  let copied = false;
+  let last: string | undefined;
+  for (const m of messages) {
+    if (m.role === "assistant") copied = repeatsOf(m.content) > 0;
+    else if (m.role === "tool_result" && !copied) last = m.messageId;
+  }
+  if (last !== undefined) pinRewrite(opId, last);
 }
 
 const MARK = "~shots:";

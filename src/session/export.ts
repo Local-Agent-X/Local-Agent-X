@@ -48,7 +48,7 @@ function formatTimestamp(ts: number): string {
 /** A message without the app's own marks of who wrote it (sent-by.ts, harness-rows.ts):
  *  they serve this install's gates, and say nothing to whoever reads the export. */
 function withoutWriterMarks(message: SessionMessage): SessionMessage {
-  const { _sentBy, _appWritten, ...rest } = message as SessionMessage & { _sentBy?: unknown; _appWritten?: unknown };
+  const { _sentBy, _appWritten, _repeats, ...rest } = message as SessionMessage & { _sentBy?: unknown; _appWritten?: unknown; _repeats?: unknown };
   return rest;
 }
 

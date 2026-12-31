@@ -20,6 +20,7 @@ import type { Op } from "../../ops/types.js";
 import type { DecideOutcomeResult } from "./decide-outcome.js";
 import type { ModelCall } from "./model-call.js";
 import { roundSpend } from "./round-spend.js";
+import { markRepeats } from "./repeated-steps.js";
 import type { MiddlewareDirective } from "./types.js";
 
 /** What a turn that reached its commit has to say for itself. */
@@ -35,6 +36,8 @@ export interface CommittableTurn {
   directive: MiddlewareDirective | null;
   outcome: Pick<DecideOutcomeResult, "terminalReason" | "allMessages" | "terminalOutcome">;
   learningSessionId: string | null;
+  /** How many copies in a row this turn's reply is (middlewares/repeat-output.ts). */
+  repeats: number;
 }
 
 export function commitTurnInput(turn: CommittableTurn): CommitTurnInput {
@@ -57,7 +60,7 @@ export function commitTurnInput(turn: CommittableTurn): CommitTurnInput {
     leaseClaim: turn.leaseClaim,
     turnIdx: turn.turnIdx,
     providerState,
-    messages: outcome.allMessages,
+    messages: markRepeats(outcome.allMessages, turn.repeats),
     toolCallSummary: turn.toolSummary,
     observedTools: call.observedTools,
     terminalReason: outcome.terminalReason,

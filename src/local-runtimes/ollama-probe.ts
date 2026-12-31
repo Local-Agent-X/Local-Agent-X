@@ -24,6 +24,7 @@
  *   to /api/chat: chatExtraBody carries the num_ctx that
  *   context-sizing.ts chose, and only the native endpoint honours it.
  */
+import { parseSampling } from "./runtime-declared.js";
 import type {
   LocalModel,
   LocalRuntimeEndpoint,
@@ -196,6 +197,12 @@ export const ollamaProbe: LocalRuntimeProbe = {
     const thinking = show ? parseThinkingSpec(show.thinking, show.capabilities) : null;
     if (thinking !== null) result.thinking = thinking;
     if (typeof show?.parser === "string" && show.parser) result.toolParser = show.parser;
+    if (show) {
+      const sampling = parseSampling(show.parameters, show.model_info);
+      if (Object.keys(sampling).length > 0) result.sampling = sampling;
+      const count = Number((show.model_info as Record<string, unknown> | null | undefined)?.["general.parameter_count"]);
+      if (count > 0) result.parameterCount = count;
+    }
     return result;
   },
 

@@ -9,6 +9,10 @@
  */
 
 import { modelDeclaredGuard, modelProfileTier, type HarnessGuard } from "./local-runtimes/model-profile.js";
+import { runtimeParameterCount } from "./local-runtimes/runtime-declared.js";
+
+/** Below 14B: "13B" models run a little over 13 billion. */
+const SMALL_LOCAL_PARAMETERS = 14e9;
 
 export type ModelTier = "strong" | "medium" | "weak";
 
@@ -41,6 +45,12 @@ export function classifyModel(model: string): ModelTier {
   if (declared) return declared;
 
   const m = model.toLowerCase();
+
+  // The same 1B-13B line as the name rule below, on the size a local runtime
+  // reports: an id like hf.co/someone/Llama-3.2-3B-GGUF:Q4_K_M names it nowhere
+  // the rule looks.
+  const parameters = runtimeParameterCount(model);
+  if (parameters !== null && parameters < SMALL_LOCAL_PARAMETERS) return "weak";
 
   // Weak: small local models + known flaky tiers
   if (/:([1-9]b|1[0-3]b)(\b|-|$)/.test(m)) return "weak";       // 1B–13B local

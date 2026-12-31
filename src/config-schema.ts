@@ -1,6 +1,7 @@
 // The zod schema for config.json — moved out of config.ts (same split pattern
 // as config-profiles.ts). Owns every field's shape, bounds, and default;
 // config.ts owns load/save/migrate.
+import { DEFAULT_TEMPERATURE } from "./default-temperature.js";
 import { z } from "zod";
 import { loadSystemPrompt } from "./config-loader.js";
 import { REQUEST_TIME_LIMIT_MAX_MINUTES } from "./types/lax-config.js";
@@ -21,7 +22,7 @@ export const configSchema = z.object({
   openaiApiKey: z.string().optional(),
   model: z.string().default("grok-4.5"),
   maxIterations: z.number().int().min(1).max(300).default(160),
-  temperature: z.number().min(0).max(2).default(0.7),
+  temperature: z.number().min(0).max(2).default(DEFAULT_TEMPERATURE),
   /** How long one chat request may run before it stops and asks the user to
    *  say "continue", in minutes; 0 = no limit. Read per turn by
    *  canonical-loop/chat-runner/create-op.ts. The ceiling keeps the deadline

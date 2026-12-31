@@ -29,6 +29,7 @@ import { recallMark } from "./recalled-text.js";
 import { dropWithRewrite, recallScreenshotRewrite, screenshotBatch, screenshotsLeftOut, shapeWithScreenshots, withoutScreenshots } from "./supersede-screenshots.js";
 import { settledRows } from "./settled-rows.js";
 import { withSearchRecords } from "./search-record-rows.js";
+import { withoutRepeatedSteps } from "./repeated-steps.js";
 
 /**
  * An op's stored rows as the conversation the model is sent, before anything
@@ -38,14 +39,14 @@ import { withSearchRecords } from "./search-record-rows.js";
  */
 export function conversationRows(history: OpMessageRow[]): CanonicalMessage[] {
   return collapseAdjacentUserMessages(
-    withSearchRecords(dropStrandedToolResults(history).map(m => ({
+    withSearchRecords(withoutRepeatedSteps(dropStrandedToolResults(history).map(m => ({
       messageId: m.messageId,
       role: modelRoleOfRow(m.role, m.content),
       content: m.content,
       turnIdx: m.turnIdx,
       seqInTurn: m.seqInTurn,
       createdAt: m.createdAt,
-    }))),
+    })))),
   );
 }
 

@@ -35,7 +35,7 @@ export class CodexCliAdapter extends BaseAdapter {
         messages: req.messages,
         systemPrompt: req.systemPrompt,
         tools: codexTools,
-        temperature: req.temperature,
+        temperature: req.temperature ?? undefined,
         // The Codex CLI has no "none" — clamp to its nearest depth.
         reasoningEffort: req.reasoningEffort === undefined ? undefined : clampNoneForCloud(req.reasoningEffort),
         previousResponseId: req.previousResponseId,

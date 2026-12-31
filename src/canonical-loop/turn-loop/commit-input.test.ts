@@ -19,6 +19,7 @@ function turn(over: Partial<CommittableTurn> = {}): CommittableTurn {
     directive: null,
     outcome: { terminalReason: "done", allMessages: [], terminalOutcome: null },
     learningSessionId: null,
+    repeats: 0,
     ...over,
   };
 }

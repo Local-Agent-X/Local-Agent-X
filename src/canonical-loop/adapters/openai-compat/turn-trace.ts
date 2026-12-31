@@ -24,7 +24,7 @@ export function buildTurnTrace(args: {
       systemPrompt: req.systemPrompt,
       messages: req.messages as unknown[],
       tools: req.tools.map((t) => ({ name: t.name, description: t.description, parameters: t.parameters })),
-      ...(req.temperature !== undefined ? { temperature: req.temperature } : {}),
+      ...(req.temperature != null ? { temperature: req.temperature } : {}),
       ...(req.maxTokens !== undefined ? { maxTokens: req.maxTokens } : {}),
       ...(req.reasoningEffort ? { reasoningEffort: String(req.reasoningEffort) } : {}),
       ...(args.thinking ? { thinking: args.thinking } : {}),

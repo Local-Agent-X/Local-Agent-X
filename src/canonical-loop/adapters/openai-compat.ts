@@ -48,6 +48,8 @@ import { canonicalToChatParam } from "./openai-compat/canonical-to-chat-param.js
 import { thinkLevelInPrompt } from "./openai-compat/local-wire.js";
 import { isLocalModelEndpoint } from "../../local-runtimes/model-endpoint.js";
 import { getLocalModel, ollamaNativeRootForChatBase } from "../../local-runtimes/cache.js";
+import type { LocalModel } from "../../local-runtimes/types.js";
+import { DEFAULT_TEMPERATURE } from "../../default-temperature.js";
 import { inlineToolLoads, inlinesToolLoads } from "./openai-compat/local-tool-loads.js";
 import type { ChatCompletionMessageParam } from "openai/resources/chat/completions.js";
 import type { ContextWindowResolution } from "../../context-manager/model-windows.js";
@@ -93,6 +95,17 @@ function profileThinking(
     mode: thinking.mode,
     step: input.stepEffortHint === "mechanical" ? "mechanical" : "standard",
   };
+}
+
+/**
+ * The temperature of a model with no profile. A discovered local model gets
+ * what its runtime states, or null (the runtime decides), unless the caller
+ * asked for something: the app's default is nobody's choice, and sent as if it
+ * were it overrode the author's value on every local model.
+ */
+function turnTemperature(asked: number | undefined, local: LocalModel | null): number | null {
+  if (!local || (asked !== undefined && asked !== DEFAULT_TEMPERATURE)) return asked ?? DEFAULT_TEMPERATURE;
+  return local.sampling?.temperature ?? null;
 }
 
 /** How a turn ended, from its stream: an abort or an error fails it, a
@@ -186,14 +199,18 @@ export class OpenAICompatAdapter implements Adapter {
     // The model card's sampling, from the profile. Omitted fields go unsent,
     // and a runtime default applies — which on Ollama's /v1 is top_p 1.0,
     // not the Modelfile's 0.95, so a profile states it.
-    const sampling = model ? modelToolStepSampling(model) : null;
+    // A discovered local model without a profile runs at its author's sampling,
+    // which its runtime states (turnTemperature).
+    const profiled = model ? modelToolStepSampling(model) : null;
+    const local = baseURL && model ? getLocalModel(baseURL, model) : null;
+    const sampling = profiled ?? local?.sampling;
     return {
       apiKey,
       baseURL,
       model,
       systemPrompt: adapterSystemPrompt(this.opts.systemPrompt),
       ...this.wireBody(input, model),
-      temperature: sampling?.temperature ?? this.opts.temperature ?? 0.7,
+      temperature: profiled?.temperature ?? turnTemperature(this.opts.temperature, local),
       ...(sampling?.topP != null ? { topP: sampling.topP } : {}),
       ...(sampling?.presencePenalty != null ? { presencePenalty: sampling.presencePenalty } : {}),
       ...(sampling?.topK != null ? { topK: sampling.topK } : {}),

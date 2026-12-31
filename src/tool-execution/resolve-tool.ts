@@ -4,6 +4,7 @@
 // look up the tool. Pre-policy: any block here returns the standard
 // rendered-raw msg shape.
 
+import { REPEATED_CALL_NOTE, withoutRepeatNote } from "./repeated-call-note.js";
 import type { ToolDefinition } from "../types.js";
 import type { ChatCompletionMessageParam } from "openai/resources/chat/completions.js";
 import { USER_HINTS } from "../types.js";
@@ -90,22 +91,6 @@ function mayChangeState(call: WireCall): boolean {
 // run the tests" got the FIRST run's output back, and the model concluded its
 // fix had not worked. Same for "read → edit → read". Any call after the match
 // that is not provably read-only now voids the replay; the tool re-executes.
-/** What a replayed result opens with. */
-export const REPEATED_CALL_NOTE = "[REPEATED CALL — identical to a tool call made earlier this session. Returning the previous result without re-executing. If you need fresh data, change the arguments. Otherwise, focus on the user's current question.]\n\n";
-
-/**
- * The result under any replay notes. The newest identical call is itself a
- * replay from the second repeat on, so its result already opens with the
- * note: replayed as it stood, every repeat came back one note longer than the
- * last. The model paid for the growing text, and the loop guard, which ends a
- * turn on "same call, same result", saw a new result each time: a chat called
- * `build_plan_resume` 56 times and nothing stopped it (2026-11-26).
- */
-export function withoutRepeatNote(result: string): string {
-  let rest = result;
-  while (rest.startsWith(REPEATED_CALL_NOTE)) rest = rest.slice(REPEATED_CALL_NOTE.length);
-  return rest;
-}
 
 /**
  * The last exchange before a call, as the stamps a `lastTurn` tool reads

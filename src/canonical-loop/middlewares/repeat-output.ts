@@ -18,7 +18,9 @@
  *
  * Compares each turn's normalized text against the last few (a small ring, so it
  * catches A,A,A AND short-period A,B,A,B alternation) by token-set similarity.
- * Two strikes: NUDGE once, then ABORT if it keeps repeating. Unlike loop-
+ * The third copy in a row gets a NUDGE, the fourth another, the fifth an ABORT.
+ * From the third on the copies also leave the model's view, which is what gives
+ * the nudge a chance (turn-loop/repeated-steps.ts reads the count kept here). Unlike loop-
  * detection — which stays nudge-only on interactive because a repeated tool CALL
  * can be legitimately user-wanted — repeated prose with nothing landing has no
  * legitimate form, so the abort fires on every lane. A successful call with an
@@ -31,9 +33,8 @@
 import { type CanonicalMiddleware } from "./types.js";
 import { getMiddlewareState } from "./state.js";
 import { isMutationTool } from "../../tool-mutation-check.js";
+import { COLLAPSE_AT, REPEAT_LOOKBACK } from "../turn-loop/repeated-steps.js";
 
-const RING = 4;            // how many recent outputs to compare against
-const NUDGE_AT = 2;        // consecutive repeats before the warning
 const ABORT_AT = 4;        // consecutive repeats before the hard stop
 const MIN_TOKENS = 8;      // ignore short acks — too little signal, not a runaway
 const SIMILAR_THRESHOLD = 0.9;
@@ -62,13 +63,28 @@ export function outputsSimilar(a: string[], b: string[], threshold = SIMILAR_THR
 }
 
 interface RepeatState {
-  recent: string[][]; // normalized token lists of the last RING substantive turns
+  recent: string[][]; // normalized token lists of the last REPEAT_LOOKBACK substantive turns
   repeats: number;    // consecutive turns whose output matched something recent
-  nudged: boolean;
+  /** The turn `repeats` was last counted on, when its reply is a copy. */
+  copyTurn: number;
 }
 
 function repeatState(opId: string): RepeatState {
-  return getMiddlewareState<RepeatState>(opId, "repeat-output", () => ({ recent: [], repeats: 0, nudged: false }));
+  return getMiddlewareState<RepeatState>(opId, "repeat-output", () => ({ recent: [], repeats: 0, copyTurn: -1 }));
+}
+
+/** How many copies in a row this turn's reply is, for its row; 0 when it
+ *  repeats nothing, made progress, or is a reply the model ended on. */
+export function repeatsThisTurn(opId: string, turnIdx: number): number {
+  const state = repeatState(opId);
+  return state.copyTurn === turnIdx ? state.repeats : 0;
+}
+
+/** The start of a reply, for the user's notice. No brackets or quotes: the
+ *  notice is quoted to the model inside a bracketed note (harness-text.ts). */
+function opening(text: string): string {
+  const line = text.replace(/\*\*|[`"()[\]]/g, "").replace(/\s+/g, " ").trim();
+  return line.length > 160 ? `${line.slice(0, 160).trimEnd()}…` : line;
 }
 
 export const repeatOutputMiddleware: CanonicalMiddleware = {
@@ -83,7 +99,7 @@ export const repeatOutputMiddleware: CanonicalMiddleware = {
     const matched = state.recent.some((prev) => outputsSimilar(tokens, prev));
     state.repeats = matched ? state.repeats + 1 : 0;
     state.recent.push(tokens);
-    if (state.recent.length > RING) state.recent.shift();
+    if (state.recent.length > REPEAT_LOOKBACK) state.recent.shift();
 
     // The model ended this turn itself, with words only: it stops here unless
     // something reopens it, so the repeat was CAUSED by a reopen (a waiting
@@ -92,25 +108,28 @@ export const repeatOutputMiddleware: CanonicalMiddleware = {
     // The runaway this breaker exists for keeps going on its own (tool calls,
     // or a turn the provider did not end), and that is where it still bites.
     if (ctx.modelEnded && ctx.toolCalls.length === 0) return { kind: "continue" };
+    if (matched) state.copyTurn = ctx.turnIdx;
 
     if (state.repeats >= ABORT_AT) {
       const msg =
-        `Halting: the same response has been produced ${state.repeats + 1} times in a row ` +
-        `with no progress — a stuck loop. Ending the turn.`;
+        `Stopped: the model sent the same reply ${state.repeats + 1} times in a row and got nowhere, ` +
+        `even after it was told to change course. It kept coming back to: "${opening(ctx.assistantContent)}" ` +
+        `If you know that is wrong, say so when you continue.`;
       ctx.onEvent?.({ type: "stream", delta: msg });
       return { kind: "abort", reason: "repeat-output", message: msg };
     }
 
-    if (state.repeats >= NUDGE_AT && !state.nudged) {
-      state.nudged = true;
+    if (state.repeats >= COLLAPSE_AT) {
       return {
         kind: "nudge",
         next: "either",
         reason: "repeat-output",
         message:
           `You've produced essentially the same response ${state.repeats + 1} times in a row. ` +
-          `Repeating it again will not help. Do something different: take a concrete tool action ` +
-          `that changes state, give a genuinely new answer, or end the turn. Do not restate this.`,
+          `Copies that brought back nothing new are left out of the chat you are shown. ` +
+          `Before you build on what it claims, open what the claim rests on (the file, the command output, the picture) ` +
+          `and check it says that: the claim may be wrong. Then take a different step, give a genuinely new answer, ` +
+          `or end the turn and say what is in the way. Do not restate it.`,
       };
     }
 

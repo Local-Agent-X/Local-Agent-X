@@ -13,6 +13,7 @@ import { restorePublishedCertifications } from "./certification-runner.js";
 import type { LocalModel, LocalRuntimeInfo } from "./types.js";
 import { classifyModel, type ModelTier } from "../model-tiers.js";
 import { modelDeclaredContextWindow } from "./model-profile.js";
+import { noteRuntimeDeclarations } from "./runtime-declared.js";
 import { appliedContext } from "./context-sizing.js";
 import { maxToolsForTier } from "../tools/tier-tool-set.js";
 import { getToolsVerified, hasNoTools } from "../providers/model-capabilities-store.js";
@@ -85,6 +86,7 @@ export function onLocalRuntimeSetChanged(cb: (runtimeIds: string[]) => void): ()
 }
 
 function notifyLocalRuntimesChanged(): void {
+  noteRuntimeDeclarations(cache);
   for (const cb of runtimeListeners) cb(cache);
 }
 let inflight: Promise<LocalRuntimeInfo[]> | null = null;

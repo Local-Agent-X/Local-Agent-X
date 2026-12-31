@@ -9,6 +9,7 @@
  * fallback for local providers.
  */
 
+import { DEFAULT_TEMPERATURE } from "../../default-temperature.js";
 import OpenAI, { type ClientOptions } from "openai";
 import type { Stream } from "openai/streaming";
 import { BaseAdapter } from "../adapter/base-adapter.js";
@@ -242,7 +243,7 @@ export class OpenAIHttpAdapter extends BaseAdapter {
       ],
       ...(opts.includeTools ? { tools: toOpenAITools(req.tools) } : {}),
       ...(opts.includeTools && openaiToolChoice ? { tool_choice: openaiToolChoice } : {}),
-      ...(opts.includeTemperature ? { temperature: req.temperature ?? 0.7 } : {}),
+      ...(opts.includeTemperature && req.temperature !== null ? { temperature: req.temperature ?? DEFAULT_TEMPERATURE } : {}),
       ...(opts.includeTemperature && req.topP !== undefined ? { top_p: req.topP } : {}),
       ...(req.presencePenalty !== undefined ? { presence_penalty: req.presencePenalty } : {}),
       ...(opts.includeMaxTokens && resolvedMaxTokens !== undefined

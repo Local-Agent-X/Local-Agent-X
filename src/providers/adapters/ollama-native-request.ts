@@ -21,6 +21,7 @@
  * Body fields are api/types.go ChatRequest (lines 133-179): stream, format,
  * keep_alive, tools, options (Options/Runner, lines 568-597), think.
  */
+import { DEFAULT_TEMPERATURE } from "../../default-temperature.js";
 import type { ChatCompletionMessageParam } from "openai/resources/chat/completions.js";
 import type { ProviderRequest } from "../adapter/types.js";
 import { toOpenAITools } from "../shared/tool-shape.js";
@@ -127,7 +128,7 @@ export function buildOllamaChatBody(req: ProviderRequest, opts: OllamaChatBodyOp
   const extraOptions = (opts.extraBody.options ?? {}) as Record<string, unknown>;
   const options: Record<string, unknown> = {
     ...extraOptions,
-    temperature: req.temperature ?? 0.7,
+    ...(req.temperature === null ? {} : { temperature: req.temperature ?? DEFAULT_TEMPERATURE }),
     ...(req.topP !== undefined ? { top_p: req.topP } : {}),
     ...(req.topK !== undefined ? { top_k: req.topK } : {}),
     ...(req.minP !== undefined ? { min_p: req.minP } : {}),

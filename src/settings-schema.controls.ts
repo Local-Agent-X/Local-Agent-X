@@ -106,7 +106,7 @@ export const CONTROL_SETTINGS: ReadonlyArray<FlippableSetting> = [
     owner: "agent",
     validate: z.number().min(0).max(2),
     runtime: true,
-    description: "LLM sampling temperature (0-2). Lower=more deterministic",
+    description: "LLM sampling temperature (0-2). Lower=more deterministic. Left at 0.7, a local model runs at the value its author recommends",
   },
   {
     field: "dailyBudgetUsd",

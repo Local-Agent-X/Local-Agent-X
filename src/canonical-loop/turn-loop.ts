@@ -40,6 +40,7 @@ import type { DriveTurnResult, DriveTurnOptions, MiddlewareDirective } from "./t
 import { resolveTurnLoopDeps, type TurnLoopDeps } from "./turn-loop/turn-deps.js";
 import { runModelCall, modelCallSignals } from "./turn-loop/model-call.js";
 import { commitTurnInput } from "./turn-loop/commit-input.js";
+import { repeatsThisTurn } from "./middlewares/repeat-output.js";
 import { createTurnMiddlewarePhases, directiveSkipsToolDispatch } from "./turn-loop/middleware-phases.js";
 import { runAfterCommit } from "./turn-loop/after-commit.js";
 import { elapsedMs, monotonicNow } from "./elapsed.js";
@@ -144,6 +145,7 @@ export async function driveTurn(
   deps.commitTurn(commitTurnInput({
     op, leaseClaim: opts.leaseClaim, turnIdx, input, pendingRedirect, call,
     toolSummary, toolDispatchMs, directive: middlewareDirective, outcome, learningSessionId,
+    repeats: repeatsThisTurn(op.id, turnIdx),
   }));
   runAfterCommit({
     op, turnIdx, learningSessionId, toolCalls: call.toolCalls, earnedFires: outcome.earnedFires, directive: middlewareDirective,

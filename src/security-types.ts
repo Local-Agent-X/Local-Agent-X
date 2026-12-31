@@ -98,7 +98,7 @@ export const USER_HINTS = {
     "That path is on another computer, and I don't open those from here, whatever the file access setting. Copy the file to this computer, or connect the folder as a drive letter and give me that path.",
   /** A file in a .git folder that sends git somewhere else (security/layer/git-metadata.ts). */
   gitPlace:
-    "That file is one git keeps for itself, to find the parts of a repository. I don't edit it directly; tell me what you want changed and I'll use a git command.",
+    "That file is one git keeps for itself, so I don't edit it directly. Tell me what you want to change about the repository.",
   /** Sensitive credential files AND protected platform/engine sources. */
   secrets:
     "I can't touch credential files or platform internals — give me a different path, or you'll need to edit that file yourself.",

@@ -137,6 +137,7 @@ describe.runIf(process.platform === "win32")("on Windows, a place another comput
     ["a config an included config includes", () => { const dir = repo({ ".git/more": `[include] path = "${FAR}"\n` }); gitIn(dir, "config", "include.path", "more"); return dir; }],
     ["a config with a comment that ends in a backslash", () => configured(`# a \\\n[include]\n\tpath = ${FAR}\n`)],
     ["a config with two sections on a line", () => configured(`[a] [include] path = ${FAR}\n`)],
+    ["a setting after one whose comment ends in a backslash", () => configured(`[core]\n\tbigFileThreshold = 5m # x \\\n\texcludesFile = ${FAR}\n`)],
     ["the place a config keeps its refs", () => configured(`[core]\n\trepositoryformatversion = 1\n[extensions]\n\trefStorage = files://${FAR_GIT}\n`)],
     ["an ignore file a config calls optional", () => configured(`[core]\n\texcludesFile = :(optional)${FAR}\n`)],
     ["an ignore file under git's own folder", () => configured(`[core]\n\texcludesFile = %(prefix)/${FAR}\n`)],

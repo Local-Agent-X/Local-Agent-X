@@ -27,7 +27,7 @@ describe("ordinary work", () => {
   });
 
   it.each([
-    ["a value on two lines", "[a]\n\tb = c \\\n d = //nas/x\n"], ["a carried comment", "[a]\n\tb = c # \\\n d = //nas/x\n"], ["an odd section", '[remote "a\\\\]"]\n\turl = //nas/x\n'],
+    ["a value on two lines", "[a]\n\tb = c \\\n d = //nas/x\n"], ["a value on two lines that quotes a #", '[a]\n\tb = "c # \\\n d = //nas/x"\n'], ["one after an escaped quote", '[a]\n\tb = \\"c \\\n d = //nas/x\n'], ["a value on three lines", "[a]\n\tb = c \\\n d \\\n e = //nas/x\n"], ["an odd section", '[remote "a\\\\]"]\n\turl = //nas/x\n'],
     ["an open quote", '[a]\n\tb = "c\n'], ["an unknown escape", "[a]\n\tb = \\q\n"], ["a control character", "[a]\n\tb = c\u0001\n"], ["no key", "= a\n"], ["no section's", "what\n"],
     ["git's own folder", "[include]\n\tpath = %(prefix)/a\n"], ["another user's folder", "[include]\n\tpath = ~other/a\n"],
   ])("is never stopped over a config line that is not plain: %s", (_name, text) => {
@@ -46,6 +46,8 @@ describe.runIf(process.platform === "win32")("a place on another computer", () =
     ["a setting that takes a path", "[core]\n\texcludesFile = //nas/x\n", "//nas/x"], ["one marked optional", "[core]\n\texcludesFile = :(optional)//nas/x\n", "//nas/x"],
     ["one after git's own prefix", "[core]\n\tattributesFile = %(prefix)///nas/x\n", "//nas/x"], ["the refs' place", "[extensions]\n\trefStorage = files:////nas/x\n", "//nas/x"],
     ["one in quotes and escapes", '[core]\n\tworktree = "\\\\\\\\nas\\\\x" ; y\n', "\\\\nas\\x"], ["one after its section", "[core] worktree = //nas/x\n", "//nas/x"],
+    ["one after a comment that ends in a backslash", "[core]\n\tpager = less # x \\\n\tworktree = //nas/x\n", "//nas/x"], ["one after a ; comment with a quote in it", '[core]\n\tpager = "a # b" ; " \\\n\tworktree = //nas/x\n', "//nas/x"],
+    ["one after a section's comment", "[core] # x \\\n\tworktree = //nas/x\n", "//nas/x"], ["one after a comment on a carried line", "[core]\n\tpager = a \\\n b # x \\\n\tworktree = //nas/x\n", "//nas/x"],
     ["one after a line that is skipped", "[a]\n\tb = c \\\n d\n[core]\n\tworktree = //nas/x\n", "//nas/x"],
     ["a conditional include", '[includeIf "onbranch:x"]\n\tpath = \\\\??\\\\UNC\\\\nas\\\\x\n', "\\??\\UNC\\nas\\x"],
   ])("is found in %s", (_name, text, place) => { expect(config(text)).toBe(place); });

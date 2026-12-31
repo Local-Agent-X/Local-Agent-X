@@ -1,5 +1,5 @@
 import { readFileSync, writeFileSync, existsSync, statSync } from "node:fs";
-import { relative } from "node:path";
+import { basename, relative } from "node:path";
 import fg from "fast-glob";
 import { patternElsewhere } from "./glob-tool.js";
 import { resolveAgentPath, sessionIdOf } from "../workspace/paths.js";
@@ -291,6 +291,16 @@ export const multiEditTool: ToolDefinition = {
 const BULK_SCAN_CAP = 2000;
 const BULK_FILE_MAX_BYTES = 5 * 1024 * 1024;
 
+/** What a scan that found nothing says: a file it skipped was not searched. */
+function noMatchMessage(matched: number, skipped: string[], root: string): string {
+  if (skipped.length === 0) return `old_string not found in any of ${matched} scanned file(s) under ${root}. Nothing written.`;
+  const listed = skipped.slice(0, 10).join(", ") + (skipped.length > 10 ? ` and ${skipped.length - 10} more` : "");
+  const searched = matched - skipped.length;
+  return searched === 0
+    ? `Nothing under ${root} was searched: skipped ${listed}. Nothing written.`
+    : `old_string not found in the ${searched} file(s) searched under ${root}. Not searched: ${listed}. Nothing written.`;
+}
+
 export const bulkReplaceTool: ToolDefinition = {
   name: "bulk_replace",
   effect: { class: "non-idempotent" },
@@ -337,24 +347,25 @@ export const bulkReplaceTool: ToolDefinition = {
     const failed: string[] = [];
     const startupFileOf = persistenceLocationJudge();
     for (const file of files) {
+      const shown = relative(root, file) || basename(file);
       const normalized = process.platform === "win32" ? file.toLowerCase() : file;
-      if (matchesSensitivePath(normalized)) { skipped.push(`${relative(root, file)} (sensitive path)`); continue; }
-      if (namesGitPlace(file)) { skipped.push(`${relative(root, file)} (git's own file)`); continue; }
+      if (matchesSensitivePath(normalized)) { skipped.push(`${shown} (sensitive path)`); continue; }
+      if (namesGitPlace(file)) { skipped.push(`${shown} (git's own file)`); continue; }
       if (file !== root && (isLaxControlFile(file) || laxApprovalGatedFile(file))) {
-        skipped.push(`${relative(root, file)} (app control file)`);
+        skipped.push(`${shown} (app control file)`);
         continue;
       }
       const startup = file !== root && startupFileOf(file);
-      if (startup) { skipped.push(`${relative(root, file)} (startup file that ${startup.runs})`); continue; }
-      if (isProtectedInstallPath(file)) { skipped.push(`${relative(root, file)} (Local Agent X install folder)`); continue; }
+      if (startup) { skipped.push(`${shown} (startup file that ${startup.runs})`); continue; }
+      if (isProtectedInstallPath(file)) { skipped.push(`${shown} (Local Agent X install folder)`); continue; }
       let buf: Buffer;
       try {
         buf = readValidatedFile(file, sessionId);
       } catch (e) {
-        skipped.push(`${relative(root, file)} (${(e as Error).message})`);
+        skipped.push(`${shown} (${(e as Error).message})`);
         continue;
       }
-      if (buf.length > BULK_FILE_MAX_BYTES) { skipped.push(`${relative(root, file)} (>5MB)`); continue; }
+      if (buf.length > BULK_FILE_MAX_BYTES) { skipped.push(`${shown} (>5MB)`); continue; }
       if (buf.includes(0)) continue; // binary
       const content = buf.toString("utf-8");
       const { effOld, effNew } = resolveMatchForm(content, oldStr, newStr);
@@ -362,7 +373,7 @@ export const bulkReplaceTool: ToolDefinition = {
       if (count === 0) continue;
       if (!dryRun) {
         const res = commitEdit(file, content.split(effOld).join(effNew), "Bulk-replaced in", Boolean(args.allow_syntax_errors), sessionIdOf(args));
-        if (res.isError) { failed.push(`${relative(root, file)}: ${res.content}`); continue; }
+        if (res.isError) { failed.push(`${shown}: ${res.content}`); continue; }
         recordOwnRewrite(sessionId, file, content);
       }
       changed.push({ file: relative(root, file) || file, count });
@@ -371,7 +382,7 @@ export const bulkReplaceTool: ToolDefinition = {
     const total = changed.reduce((n, c) => n + c.count, 0);
     if (total === 0 && failed.length === 0) {
       return err(
-        `old_string not found in any of ${files.length} scanned file(s) under ${root}. Nothing written.`,
+        noMatchMessage(files.length, skipped, root),
         skipped.length ? { recovery: `Skipped: ${skipped.join(", ")}` } : undefined,
       );
     }

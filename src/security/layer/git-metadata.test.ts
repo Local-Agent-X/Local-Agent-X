@@ -19,8 +19,13 @@ const says = (action: string, name: string): string => {
 };
 
 describe("a file in a .git folder that names another place", () => {
-  it.each(["app/.git/commondir", "app/.git/gitdir", "app/.git/objects/info/alternates", "app/.git/worktrees/w/gitdir", "app/.git/worktrees/w/commondir", "app/.git/modules/a/b/config", "app/.git/modules/a/objects/info/alternates"])("is not written or edited: %s", (name) => {
-    for (const action of ["write", "edit"]) expect(says(action, name)).toBe(`Blocked: ${name.split("/").pop()} in a .git folder tells git where the repository's other parts are, so it is not edited by hand. Use the git command that changes it.`);
+  it.each(["app/.git/commondir", "app/.git/gitdir", "app/.git/objects/info/alternates", "app/.git/worktrees/w/gitdir", "app/.git/worktrees/w/commondir", "app/.git/modules/a/objects/info/alternates"])("is not written or edited: %s", (name) => {
+    for (const action of ["write", "edit"]) expect(says(action, name)).toBe(`Blocked: ${name.split("/").pop()} in a .git folder tells git where the repository's other parts are, so it is not edited by hand here.`);
+    for (const action of ["read", "delete_file"]) expect(says(action, name)).toBe("allowed");
+  });
+
+  it.each(["app/.git/modules/a/b/config", "app/.git/worktrees/w/config.worktree"])("is not written or edited when it holds a submodule's or worktree's settings: %s", (name) => {
+    for (const action of ["write", "edit"]) expect(says(action, name)).toBe(`Blocked: ${name.split("/").pop()} in a .git folder holds a repository's git settings, so it is not edited by hand here. Change a setting with git config.`);
     for (const action of ["read", "delete_file"]) expect(says(action, name)).toBe("allowed");
   });
 
@@ -41,6 +46,10 @@ describe("a file in a .git folder that names another place", () => {
     const result = await bulkReplaceTool.execute({ path: join(ws, "bulk/.git"), old_string: "here", new_string: "there" });
     expect([text("bulk/.git/commondir"), text("bulk/.git/description")]).toEqual(["here", "there"]);
     expect(JSON.stringify(result)).toContain("commondir (git's own file)");
+    const own = join(ws, "bulk/.git/commondir"), none = await bulkReplaceTool.execute({ path: own, old_string: "here", new_string: "there" });
+    expect(none.content).toBe(`Nothing under ${own} was searched: skipped commondir (git's own file). Nothing written.`);
+    const some = await bulkReplaceTool.execute({ path: join(ws, "bulk/.git"), old_string: "absent", new_string: "there" });
+    expect(some.content).toBe(`old_string not found in the 1 file(s) searched under ${join(ws, "bulk/.git")}. Not searched: commondir (git's own file). Nothing written.`);
   });
 });
 
@@ -59,7 +68,7 @@ describe("a .git file", () => {
     expect(existsSync(join(ws, "new/.git"))).toBe(false);
     put("wt/.git", "gitdir: here\n");
     expect((await editTool.execute({ path: join(ws, "wt/.git"), old_string: "here", new_string: "//nas/x" })).content).toBe(refused);
-    expect(String((await bulkReplaceTool.execute({ path: join(ws, "wt/.git"), old_string: "here", new_string: "//nas/x" })).content)).toContain(refused);
+    expect(String((await bulkReplaceTool.execute({ path: join(ws, "wt/.git"), old_string: "here", new_string: "//nas/x" })).content)).toContain(`FAILED 1:\n.git: ${refused}`);
     expect(text("wt/.git")).toBe("gitdir: here\n");
   });
 });

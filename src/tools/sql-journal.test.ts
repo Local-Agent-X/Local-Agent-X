@@ -10,6 +10,7 @@ import { sqlTools } from "./sql-tools.js";
 const root = realpathSync.native(mkdtempSync(join(tmpdir(), "lax-sql-journal-")));
 const NAME = `lax-sql-journal-${process.pid}`, FAR = `\\\\localhost\\pipe\\${NAME}`;
 const DB = join(root, "a.db"), OTHER = join(root, "b.db"), SHARED = join(root, "shared");
+const LEADS_AWAY = `was not opened: the journal beside it leads to ${FAR}, on another computer. Remove or restore the journal with the program that made it, or use a copy of the database without its journal.`;
 let pipe: PipeCounter | undefined;
 beforeAll(async () => {
   for (const file of [DB, OTHER]) { const db = new Database(file); db.exec("CREATE TABLE t (a)"); db.close(); }
@@ -43,7 +44,7 @@ describe.runIf(process.platform === "win32")("a journal that names a place on an
     for (const tool of sqlTools) for (const readonly of [true, false]) {
       let said = "";
       expect(await pipe!.opensDuring(async () => { said = String((await tool.execute({ database: DB, query: "SELECT * FROM t", readonly })).content); }), tool.name).toBe(0);
-      expect(said).toContain("is not on this computer");
+      expect(said).toContain(LEADS_AWAY);
     }
     expect(existsSync(`${DB}-journal`)).toBe(true);
   });
@@ -55,7 +56,7 @@ describe.runIf(process.platform === "win32")("a journal that names a place on an
       journal(DB, FAR);
       let said = "";
       expect(await pipe!.opensDuring(async () => { said = String((await query({ database: DB + end, query: "SELECT 1" })).content); }), end).toBe(0);
-      expect(said).toContain("is not on this computer");
+      expect(said).toContain(LEADS_AWAY);
       expect(await pipe!.opensDuring(async () => { said = String((await query({ database: OTHER, query: `ATTACH '${DB}${end}' AS z` })).content); }), `attached, ${end}`).toBe(0);
     }
   });
@@ -64,11 +65,11 @@ describe.runIf(process.platform === "win32")("a journal that names a place on an
     journal(OTHER, FAR);
     let said = "";
     expect(await pipe!.opensDuring(async () => { said = String((await query({ query: `ATTACH '${OTHER}' AS z` })).content); })).toBe(0);
-    expect(said).toContain("is not on this computer");
+    expect(said).toContain(LEADS_AWAY);
     writeFileSync(SHARED, `${DB}-journal\0${FAR}\0`);
     journal(DB, SHARED);
     expect(await pipe!.opensDuring(async () => { said = String((await query({ query: "SELECT 1" })).content); })).toBe(0);
-    expect(said).toContain("is not on this computer");
+    expect(said).toContain(LEADS_AWAY);
   });
 });
 

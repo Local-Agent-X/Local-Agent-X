@@ -60,23 +60,24 @@ interface Setting { key: string; value: string }
 
 const SECTION = /^[ \t]*\[([A-Za-z0-9.-]+)(?:[ \t]+"[^"\\\]]*")?\](.*)$/;
 const SETTING = /^[ \t]*([A-Za-z][A-Za-z0-9-]*)[ \t]*=(.*)$/;
-const COMMENT = /^[ \t]*[#;]/;
 const ESCAPES: Record<string, string> = { n: "\n", t: "\t", b: "\b", '"': '"', "\\": "\\" };
 
-/** A setting's value as git reads it, or null when it does not end on its line. */
-function valueOf(raw: string): string | null {
-  let value = "", quoted = false;
+/** One line of a setting's value as git reads it: a `#` or `;` outside quotes ends it, and
+ *  a backslash at its very end, in quotes or not, carries it over to the next line. */
+function readLine(raw: string, quoted = false): { value: string | null; quoted: boolean; carries: boolean } {
+  let value = "";
   for (let i = 0; i < raw.length; i++) {
     const c = raw[i];
     if (c === '"') quoted = !quoted;
     else if (c === "\\") {
-      const meant = ESCAPES[raw[++i] ?? ""];
-      if (meant === undefined) return null;
+      if (i === raw.length - 1) return { value: null, quoted, carries: true };
+      const meant = ESCAPES[raw[++i]];
+      if (meant === undefined) return { value: null, quoted, carries: false };
       value += meant;
     } else if (!quoted && (c === "#" || c === ";")) break;
     else value += c;
   }
-  return quoted ? null : value.trim();
+  return { value: quoted ? null : value.trim(), quoted, carries: false };
 }
 
 /** The settings a config writes plainly, keyed `section.name`, on a line of their own or
@@ -84,17 +85,23 @@ function valueOf(raw: string): string | null {
  *  and the settings of a section it opens. */
 function plainSettings(file: string): Setting[] {
   const settings: Setting[] = [];
-  let section: string | null = null, carried = false;
+  let section: string | null = null, carried: { quoted: boolean } | null = null;
   for (let line of linesOf(file)) {
-    const continues: boolean = line.endsWith("\\") && (carried || !COMMENT.test(line));
-    while (!carried && /^[ \t]*\[/.test(line)) {
+    if (carried !== null) {
+      const more = readLine(line, carried.quoted);
+      carried = more.carries ? more : null;
+      continue;
+    }
+    while (/^[ \t]*\[/.test(line)) {
       const opened = SECTION.exec(line);
       section = opened?.[1].split(".")[0].toLowerCase() ?? null;
       line = opened?.[2] ?? "";
     }
-    const set = carried || section === null ? null : SETTING.exec(line), value = set && valueOf(set[2]);
-    if (set && value) settings.push({ key: `${section}.${set[1].toLowerCase()}`, value });
-    carried = continues;
+    const set = SETTING.exec(line);
+    if (!set) continue;
+    const read = readLine(set[2]);
+    if (read.carries) carried = read;
+    else if (read.value && section !== null) settings.push({ key: `${section}.${set[1].toLowerCase()}`, value: read.value });
   }
   return settings;
 }

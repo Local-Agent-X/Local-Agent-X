@@ -13,7 +13,6 @@ import { closeSync, fstatSync, openSync, readFileSync, readSync } from "node:fs"
 import { dirname, resolve } from "node:path";
 import { onOtherComputerThan } from "../security/layer/local-path.js";
 import { win32OpenedName } from "../security/layer/on-disk-name.js";
-import { notOnThisComputer } from "../security/layer/other-computer.js";
 
 const MAGIC = Buffer.from("d9d505f920a163d7", "hex");
 const TRAILER = 16;
@@ -36,6 +35,9 @@ function superJournalOf(journal: string): string | null {
   } finally { closeSync(fd); }
 }
 
+const leadsTo = (place: string): string =>
+  `the journal beside it leads to ${place}, on another computer. Remove or restore the journal with the program that made it, or use a copy of the database without its journal.`;
+
 /** Why the database in `file` is not to be opened, or null. Windows drops the dots and
  *  blanks a name ends with, so the engine's journal is beside the name without them. */
 export function journalElsewhere(file: string): string | null {
@@ -47,9 +49,9 @@ function journalNamesElsewhere(file: string): string | null {
   try {
     const shared = superJournalOf(`${file}-journal`);
     if (shared === null) return null;
-    if (far(shared)) return `its journal names a file elsewhere. ${notOnThisComputer(shared)}`;
+    if (far(shared)) return leadsTo(shared);
     const listed = readFileSync(resolve(shared), "utf-8").split("\0").find(far);
-    return listed === undefined ? null : `its journal names a file elsewhere. ${notOnThisComputer(listed)}`;
+    return listed === undefined ? null : leadsTo(listed);
   } catch (e) {
     return missing(e) ? null : `the journal beside it could not be read (${(e as Error).message})`;
   }

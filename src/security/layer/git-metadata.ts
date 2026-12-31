@@ -30,8 +30,12 @@ export function namesGitPlace(path: string): boolean {
   });
 }
 
-export const gitPlaceRefusal = (path: string): string =>
-  `Blocked: ${basename(path)} in a .git folder tells git where the repository's other parts are, so it is not edited by hand. Use the git command that changes it.`;
+export function gitPlaceRefusal(path: string): string {
+  const name = basename(path);
+  return /^config/i.test(name)
+    ? `Blocked: ${name} in a .git folder holds a repository's git settings, so it is not edited by hand here. Change a setting with git config.`
+    : `Blocked: ${name} in a .git folder tells git where the repository's other parts are, so it is not edited by hand here.`;
+}
 
 /** Why `content` is not to be written to `path`, when that is a `.git` file that would
  *  name a folder on another computer, or null. */

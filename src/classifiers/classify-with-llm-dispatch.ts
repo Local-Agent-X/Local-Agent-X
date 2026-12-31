@@ -3,9 +3,9 @@
  * classify-with-llm.ts when providerOverride landed. classify-with-llm.ts
  * keeps ownership of the options contract, provider/model resolution, the
  * wallclock race, and the try/catch/finally shape; this module owns ONLY "given
- * a resolved {provider, apiKey, model}, how do we actually call it" — the same
- * five branches (anthropic / codex / openai / ollama-or-local / xai), same
- * bodies, same comments, unchanged.
+ * a resolved {provider, apiKey, model}, how do we actually call it": one branch
+ * per provider (anthropic / codex / openai / ollama-or-local / xai, and the
+ * OpenAI-compatible three: gemini / ollama-cloud / custom).
  *
  * Contract: resolveProviderCall is awaited ONCE by the caller and returns a
  * TAGGED result, not a bare Promise — `{ kind: "call", promise }` for the
@@ -53,6 +53,9 @@ export const JUDGMENT_STREAMS: Record<LLMProvider, boolean> = {
   openai: false,
   xai: false,
   codex: false,
+  gemini: false,
+  "ollama-cloud": false,
+  custom: false,
 };
 
 
@@ -98,8 +101,8 @@ export async function resolveProviderCall(input: ProviderCallInput): Promise<Pro
   // Per-provider call. Each branch uses the same client the main chat
   // agent uses, so auth automatically just works (CLI OAuth for Anthropic,
   // subscription bearer for Codex, API key for standard OpenAI, localhost
-  // for Ollama). xAI/Gemini fall through — caller treats null as "no
-  // classifier available" and proceeds with the regex fallback.
+  // for Ollama). An unrouted provider falls through: the caller treats null
+  // as "no classifier available" and proceeds with its fallback.
   if (provider === "anthropic" || provider === "anthropic-api") {
     return callResult((async () => {
       const { streamAnthropicResponse } = await import("../anthropic-client/index.js");
@@ -279,7 +282,19 @@ export async function resolveProviderCall(input: ProviderCallInput): Promise<Pro
         temperature: 0, maxTokens, timeoutMs,
       });
     })());
+  } else if (provider === "gemini" || provider === "ollama-cloud" || provider === "custom") {
+    // The OpenAI wire at the address chat uses (llm-dispatch/hosted.ts
+    // callOpenAICompatProvider). Until this, a chat on one of them had no
+    // summary written, ever: its history was sent whole and then cut.
+    return callResult((async () => {
+      const { dispatch } = await import("../llm-dispatch.js");
+      return await dispatch({
+        prompt: `${systemPrompt}\n\n---\n\n${userPrompt}`,
+        provider, model,
+        temperature: 0, maxTokens, timeoutMs,
+      });
+    })());
   }
-  // Gemini / custom — not yet routed through a unified client
+  // A provider nobody has routed: no call.
   return SKIP;
 }

@@ -120,6 +120,10 @@ describe("dispatchModel — the user's chat model, never the fast tier", () => {
     expect(dispatchMaxTokens("anthropic", "claude-fable-5", 8000)).toBe(8000);
     expect(dispatchMaxTokens("anthropic", "claude-opus-5", 80)).toBe(80);
     expect(dispatchMaxTokens("anthropic", "claude-haiku-4-5", 80)).toBe(80);
+    // Gemini has no "thinking off" either: a model of its that reasons gets the room.
+    expect(dispatchMaxTokens("gemini", "gemini-3.1-pro-preview", 80)).toBe(THINKING_HEADROOM_TOKENS);
+    expect(dispatchMaxTokens("custom", "custom-model", 80)).toBe(80);
+    expect(dispatchMaxTokens("openai", "gpt-6.2-sol", 80)).toBe(80);
     expect(dispatchMaxTokens("openai", "gpt-5.6-sol", 80)).toBe(80);
   });
 });

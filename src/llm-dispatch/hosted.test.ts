@@ -5,11 +5,24 @@ import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 const mocks = vi.hoisted(() => ({
   resolveCredential: vi.fn(),
   streamAnthropicResponse: vi.fn(),
+  strictLocalOnly: false,
 }));
+vi.mock("../local-only-policy.js", async (actual) => {
+  const real = await actual<typeof import("../local-only-policy.js")>();
+  return {
+    ...real,
+    localProviderDecision: (provider: string, config: unknown, url?: string) =>
+      real.localProviderDecision(provider, mocks.strictLocalOnly ? { localOnlyMode: true, ollamaUrl: "http://127.0.0.1:11434" } : (config as never), url),
+  };
+});
 vi.mock("../auth/resolve.js", () => ({ resolveCredential: mocks.resolveCredential }));
 vi.mock("../anthropic-client/index.js", () => ({ streamAnthropicResponse: mocks.streamAnthropicResponse }));
 
-import { callAnthropic, imageMediaType } from "./hosted.js";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { callAnthropic, callOpenAICompatProvider, imageMediaType, OPENAI_COMPAT_DISPATCH } from "./hosted.js";
+import { reloadSettings, saveSettings } from "../settings.js";
 
 /** A Messages API reply as the wire streams it: one content block per entry. */
 function anthropicSse(...blocks: Array<{ type: "text" | "thinking"; text: string }>): Response {
@@ -183,5 +196,78 @@ describe("dispatch images carry the type their bytes are", () => {
     const opts = mocks.streamAnthropicResponse.mock.calls[0][0] as { messages: Array<{ content: Array<{ type: string; image_url?: { url: string } }> }> };
     expect(opts.messages[0]!.content[0]!.image_url!.url.startsWith("data:image/jpeg;base64,")).toBe(true);
     vi.clearAllMocks();
+  });
+});
+
+// Gemini, Ollama's cloud and a custom endpoint had no side call at all. They
+// are sent on the OpenAI wire to the address chat uses, with the provider's own
+// key.
+describe("callOpenAICompatProvider (fetch stubbed — no network)", () => {
+  let fetchSpy: ReturnType<typeof vi.fn>;
+  let dir: string;
+  let previous: string | undefined;
+
+  beforeEach(async () => {
+    previous = process.env.LAX_DATA_DIR;
+    dir = mkdtempSync(join(tmpdir(), "lax-side-call-"));
+    process.env.LAX_DATA_DIR = dir;
+    reloadSettings();
+    mocks.resolveCredential.mockImplementation(async (id: string) => ({ credential: `key-of-${id}` }));
+    fetchSpy = vi.fn(async () => new Response(JSON.stringify({ choices: [{ message: { content: "reply" } }] }), { status: 200 }));
+    vi.stubGlobal("fetch", fetchSpy);
+  });
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.clearAllMocks();
+    if (previous === undefined) delete process.env.LAX_DATA_DIR; else process.env.LAX_DATA_DIR = previous;
+    rmSync(dir, { recursive: true, force: true });
+    reloadSettings();
+  });
+
+  const sent = () => {
+    const [url, init] = fetchSpy.mock.calls[0] as [string, { headers: Record<string, string>; body: string }];
+    return { url, auth: init.headers.Authorization, body: JSON.parse(init.body) as Record<string, unknown> };
+  };
+
+  it("lists the providers it serves", () => {
+    expect([...OPENAI_COMPAT_DISPATCH]).toEqual(["gemini", "ollama-cloud", "custom"]);
+  });
+
+  it("Gemini: its compatibility endpoint, one slash, its own key, low effort when asked", async () => {
+    expect(await callOpenAICompatProvider("gemini", "ping", "gemini-3.8-flash", 0, 4096, 1000, undefined, "low")).toBe("reply");
+    expect(sent().url).toBe("https://generativelanguage.googleapis.com/v1beta/openai/chat/completions");
+    expect(sent().auth).toBe("Bearer key-of-gemini");
+    expect(sent().body).toMatchObject({ model: "gemini-3.8-flash", max_tokens: 4096, reasoning_effort: "low" });
+  });
+
+  it("a custom endpoint: the address in settings, the custom key", async () => {
+    saveSettings({ customBaseUrl: "https://gateway.example/v1/" });
+    expect(await callOpenAICompatProvider("custom", "ping", "some-model", 0, 200, 1000)).toBe("reply");
+    expect(sent().url).toBe("https://gateway.example/v1/chat/completions");
+    expect(sent().auth).toBe("Bearer key-of-custom");
+    expect(sent().body).not.toHaveProperty("reasoning_effort");
+  });
+
+  it("a custom endpoint with no address, and Ollama's cloud before it is read: no request", async () => {
+    expect(await callOpenAICompatProvider("custom", "ping", "some-model", 0, 200, 1000)).toBeNull();
+    expect(await callOpenAICompatProvider("ollama-cloud", "ping", "gpt-oss:120b", 0, 200, 1000)).toBeNull();
+    expect(fetchSpy).not.toHaveBeenCalled();
+  });
+
+  it("strict local-only: a custom endpoint on this machine is asked, one elsewhere is not", async () => {
+    mocks.strictLocalOnly = true;
+    try {
+      saveSettings({ customBaseUrl: "https://gateway.example/v1" });
+      expect(await callOpenAICompatProvider("custom", "ping", "some-model", 0, 200, 1000)).toBeNull();
+      expect(await callOpenAICompatProvider("gemini", "ping", "gemini-3.8-flash", 0, 200, 1000)).toBeNull();
+      expect(fetchSpy).not.toHaveBeenCalled();
+      saveSettings({ customBaseUrl: "http://127.0.0.1:8080/v1" });
+      expect(await callOpenAICompatProvider("custom", "ping", "some-model", 0, 200, 1000)).toBe("reply");
+    } finally { mocks.strictLocalOnly = false; }
+  });
+
+  it("a refusal is no answer", async () => {
+    fetchSpy.mockResolvedValue(new Response("{}", { status: 503 }));
+    expect(await callOpenAICompatProvider("gemini", "ping", "gemini-3.8-flash", 0, 200, 1000)).toBeNull();
   });
 });

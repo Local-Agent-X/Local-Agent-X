@@ -25,6 +25,9 @@ const CUT_PROMPT_CAUGHT: Record<LLMProvider, "runtime count" | "api error"> = {
   openai: "api error",
   xai: "api error",
   codex: "api error",
+  gemini: "api error",
+  "ollama-cloud": "runtime count", // Ollama's own cut, on the OpenAI wire
+  custom: "runtime count",         // whatever serves it: the count is read
 };
 
 describe("promptCutToFit", () => {
@@ -41,7 +44,7 @@ describe("promptCutToFit", () => {
   });
 
   it("every provider is decided", () => {
-    expect(Object.keys(CUT_PROMPT_CAUGHT).sort()).toEqual(["anthropic", "anthropic-api", "codex", "local", "ollama", "openai", "xai"]);
+    expect(Object.keys(CUT_PROMPT_CAUGHT).sort()).toEqual(["anthropic", "anthropic-api", "codex", "custom", "gemini", "local", "ollama", "ollama-cloud", "openai", "xai"]);
   });
 });
 

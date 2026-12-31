@@ -45,7 +45,8 @@ vi.mock("../anthropic-client/index.js", () => ({
 // classifyYesNo lives in classify-conveniences.ts and reaches call sites via
 // this re-export — importing it from here doubles as the seam's regression test.
 import { classifyWithLLM, classifyYesNo, parseYesNoReason, resetClassifierBreakers } from "./classify-with-llm.js";
-import { JUDGMENT_STREAMS } from "./classify-with-llm-dispatch.js";
+import { JUDGMENT_STREAMS, resolveProviderCall } from "./classify-with-llm-dispatch.js";
+import { PROVIDER_IDS } from "../providers/provider-ids.js";
 import { runWithJudgmentProvider } from "./judgment-provider-scope.js";
 import { JUDGMENT_LIVENESS } from "../llm-dispatch/stream-liveness.js";
 // Type-only: erased at runtime, so the vi.mock above stays the only thing
@@ -310,7 +311,38 @@ describe("classify-with-llm build judgments on a local model", () => {
   it("every provider has a decided row: local ones stream, hosted ones keep their limit", () => {
     expect(JUDGMENT_STREAMS).toEqual({
       ollama: true, local: true, anthropic: false, "anthropic-api": false, openai: false, xai: false, codex: false,
+      gemini: false, "ollama-cloud": false, custom: false,
     });
+  });
+});
+
+// A provider with no branch got no side call at all: no conversation summary,
+// no memory written from a chat, no review. Gemini, Ollama's cloud and a custom
+// endpoint were three such until 2026-12-30. Every provider is listed, so a new
+// one fails here until it is routed.
+describe("classify-with-llm reaches every provider", () => {
+  const input = (provider: string) => ({
+    provider, apiKey: "k", model: "m", systemPrompt: "s", userPrompt: "u", role: "review" as const,
+    maxChars: 800, maxTokens: 400, timeoutMs: 30_000, defaultTimeoutMs: 8000,
+    linkedSignal: new AbortController().signal, certifiedLocalTarget: undefined,
+    logger: { debug() {}, info() {}, warn() {}, error() {} } as never,
+  });
+
+  it.each(PROVIDER_IDS)("%s is called, not skipped", async (provider) => {
+    const routed = await resolveProviderCall(input(provider));
+    expect(routed.kind).toBe("call");
+    if (routed.kind === "call") await routed.promise.catch(() => null);
+  });
+
+  it.each(["gemini", "ollama-cloud", "custom"] as const)("%s goes to dispatch on the model given", async (provider) => {
+    dispatchMock.mockClear();
+    const routed = await resolveProviderCall(input(provider));
+    expect(routed.kind === "call" && await routed.promise).toBe("NO — not a give-up");
+    expect(dispatchMock.mock.calls[0][0]).toMatchObject({ provider, model: "m", maxTokens: 400, timeoutMs: 30_000 });
+  });
+
+  it("a provider nobody has routed is skipped", async () => {
+    expect((await resolveProviderCall(input("not-a-provider"))).kind).toBe("skip");
   });
 });
 

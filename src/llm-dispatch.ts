@@ -38,11 +38,11 @@ import { callOllama } from "./llm-dispatch/ollama.js";
 import { onLocalModelSlot } from "./llm-dispatch/local-slot.js";
 import type { StreamLiveness } from "./llm-dispatch/stream-liveness.js";
 import { noteModelAsk } from "./llm-dispatch/ask-watch.js";
-import { callAnthropic, callCodex, callOpenAI, callOpenAICompatible, callXai } from "./llm-dispatch/hosted.js";
+import { callAnthropic, callCodex, callOpenAI, callOpenAICompatible, callOpenAICompatProvider, callXai, OPENAI_COMPAT_DISPATCH, type OpenAICompatDispatchProvider } from "./llm-dispatch/hosted.js";
 
 const logger = createLogger("llm-dispatch");
 
-export type LLMProvider = "ollama" | "local" | "anthropic" | "anthropic-api" | "openai" | "xai" | "codex";
+export type LLMProvider = "ollama" | "local" | "anthropic" | "anthropic-api" | "openai" | "xai" | "codex" | OpenAICompatDispatchProvider;
 
 type RegistryDispatchProvider = Exclude<LLMProvider, "ollama" | "local">;
 
@@ -74,6 +74,9 @@ export interface DispatchOptions {
   openaiModel?: string;
   xaiModel?: string;
   codexModel?: string;
+  /** The model on a provider with no field of its own above: Gemini, Ollama's
+   *  cloud, a custom endpoint. */
+  model?: string;
   /** Exact, already-admitted local runtime selected from current certification evidence. */
   localTarget?: LocalDispatchTarget;
   /** Ollama provider only: send `ollamaModel` to this runtime instead of default Ollama. */
@@ -134,6 +137,7 @@ const DEFAULTS = {
 // ollama isn't a separate registry provider, so its model stays a local default.
 const DISPATCH_REGISTRY_ID: Record<RegistryDispatchProvider, ProviderId> = {
   anthropic: "anthropic", "anthropic-api": "anthropic-api", openai: "openai", xai: "xai", codex: "codex",
+  gemini: "gemini", "ollama-cloud": "ollama-cloud", custom: "custom",
 };
 /** The provider's DEFAULT (chat) model, from the registry: what a dispatch runs on
  *  when the user is not chatting on this provider, so no model of ours is known. */
@@ -168,7 +172,10 @@ export async function dispatchModel(provider: RegistryDispatchProvider): Promise
 export const THINKING_HEADROOM_TOKENS = 4096;
 export function dispatchMaxTokens(provider: RegistryDispatchProvider, model: string, requested: number): number {
   const anthropic = provider === "anthropic" || provider === "anthropic-api";
-  return anthropic && anthropicThinkingOffMode(model) === "always-on" ? Math.max(requested, THINKING_HEADROOM_TOKENS) : requested;
+  // Gemini, Ollama's cloud and a custom endpoint take no "thinking off": a
+  // model of theirs that reasons is asked for low effort and given the room.
+  const thinks = anthropic ? anthropicThinkingOffMode(model) === "always-on" : isOpenAICompatDispatch(provider) && isReasoningModel(provider, model);
+  return thinks ? Math.max(requested, THINKING_HEADROOM_TOKENS) : requested;
 }
 
 /** Whether a dispatch provider's registry entry advertises wire-level
@@ -179,7 +186,10 @@ export function dispatchStructuredOutputEnabled(provider: RegistryDispatchProvid
   return PROVIDERS[DISPATCH_REGISTRY_ID[provider]]?.capabilities.structuredOutput === true;
 }
 
-const DISPATCHABLE = new Set<LLMProvider>(["ollama", "local", "anthropic", "anthropic-api", "openai", "xai", "codex"]);
+const isOpenAICompatDispatch = (provider: string): provider is OpenAICompatDispatchProvider =>
+  (OPENAI_COMPAT_DISPATCH as readonly string[]).includes(provider);
+
+const DISPATCHABLE = new Set<LLMProvider>(["ollama", "local", "anthropic", "anthropic-api", "openai", "xai", "codex", ...OPENAI_COMPAT_DISPATCH]);
 
 /**
  * Resolve which provider to call. Defers to the canonical store-aware resolver
@@ -287,7 +297,7 @@ export async function dispatch(opts: DispatchOptions): Promise<string | null> {
   // The caller's model, else the user's (dispatchModel). A screenshot riding
   // along (vision) is fine either way: the chat model sees images.
   const pinned = provider === "anthropic" || provider === "anthropic-api" ? opts.anthropicModel
-    : provider === "openai" ? opts.openaiModel : provider === "xai" ? opts.xaiModel : opts.codexModel;
+    : provider === "openai" ? opts.openaiModel : provider === "xai" ? opts.xaiModel : provider === "codex" ? opts.codexModel : opts.model;
   const model = pinned || (await dispatchModel(provider));
   if (!model) return null;
   // A short answer, not a reasoning pass: thinking off where the model allows,
@@ -300,5 +310,5 @@ export async function dispatch(opts: DispatchOptions): Promise<string | null> {
   if (provider === "openai") return callOpenAI(opts.prompt, model, temp, cap, timeout, opts.images, dispatchStructuredOutputEnabled("openai") ? opts.responseFormat : undefined, lowEffort("openai"));
   if (provider === "xai") return callXai(opts.prompt, model, temp, cap, timeout, opts.images, dispatchStructuredOutputEnabled("xai") ? opts.responseFormat : undefined, lowEffort("xai"));
   if (provider === "codex") return callCodex(opts.prompt, model, temp, timeout, opts.images);
-  return null;
+  return callOpenAICompatProvider(provider, opts.prompt, model, temp, cap, timeout, opts.images, lowEffort(provider));
 }

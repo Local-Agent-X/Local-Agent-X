@@ -1,6 +1,7 @@
 /**
- * Hosted-provider leg of llm-dispatch: how to call Anthropic, OpenAI, xAI and
- * Codex for a short, single-shot completion.
+ * Hosted-provider leg of llm-dispatch: how to call Anthropic, OpenAI, xAI,
+ * Codex, Gemini, Ollama's cloud and a custom endpoint for a short, single-shot
+ * completion.
  *
  * Split out of llm-dispatch.ts, same as ollama.ts before it.
  * Cohesive on its own: llm-dispatch.ts decides WHICH provider and WHICH model,
@@ -20,6 +21,8 @@ import { readLiveStream, type StreamLiveness } from "./stream-liveness.js";
 import { resolveCredential } from "../auth/resolve.js";
 import { isMaxTokensRejection } from "../providers/adapters/openai-param-rejections.js";
 import { resolveBaseURL } from "../providers/registry.js";
+import { getSetting } from "../settings.js";
+import { localProviderDecision } from "../local-only-policy.js";
 import type { ProviderId } from "../providers/provider-ids.js";
 import { anthropicStreamText, codexStreamText } from "./stream-text.js";
 import type { ProviderRequest } from "../providers/adapter/types.js";
@@ -235,6 +238,42 @@ export function callXai(prompt: string, model: string, temperature: number, maxT
   // xAI users — classify-with-llm hits the xAI fallback that returns null
   // before reaching this dispatcher.
   return callOpenAICompatible("xai", "xai", fixedBaseURL("xai"), prompt, model, temperature, maxTokens, timeoutMs, responseFormat, undefined, images, reasoningEffort);
+}
+
+/** The providers reached on the OpenAI wire at an address that is not fixed
+ *  in the registry alone: Gemini's compatibility endpoint, Ollama's cloud, and
+ *  the endpoint a user typed in. */
+export const OPENAI_COMPAT_DISPATCH = ["gemini", "ollama-cloud", "custom"] as const;
+export type OpenAICompatDispatchProvider = typeof OPENAI_COMPAT_DISPATCH[number];
+
+/** Where a chat on `provider` is sent, and with what key: the same answer the
+ *  chat adapter gets (canonical-loop/adapters/openai-compat/resolve-target.ts).
+ *  Null when it is not set up: no custom address, or Ollama's cloud not read yet. */
+async function openAICompatTarget(provider: OpenAICompatDispatchProvider): Promise<{ baseURL: string; apiKey?: string } | null> {
+  if (provider === "ollama-cloud") {
+    const { getCloudOllamaCallTarget } = await import("../ollama-cloud.js");
+    return getCloudOllamaCallTarget();
+  }
+  const customBaseURL = provider === "custom" ? getSetting<string>("customBaseUrl") || undefined : undefined;
+  const baseURL = resolveBaseURL(provider, { ollamaUrl: "", customBaseURL });
+  return baseURL ? { baseURL } : null;
+}
+
+/**
+ * Gemini, Ollama's cloud or a custom endpoint, on the OpenAI wire. Without
+ * this every side call on them returned nothing: no conversation summary, no
+ * memory written from a chat, no review of the work.
+ */
+export async function callOpenAICompatProvider(provider: OpenAICompatDispatchProvider, prompt: string, model: string, temperature: number, maxTokens: number, timeoutMs: number, images?: string[], reasoningEffort?: "low"): Promise<string | null> {
+  const target = await openAICompatTarget(provider);
+  if (!target) {
+    logger.warn(`${provider} is not set up for side calls: no endpoint`);
+    return null;
+  }
+  // Strict local-only: only a custom endpoint on this machine, as for chat.
+  if (!localProviderDecision(provider, undefined, target.baseURL).allowed) return null;
+  // Gemini's address ends in a slash; the path below brings its own.
+  return callOpenAICompatible(provider, provider, target.baseURL.replace(/\/+$/, ""), prompt, model, temperature, maxTokens, timeoutMs, undefined, target.apiKey, images, reasoningEffort);
 }
 
 export async function callCodex(prompt: string, model: string, temperature: number, timeoutMs: number, images?: string[]): Promise<string | null> {

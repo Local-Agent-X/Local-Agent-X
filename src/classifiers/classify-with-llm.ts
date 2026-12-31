@@ -23,7 +23,9 @@
  *   - Codex (subscription bearer)      → streamCodexResponse
  *   - OpenAI (API key)                 → llm-dispatch openai
  *   - Ollama / local                   → llm-dispatch ollama
- *   - xAI / Gemini / custom            → null (caller falls back to regex)
+ *   - xAI                              → llm-dispatch xai
+ *   - Gemini / Ollama cloud / custom   → llm-dispatch, the OpenAI wire at the
+ *                                        address chat uses
  *
  * Reading the active provider: delegated to the shared
  * `resolveProviderContext` helper (src/providers/), the single source of

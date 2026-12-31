@@ -40,9 +40,17 @@ describe("detectProvider — store-aware", () => {
     expect(await detectProvider()).toBeNull();
   });
 
-  it("a non-dispatchable provider (gemini) with no env key degrades to null", async () => {
+  // Gemini, Ollama's cloud and a custom endpoint got no side call until they
+  // were routed on the OpenAI wire (llm-dispatch/hosted.ts).
+  it.each(["gemini", "ollama-cloud", "custom"])("routes a configured %s user to %s", async (provider) => {
     noEnv();
-    resolveProviderContext.mockResolvedValue(ctx("gemini"));
+    resolveProviderContext.mockResolvedValue(ctx(provider));
+    expect(await detectProvider()).toBe(provider);
+  });
+
+  it("a provider dispatch cannot call degrades to null", async () => {
+    noEnv();
+    resolveProviderContext.mockResolvedValue(ctx("not-a-provider"));
     expect(await detectProvider()).toBeNull();
   });
 

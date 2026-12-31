@@ -22,7 +22,6 @@ import { TOOL_POLICIES } from "../tool-policy/tool-policies.js";
 import { checkCanariesInPayload, recordCanaryExfilAudit } from "../threat/canaries.js";
 import { PAGE_ACTING_ACTIONS } from "../tools/browser-tools/action-tables.js";
 import { checkAttachmentPaths } from "../tools/http-egress-guard.js";
-import { resolveAgentPath } from "../workspace/paths.js";
 import type { ToolCallContext } from "./context.js";
 import { quotedName } from "./card-words.js";
 import { egressPayload } from "./egress-payload.js";
@@ -121,18 +120,18 @@ function neverLeaves(ctx: ToolCallContext, sessionId: string, args: string, text
  *  would not be read. */
 export async function carriedPrivate(ctx: ToolCallContext, page: OpenPage | null, deps: PrivateGateDeps): Promise<Carried> {
   const sessionId = ctx.sessionId || "default", unread: string[] = [], contents: string[] = [], unlike: string[] = [];
-  const { text, attachmentPaths } = egressPayload(ctx.tc.name, ctx.args);
+  const { text, attachmentPaths } = egressPayload(ctx.tc.name, ctx.args, sessionId);
   const texts = [text];
   try { texts.push(await payloadOf(ctx, deps)); } catch (e) {
     if (!(e instanceof UnreadableClipboardError)) throw e;
     unread.push("what is on the clipboard");
   }
   if (attachmentPaths.length > 0 && checkAttachmentPaths(ctx.tc.name, attachmentPaths, sessionId)) return { refused: "a file that holds passwords or keys", unread, doubt: "", contents };
-  for (const raw of attachmentPaths) {
-    const path = resolveAgentPath(raw, sessionId), inFile = readFileCarried(path);
+  for (const path of attachmentPaths) {
+    const inFile = readFileCarried(path);
     contents.push(inFile?.digest ?? "");
     if (!inFile?.readsAsText) unread.push(`the file ${quotedName(basename(path))}`);
-    else if (personalDocumentPath(raw, sessionId)) return { refused: "one of your own documents", unread, doubt: "", contents };
+    else if (personalDocumentPath(path, sessionId)) return { refused: "one of your own documents", unread, doubt: "", contents };
     if (inFile) (inFile.readsAsText ? texts : unlike).push(inFile.text);
   }
   if (ctx.tc.name === "browser" && PAGE_ACTING_ACTIONS.has(String(ctx.args.action ?? "").toLowerCase())) {

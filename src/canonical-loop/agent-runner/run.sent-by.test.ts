@@ -3,6 +3,7 @@
 // released the turn. The runner, the seeding and the op's log are the real ones.
 import { expect, it, vi } from "vitest";
 import type { Op } from "../../ops/types.js";
+import { acquireTurn, isOpOfRunningTurn, releaseTurn } from "../../session/turn-lock.js";
 import { ownerTypedPieces } from "../../tool-execution/unnamed-delete-gate.js";
 import { opConversation } from "../session-conversation.js";
 
@@ -72,4 +73,16 @@ it.each([
     opType: "voice_turn", security: {}, toolPolicy: {}, threatEngine: {}, rbac: {}, callerRole: "operator", sentBy,
   } as never);
   expect(ownerTypedPieces({ priorMessages: opConversation(mocks.submitted[0].id), callContext: "local" }, "turn")).toEqual(typed);
+});
+
+it.each([["local", true], ["delegated", false]] as const)("a %s run in the chat's slot has the turn's op: %s", async (callContext, its) => {
+  mocks.submitted.length = 0;
+  const turn = new AbortController(), sessionId = "sess-turn-op";
+  acquireTurn(sessionId, turn);
+  await runAgentViaCanonical("hello", [], {
+    apiKey: "oauth:test", model: "claude-opus-4-8", provider: "anthropic", systemPrompt: "sys", tools: [], sessionId,
+    opType: "voice_turn", security: {}, toolPolicy: {}, threatEngine: {}, rbac: {}, callerRole: "operator", callContext, signal: turn.signal,
+  } as never);
+  expect(isOpOfRunningTurn(sessionId, mocks.submitted[0].id)).toBe(its);
+  releaseTurn(sessionId);
 });

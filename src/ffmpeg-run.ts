@@ -12,6 +12,7 @@ import { spawn } from "node:child_process";
 
 import { createLogger } from "./logger.js";
 import { ffmpegBin, ffprobeBin } from "./ffmpeg-bin.js";
+import { onlyThisInput } from "./ffmpeg-input.js";
 
 const logger = createLogger("ffmpeg-run");
 
@@ -120,7 +121,7 @@ export async function probeMedia(path: string): Promise<MediaProbe> {
     "-v", "error",
     "-show_entries", "format=duration:stream=codec_type",
     "-of", "default=noprint_wrappers=1",
-    path,
+    ...onlyThisInput(path),
   ], null, 30_000);
   return parseProbeOutput(out.toString("utf8"));
 }

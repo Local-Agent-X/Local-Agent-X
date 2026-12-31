@@ -6,6 +6,7 @@
  */
 
 import { existsSync } from "node:fs";
+import { onlyThisInput } from "../../ffmpeg-input.js";
 import { runFfmpeg } from "../../ffmpeg-run.js";
 
 /** The child boxes of an MP4 box body spanning [start, end) of `buf`. A size
@@ -62,7 +63,7 @@ export function mp4FrameSize(buf: Buffer): { width: number; height: number } | n
 export async function saveLastFrame(videoPath: string): Promise<{ path: string } | { reason: string }> {
   const framePath = videoPath.replace(/\.[^.\\/]+$/, "") + "_last.png";
   try {
-    await runFfmpeg(["-loglevel", "error", "-y", "-sseof", "-1", "-i", videoPath, "-update", "1", framePath], null, 60_000);
+    await runFfmpeg(["-loglevel", "error", "-y", "-sseof", "-1", ...onlyThisInput(videoPath), "-update", "1", framePath], null, 60_000);
   } catch (e) {
     const message = (e as Error).message;
     return { reason: /ENOENT|spawn/i.test(message) ? `ffmpeg is not available (${message})` : message };

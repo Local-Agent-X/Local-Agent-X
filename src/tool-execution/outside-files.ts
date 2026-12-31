@@ -14,7 +14,7 @@ import { basename, dirname, join, resolve } from "node:path";
 import { declaredPaths, outputOf, pathSpecsForCall, policyRowOf } from "../tool-registry.js";
 import { importSectionPath } from "../tools/read-imports.js";
 import type { ToolResult } from "../types.js";
-import { resolveAgentPath } from "../workspace/paths.js";
+import { fileOpened } from "../tools/shared/media-path.js";
 
 /** Files remembered one by one. Past it the oldest is remembered by its folder
  *  instead, so it still counts, and so does anything else directly in that
@@ -85,10 +85,10 @@ function filesOpened(toolName: string, args: Record<string, unknown>, sessionId:
     || policyRowOf(toolName)?.destination?.some(({ to }) => to === "model" || to === "speech-to-text");
   return pathSpecsForCall(toolName, args)
     .filter((spec) => spec.action === "read" && !spec.searchRoot && (shows || spec.forActions?.includes("read")))
-    .flatMap((spec) => declaredPaths(args, spec) ?? [])
-    .map((path) => {
-      try { return resolveAgentPath(path, sessionId); } catch { return path; }
-    });
+    .flatMap((spec) => (declaredPaths(args, spec) ?? []).map((path) => {
+      try { return fileOpened(spec, path, sessionId); } catch { return path; }
+    }))
+    .filter((path) => path !== null);
 }
 
 /** The files the tool says it printed lines of (types.ts PrintedFileText) and

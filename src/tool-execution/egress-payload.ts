@@ -15,10 +15,17 @@
 // not name.
 
 import { isInternalArgKey } from "./internal-args.js";
-import { callPaths, localArgsOf } from "../tool-registry.js";
+import { declaredPaths, localArgsOf, pathSpecsForCall } from "../tool-registry.js";
+import { fileOpened } from "../tools/shared/media-path.js";
 
-// Remote http(s)/data: references aren't local-file reads.
-const isLocalFileRef = (v: unknown): v is string => typeof v === "string" && v !== "" && !/^(https?:|data:)/i.test(v);
+/** The files a call reads, each the one the tool will open for the path it was
+ *  given, by its row (PathArgSpec.opens). */
+export function filesRead(name: string, args: Record<string, unknown>, sessionId: string | undefined): string[] {
+  return pathSpecsForCall(name, args)
+    .filter((spec) => spec.action === "read")
+    .flatMap((spec) => (declaredPaths(args, spec) ?? []).filter(Boolean).map((raw) => fileOpened(spec, raw, sessionId)))
+    .filter((path) => path !== null);
+}
 
 /** Every string and number in a value, object keys included: a header name or
  *  an env var name leaves with its value. Booleans carry nothing to scan. */
@@ -38,9 +45,9 @@ function collect(value: unknown, parts: string[]): void {
 }
 
 /** The outbound text of an egress-class call, plus the local files it would
- *  attach. Server-stamped `_` arguments are the server's, not the model's,
+ *  attach, as full paths: a relative one is the calling session's. Server-stamped `_` arguments are the server's, not the model's,
  *  and are never payload. */
-export function egressPayload(name: string, args: Record<string, unknown>): { text: string; attachmentPaths: string[] } {
+export function egressPayload(name: string, args: Record<string, unknown>, sessionId?: string): { text: string; attachmentPaths: string[] } {
   const parts: string[] = [];
   const local = localArgsOf(name);
   for (const [key, value] of Object.entries(args)) {
@@ -52,6 +59,5 @@ export function egressPayload(name: string, args: Record<string, unknown>): { te
   // (email_send attachments, generate_video reference images, edit_image
   // source and mask, send_video path, ...): they go to the sensitive-attachment
   // check as well as the text.
-  const attachmentPaths = callPaths(name, args).reads.filter(isLocalFileRef);
-  return { text: parts.join("\n"), attachmentPaths };
+  return { text: parts.join("\n"), attachmentPaths: filesRead(name, args, sessionId) };
 }

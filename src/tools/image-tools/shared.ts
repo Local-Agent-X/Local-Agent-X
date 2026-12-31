@@ -14,7 +14,6 @@ import type { SecretsStore } from "../../secrets.js";
 import { resolveCredential } from "../../auth/resolve.js";
 import { canonicalProviderId } from "../../providers/provider-ids.js";
 import { isBillableSource } from "../../cost-tracker.js";
-import { resolveAgentPath } from "../../workspace/paths.js";
 import { imageEngineSetting, sessionImageEngine, type ImageEngine } from "./image-engine.js";
 import { paidMediaApisAllowed, paidMediaOffMessage } from "./paid-media.js";
 import { EgressRedirectBlocked, egressBlockedResult } from "../web-egress.js";
@@ -256,36 +255,6 @@ export function findRecentLocalImage(): string | null {
 /** Regex for "this photo/image/girl/her/him/they" language in a prompt —
  *  signals the user is referencing something in the chat context. */
 export const PROMPT_REFS_EARLIER_IMAGE = /\b(this|the|her|him|they|that)\s+(photo|image|picture|girl|woman|man|guy|person|model|character|pic)\b|\battached\s+(image|photo|picture)\b|\bfrom\s+the\s+(image|photo|picture)\b/i;
-
-/** Resolve a model/user-supplied image reference to an absolute LOCAL file
- *  path, or null for external URLs / unknown shapes. Accepts a direct
- *  path (resolved with the calling session, as the file-access gate resolved
- *  it), the chat tool-result URL (/images/foo.png), the upload
- *  URL (/uploads/foo.png), the workspace-relative paths Grok sometimes echoes
- *  (workspace/images|uploads/foo.png), and a bare image filename it
- *  hallucinates — checking workspace/images first, then uploads. xAI's
- *  backend can't reach 127.0.0.1 loopback URLs, so callers inline locals as
- *  base64 via imageFileToDataUrl(). */
-export function resolveLocalImagePath(u: string, sessionId: string | undefined): string | null {
-  const s = (u || "").trim();
-  if (!s) return null;
-  try {
-    const direct = resolveAgentPath(s, sessionId);
-    if (existsSync(direct) && statSync(direct).isFile()) return direct;
-  } catch { /* not a direct path */ }
-  const m =
-    s.match(/(?:^\/images\/|^workspace\/images\/)([A-Za-z0-9._-]+)/) ||
-    s.match(/(?:^\/uploads\/|^workspace\/uploads\/)([A-Za-z0-9._-]+)/) ||
-    s.match(/^([A-Za-z0-9._-]+\.(?:png|jpe?g|webp))$/i);
-  if (m) {
-    const fname = m[1];
-    const fromImages = join(workspaceDir("images"), fname);
-    if (existsSync(fromImages)) return fromImages;
-    const fromUploads = join(getLaxDir(), "uploads", fname);
-    if (existsSync(fromUploads)) return fromUploads;
-  }
-  return null;
-}
 
 /** An image's mime from its bytes (a `.png` can hold JPEG bytes). Only when they
  *  are unrecognized: the type its host `claimed`, else the extension's. */

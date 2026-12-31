@@ -65,6 +65,18 @@ export interface PathArgSpec {
    *  writes the file back where it was), so the call counts as writing. Read
    *  by hasCapability's per-call workspace-write answer. */
   whenGiven?: true;
+  /** Which resolver the tool finds the file with, where it is not
+   *  resolveAgentPath: both look in more than one folder for a name that is not
+   *  there. `media`: resolveMediaPath. `image`: resolveLocalImagePath, where
+   *  what names no local file may be an address. Every check that reads the file
+   *  or its place asks fileOpened (tools/shared/media-path.ts), which goes by
+   *  this, so it looks at the file the tool will open. Pinned for each tool by
+   *  tools/shared/media-path.test.ts. */
+  opens?: "media" | "image";
+  /** The file goes to a program that can open more files, ones it names itself
+   *  (ffmpeg, whatever ffmpeg-input.ts holds it to): what the call reaches is not
+   *  told by this path alone. */
+  mayNameOthers?: true;
 }
 
 /**

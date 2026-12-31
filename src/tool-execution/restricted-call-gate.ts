@@ -9,8 +9,9 @@
  * the unread things the card named, as they were then: `about` on the ask, so a yes to one page
  * or file is no yes to what took its place, from a card or the inbox.
  *
- * A call that can only reach the owner is not asked about, but what never
- * leaves is refused in it all the same.
+ * A call that can only reach the owner is not asked about when all it carries
+ * could be read. What never leaves is refused in it all the same, and what
+ * could not be read is asked about as in any other.
  */
 import { createHash } from "node:crypto";
 import type { OpenPage } from "../browser/filled-fields.js";
@@ -67,8 +68,6 @@ export function argsJudged(name: string, args: Record<string, unknown>): Record<
 interface Look {
   /** The card's question, null when the restriction does not cover the call. */
   question: string | null;
-  /** It is not covered because it can only reach the owner. */
-  onlyToOwner: boolean;
   page: OpenPage | null;
   deps: PrivateGateDeps;
   args: Record<string, unknown>;
@@ -78,15 +77,16 @@ async function lookAt(ctx: ToolCallContext, given: RestrictionDeps): Promise<Loo
   const args = argsJudged(ctx.tc.name, ctx.args), sessionId = ctx.sessionId || "default";
   const page = ctx.tc.name === "browser" ? await (given.openPage ?? pageOpenIn)(sessionId).catch(() => null) : null;
   const deps: PrivateGateDeps = { ...given, browserCurrentUrl: async () => page?.url ?? "" };
-  const onlyToOwner = reachesOnlyOwner(ctx);
-  const decision = await makeThreatEnginePack(ctx.threatEngine, { ...deps, onlyToOwner }).evaluate({ id: ctx.tc.id, name: ctx.tc.name, args }, { sessionId, callContext: ctx.callContext });
-  return { question: decision.allowed ? null : decision.reason ?? "", onlyToOwner, page, deps, args };
+  const decision = await makeThreatEnginePack(ctx.threatEngine, deps).evaluate({ id: ctx.tc.id, name: ctx.tc.name, args }, { sessionId, callContext: ctx.callContext });
+  return { question: decision.allowed ? null : decision.reason ?? "", page, deps, args };
 }
 
-/** Does the chat's restriction cover this call, as things stand now? */
+/** Does the chat's restriction cover this call, as things stand now? One that
+ *  can only reach the owner it covers unless the whole judgement lets it run. */
 export async function restrictionCovers(ctx: ToolCallContext, deps: RestrictionDeps = {}): Promise<boolean> {
-  // A check that breaks can't say no.
-  return lookAt(ctx, deps).then(({ question }) => question !== null, () => true);
+  try {
+    return reachesOnlyOwner(ctx) ? (await judgeCovered(ctx, deps)).kind !== "free" : (await lookAt(ctx, deps)).question !== null;
+  } catch { return true; /* a check that breaks can't say no */ }
 }
 
 /** Asked first and at once: a call the restriction cannot cover is not held up,
@@ -115,8 +115,8 @@ async function judge(ctx: ToolCallContext, given: RestrictionDeps): Promise<Judg
 }
 
 async function judgeCovered(ctx: ToolCallContext, given: RestrictionDeps): Promise<Judged> {
-  const { question, onlyToOwner, page, deps, args } = await lookAt(ctx, given);
-  if (question === null && !onlyToOwner) return { kind: "free" };
+  const { question, page, deps, args } = await lookAt(ctx, given);
+  if (question === null) return { kind: "free" };
   const { refused, unread, doubt, contents } = await carriedPrivate(ctx, page, deps);
   if (refused) {
     return { kind: "refused", result: blocked(
@@ -124,7 +124,7 @@ async function judgeCovered(ctx: ToolCallContext, given: RestrictionDeps): Promi
       { layer: "threat", userHint: USER_HINTS.outboundContent, recovery: "Leave that out of the call, or tell the user what needs it so they can do it themselves. Do not send it another way." },
     ) };
   }
-  if (question === null) return { kind: "free" };
+  if (unread.length === 0 && !doubt && reachesOnlyOwner(ctx)) return { kind: "free" };
   // What is filled in goes with a press; a look at the page sends none of it.
   const acts = PAGE_ACTING_ACTIONS.has(String(ctx.args.action ?? "").toLowerCase());
   // The window in front is not a place a yes can name: answering the card

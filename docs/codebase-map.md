@@ -21,21 +21,21 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 |---|--:|--:|:--:|--:|
 | `src/ops/` | 272 | 41 | XL |  |
 | `src/security/` | 260 | 97 | XL | 2 |
-| `src/session/` | 236 | 32 | L |  |
-| `src/tools/` | 228 | 336 | XL | 3 |
+| `src/session/` | 237 | 32 | L |  |
+| `src/tools/` | 231 | 336 | XL | 3 |
 | `src/tool-execution/` | 174 | 138 | XL | 1 |
 | `src/canonical-loop/` | 131 | 376 | XL |  |
 | `src/providers/` | 124 | 33 | L |  |
 | `src/util/` | 118 | 6 | S |  |
-| `src/workspace/` | 117 | 4 | M |  |
-| `src/memory/` | 112 | 189 | XL | 1 |
+| `src/memory/` | 113 | 189 | XL | 1 |
+| `src/workspace/` | 112 | 4 | M |  |
 | `src/data-lineage/` | 84 | 18 | L |  |
 | `src/browser/` | 82 | 143 | XL | 1 |
 | `src/agency/` | 75 | 67 | XL |  |
 | `src/chat-ws/` | 75 | 30 | L |  |
 | `src/broker-transport/` | 64 | 60 | XL | 1 |
 | `src/local-runtimes/` | 59 | 38 | XL |  |
-| `src/tool-policy/` | 57 | 22 | L |  |
+| `src/tool-policy/` | 58 | 22 | L |  |
 | `src/threat/` | 51 | 18 | L |  |
 | `src/agent-store/` | 50 | 9 | M |  |
 | `src/context-manager/` | 46 | 23 | L |  |
@@ -157,6 +157,7 @@ Loose files at the root of `src/` (entry + cross-cutting surfaces).
 | `src/external-boundaries.ts` | S |
 | `src/external-content-markers.ts` | S |
 | `src/ffmpeg-bin.ts` | S |
+| `src/ffmpeg-input.ts` | S |
 | `src/ffmpeg-run.ts` | S |
 | `src/git-safety.ts` | S |
 | `src/harness-rows.ts` | S |

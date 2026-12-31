@@ -17,6 +17,7 @@ import { spawn } from "node:child_process";
 import { createRequire } from "node:module";
 import { buildConfig, createWhisperTranscriber } from "../voice/whisper-stream.js";
 import type { WhisperModelPaths } from "../voice/whisper-model-fetch.js";
+import { onlyThisInput } from "../ffmpeg-input.js";
 
 const requireCJS = createRequire(import.meta.url);
 
@@ -282,7 +283,7 @@ async function run(job: ChildJob): Promise<void> {
   const gate = languageGate(language, (p) => writer.write(p));
   const out = { write: gate.write, finish: async (total: number) => { await gate.end(); writer.finish(total); } };
   const args = ["-v", "error", "-ss", String(job.startSec), ...(job.spanSec > 0 ? ["-t", String(job.spanSec)] : []),
-    "-i", job.input, "-vn", "-ac", "1", "-ar", String(RATE), "-f", "s16le", "pipe:1"];
+    ...onlyThisInput(job.input), "-vn", "-ac", "1", "-ar", String(RATE), "-f", "s16le", "pipe:1"];
   const ff = spawn(job.ffmpeg, args, { stdio: ["ignore", "pipe", "pipe"], windowsHide: true });
   let stderr = "";
   ff.stderr.on("data", (d: Buffer) => { stderr += d.toString(); });

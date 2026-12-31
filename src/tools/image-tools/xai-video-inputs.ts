@@ -8,7 +8,8 @@
 
 import { createLogger } from "../../logger.js";
 import { solidDataUrl } from "./solid-background.js";
-import { resolveLocalImagePath, imageFileToDataUrl, findRecentLocalImage, PROMPT_REFS_EARLIER_IMAGE } from "./shared.js";
+import { imageFileToDataUrl, findRecentLocalImage, PROMPT_REFS_EARLIER_IMAGE } from "./shared.js";
+import { resolveLocalImagePath } from "../shared/media-path.js";
 
 const xaiLogger = createLogger("image-tools.xai");
 

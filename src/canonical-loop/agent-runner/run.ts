@@ -28,6 +28,7 @@ import { newOpId, writeOp } from "../../ops/op-store.js";
 import { buildContextPack } from "../../ops/context-pack-builder.js";
 import { getRetryPolicy } from "../../ops/heartbeat.js";
 import { trackOpForSession } from "../../ops/session-bridge.js";
+import { noteTurnOp } from "../../session/turn-lock.js";
 import type { Op, OpLane, OpVisibility, TaskDelegation } from "../../ops/types.js";
 import type { AgentTurn } from "../../types.js";
 
@@ -216,6 +217,8 @@ export async function runAgentViaCanonical(
     surface: buildAgentRuntimeSurface(options, sessionId),
   });
 
+  // A spoken turn runs here; a worker does too, and is no chat's turn.
+  if (options.callContext === "local") noteTurnOp(sessionId, options.signal, op.id);
   trackOpForSession(op.id, sessionId, userMessage);
   writeOp(op);
   seedOpMessages(op.id, { cleanHistory: history, images: options.images }, userMessage, recalledContext, undefined, options.sentBy);

@@ -130,8 +130,9 @@ interface Attached { kind: "image" | "video"; bytes: Buffer; path: string }
  *  this tool, text only, left it no way to send a picture or a clip from the
  *  phone app's chat (2026-12-16). */
 function attachedMedia(channel: OwnerChatChannel, args: Record<string, unknown>): Attached | null | ToolResult {
-  const image = args.image != null ? String(args.image).trim() : "";
-  const video = args.video != null ? String(args.video).trim() : "";
+  // Untrimmed: the checks looked up the file these very words name.
+  const named = (value: unknown): string => (value != null && String(value).trim() ? String(value) : "");
+  const image = named(args.image), video = named(args.video);
   if (image && video) return failure(`${channel.tool}: send a picture or a video, one per call, not both.`);
   const given = image || video;
   if (!given) return null;

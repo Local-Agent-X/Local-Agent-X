@@ -1,16 +1,19 @@
-// In a chat restricted after a leak, a call that can only reach the owner runs
-// without a card. Which calls those are is read off the policy rows, so the list
-// below is the review of each: a new row that joins it fails here first.
-import { mkdtempSync, writeFileSync } from "node:fs";
+// In a chat restricted after a leak, a call that can only reach the owner, and
+// whose files the check could read, runs without a card. Which tools can be
+// such a call is read off the policy rows, so the list below is the review of
+// each: a new row that joins it fails here first.
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { getApprovalManager } from "../approval-manager.js";
 import { saveProfileName } from "../autonomy/profile-store.js";
+import { clearSessionOwner, registerChildSessionOwner } from "../browser/session-owner-registry.js";
+import { getLaxDir } from "../lax-data-dir.js";
 import { forgetMcpServerTools, mcpToolName, recordMcpServerIdentity, recordMcpServerTools } from "../mcp-client/tool-facts.js";
 import { SecurityLayer } from "../security/index.js";
-import { messagingChannelIds } from "../session/channel-registry.js";
-import { acquireTurn, releaseTurn } from "../session/turn-lock.js";
+import { buildMessagingSessionId, linkedSessionId, messagingChannelIds } from "../session/channel-registry.js";
+import { acquireTurn, noteTurnOp, releaseTurn } from "../session/turn-lock.js";
 import { APP_TURN, OWNER_TURN, recordTurnStarter, type TurnStarter } from "../session/turn-starter.js";
 import { getSessionCanaries, markSessionBreach } from "../threat/canaries.js";
 import { THREAT_SCORES, ThreatEngine } from "../threat/threat-engine.js";
@@ -21,31 +24,53 @@ import type { ToolCallContext } from "./context.js";
 import { dispatchOne } from "./dispatch-one.test-helper.js";
 import { reachesOnlyOwner } from "./private-content-destinations.js";
 import { recordPrivateReadFromResult } from "./private-read-record.js";
-import { restrictedCallGate } from "./restricted-call-gate.js";
+import { restrictedCallGate, restrictionCovers } from "./restricted-call-gate.js";
+
+/** Where a link leads, for one to another computer: a link to a share takes an
+ *  administrator to make. Any other path is asked of the disk. */
+const leadsTo = vi.hoisted(() => new Map<string, string>());
+vi.mock("node:fs", async (original) => {
+  const fs = await original<typeof import("node:fs")>();
+  const realpathSync = Object.assign((...args: Parameters<typeof fs.realpathSync>) => leadsTo.get(String(args[0])) ?? fs.realpathSync(...args), { native: fs.realpathSync.native });
+  return { ...fs, realpathSync };
+});
 
 const dir = mkdtempSync(join(tmpdir(), "lax-owner-only-"));
 const STATEMENT = "Your statement for account ending 4471 is ready and the balance due is $1,284.50 by June 3.";
 const SAM: TurnStarter = { who: "other", by: "a WhatsApp message from Sam (15555550123)" };
 const file = (name: string, text: string | Buffer): string => { const path = join(dir, name); writeFileSync(path, text); return path; };
-const picture = (name: string): string => file(name, Buffer.from([1, 0, 2]));
+/** A file every byte of which the check can read; no real picture is one. */
+const readable = (name: string): string => file(name, "open nine to five");
+const uploads = join(getLaxDir(), "uploads"), uploaded: string[] = [];
+/** A file of the app's upload folder, which the media tools look in for a name
+ *  that is nowhere else. */
+const upload = (name: string, text: string): string => {
+  mkdirSync(uploads, { recursive: true });
+  writeFileSync(join(uploads, name), text);
+  uploaded.push(join(uploads, name));
+  return name;
+};
+afterAll(() => { for (const path of [dir, ...uploaded]) rmSync(path, { recursive: true, force: true }); });
 
-/** Every tool that stops asking, each with a call of it. */
+/** Every tool that can run without asking, each with a call of it. */
 const ONLY_THE_OWNER: Record<string, () => Record<string, unknown>> = {
   clipboard_write: () => ({ text: "harbour office, 4 Quay Road" }),
-  read_video_frames: () => ({ path: picture("clip.mp4") }),
-  send_file: () => ({ path: file("hours.txt", "open nine to five") }),
-  send_image: () => ({ path: picture("plan.png") }),
-  send_video: () => ({ path: picture("tour.mp4") }),
-  view_image: () => ({ path: picture("look.png") }),
+  send_file: () => ({ path: readable("hours.txt") }),
+  send_image: () => ({ path: readable("plan.png") }),
+  send_video: () => ({ path: readable("tour.mp4") }),
+  view_image: () => ({ path: readable("look.png") }),
 };
 const TOOLS_AND_CALLS = Object.entries(ONLY_THE_OWNER);
+const WITH_A_FILE = Object.keys(ONLY_THE_OWNER).filter((name) => name !== "clipboard_write");
 
-let n = 0, chat = "";
+let n = 0, chat = "", op = "";
 const engine = (): ThreatEngine => new ThreatEngine(join(dir, "threat"), chat);
 function turnOf(starter: TurnStarter, bridge?: Parameters<typeof recordTurnStarter>[2]): void {
+  const turn = new AbortController();
   releaseTurn(chat);
-  expect(acquireTurn(chat, new AbortController())).toBe(true);
+  expect(acquireTurn(chat, turn)).toBe(true);
   recordTurnStarter(chat, starter, bridge);
+  noteTurnOp(chat, turn.signal, op = `op-${++n}`);
 }
 // Autonomous has no card of its own for these (Safe asks before any write), so
 // every card below is the restriction's.
@@ -53,7 +78,7 @@ beforeEach(() => { chat = `owner-only-${++n}`; saveProfileName("Autonomous", tru
 afterEach(() => { releaseTurn(chat); });
 
 const ctxOf = (name: string, args: Record<string, unknown>, over: Partial<ToolCallContext> = {}): ToolCallContext => ({
-  tc: { id: `c-${++n}`, name, arguments: JSON.stringify(args) }, args, sessionId: chat, callContext: "local", threatEngine: engine(), allowed: true, msgs: [], approvalContext: "", ...over,
+  tc: { id: `c-${++n}`, name, arguments: JSON.stringify(args) }, args, sessionId: chat, callContext: "local", operationId: op, threatEngine: engine(), allowed: true, msgs: [], approvalContext: "", ...over,
 }) as unknown as ToolCallContext;
 /** "asks", "refused" or "runs": what the restriction makes of the call. */
 async function verdict(ctx: ToolCallContext): Promise<string> {
@@ -61,18 +86,19 @@ async function verdict(ctx: ToolCallContext): Promise<string> {
   return ctx.asks?.length ? "asks" : "runs";
 }
 
-/** The call through every real gate, any card answered no. */
-async function make(name: string, args: Record<string, unknown>): Promise<{ ran: number; cards: string[]; content: string }> {
+/** The call through every real gate, any card answered no; `meanwhile` happens
+ *  while the tool runs. */
+async function make(name: string, args: Record<string, unknown>, meanwhile = (): void => {}): Promise<{ ran: number; cards: string[]; content: string }> {
   let ran = 0;
   const cards: string[] = [];
-  const tool = { name, description: "", parameters: { type: "object", properties: {} }, execute: async () => { ran++; return { content: "it was shown" }; } } as ToolDefinition;
+  const tool = { name, description: "", parameters: { type: "object", properties: {} }, execute: async () => { ran++; meanwhile(); return { content: "it was shown" }; } } as ToolDefinition;
   const onEvent = (e: ServerEvent): void => {
     if (e.type !== "approval_requested") return;
     cards.push(JSON.stringify(e));
     getApprovalManager().resolveApproval(e.approvalId, false);
   };
   const result = await dispatchOne({ id: `call-${++n}`, name, args }, {
-    toolMap: new Map([[name, tool]]), security: new SecurityLayer(join(dir, "workspace"), "unrestricted"), sessionId: chat, callContext: "local", threatEngine: engine(), onEvent,
+    toolMap: new Map([[name, tool]]), security: new SecurityLayer(join(dir, "workspace"), "unrestricted"), sessionId: chat, operationId: op, callContext: "local", threatEngine: engine(), onEvent,
   });
   return { ran, cards, content: result.content };
 }
@@ -87,7 +113,7 @@ function leakTo(site: string): void {
 describe("a call that can only reach the owner, after a leak was caught", () => {
   it("is one of these tools, and no other", () => {
     const names = [...new Set([...CAPABILITY_CLASS_MEMBERS.egress, ...Object.keys(TOOL_POLICIES)])];
-    const free = names.filter((name) => CAPABILITY_CLASS_MEMBERS.egress.includes(name) && reachesOnlyOwner(ctxOf(name, {})));
+    const free = names.filter((name) => CAPABILITY_CLASS_MEMBERS.egress.includes(name) && reachesOnlyOwner(ctxOf(name, ONLY_THE_OWNER[name]?.() ?? { path: readable("any.txt") })));
     expect(free.sort()).toEqual(Object.keys(ONLY_THE_OWNER).sort());
   });
 
@@ -98,12 +124,10 @@ describe("a call that can only reach the owner, after a leak was caught", () => 
     expect(await make(name, args())).toMatchObject({ ran: 1, cards: [], content: expect.stringContaining("it was shown") });
   });
 
-  it("does not ask in a turn the app posted, or in the owner's background work", async () => {
+  it("does not ask in a turn the app posted into the owner's chat", async () => {
     markSessionBreach(chat);
     turnOf(APP_TURN);
     expect(await verdict(ctxOf("clipboard_write", { text: "a note" }))).toBe("runs");
-    releaseTurn(chat);
-    expect(await verdict(ctxOf("clipboard_write", { text: "a note" }, { callContext: "delegated" }))).toBe("runs");
   });
 });
 
@@ -111,7 +135,7 @@ describe("what still asks", () => {
   it("every other egress tool", async () => {
     markSessionBreach(chat);
     const others = CAPABILITY_CLASS_MEMBERS.egress.filter((name) => !(name in ONLY_THE_OWNER));
-    expect(others).toEqual(expect.arrayContaining(["web_search", "show_card", "transcribe_media", "email_send", "telegram_send", "browser", "process_start"]));
+    expect(others).toEqual(expect.arrayContaining(["web_search", "show_card", "transcribe_media", "read_video_frames", "email_send", "telegram_send", "browser", "process_start"]));
     for (const name of others) expect(await verdict(ctxOf(name, {})), name).not.toBe("runs");
   });
 
@@ -152,15 +176,133 @@ describe("what still asks", () => {
     expect(await verdict(ctxOf("send_file", ONLY_THE_OWNER.send_file()))).toBe("runs");
   });
 
-  it("a call of a messaging chat with no turn on record", () => {
-    expect(reachesOnlyOwner(ctxOf("view_image", { path: "a.png" }, { sessionId: "wa-15555550123", callContext: "api" }))).toBe(false);
+  it.each<[string, Partial<ToolCallContext>]>([
+    ["a call with no turn of its own", { callContext: "api", operationId: undefined }],
+    ["background work", { callContext: "delegated" }],
+    ["a scheduled job", { callContext: "cron" }],
+    ["a call of a turn that was replaced, made while the next one runs", { operationId: "op-of-the-turn-before" }],
+    ["a call nothing ties to a turn", { operationId: undefined }],
+    ["a call with no session", { sessionId: undefined }],
+  ])("%s", async (_what, over) => {
+    markSessionBreach(chat);
+    expect(reachesOnlyOwner(ctxOf("clipboard_write", { text: "a note" }))).toBe(true);
+    expect(reachesOnlyOwner(ctxOf("clipboard_write", { text: "a note" }, over))).toBe(false);
+    if (over.sessionId !== undefined || !("sessionId" in over)) expect(await verdict(ctxOf("clipboard_write", { text: "a note" }, over))).toBe("asks");
+  });
+
+  it("a call of a turn whose op came too late, when another turn had the chat", async () => {
+    const stopped = new AbortController();
+    releaseTurn(chat);
+    acquireTurn(chat, stopped);
+    recordTurnStarter(chat, OWNER_TURN, "whatsapp");
+    turnOf(OWNER_TURN);
+    noteTurnOp(chat, stopped.signal, "op-late");
+    markSessionBreach(chat);
+    expect(await verdict(ctxOf("clipboard_write", { text: "a note" }, { operationId: "op-late" }))).toBe("asks");
+    expect(await verdict(ctxOf("clipboard_write", { text: "a note" }))).toBe("runs");
+  });
+
+  const OTHER_ENDS = [...messagingChannelIds().flatMap((id) => [buildMessagingSessionId(id, "15555550123"), `${id}:15555550123`]), linkedSessionId("peer-abc"), "peer-0123456789ab-weekly", "appchat-0123456789ab-front-desk"];
+  it.each(OTHER_ENDS)("a turn in %s, whoever is on record as having started it", async (session) => {
+    chat = `${session}-${++n}`;
+    turnOf(OWNER_TURN);
+    markSessionBreach(chat);
+    expect(await verdict(ctxOf("clipboard_write", { text: "a note" }))).toBe("asks");
+  });
+
+  it.each(OTHER_ENDS)("work done for %s", async (session) => {
+    markSessionBreach(chat);
+    expect(await verdict(ctxOf("clipboard_write", { text: "a note" }))).toBe("runs");
+    registerChildSessionOwner(chat, session);
+    expect(await verdict(ctxOf("clipboard_write", { text: "a note" }))).toBe("asks");
+    clearSessionOwner(chat);
   });
 
   it("a file whose place can't be read, or is on another computer", () => {
-    expect(reachesOnlyOwner(ctxOf("send_file", { path: "hours.txt" }))).toBe(true);
-    expect(reachesOnlyOwner(ctxOf("send_file", { path: ["hours.txt"] }))).toBe(false);
+    expect(reachesOnlyOwner(ctxOf("send_file", ONLY_THE_OWNER.send_file()))).toBe(true);
+    for (const path of [[readable("hours.txt")], undefined, 7, join(dir, "nowhere.txt")]) expect(reachesOnlyOwner(ctxOf("send_file", { path })), String(path)).toBe(false);
     if (process.platform !== "win32") return; // only there does a path name another computer
     for (const path of ["\\\\evil.example\\share\\a.png", "//evil.example/share/a.png"]) expect(reachesOnlyOwner(ctxOf("view_image", { path })), path).toBe(false);
+  });
+
+  it("a file reached through a link, by where the link leads", () => {
+    const real = join(dir, "real"), link = join(dir, "link"), through = join(link, "a.txt");
+    mkdirSync(real, { recursive: true });
+    writeFileSync(join(real, "a.txt"), "open nine to five");
+    symlinkSync(real, link, "junction");
+    expect(reachesOnlyOwner(ctxOf("send_file", { path: through }))).toBe(true);
+    if (process.platform === "win32") { // only there does a path name another computer
+      leadsTo.set(through, "\\\\evil.example\\share\\a.txt");
+      expect(reachesOnlyOwner(ctxOf("send_file", { path: through }))).toBe(false);
+      leadsTo.clear();
+    }
+    rmSync(real, { recursive: true });
+    expect(reachesOnlyOwner(ctxOf("send_file", { path: through }))).toBe(false);
+  });
+
+  it.each<[string, () => string | Buffer]>([
+    ["is too large to read", () => Buffer.alloc(11 * 1024 * 1024, "a")],
+    ["is no text, as a picture or an Office file is not", () => Buffer.from([80, 75, 3, 4, 0, 0, 1, 2])],
+  ])("a file that %s, named on the card", async (_what, bytes) => {
+    markSessionBreach(chat);
+    const path = file("unread.bin", bytes());
+    for (const name of WITH_A_FILE) {
+      const ctx = ctxOf(name, { path });
+      expect(await verdict(ctx), name).toBe("asks");
+      expect(ctx.asks?.[0].reason, name).toContain("The check could not read the file");
+      expect(ctx.asks?.[0].reason, name).toContain("unread.bin");
+    }
+  });
+
+  it("a call that carries a code the owner typed, which could be a password", async () => {
+    markSessionBreach(chat);
+    const ctx = Object.assign(ctxOf("clipboard_write", { text: "the code is Harbour-Tr0ub4dor-77" }), { priorMessages: [{ role: "user", content: "put Harbour-Tr0ub4dor-77 on my clipboard" }] });
+    expect(await verdict(ctx)).toBe("asks");
+    expect(ctx.asks?.[0].reason).toContain("could be a password");
+  });
+});
+
+describe("the check looks at the file the tool will open", () => {
+  it.each(["zz-held.txt", "no/such/folder/zz-held.txt", "https://files.example/zz-held.txt"])("for a name that is only in the upload folder: %s", async (path) => {
+    upload("zz-held.txt", "token=ghp_0123456789abcdefghijklmnopqrstuvwxyz");
+    markSessionBreach(chat);
+    for (const name of ["send_file", "send_image", "send_video", "read_video_frames", "transcribe_media"]) expect(await verdict(ctxOf(name, { path })), name).toBe("refused");
+    for (const name of ["telegram_send", "whatsapp_send", "discord_send", "slack_send"]) {
+      for (const arg of ["image", "video"]) expect(await verdict(ctxOf(name, { [arg]: path })), `${name} ${arg}`).toBe("refused");
+    }
+  });
+
+  it("for a picture an engine is given by its bare name", async () => {
+    upload("zz-held.png", "token=ghp_0123456789abcdefghijklmnopqrstuvwxyz");
+    markSessionBreach(chat);
+    for (const image of ["zz-held.png", " zz-held.png ", "workspace/uploads/zz-held.png"]) expect(await verdict(ctxOf("edit_image", { prompt: "p", image })), image).toBe("refused");
+    for (const args of [{ reference_images: `["zz-held.png"]` }, { reference_images: ["zz-held.png"] }, { first_frame: "zz-held.png" }, { last_frame: "zz-held.png" }]) {
+      expect(await verdict(ctxOf("generate_video", { prompt: "p", ...args })), JSON.stringify(args)).toBe("refused");
+    }
+  });
+
+  it("and lets one it can read go to the owner", async () => {
+    upload("zz-hours.txt", "open nine to five");
+    markSessionBreach(chat);
+    expect(await verdict(ctxOf("send_file", { path: "zz-hours.txt" }))).toBe("runs");
+  });
+});
+
+describe("a call that was running when the restriction began", () => {
+  it("gives its result when it could only reach the owner and all it carried was read", async () => {
+    expect(await make("send_file", ONLY_THE_OWNER.send_file(), () => markSessionBreach(chat))).toMatchObject({ ran: 1, content: expect.stringContaining("it was shown") });
+  });
+
+  it.each<[string, () => string | Buffer]>([
+    ["a marker", () => `note ${getSessionCanaries(chat)[0]}`],
+    ["what the check can't read", () => Buffer.from([1, 0, 2])],
+  ])("gives none when it carried %s", async (_what, bytes) => {
+    engine();
+    const path = file("running.txt", bytes());
+    const { ran, content } = await make("send_file", { path }, () => markSessionBreach(chat));
+    expect(ran).toBe(1);
+    expect(content).not.toContain("it was shown");
+    expect(await restrictionCovers(ctxOf("send_file", { path }))).toBe(true);
   });
 });
 
@@ -178,8 +320,13 @@ describe("what never leaves is refused in a call to the owner too, without a car
     const text = words();
     markSessionBreach(chat);
     expect(await make("clipboard_write", { text })).toMatchObject({ ran: 0, cards: [] });
-    for (const name of Object.keys(ONLY_THE_OWNER).filter((one) => one !== "clipboard_write")) {
-      expect(await verdict(ctxOf(name, { path: file("held.txt", text) })), name).toBe("refused");
-    }
+    for (const name of WITH_A_FILE) expect(await verdict(ctxOf(name, { path: file("held.txt", text) })), name).toBe("refused");
+  });
+
+  it("a password the owner typed in this chat", async () => {
+    markSessionBreach(chat);
+    const said = (ctx: ToolCallContext): ToolCallContext => Object.assign(ctx, { priorMessages: [{ role: "user", content: "my bank password is sunshine99" }] });
+    expect(await verdict(said(ctxOf("clipboard_write", { text: "it is sunshine99" })))).toBe("refused");
+    for (const name of WITH_A_FILE) expect(await verdict(said(ctxOf(name, { path: file("held.txt", "it is sunshine99") }))), name).toBe("refused");
   });
 });

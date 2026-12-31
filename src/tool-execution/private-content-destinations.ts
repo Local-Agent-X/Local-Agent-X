@@ -10,6 +10,7 @@
 // only make the gate quieter, by naming one the user can recognise or by
 // saying the tool reaches only them.
 
+import { realpathSync } from "node:fs";
 import type { ToolCallContext } from "./context.js";
 import { destinationSpecsOf, hasCapability, policyRowOf, type ToolRisk } from "../tool-registry.js";
 import { classifyToolRisk } from "../autonomy/risk.js";
@@ -18,10 +19,13 @@ import { isLiveSpec, resolveSpec, siteOf, unknownDestination, type Destination }
 import { computerPayload, queryForegroundApp, readClipboardText, type ForegroundApp } from "./private-content-computer.js";
 import { isPairedMachineTool } from "../mcp-client/tool-facts.js";
 import { isLocalPath } from "../security/layer/local-path.js";
-import { parseMessagingSessionTarget } from "../session/channel-registry.js";
+import { errandRootOf } from "../browser/session-owner-registry.js";
+import { holdsCallerWrittenText } from "../memory/synthetic-sessions.js";
+import { isMessagingSession } from "../session/channel-registry.js";
+import { isOpOfRunningTurn } from "../session/turn-lock.js";
 import { turnBridgeOf } from "../session/turn-starter.js";
 import type { DestinationSpec } from "../tool-policy/tool-policies.types.js";
-import { resolveAgentPath } from "../workspace/paths.js";
+import { fileOpened } from "../tools/shared/media-path.js";
 import { whoAsked } from "./who-asked.js";
 
 export interface PrivateGateDeps {
@@ -59,7 +63,7 @@ function stringsIn(value: unknown, out: string[] = []): string[] {
 export async function payloadOf(ctx: ToolCallContext, deps: PrivateGateDeps): Promise<string> {
   if (ctx.tc.name === "computer") return computerPayload(ctx.args, deps.clipboardText ?? readClipboardText);
   if (ctx.tc.name.startsWith("mcp_")) return stringsIn(ctx.args).join("\n");
-  return egressPayload(ctx.tc.name, ctx.args).text;
+  return egressPayload(ctx.tc.name, ctx.args, ctx.sessionId).text;
 }
 
 async function defaultBrowserCurrentUrl(sessionId: string): Promise<string> {
@@ -122,25 +126,43 @@ export async function destinationsOf(ctx: SentCall, deps: PrivateGateDeps): Prom
 
 const TO_THE_OWNER: ReadonlySet<DestinationSpec["to"]> = new Set(["user", "model"]);
 
+/** Is anyone but the owner at the other end of this chat? By the record of its
+ *  running turn and by what kind of session it is: what a chat is shown goes to
+ *  whoever is there, and a messaging channel carries it, looked-at pictures
+ *  included, through a service of someone else's. */
+const someoneElseAtTheOtherEnd = (sessionId: string): boolean =>
+  turnBridgeOf(sessionId) !== null || isMessagingSession(sessionId) || holdsCallerWrittenText(sessionId);
+
+/** The file is on this computer by its real place: a link here can lead to
+ *  another one. One whose place can't be told is not. */
+function isReallyHere(path: string): boolean {
+  if (!isLocalPath(path)) return false; // before the disk is asked, which would reach the other computer
+  try { return isLocalPath(realpathSync(path)); } catch { return false; }
+}
+
 /** Is it established that this call can reach nobody but the owner? For the
- *  leak restriction, which does not ask about such a call. `destinationsOf`
- *  answering [] does not establish it: an email with nobody in it and a paired
- *  machine answer that too. Every part must hold, and what can't be told is no:
+ *  leak restriction, which does not ask about such a call when it could also
+ *  read everything the call carries. `destinationsOf` answering [] does not
+ *  establish it: an email with nobody in it and a paired machine answer that
+ *  too. Every part must hold, and what can't be told is no:
  *   - each place the tool's row declares, whatever this call's arguments, is
  *     the owner or the model the chat already runs on;
- *   - the chat it is made in is the owner's, on this app: what a chat is shown
- *     goes to whoever is at its other end, and a messaging channel carries it,
- *     looked-at pictures included, through a service of someone else's;
- *   - the files it opens are on this computer: opening one on another machine
- *     tells that machine its name. */
+ *   - the call belongs to the turn running now, and that turn is the owner's on
+ *     this app: not a scheduled or background run, nor a call of a turn that was
+ *     stopped or replaced;
+ *   - nobody else is at the other end of the chat, or of the one it works for;
+ *   - each file it opens is on this computer, and goes to no program that could
+ *     open others: opening one on another machine tells that machine its name. */
 export function reachesOnlyOwner(ctx: Pick<ToolCallContext, "tc" | "args" | "sessionId" | "callContext" | "operationId">): boolean {
-  const row = policyRowOf(ctx.tc.name);
-  if (!row?.destination?.length || !row.destination.every(({ to }) => TO_THE_OWNER.has(to))) return false;
-  if (turnBridgeOf(ctx.sessionId) || parseMessagingSessionTarget(ctx.sessionId ?? "")) return false;
+  const { sessionId } = ctx, row = policyRowOf(ctx.tc.name);
+  if (!sessionId || !row?.destination?.length || !row.destination.every(({ to }) => TO_THE_OWNER.has(to))) return false;
   const who = whoAsked(ctx).kind;
-  if (who === "someone-else" || who === "unrecorded") return false;
-  return (row.pathArgs ?? []).every(({ arg }) => {
-    const path = ctx.args[arg];
-    return path === undefined || (typeof path === "string" && isLocalPath(resolveAgentPath(path, ctx.sessionId)));
+  if ((who !== "you-clean" && who !== "you-read-outside") || !isOpOfRunningTurn(sessionId, ctx.operationId)) return false;
+  if ([sessionId, errandRootOf(sessionId) ?? sessionId].some(someoneElseAtTheOtherEnd)) return false;
+  return (row.pathArgs ?? []).every((spec) => {
+    const raw = ctx.args[spec.arg];
+    if (spec.mayNameOthers || typeof raw !== "string") return false;
+    const path = fileOpened(spec, raw, sessionId);
+    return path !== null && isReallyHere(path);
   });
 }

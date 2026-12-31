@@ -49,7 +49,7 @@ export function outboundIsTaintFree(
   if (!hasCapability(toolName, "egress")) return false;
   if (!taintLabels.some((s) => UNTRUSTED_CONTENT_SOURCES.has(s))) return false;
   if (ioActionOf(toolName, args) === "get") return false;
-  const { text, attachmentPaths } = egressPayload(toolName, args);
+  const { text, attachmentPaths } = egressPayload(toolName, args, sessionId);
   // A file that leaves with the call is judged by the attachment scan
   // downstream; this predicate only clears what it can read.
   if (attachmentPaths.length > 0) return false;

@@ -10,6 +10,7 @@
 // ../ffmpeg-run.ts, shared with the media-transcription and frame-sampling
 // paths.
 
+import { FFMPEG_STDIN, onlyThisInput } from "../ffmpeg-input.js";
 import { runFfmpeg } from "../ffmpeg-run.js";
 
 export { isFfmpegAvailable } from "../ffmpeg-run.js";
@@ -30,7 +31,7 @@ function asPcm16(out: Buffer): Int16Array {
  */
 export async function decodeOggToPcm16(buf: Buffer): Promise<Int16Array> {
   if (!buf || buf.length === 0) throw new Error("empty audio buffer");
-  const out = await runFfmpeg(["-i", "pipe:0", ...PCM16_OUT], buf, 30_000);
+  const out = await runFfmpeg([...onlyThisInput(FFMPEG_STDIN), ...PCM16_OUT], buf, 30_000);
   if (out.length === 0) throw new Error("ffmpeg produced no PCM output");
   return asPcm16(out);
 }
@@ -52,7 +53,7 @@ export async function decodeFileSegmentToPcm16(
   const out = await runFfmpeg([
     "-ss", String(startSec),
     "-t", String(durationSec),
-    "-i", path,
+    ...onlyThisInput(path),
     "-vn",
     ...PCM16_OUT,
   ], null, 120_000);
@@ -67,7 +68,7 @@ export async function decodeFileSegmentToPcm16(
 export async function encodeWavToOgg(buf: Buffer): Promise<Buffer> {
   if (!buf || buf.length === 0) throw new Error("empty WAV buffer");
   return runFfmpeg(
-    ["-i", "pipe:0", "-ar", "48000", "-ac", "1", "-c:a", "libopus", "-b:a", "32k", "-f", "ogg", "-loglevel", "error", "pipe:1"],
+    [...onlyThisInput(FFMPEG_STDIN), "-ar", "48000", "-ac", "1", "-c:a", "libopus", "-b:a", "32k", "-f", "ogg", "-loglevel", "error", "pipe:1"],
     buf,
     30_000,
   );

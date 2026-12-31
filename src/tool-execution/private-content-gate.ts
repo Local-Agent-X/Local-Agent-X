@@ -148,8 +148,8 @@ async function sourcesSent(ctx: ToolCallContext, deps: PrivateGateDeps, sessionI
  *  read of it is. */
 function documentsAttached(ctx: ToolCallContext, sessionId: string): PrivateContentMatch[] {
   const out: PrivateContentMatch[] = [];
-  for (const raw of egressPayload(ctx.tc.name, ctx.args).attachmentPaths) {
-    const doc = personalDocumentPath(raw, sessionId);
+  for (const path of egressPayload(ctx.tc.name, ctx.args, sessionId).attachmentPaths) {
+    const doc = personalDocumentPath(path, sessionId);
     if (doc) out.push({ label: doc, key: doc, correspondents: [] });
   }
   return out;

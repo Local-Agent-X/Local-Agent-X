@@ -118,7 +118,7 @@ export class ToolChainAnalyzer {
     // refusal: the user granted consent that changed nothing, and the retry
     // met the refusal it had hidden, so one download took two approvals
     // (2026-11-22).
-    const payload = ran && access && hasCapability(toolName, "egress") ? egressPayload(toolName, args) : null;
+    const payload = ran && access && hasCapability(toolName, "egress") ? egressPayload(toolName, args, this.sessionId) : null;
     if (access && payload && (payload.text || payload.attachmentPaths.length > 0)) {
       const exfil = this.checkExfiltration(toolName, access, args, payload.text);
       if (exfil) {

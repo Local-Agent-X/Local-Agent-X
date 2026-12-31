@@ -13,6 +13,7 @@ import { addressesIn, bareHost, recordPrivateRead, type PrivateRead } from "../d
 import { lastBrowserPageUrl } from "../browser/site-provenance.js";
 import { BROWSER_LIST_ACTIONS } from "../tools/browser-tools/action-tables.js";
 import { declaredPaths, outputOf, pathSpecsForCall } from "../tool-registry.js";
+import { fileOpened } from "../tools/shared/media-path.js";
 import { resolveAgentPath } from "../workspace/paths.js";
 import { workspaceRoot } from "../config.js";
 import { pathIsWithin, userContentDirs } from "../security/layer/file-access.js";
@@ -23,7 +24,8 @@ function personalDocumentRead(toolName: string, args: Record<string, unknown>, s
   for (const spec of pathSpecsForCall(toolName, args)) {
     if (spec.action !== "read" || spec.json) continue;
     for (const raw of declaredPaths(args, spec) ?? []) {
-      const doc = personalDocumentPath(raw, sessionId);
+      const path = raw && fileOpened(spec, raw, sessionId);
+      const doc = path && personalDocumentPath(path, sessionId);
       if (doc) return doc;
     }
   }

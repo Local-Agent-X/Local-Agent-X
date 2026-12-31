@@ -107,6 +107,18 @@ export function parseMessagingSessionTarget(
   return null;
 }
 
+/** The chat of a person who linked their accounts on several channels
+ *  (router.ts), which the id itself does not say the channels of. */
+const LINKED_SESSION_PREFIX = "linked:";
+export const linkedSessionId = (canonicalId: string): string => `${LINKED_SESSION_PREFIX}${canonicalId}`;
+
+/** Is this a chat held over a messaging channel, by its id: a channel's own
+ *  session, one keyed by channel and sender (router.ts), or a linked one? */
+export function isMessagingSession(sessionId: string): boolean {
+  return parseMessagingSessionTarget(sessionId) !== null || sessionId.startsWith(LINKED_SESSION_PREFIX)
+    || messagingChannelIds().some((id) => sessionId.startsWith(`${id}:`));
+}
+
 export function buildMessagingSessionId(id: MessagingChannelId, target: string): string {
   return `${definitions[id].sessionPrefix}${target}`;
 }

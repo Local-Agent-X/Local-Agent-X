@@ -13,6 +13,7 @@
 import { USER_HINTS, type RunRestriction } from "../types.js";
 import { ioActionOf, declaredPaths, ioClassOf, pathSpecsForCall, type IoClass } from "../tool-registry.js";
 import { isSensitivePath } from "../data-lineage/index.js";
+import { fileOpened } from "../tools/shared/media-path.js";
 import { resolveAgentPath } from "../workspace/paths.js";
 import { UNTRUSTED_CONTENT_SOURCES } from "./taint-scope.js";
 
@@ -118,7 +119,7 @@ function restrictedRefusal(state: RunState, args: Record<string, unknown>, io: G
 
 const readsCredentialFile = ({ toolName, args, sessionId }: JudgedCall): boolean =>
   pathSpecsForCall(toolName, args).some((spec) =>
-    (declaredPaths(args, spec) ?? []).some((path) => isSensitivePath(resolveAgentPath(path, sessionId))));
+    (declaredPaths(args, spec) ?? []).some((path) => isSensitivePath(fileOpened(spec, path, sessionId) ?? resolveAgentPath(path, sessionId))));
 
 /** Is this call judged here at all? A tool that stays inside the app is not;
  *  one nobody classified is, and is refused. */

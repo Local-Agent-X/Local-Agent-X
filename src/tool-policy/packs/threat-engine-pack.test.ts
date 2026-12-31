@@ -67,15 +67,6 @@ describe("threat-engine pack — unrestricted sessions", () => {
     expect(pack.rules.map((r) => r.match?.tool)).toEqual([...CAPABILITY_CLASS_MEMBERS.egress]);
   });
 
-  it("does not ask about a call the gate says can only reach the owner, and asks when it was not told", async () => {
-    for (const engine of [restrictedCanaryOnly(), restrictedWithSink()]) {
-      const send = call("send_file", { path: "a.txt" });
-      expect((await makeThreatEnginePack(engine, { onlyToOwner: true }).evaluate(send, CTX)).allowed).toBe(true);
-      expect((await makeThreatEnginePack(engine, { onlyToOwner: false }).evaluate(send, CTX)).allowed).toBe(false);
-      expect((await makeThreatEnginePack(engine).evaluate(send, CTX)).allowed).toBe(false);
-    }
-  });
-
   it("allows everything when the engine is not restricted", async () => {
     const pack = makeThreatEnginePack(freshEngine());
     expect((await pack.evaluate(call("browser", { url: "https://github.com" }), CTX)).allowed).toBe(true);

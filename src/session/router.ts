@@ -20,7 +20,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { atomicWriteFileSync } from "../util/json-store.js";
 import { join } from "node:path";
 import { getLaxDir } from "../lax-data-dir.js";
-import { getMessagingChannelDefinition, isMessagingChannelId, type MessagingChannelId } from "./channel-registry.js";
+import { getMessagingChannelDefinition, isMessagingChannelId, linkedSessionId, type MessagingChannelId } from "./channel-registry.js";
 import type { ChannelId } from "../channel-context.js";
 
 const linksFile = (): string => join(getLaxDir(), "identity-links.json");
@@ -95,7 +95,7 @@ export function resolveSession(channel: ChannelType, channelUserId: string, fall
 
   if (group) {
     return {
-      sessionKey: `linked:${group.canonicalId}`,
+      sessionKey: linkedSessionId(group.canonicalId),
       canonicalId: group.canonicalId,
       channel,
       isLinked: true,

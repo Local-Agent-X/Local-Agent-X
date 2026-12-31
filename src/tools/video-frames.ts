@@ -11,6 +11,7 @@
  * first. A single-pass `fps` filter would decode everything in between.
  */
 
+import { onlyThisInput } from "../ffmpeg-input.js";
 import { runFfmpeg, probeMedia, isFfmpegAvailable } from "../ffmpeg-run.js";
 import { createLogger } from "../logger.js";
 
@@ -36,7 +37,7 @@ export interface FrameSample {
 async function grabFrame(path: string, atSec: number): Promise<Buffer> {
   return runFfmpeg([
     "-ss", String(atSec),
-    "-i", path,
+    ...onlyThisInput(path),
     "-frames:v", "1",
     // -2 keeps the height even (mjpeg requires it) while preserving aspect.
     "-vf", `scale='min(${MAX_WIDTH},iw)':-2`,

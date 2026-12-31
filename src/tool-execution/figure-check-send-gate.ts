@@ -14,7 +14,6 @@
  */
 import { basename } from "node:path";
 import { figureCheckOf } from "../canonical-loop/public/verification-pass.js";
-import { resolveAgentPath } from "../workspace/paths.js";
 import { addAsk } from "./standing-asks.js";
 import { egressPayload } from "./egress-payload.js";
 import { sendsOffBox } from "./private-content-destinations.js";
@@ -24,11 +23,10 @@ export function figureCheckSendGate(ctx: Pick<ToolCallContext, "tc" | "args" | "
   if (!sendsOffBox(ctx.tc.name)) return;
   const running: string[] = [];
   const wrong: string[] = [];
-  for (const raw of egressPayload(ctx.tc.name, ctx.args).attachmentPaths) {
-    if (typeof raw !== "string" || !raw) continue;
-    const state = figureCheckOf(resolveAgentPath(raw, ctx.sessionId || "default"));
-    if (state === "checking" || state === "correcting") running.push(basename(raw));
-    else if (state === "mismatch") wrong.push(basename(raw));
+  for (const path of egressPayload(ctx.tc.name, ctx.args, ctx.sessionId || "default").attachmentPaths) {
+    const state = figureCheckOf(path);
+    if (state === "checking" || state === "correcting") running.push(basename(path));
+    else if (state === "mismatch") wrong.push(basename(path));
   }
   if (running.length === 0 && wrong.length === 0) return;
   const parts = [

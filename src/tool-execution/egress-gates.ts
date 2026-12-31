@@ -88,7 +88,7 @@ export function probeEgressGuard(ctx: ToolCallContext): EgressBlocker | null {
   const { tc, args } = ctx;
   if (!hasCapability(tc.name, "egress")) return null;
 
-  const { text, attachmentPaths } = egressPayload(tc.name, args as Record<string, unknown>);
+  const { text, attachmentPaths } = egressPayload(tc.name, args as Record<string, unknown>, ctx.sessionId);
   // Sensitive-attachment check (Spec F): a sink that reads+sends a file path.
   // A credential file of the user's own, bound for the page they are watching
   // in the co-driven browser (the row's `browser-page` destination), is theirs
@@ -200,7 +200,7 @@ export function probeDataLineage(ctx: ToolCallContext): EgressBlocker | null {
 // computed once per probe pass.
 const LIVE_REGISTRIES = { checkCanariesInPayload, findTaintInPayload, checkEgressTaintWithPayload };
 function judgeCall(ctx: ToolCallContext): { text: string; judged: EgressJudgement } {
-  const { text } = egressPayload(ctx.tc.name, ctx.args as Record<string, unknown>);
+  const { text } = egressPayload(ctx.tc.name, ctx.args as Record<string, unknown>, ctx.sessionId);
   return { text, judged: judgeEgress(LIVE_REGISTRIES, "tool-dispatch", ctx.sessionId || "default", text) };
 }
 

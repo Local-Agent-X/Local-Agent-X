@@ -266,6 +266,18 @@ describe("createChatOp who started it", () => {
     expect(peerOp.startedBy).toEqual({ who: "other", by: "Agent X on Office PC" });
     expect(ownerOp.startedBy).toBeUndefined();
   });
+
+  it("is the op of the turn holding the chat, unless the run outlived its turn", async () => {
+    const { acquireTurn, isOpOfRunningTurn, releaseTurn } = await import("../../session/turn-lock.js");
+    const sessionId = "sess-turn-op", turn = new AbortController();
+    const isItsOp = async (signal: AbortSignal): Promise<boolean> =>
+      isOpOfRunningTurn(sessionId, (await createChatOp({ message: "go", sessionId, prepared: prepared(), tools: [], signal } as never)).op.id);
+    acquireTurn(sessionId, turn);
+    expect(await isItsOp(new AbortController().signal)).toBe(false);
+    expect(await isItsOp(turn.signal)).toBe(true);
+    releaseTurn(sessionId);
+    expect(await isItsOp(turn.signal)).toBe(false);
+  });
 });
 
 describe("createChatOp time limit per request", () => {

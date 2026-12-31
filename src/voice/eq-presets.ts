@@ -5,6 +5,7 @@
 
 import { execFileSync } from "node:child_process";
 import { ffmpegBin } from "../ffmpeg-bin.js";
+import { onlyThisInput } from "../ffmpeg-input.js";
 import { writeFileSync, readFileSync, existsSync, unlinkSync } from "node:fs";
 import { tmpPath } from "./paths.js";
 
@@ -38,7 +39,7 @@ export function applyEQPreset(audioBuffer: Buffer, preset: EQPreset = "default")
 
   try {
     writeFileSync(inPath, audioBuffer);
-    execFileSync(ffmpegBin(), ["-i", inPath, "-af", filters, "-y", outPath], {
+    execFileSync(ffmpegBin(), [...onlyThisInput(inPath), "-af", filters, "-y", outPath], {
       timeout: 10_000, stdio: "ignore",
     });
     if (existsSync(outPath)) return readFileSync(outPath);

@@ -18,6 +18,7 @@ import { recordHistoryLinks, recordUserLinks } from "../../browser/site-provenan
 import { OP_TYPE } from "../../ops/op-types.js";
 import { opStarterStamp } from "../../ops/op-starter.js";
 import { turnStarterOf } from "../../session/turn-starter.js";
+import { noteTurnOp } from "../../session/turn-lock.js";
 import { getRuntimeConfig } from "../../config.js";
 
 const DEFAULT_REQUEST_TIME_LIMIT_MINUTES = 120;
@@ -102,6 +103,7 @@ export async function createChatOp(ctx: CanonicalChatContext): Promise<CreatedCh
   // spawns stays theirs after the turn ends (ops/op-starter.ts).
   const startedBy = opStarterStamp(turnStarterOf(ctx.sessionId));
   if (startedBy) op.startedBy = startedBy;
+  noteTurnOp(ctx.sessionId, ctx.signal, op.id);
 
   trackOpForSession(op.id, ctx.sessionId, ctx.message);
   // Earlier messages too: provenance lives in memory, and a restart would

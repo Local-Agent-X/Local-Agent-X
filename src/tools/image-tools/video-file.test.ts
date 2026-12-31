@@ -2,6 +2,7 @@
 // closing frame is saved beside it when ffmpeg can; without ffmpeg the caller
 // is told why there is no frame. ffmpeg is mocked: no process is started.
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { onlyThisInput } from "../../ffmpeg-input.js";
 import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -75,7 +76,7 @@ describe("saveLastFrame", () => {
     expect(saved).toEqual({ path: join(dir, "grok_1_last.png") });
     expect(existsSync(join(dir, "grok_1_last.png"))).toBe(true);
     // The final second is decoded and each frame overwrites the one before.
-    expect(ffmpegCalls).toEqual([["-loglevel", "error", "-y", "-sseof", "-1", "-i", clip, "-update", "1", join(dir, "grok_1_last.png")]]);
+    expect(ffmpegCalls).toEqual([["-loglevel", "error", "-y", "-sseof", "-1", ...onlyThisInput(clip), "-update", "1", join(dir, "grok_1_last.png")]]);
   });
 
   it("says ffmpeg is not available when it cannot be started", async () => {

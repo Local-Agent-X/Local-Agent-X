@@ -82,6 +82,8 @@ export interface ActiveTurn {
   finishing: boolean;
   /** The user stopped it (stopTurn): it is ending, and refuses no message. */
   stopped: boolean;
+  /** The op the turn runs in (noteTurnOp); absent until it has one. */
+  opId?: string;
   /** Set when acquireTurn was called with an explicit label (for logging) */
   origin?: string;
   /** Callbacks to run when the turn is released/aborted. Used by the
@@ -398,6 +400,19 @@ export function onTurnRelease(sessionId: string | undefined, cb: () => void, own
 /** See TurnRegistry.markFinishing. */
 export function markTurnFinishing(sessionId: string, signal: AbortSignal): void {
   registry.markFinishing(sessionId, signal);
+}
+
+/** Put on record the op a turn runs in. `signal` is the run's own, so one that
+ *  outlived its turn can't put its op on the turn that took its place. */
+export function noteTurnOp(sessionId: string, signal: AbortSignal | undefined, opId: string): void {
+  const holder = registry.holder(sessionId);
+  if (holder && holder.abortController.signal === signal) holder.opId = opId;
+}
+
+/** Is `opId` the op of the turn holding the slot now? No for a call of a turn
+ *  that was stopped or replaced, and where either is not known. */
+export function isOpOfRunningTurn(sessionId: string, opId: string | undefined): boolean {
+  return opId !== undefined && registry.holder(sessionId)?.opId === opId;
 }
 
 async function awaitPriorTurn(completion: Promise<void>): Promise<void> {

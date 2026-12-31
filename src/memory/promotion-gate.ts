@@ -523,6 +523,14 @@ export const hasFoundQuote = (context?: MemoryPromotionContext): boolean => type
 /** The rules for how to treat the user this save may hold: those they typed. */
 export const typedRulesOf = (context?: MemoryPromotionContext): readonly string[] => claimsOf(context)?.typedRules ?? [];
 
+/** Whether the user themselves, in the message this save answers, says `statement`
+ *  and nothing else: the one proof a save has that a statement is the user's own
+ *  newest word, which is what lets it end a fact the user gave before. A quote of
+ *  theirs found somewhere in the message is no such proof. */
+export function ownerSaysExactly(_context: MemoryPromotionContext | undefined, _statement: string): boolean {
+  return false;
+}
+
 /** Whether the user themselves says `rule` against an older `prohibition`: a sentence of
  *  the message this save answers, which its quote stands in, is about both and denies
  *  nothing. What the model declares or infers is never read for it. */

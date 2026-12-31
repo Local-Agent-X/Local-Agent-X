@@ -40,10 +40,10 @@ export const TOOL_POLICIES_CORE: Record<string, ToolPolicyRow> = {
   // bash does (its project folder, an agent's worktree). Without the stamp it
   // ran in the workspace root, and an `npm install` meant for a new app ran
   // whatever package.json sat there (2026-12-21).
-  process_start:    { io: "shell", ioAction: "exec",    risk: "shell", capabilities: ["egress", "shell"], tags: ["process"], liveState: "poll", shellCommand: { arg: "command" }, secretEnv: true, output: "command", reads: ["cwd", "session"], schedulesWork: KEPT_PROGRAM },
+  process_start:    { io: "shell", ioAction: "exec",    risk: "shell", capabilities: ["egress", "shell"], tags: ["process"], liveState: "poll", shellCommand: { arg: "command" }, secretEnv: true, output: "command", reads: ["cwd", "session"], placeArgs: [{ arg: "cwd" }], schedulesWork: KEPT_PROGRAM },
   process_status:   { io: "shell", ioAction: "exec",    risk: "safe", capabilities: [], tags: ["process"], liveState: "poll", output: "command", runControl: true },
   process_kill:     { io: "shell", ioAction: "exec",    risk: "destructive", capabilities: [], tags: ["process"], liveState: "poll", undo: { pairedWith: "process_start" }, runControl: true },
-  process_restart:  { io: "shell", ioAction: "exec",    risk: "destructive", capabilities: ["egress", "shell"], tags: ["process"], liveState: "poll", shellCommand: { arg: "command" }, secretEnv: true, output: "command", undo: { pairedWith: "process_start" }, reads: ["cwd", "session"], schedulesWork: KEPT_PROGRAM },
+  process_restart:  { io: "shell", ioAction: "exec",    risk: "destructive", capabilities: ["egress", "shell"], tags: ["process"], liveState: "poll", shellCommand: { arg: "command" }, secretEnv: true, output: "command", undo: { pairedWith: "process_start" }, reads: ["cwd", "session"], placeArgs: [{ arg: "cwd" }], schedulesWork: KEPT_PROGRAM },
   process_list:     { io: "shell", ioAction: "exec",    risk: "safe", capabilities: [], tags: ["process"], liveState: "poll", output: "command", runControl: true },
 
   // ── Raw filesystem ──

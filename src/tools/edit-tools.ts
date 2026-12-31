@@ -1,6 +1,7 @@
 import { readFileSync, writeFileSync, existsSync, statSync } from "node:fs";
 import { relative } from "node:path";
 import fg from "fast-glob";
+import { patternElsewhere } from "./glob-tool.js";
 import { resolveAgentPath, sessionIdOf } from "../workspace/paths.js";
 import { readValidatedFile } from "../security/layer/index.js";
 import { matchesSensitivePath } from "../security/layer/index.js";
@@ -312,15 +313,18 @@ export const bulkReplaceTool: ToolDefinition = {
     const newStr = stripReadGutter(String(args.new_string));
     if (!oldStr) return err("old_string must be non-empty.");
     const dryRun = Boolean(args.dry_run);
+    const pattern = String(args.glob ?? "**/*");
+    const far = patternElsewhere(pattern, root, sessionId);
+    if (far) return err(far);
 
     const files = statSync(root).isFile()
       ? [root]
-      : fg.sync(String(args.glob ?? "**/*"), {
+      : fg.sync(pattern, {
           cwd: root, absolute: true, onlyFiles: true, dot: true,
           followSymbolicLinks: false,
           ignore: ["**/node_modules/**", "**/.git/**"],
         });
-    if (files.length === 0) return err(`No files match glob "${args.glob ?? "**/*"}" under ${root}.`);
+    if (files.length === 0) return err(`No files match glob "${pattern}" under ${root}.`);
     if (files.length > BULK_SCAN_CAP) {
       return err(`Glob matches ${files.length} files (cap ${BULK_SCAN_CAP}). Narrow the glob (e.g. '**/*.ts') or the root directory.`);
     }

@@ -159,9 +159,9 @@ export const TOOL_POLICIES_NETWORK: Record<string, ToolPolicyRow> = {
   sql_query: {
     // readonly:false opens the database for writes, so the run rules judge that
     // call as a mutation; anything else is a query.
-    io: "database", ioAction: { arg: "readonly", writes: ["false"], as: "mutate", otherwise: "query" }, risk: "workspace-write", capabilities: ["sensitive-read"], tags: [], readOnlyUnless: { arg: "readonly", value: false }, reads: ["session"],
+    io: "database", ioAction: { arg: "readonly", writes: ["false"], as: "mutate", otherwise: "query" }, risk: "workspace-write", capabilities: ["sensitive-read"], tags: [], readOnlyUnless: { arg: "readonly", value: false }, reads: ["session"], placeArgs: [{ arg: "database" }],
     prompt: "Read-only by default. Run sql_schema first to see available tables.",
   },
-  sql_explain:         { io: "database", ioAction: "query", risk: "safe", capabilities: [], tags: [], reads: ["session"] },
-  sql_schema:          { io: "database", ioAction: "query", risk: "safe", capabilities: [], tags: [], reads: ["session"] },
+  sql_explain:         { io: "database", ioAction: "query", risk: "safe", capabilities: [], tags: [], reads: ["session"], placeArgs: [{ arg: "database" }] },
+  sql_schema:          { io: "database", ioAction: "query", risk: "safe", capabilities: [], tags: [], reads: ["session"], placeArgs: [{ arg: "database" }] },
 };

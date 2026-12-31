@@ -1,5 +1,5 @@
-// Policy phase, in order: tool lookup, arg repair + schema validation, the
-// peer loop gate, run rules, session policy, worktree path rewrite, pre-dispatch chain (security/
+// Policy phase, in order: tool lookup, arg repair + schema validation, a path
+// on another computer, the peer loop gate, run rules, session policy, worktree path rewrite, pre-dispatch chain (security/
 // rbac/tool-policy), egress aggregate, own-server change, private-content,
 // control-file and MCP-secret approval, PreToolUse hook, learned-protocol envelope, circuit breaker, rate
 // limit. Pre-dispatch and unknown-tool failures return BLOCK (audit still
@@ -18,6 +18,8 @@ import { logRetry } from "../retry-telemetry.js";
 import { assertToolCallAllowed } from "./pre-dispatch.js";
 import { securityDenyRecovery } from "../tool-policy/packs/security-layer-pack.js";
 import { ToolBlocked } from "./errors.js";
+import { otherComputerRefusal } from "../security/layer/other-computer.js";
+import { workspaceRoot } from "../config.js";
 import { addAsk, ruleAskKind } from "./standing-asks.js";
 import { STAGE_RECOVERY } from "./stage-recovery.js";
 import { terminate, CONTINUE, BLOCK, type Phase, type PhaseOutcome, type ToolCallContext } from "./context.js";
@@ -120,6 +122,14 @@ async function rewriteWorktreePaths(ctx: ToolCallContext): Promise<PhaseOutcome>
   return CONTINUE;
 }
 
+/** A call naming a place on another computer is refused before any gate, card or
+ *  tool below looks for it, in the words the security layer refuses it with. */
+function otherComputerGate(ctx: ToolCallContext): PhaseOutcome {
+  const refused = otherComputerRefusal(ctx.tc.name, ctx.args, workspaceRoot(), ctx.sessionId);
+  if (!refused) return CONTINUE;
+  return blockedOutcome(ctx, new ToolBlocked({ stage: "security", reason: refused.reason, recovery: securityDenyRecovery(), userHint: refused.userHint }));
+}
+
 // Pre-dispatch chain blocks set ctx.result and return BLOCK. Audit still
 // runs (so the block message can be re-examined by threat engine + hooks).
 async function runPreDispatch(ctx: ToolCallContext): Promise<PhaseOutcome> {
@@ -145,44 +155,49 @@ async function runPreDispatch(ctx: ToolCallContext): Promise<PhaseOutcome> {
       addAsk(ctx, ruleAskKind(e.consent), e.reason);
       return CONTINUE;
     }
-    const layerMap: Record<typeof e.stage, BlockLayer> = {
-      "session-policy": "session-policy",
-      "security": "security",
-      "rbac": "rbac",
-      "tool-policy": "tool-policy",
-      "threat": "threat",
-      "approval": "approval",
-    };
-    // A blocked verify-shaped shell command (running the project's build/type-check
-    // on source) gets accurate guidance instead of the generic "find a safer way"
-    // recovery, which otherwise sends the model hunting a nonexistent executor. The
-    // orchestrator build-verify gate covers it — see build-verify.ts. But when a
-    // worker run's shell IS available to it (worktree isolation + effective OS
-    // containment), the block was NOT "this run can't run shell" — so the
-    // redirect would misinform; suppress it and let the real block reason stand
-    // (chunk K). delegatedShellContained is the SAME AND the security layer's
-    // delegated-shell gate enforces. A chat's shell is always its own, so a
-    // refusal there is about the command (a `sed -i` chained before `npx tsc`),
-    // never about the shell: it keeps its real recovery too.
-    const shellAvailable = runShellAvailable(ctx.callContext, () => !!ctx.security?.delegatedShellContained(ctx.sessionId));
-    const selfVerify = blockedSelfVerifyGuidance(ctx.tc.name, ctx.args, shellAvailable);
-    ctx.allowed = false;
-    ctx.result = {
-      content: e.message,
-      isError: true,
-      status: "blocked",
-      metadata: {
-        layer: layerMap[e.stage],
-        recovery: selfVerify?.recovery ?? e.recovery ?? STAGE_RECOVERY[e.stage],
-        userHint: selfVerify?.userHint ?? e.userHint,
-        // The chat renders the user's way out off these, never off the text.
-        ...(e.action ? blockActionMetadata(e.action) : {}),
-        ...(e.tryLater ? { tryLater: e.tryLater } : {}),
-      },
-    };
-    return BLOCK;
+    return blockedOutcome(ctx, e);
   }
   return CONTINUE;
+}
+
+/** The refusal of a gate that blocks by throwing, as the call's result. */
+function blockedOutcome(ctx: ToolCallContext, e: ToolBlocked): PhaseOutcome {
+  const layerMap: Record<typeof e.stage, BlockLayer> = {
+    "session-policy": "session-policy",
+    "security": "security",
+    "rbac": "rbac",
+    "tool-policy": "tool-policy",
+    "threat": "threat",
+    "approval": "approval",
+  };
+  // A blocked verify-shaped shell command (running the project's build/type-check
+  // on source) gets accurate guidance instead of the generic "find a safer way"
+  // recovery, which otherwise sends the model hunting a nonexistent executor. The
+  // orchestrator build-verify gate covers it — see build-verify.ts. But when a
+  // worker run's shell IS available to it (worktree isolation + effective OS
+  // containment), the block was NOT "this run can't run shell" — so the
+  // redirect would misinform; suppress it and let the real block reason stand
+  // (chunk K). delegatedShellContained is the SAME AND the security layer's
+  // delegated-shell gate enforces. A chat's shell is always its own, so a
+  // refusal there is about the command (a `sed -i` chained before `npx tsc`),
+  // never about the shell: it keeps its real recovery too.
+  const shellAvailable = runShellAvailable(ctx.callContext, () => !!ctx.security?.delegatedShellContained(ctx.sessionId));
+  const selfVerify = blockedSelfVerifyGuidance(ctx.tc.name, ctx.args, shellAvailable);
+  ctx.allowed = false;
+  ctx.result = {
+    content: e.message,
+    isError: true,
+    status: "blocked",
+    metadata: {
+      layer: layerMap[e.stage],
+      recovery: selfVerify?.recovery ?? e.recovery ?? STAGE_RECOVERY[e.stage],
+      userHint: selfVerify?.userHint ?? e.userHint,
+      // The chat renders the user's way out off these, never off the text.
+      ...(e.action ? blockActionMetadata(e.action) : {}),
+      ...(e.tryLater ? { tryLater: e.tryLater } : {}),
+    },
+  };
+  return BLOCK;
 }
 
 async function preToolUseHook(ctx: ToolCallContext): Promise<PhaseOutcome> {
@@ -276,6 +291,8 @@ async function securityAndValidationGates(ctx: ToolCallContext): Promise<PhaseOu
   // path under a template-marker key passed every path gate as no path at
   // all, then became `path` and was written. Hook rewrites re-enter here.
   outcome = await validateArgs(ctx);
+  if (outcome.kind !== "continue") return outcome;
+  outcome = otherComputerGate(ctx);
   if (outcome.kind !== "continue") return outcome;
   // A request to another Agent X in work someone else started is refused
   // before any gate could put it to the owner on a card.

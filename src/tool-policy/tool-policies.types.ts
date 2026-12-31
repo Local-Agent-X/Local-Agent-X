@@ -387,6 +387,12 @@ interface ToolPolicyRowFacts {
    *  access mode by SecurityLayer, and the source of the workspace-write class.
    *  See PathArgSpec. */
   pathArgs?: PathArgSpec[];
+  /** Argument(s) naming a place on disk that the tool, or its class's own gate,
+   *  resolves and confines instead of `pathArgs`: a command's cwd, a database, a
+   *  worker's folder, a rules hint. A call that names another computer in one is
+   *  refused before anything looks for it (security/layer/other-computer.ts).
+   *  REQUIRED for every such argument (tool-registration-completeness.test.ts). */
+  placeArgs?: readonly Pick<PathArgSpec, "arg" | "each">[];
   /** This tool's implementation performs a NON-loopback fetch/upload with
    *  model-controlled content (a query/prompt/body/path that rides off-box to a
    *  remote API or messaging bridge). Every such tool also declares "egress"

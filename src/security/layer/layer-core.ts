@@ -23,7 +23,7 @@ import { EgressPolicyState, updateSecurityJson } from "./egress-policy-state.js"
 import { fingerprintSecurityPolicy, restoreSecurityAllowedPaths, restoreSecurityFences, snapshotSecurityRuntime, type SecurityRuntimeIdentity } from "./runtime-state.js";
 import { fenceCallRefusal, type WorktreeFence } from "./worktree-fence.js";
 import { holdoutCallRefusal } from "./holdout-seal.js";
-import { otherComputerRefusal } from "./other-computer.js";
+import { namesAnotherComputer, notOnThisComputer, otherComputerRefusal } from "./other-computer.js";
 import { evaluateDelegatedWorktreeGate } from "./delegated-worktree-gate.js";
 import { selfPort, setSelfPort } from "./loopback-grant.js";
 
@@ -215,6 +215,10 @@ export class SecurityLayer {
       };
     }
 
+    // Before anything below asks the disk about a path.
+    const elsewhere = otherComputerRefusal(toolName, args, this.workspace, ctx.sessionId);
+    if (elsewhere) return elsewhere;
+
     // A worker run (delegated agent or scheduled job) modifying repo SOURCE (or
     // running an uncontained shell) must be worktree-isolated; user-content
     // writes and doubly-contained shells pass through. Full rationale lives in
@@ -228,10 +232,6 @@ export class SecurityLayer {
       });
       if (blocked) return blocked;
     }
-
-    // Before anything below asks the disk about a path.
-    const elsewhere = otherComputerRefusal(toolName, args, this.workspace, ctx.sessionId);
-    if (elsewhere) return elsewhere;
 
     const fence = this.fenceOf(ctx.sessionId);
     const fenced = fence && fenceCallRefusal(fence, toolName, args, this.workspace, ctx.sessionId!);
@@ -319,6 +319,7 @@ export class SecurityLayer {
   /** The file gate's answer for one path as `sessionId`'s own file tools get it,
    *  for a route that acts on a path a tool call of that session named. */
   evaluateFilePath(action: PathArgSpec["action"], path: string, sessionId?: string): SecurityDecision {
+    if (namesAnotherComputer(path, this.workspace, sessionId)) return { allowed: false, reason: `Blocked: ${notOnThisComputer(path)}`, userHint: USER_HINTS.fileSystem };
     return evaluateFileAccess(this.workspace, this.fileAccessMode, (rp, sid) => this.isInAllowedPaths(rp, sid), action, path, sessionId);
   }
 

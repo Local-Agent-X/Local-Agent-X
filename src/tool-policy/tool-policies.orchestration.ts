@@ -13,7 +13,7 @@ const NOT_FROM_A_JOB = { cron: "a scheduled job does not read or change the sche
 
 export const TOOL_POLICIES_ORCHESTRATION: Record<string, ToolPolicyRow> = {
   // ── Project containers (project_* glob) ──
-  project_create:       { io: "internal", risk: "workspace-write", capabilities: [], tags: [], blurb: { say: "make a project for the dashboard work", does: "Create a project container." }, reads: ["session"] },
+  project_create:       { io: "internal", risk: "workspace-write", capabilities: [], tags: [], blurb: { say: "make a project for the dashboard work", does: "Create a project container." }, reads: ["session"], placeArgs: [{ arg: "workspace" }] },
   project_list:         { io: "internal", risk: "safe", capabilities: [], tags: [], blurb: { does: "List projects." } },
   project_add_agent:    { io: "internal", risk: "workspace-write", capabilities: [], tags: [], blurb: { does: "Add an agent to a project." } },
   project_brief_read:   { io: "internal", risk: "safe", capabilities: [], tags: ["project-brief"] },
@@ -25,7 +25,7 @@ export const TOOL_POLICIES_ORCHESTRATION: Record<string, ToolPolicyRow> = {
   // the child's inherited bans on the calling op; agent_create caps what an
   // agent may grant by the calling run's own tools. An IDE session's chat may
   // not spawn or steer workers.
-  agent_spawn:     { io: "internal", risk: "workspace-write", capabilities: [], essentialRank: 34, tags: ["delegation"], blurb: { say: "spawn an agent to research X", does: "Delegate work to a sub-agent." }, timeoutMs: 0, reads: ["session", "project"], hiddenFrom: { ide: "an in-editor chat does not spawn workers" }, rules: [{ id: "allow-agent-spawn", decision: "allow", reason: "Agent delegation", priority: 50 }] },
+  agent_spawn:     { io: "internal", risk: "workspace-write", capabilities: [], essentialRank: 34, tags: ["delegation"], blurb: { say: "spawn an agent to research X", does: "Delegate work to a sub-agent." }, timeoutMs: 0, reads: ["session", "project"], hiddenFrom: { ide: "an in-editor chat does not spawn workers" }, rules: [{ id: "allow-agent-spawn", decision: "allow", reason: "Agent delegation", priority: 50 }], placeArgs: [{ arg: "work_dir" }, { arg: "touches" }] },
   agent_create:    { writesFiles: true, io: "internal", risk: "workspace-write", capabilities: [], tags: [], changesApp: { what: "its agents" }, blurb: { say: "create a research agent named Scout", does: "Create a new named agent." }, timeoutMs: 0, reads: ["session", "project"] },
   // agent_redirect and agent_message read the calling session and op: words
   // from work someone else started make the run they reach theirs first
@@ -95,7 +95,7 @@ export const TOOL_POLICIES_ORCHESTRATION: Record<string, ToolPolicyRow> = {
   // A hand-over note (and optional claim) to the other agents working in the
   // same project (ADR 0007): it changes nothing the user owns, and whoever
   // shows it to a model frames it as another agent's words.
-  work_note:       { io: "internal", risk: "safe", capabilities: [], tags: ["team"], reads: ["session"], blurb: { say: "tell the other agents you changed the login flow", does: "Tell the other agents working in this project what you changed and why." }, rules: [{ id: "allow-work-note", decision: "allow", reason: "Hand-over note to the other agents in this project", priority: 50 }] },
+  work_note:       { io: "internal", risk: "safe", capabilities: [], tags: ["team"], reads: ["session"], blurb: { say: "tell the other agents you changed the login flow", does: "Tell the other agents working in this project what you changed and why." }, rules: [{ id: "allow-work-note", decision: "allow", reason: "Hand-over note to the other agents in this project", priority: 50 }], placeArgs: [{ arg: "paths" }] },
   // The project's orchestrator hands a task to a chat already working there
   // (ADR 0007 §7): the tool itself refuses a caller that is not the
   // orchestrator and a chat outside its project. Reached through tool_search:

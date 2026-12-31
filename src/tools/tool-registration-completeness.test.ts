@@ -162,6 +162,34 @@ describe("every path-shaped tool argument is declared in pathArgs", () => {
   });
 });
 
+// A place the tool or its class's own gate resolves, not the file gate: a call
+// that names another computer in one is refused only when the row declares it.
+const PLACE_PROP = /^(cwd|database|work_root|work_dir|plan_path|roots|scope_hint|workspace|touches|paths)$/;
+
+/** Every argument a tool takes, the ones inside a list's elements as `list[].name`. */
+function argsOf(tool: ToolDefinition | undefined): Array<{ arg: string; each?: string }> {
+  return Object.entries(propsOf(tool)).flatMap(([arg, schema]) => {
+    const inner = (schema as { items?: { properties?: Record<string, unknown> } }).items?.properties;
+    return [{ arg }, ...Object.keys(inner ?? {}).map((each) => ({ arg, each }))];
+  });
+}
+
+describe("every argument naming a place the file gate does not judge is declared in placeArgs", () => {
+  it("or in pathArgs", () => {
+    const missing = [...tools].flatMap(([name, tool]) => argsOf(tool)
+      .filter(({ arg, each }) => PLACE_PROP.test(each ?? arg))
+      .filter(({ arg, each }) => ![...(TOOL_PATH_ARGS[name] ?? []), ...(TOOL_POLICIES[name]?.placeArgs ?? [])].some((spec) => spec.arg === arg && spec.each === each))
+      .map(({ arg, each }) => `${name}.${arg}${each ? `[].${each}` : ""}`));
+    expect(missing, "add { arg } (or { arg, each }) to placeArgs on the tool's policy row, or pathArgs when the file gate should judge it").toEqual([]);
+  });
+
+  it("every declared place is an argument the tool takes", () => {
+    const stale = Object.entries(TOOL_POLICIES).flatMap(([name, row]) => (row.placeArgs ?? [])
+      .filter((spec) => !argsOf(tools.get(name)).some(({ arg, each }) => arg === spec.arg && each === spec.each)).map((spec) => `${name}.${spec.arg}`));
+    expect(stale).toEqual([]);
+  });
+});
+
 describe("every tool whose defining file reaches the network is an off-box sink", () => {
   it("carries offBoxFetch: true, or is exempt with a reason", () => {
     const missing: string[] = [];

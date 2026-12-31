@@ -95,9 +95,9 @@ export const TOOL_POLICIES_APPS: Record<string, ToolPolicyRow> = {
   // lineage and the child's inherited bans on the calling op; op_kill with no
   // op_id kills THIS session's newest op. op_wait/op_submit block the chat
   // turn, so the MCP supervisor never sees them.
-  op_submit:         { io: "internal", risk: "workspace-write", capabilities: [], tags: ["delegation"], timeoutMs: 0, reads: ["session"], hiddenFrom: { mcp: "it is op_submit_async + op_wait in one call, so it blocks the chat turn the same way" }, pathArgs: [{ arg: "context_files", action: "read" }] },
-  op_submit_async:   { io: "internal", risk: "workspace-write", capabilities: [], tags: ["delegation", "voice-fast"], timeoutMs: 0, reads: ["session", "lastTurn"], pathArgs: [{ arg: "context_files", action: "read" }] },
-  op_submit_batch:   { io: "internal", risk: "workspace-write", capabilities: [], tags: ["delegation"], reads: ["session"], pathArgs: [{ arg: "tasks", each: "context_files", action: "read" }] },
+  op_submit:         { io: "internal", risk: "workspace-write", capabilities: [], tags: ["delegation"], timeoutMs: 0, reads: ["session"], hiddenFrom: { mcp: "it is op_submit_async + op_wait in one call, so it blocks the chat turn the same way" }, pathArgs: [{ arg: "context_files", action: "read" }], placeArgs: [{ arg: "work_root" }, { arg: "scope_hint" }] },
+  op_submit_async:   { io: "internal", risk: "workspace-write", capabilities: [], tags: ["delegation", "voice-fast"], timeoutMs: 0, reads: ["session", "lastTurn"], pathArgs: [{ arg: "context_files", action: "read" }], placeArgs: [{ arg: "work_root" }, { arg: "scope_hint" }] },
+  op_submit_batch:   { io: "internal", risk: "workspace-write", capabilities: [], tags: ["delegation"], reads: ["session"], pathArgs: [{ arg: "tasks", each: "context_files", action: "read" }], placeArgs: [{ arg: "tasks", each: "work_root" }, { arg: "tasks", each: "scope_hint" }] },
   // op_wait enforces its own timeout_ms and has a graceful "op keeps running,
   // call op_status" branch; a harness timeout would make that unreachable.
   op_wait:           { io: "internal", cutShort: "wait", risk: "safe", capabilities: [], tags: [], timeoutMs: 0, liveState: "poll", reads: ["session"], loop: { discovery: true }, hiddenFrom: { mcp: "it blocks the chat turn; the supervisor lets auto-notify surface results" } },
@@ -146,8 +146,8 @@ export const TOOL_POLICIES_APPS: Record<string, ToolPolicyRow> = {
   // the shell checks + audit — NOT "internal" like its
   // connector_create sibling, which only writes a manifest. Allowed via the
   // app_* glob (same as app_create/app_delete).
-  app_serve_backend:     { io: "shell", ioAction: "exec", risk: "shell", capabilities: ["egress", "shell"], tags: [], shellCommand: { arg: "command" }, output: "command" },
-  app_serve_frontend:    { io: "shell", ioAction: "exec", risk: "shell", capabilities: ["egress", "shell"], tags: [], shellCommand: { arg: "command" }, output: "command" },   // spawns a frontend dev server — same sink as app_serve_backend
+  app_serve_backend:     { io: "shell", ioAction: "exec", risk: "shell", capabilities: ["egress", "shell"], tags: [], shellCommand: { arg: "command" }, placeArgs: [{ arg: "cwd" }], output: "command" },
+  app_serve_frontend:    { io: "shell", ioAction: "exec", risk: "shell", capabilities: ["egress", "shell"], tags: [], shellCommand: { arg: "command" }, placeArgs: [{ arg: "cwd" }], output: "command" },   // spawns a frontend dev server — same sink as app_serve_backend
   // Spawns the framework's production build (npx vite build) via the canonical
   // static-build runner — same sink class as app_serve_*; allowed via the app_*
   // glob. Its runner has its own 240 s deadline and returns a timed-out
@@ -188,7 +188,7 @@ export const TOOL_POLICIES_APPS: Record<string, ToolPolicyRow> = {
   build_next:            { io: "internal", risk: "workspace-write", capabilities: [], tags: ["app-build", "app-build-spec"], blurb: { does: "Lead a running app build: wait for its next result or decision." }, timeoutMs: 0, liveState: "poll", reads: ["session"], rules: [{ id: "allow-build-next", decision: "allow", reason: "The build lead waits on its own build", priority: 50 }] },
   build_plan_resume:     { io: "internal", risk: "workspace-write", capabilities: [], tags: ["app-build", "app-build-spec"], blurb: { does: "Resume a paused app build." }, reads: ["session"], startsBuild: { what: "resuming an app build in the background" }, pathArgs: [{ arg: "project_dir", action: "read" }], rules: [{ id: "allow-build-plan-resume", decision: "allow", reason: "Auto-build resume handle", priority: 50 }] },
   build_plan_status:     { io: "internal", risk: "safe", capabilities: [], tags: ["app-build", "app-build-spec"], blurb: { does: "Check an app build's status." }, liveState: "fresh", pathArgs: [{ arg: "project_dir", action: "read" }], rules: [{ id: "allow-build-plan-status", decision: "allow", reason: "Auto-build status read", priority: 50 }] },
-  run_build_plan:        { io: "internal", risk: "workspace-write", capabilities: [], tags: ["app-build", "app-build-spec"], blurb: { does: "Run a staged app-build plan." }, timeoutMs: 0, reads: ["session"], startsBuild: { what: "a new app build in the background" }, reach: { kind: "indirect-network", why: "its builder installs packages and fetches assets" }, pathArgs: [{ arg: "project_dir", action: "read" }], rules: [{ id: "allow-run-build-plan", decision: "allow", reason: "Auto-build loop kickoff", priority: 50 }] },
+  run_build_plan:        { io: "internal", risk: "workspace-write", capabilities: [], tags: ["app-build", "app-build-spec"], blurb: { does: "Run a staged app-build plan." }, timeoutMs: 0, reads: ["session"], startsBuild: { what: "a new app build in the background" }, reach: { kind: "indirect-network", why: "its builder installs packages and fetches assets" }, pathArgs: [{ arg: "project_dir", action: "read" }], rules: [{ id: "allow-run-build-plan", decision: "allow", reason: "Auto-build loop kickoff", priority: 50 }], placeArgs: [{ arg: "plan_path" }] },
 
   // ── UI / state / config ──
   sidebar_pin:    { io: "internal", risk: "workspace-write", capabilities: [], essentialRank: 37, tags: [], blurb: { say: "pin this to the sidebar", does: "Pin an item to the sidebar." }, wholeToolGrant: true },

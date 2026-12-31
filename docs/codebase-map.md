@@ -20,7 +20,7 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 | Directory | Importers | Files | Size | Oversized |
 |---|--:|--:|:--:|--:|
 | `src/ops/` | 273 | 41 | XL |  |
-| `src/security/` | 260 | 98 | XL | 2 |
+| `src/security/` | 264 | 98 | XL | 2 |
 | `src/session/` | 240 | 32 | L |  |
 | `src/tools/` | 234 | 340 | XL | 3 |
 | `src/tool-execution/` | 178 | 138 | XL | 1 |
@@ -35,7 +35,7 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 | `src/chat-ws/` | 75 | 30 | L |  |
 | `src/broker-transport/` | 64 | 60 | XL | 1 |
 | `src/local-runtimes/` | 62 | 39 | XL |  |
-| `src/tool-policy/` | 58 | 22 | L |  |
+| `src/tool-policy/` | 59 | 22 | L |  |
 | `src/threat/` | 51 | 18 | L |  |
 | `src/agent-store/` | 50 | 9 | M |  |
 | `src/context-manager/` | 47 | 24 | L |  |

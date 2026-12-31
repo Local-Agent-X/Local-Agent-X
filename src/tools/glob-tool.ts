@@ -11,6 +11,8 @@ import fg from "fast-glob";
 import type { ToolDefinition, ToolResult } from "../types.js";
 import { ok, err } from "./result-helpers.js";
 import { resolveAgentPath, sessionIdOf, stripWorkspacePrefix } from "../workspace/paths.js";
+import { workspaceRoot } from "../config.js";
+import { notOnThisComputer, onAnotherComputer } from "../security/layer/other-computer.js";
 
 // Resolve the search base through the canonical agent-path resolver — the SAME
 // one read/grep and the security gate use — so a "~/..." or workspace-relative
@@ -26,6 +28,14 @@ import { resolveAgentPath, sessionIdOf, stripWorkspacePrefix } from "../workspac
 export function searchBase(rawPath: unknown, sessionId?: string): string {
   const p = rawPath != null && String(rawPath) !== "" ? String(rawPath) : ".";
   return resolveAgentPath(p, sessionId);
+}
+
+/** The refusal for a pattern that starts on another computer (`//server/share/**`,
+ *  one arm of a brace list included): the walk opens the folder a pattern starts
+ *  with, whatever the search path is. Asks the disk nothing. */
+export function patternElsewhere(pattern: string, cwd: string, sessionId: string | undefined): string | null {
+  const far = fg.generateTasks(pattern, { cwd }).some((task) => onAnotherComputer(resolve(cwd, task.base), workspaceRoot(), sessionId));
+  return far ? notOnThisComputer(pattern) : null;
 }
 
 function humanSize(bytes: number): string {
@@ -263,6 +273,8 @@ export const globTool: ToolDefinition = {
     const pattern = stripWorkspacePrefix(raw);
 
     const cwd = searchBase(args.path, sessionIdOf(args));
+    const far = patternElsewhere(pattern, cwd, sessionIdOf(args));
+    if (far) return err(far);
     const startMs = Date.now();
 
     // A search rooted at a folder the model guessed (`workspace/apps/<name>`

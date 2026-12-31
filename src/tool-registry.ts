@@ -114,6 +114,11 @@ export function pathSpecsForCall(name: string, args?: Record<string, unknown>): 
   return specs.filter((spec) => !spec.forActions || spec.forActions.includes(action));
 }
 
+/** The arguments of `name` that name a place on disk its path specs do not. */
+export function placeArgsOf(name: string): NonNullable<ToolPolicyRow["placeArgs"]> {
+  return TOOL_POLICIES[name]?.placeArgs ?? [];
+}
+
 /** The paths a declared path arg carries: one string, a real array of
  *  strings, or (json) a JSON-array string. Returns null when an array holds a
  *  non-string element — the caller fails closed, since a value the gate cannot

@@ -42,6 +42,8 @@ import type { ChatCompletionMessageParam } from "openai/resources/chat/completio
 import { existsSync, statSync } from "node:fs";
 import { isAbsolute, join } from "node:path";
 import { resolveAgentPath } from "../workspace/paths.js";
+import { workspaceRoot } from "../config.js";
+import { namesAnotherComputer } from "../security/layer/other-computer.js";
 import { folderFileCount } from "../tools/delete-folder.js";
 import { isHarnessRow } from "../harness-rows.js";
 import { containsHarnessMarker } from "../harness-text.js";
@@ -535,7 +537,8 @@ export function unnamedDeletes(
     const disposable = shellArgs ? disposableShellTargets(tc.name, shellArgs) : [];
     const placed = shellArgs ? placedShellTargets(tc.name, shellArgs) : new Map<string, string>();
     for (const path of deleteTargetsOf(tc, scope.tools)) {
-      if (tc.name === GATED_DELETE_TOOL && absent(path, scope.sessionId)) continue;
+      // One on another computer is refused at dispatch (security/layer/other-computer.ts): never looked for here.
+      if (tc.name === GATED_DELETE_TOOL && (namesAnotherComputer(path, workspaceRoot(), scope.sessionId) || absent(path, scope.sessionId))) continue;
       if (disposable.includes(path)) continue;
       const folderFiles = tc.name === GATED_DELETE_TOOL ? folderTarget(path, scope.sessionId) : null;
       // A file already in a trash is known to the user by the name it had

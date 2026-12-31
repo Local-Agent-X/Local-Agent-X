@@ -31,7 +31,7 @@ import { existsSync } from "node:fs";
 import type { CanonicalLoopContext, CanonicalMiddleware } from "./types.js";
 import { getMiddlewareState } from "./state.js";
 import { isDispatchFailure } from "../types.js";
-import { callPaths } from "../../tool-registry.js";
+import { changedPathsHere } from "../../security/layer/other-computer.js";
 import { getLanguageIntel, type FileDiagnostic } from "../../language-intel/index.js";
 import { resolveAgentPath } from "../../workspace/paths.js";
 import { createLogger } from "../../logger.js";
@@ -158,7 +158,7 @@ function diagKey(d: FileDiagnostic): string {
 }
 
 /** Resolved paths of files written by SUCCESSFUL calls this turn — every path
- *  a call's declared specs create or edit (tool-registry.ts callPaths), as
+ *  a call's declared specs create or edit (changedPathsHere), as
  *  verify-gate's buildActions reads them — filtered to languages language-intel
  *  supports. Dispatch status from the toolCallId-matched result (a failed or
  *  cancelled edit changed nothing worth diagnosing). */
@@ -169,7 +169,7 @@ function editedSupportedFiles(ctx: CanonicalLoopContext, onlySucceeded = true): 
   for (const tc of ctx.toolCalls) {
     const status = statusById.get(tc.toolCallId);
     if (onlySucceeded && (isDispatchFailure(status) || status === "cancelled")) continue;
-    for (const raw of callPaths(tc.tool, (tc.args ?? {}) as Record<string, unknown>).writes) {
+    for (const raw of changedPathsHere(tc.tool, (tc.args ?? {}) as Record<string, unknown>, ctx.op.sessionId).writes) {
       const resolved = resolveAgentPath(raw);
       if (!intel.supports(resolved)) continue;
       if (!out.includes(resolved)) out.push(resolved);

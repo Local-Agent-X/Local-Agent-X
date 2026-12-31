@@ -33,7 +33,7 @@ import { readFile, stat } from "node:fs/promises";
 import { dirname, join, relative, sep } from "node:path";
 import type { CanonicalMiddleware } from "./types.js";
 import { getMiddlewareState } from "./state.js";
-import { callPaths } from "../../tool-registry.js";
+import { changedPathsHere } from "../../security/layer/other-computer.js";
 import { resolveAgentPath } from "../../workspace/paths.js";
 import { getSessionForOp } from "../../ops/session-bridge.js";
 import { getLanguageIntel } from "../../language-intel/index.js";
@@ -178,7 +178,7 @@ export const orphanedModulesMiddleware: CanonicalMiddleware = {
       const sessionId = getSessionForOp(ctx.op.id);
       const files: string[] = [];
       for (const tc of ctx.toolCalls) {
-        const paths = callPaths(tc.tool, (tc.args ?? {}) as Record<string, unknown>);
+        const paths = changedPathsHere(tc.tool, (tc.args ?? {}) as Record<string, unknown>, sessionId);
         for (const p of [...paths.writes, ...paths.deletes]) files.push(resolveAgentPath(p, sessionId));
       }
       // Any call (a shell rm, a git checkout) may change the tree: a later

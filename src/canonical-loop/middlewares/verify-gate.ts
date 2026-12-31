@@ -40,7 +40,8 @@ import {
 } from "./post-edit-diagnostics.js";
 import { classifyTestDeletion } from "../../classifiers/test-deletion-classify.js";
 import { resolveAgentPath } from "../../workspace/paths.js";
-import { callPaths, shellCommandOf, waitsForShellCommand } from "../../tool-registry.js";
+import { shellCommandOf, waitsForShellCommand } from "../../tool-registry.js";
+import { changedPathsHere } from "../../security/layer/other-computer.js";
 import { capabilityForbiddenForOp } from "../instruction-ledger/index.js";
 
 /**
@@ -202,11 +203,12 @@ function dropEditsGoneFromDisk(ctx: CanonicalLoopContext, state: VerifyGateState
 function buildActions(
   toolCalls: { toolCallId: string; tool: string; args: unknown }[],
   toolResults: { toolCallId: string; content: string; status?: VerifyTurnAction["status"] }[],
+  sessionId: string | undefined,
 ): VerifyTurnAction[] {
   const resultById = new Map(toolResults.map(tr => [tr.toolCallId, tr]));
   return toolCalls.map(tc => {
     const args = (tc.args ?? {}) as Record<string, unknown>;
-    const { writes, deletes } = callPaths(tc.tool, args);
+    const { writes, deletes } = changedPathsHere(tc.tool, args, sessionId);
     return {
       tool: tc.tool,
       writes,
@@ -229,7 +231,7 @@ export const verifyGateMiddleware: CanonicalMiddleware = {
       "verify-gate",
       createVerifyGateState,
     );
-    const actions = buildActions(ctx.toolCalls, ctx.toolResults);
+    const actions = buildActions(ctx.toolCalls, ctx.toolResults, ctx.op.sessionId);
     noteVerifyEvidence(actions, state);
     const seen = editsSeenOnDisk(ctx.op.id);
     for (const path of actions.flatMap((a) => a.writes ?? [])) {

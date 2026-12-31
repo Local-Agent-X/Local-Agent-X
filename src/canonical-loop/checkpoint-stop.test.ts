@@ -2,7 +2,7 @@
  * Unit coverage for the checkpoint stop predicate.
  *
  * The worker-level behaviour (interactive continues past maxIterations; stops
- * on dry checkpoints) is proved end-to-end in
+ * after two dry stretches) is proved end-to-end in
  * test/worker-honors-iteration-budget.test.ts against a real worker with the
  * real loop-detection middleware. This file pins the predicate itself:
  *
@@ -36,7 +36,11 @@ const { configSchema } = await import("../config-schema.js");
 const { getMiddlewareState, _resetMiddlewareStates } = await import("./middlewares/state.js");
 const { createLoopState, noteToolResults } = await import("../agent-guards/loop-detection.js");
 const { NOVELTY_MEMORY } = await import("../agent-guards/loop-progress.js");
-const { evaluateCheckpointStop, evaluateTokenCeiling, checkpointStopFromEvents, describeCheckpointStop } = await import("./checkpoint-stop.js");
+const { DRY_STRETCHES, DRY_STRETCH_STEPS, evaluateCheckpointStop, evaluateDryStop, evaluateTokenCeiling, checkpointStopFromEvents, describeCheckpointStop } = await import("./checkpoint-stop.js");
+const { evaluatePerTurnStop } = await import("./work-check-in.js");
+const { loopDetectionMiddleware } = await import("./middlewares/loop-detection.js");
+const { stepWaited } = await import("./worker-wall-clock.js");
+const { PROVIDER_IDS } = await import("../providers/provider-ids.js");
 type CanonicalEvent = import("./types.js").CanonicalEvent;
 type LoopState = import("../agent-guards/loop-detection.js").LoopState;
 type Op = import("../ops/types.js").Op;
@@ -86,15 +90,28 @@ function learn(opId: string, n: number): void {
   }
 }
 
-/** Feed the op a result it has ALREADY seen (its most recent one) — learns
+/** Feed the op one result it has ALREADY seen (its most recent one) — learns
  *  nothing. A fresh literal would itself be novel the first time. */
-function repeat(opId: string, n: number): void {
-  const state = loopOf(opId);
+function repeat(opId: string): void {
   const content = lastLearned.get(opId);
   if (content === undefined) throw new Error(`repeat() before learn() for ${opId}`);
-  for (let i = 0; i < n; i++) {
-    noteToolResults([{ name: "search", arguments: "{}" }], state, [{ content, status: "ok" }]);
+  noteToolResults([{ name: "search", arguments: "{}" }], loopOf(opId), [{ content, status: "ok" }]);
+}
+
+const DRY_STEPS = DRY_STRETCH_STEPS * DRY_STRETCHES;
+
+/** Run `n` steps the way the worker does, `step` then one dry check; returns
+ *  how many ran before the op was stopped, or null when none was. */
+function stepsUntilStop(op: Op, n: number, step: () => void, waited = false): number | null {
+  for (let i = 1; i <= n; i++) {
+    step();
+    const d = evaluateDryStop(op, waited);
+    if (d.stop) {
+      expect(d.reason).toBe("dry-checkpoints");
+      return i;
+    }
   }
+  return null;
 }
 
 /** One successful `write` per turn. `path` is the mutation TARGET; `content`
@@ -136,150 +153,171 @@ beforeEach(() => {
   noteResolvedAuthSource("env");
 });
 
-describe("evaluateCheckpointStop — dry checkpoints (monotonic counter)", () => {
-  it("continues while every checkpoint has learned something new", () => {
-    const op = mkOp("op-progress");
-    learn(op.id, 2);
-    expect(evaluateCheckpointStop(op)).toMatchObject({ stop: false, reason: null });
-    learn(op.id, 1);
-    expect(evaluateCheckpointStop(op)).toMatchObject({ stop: false, reason: null });
-    learn(op.id, 1);
-    expect(evaluateCheckpointStop(op)).toMatchObject({ stop: false, reason: null });
+describe("evaluateDryStop — dry stretches (monotonic counter)", () => {
+  it("is 80 steps: two stretches of 40", () => {
+    expect([DRY_STRETCH_STEPS, DRY_STRETCHES]).toEqual([40, 2]);
   });
 
-  it("stops after two consecutive checkpoints that learned nothing", () => {
+  it("stops at the 80th step in a row with nothing new, not at the 79th", () => {
     const op = mkOp("op-dry");
-    learn(op.id, 3);
-    // 1st: no prior count to compare against.
-    expect(evaluateCheckpointStop(op).stop).toBe(false);
-    repeat(op.id, 5);
-    // 2nd: dry once — one dry checkpoint is not enough.
-    expect(evaluateCheckpointStop(op).stop).toBe(false);
-    repeat(op.id, 5);
-    // 3rd: two in a row.
-    const d = evaluateCheckpointStop(op);
+    expect(stepsUntilStop(op, 1, () => learn(op.id, 3))).toBeNull();
+    expect(stepsUntilStop(op, DRY_STEPS - 1, () => repeat(op.id))).toBeNull();
+    repeat(op.id);
+    const d = evaluateDryStop(op, false);
     expect(d).toMatchObject({ stop: true, reason: "dry-checkpoints" });
+    expect(d.detail).toContain("80 steps in a row");
     expect(d.detail).toContain("3 distinct results");
   });
 
-  it("one new result between dry checkpoints resets the streak", () => {
+  it("stops an op that never produced anything at its 80th step", () => {
+    expect(stepsUntilStop(mkOp("op-empty"), 200, () => {})).toBe(DRY_STEPS);
+  });
+
+  it("one new result in the second stretch starts the count again", () => {
     const op = mkOp("op-reset");
     learn(op.id, 1);
-    evaluateCheckpointStop(op);
-    repeat(op.id, 2);
-    expect(evaluateCheckpointStop(op).stop).toBe(false); // dry 1
-    learn(op.id, 1);
-    expect(evaluateCheckpointStop(op).stop).toBe(false); // streak reset
-    repeat(op.id, 2);
-    expect(evaluateCheckpointStop(op).stop).toBe(false); // dry 1 again
+    evaluateDryStop(op, false);
+    expect(stepsUntilStop(op, DRY_STEPS - 1, () => repeat(op.id))).toBeNull();
+    expect(stepsUntilStop(op, 1, () => learn(op.id, 1))).toBeNull();
+    expect(stepsUntilStop(op, 200, () => repeat(op.id))).toBe(DRY_STEPS);
+  });
+
+  it("the checkpoint itself no longer judges dryness, so checking there adds nothing to the count", () => {
+    const op = mkOp("op-checkpoint-only");
+    for (let i = 0; i < 5; i++) expect(evaluateCheckpointStop(op)).toMatchObject({ stop: false, reason: null });
+    expect(stepsUntilStop(op, 200, () => {})).toBe(DRY_STEPS);
   });
 
   // REGRESSION (the reason the first version was reverted). loop-detection's
   // seenResultSigs is a FIFO capped at NOVELTY_MEMORY; past that many
-  // distinct results its .size is pinned, so a size comparison across
-  // checkpoints read every long, productive op as "dry" and killed it. The
-  // predicate must read the monotonic counter instead.
-  it("keeps a productive op alive past the memory's cap of distinct results, where the old size check would have called it dry", () => {
+  // distinct results its .size is pinned, so a size comparison read every
+  // long, productive op as "dry" and killed it. The predicate must read the
+  // monotonic counter instead.
+  it("keeps a productive op alive past the memory's cap of distinct results, and still stops it once it goes dry", () => {
     const op = mkOp("op-long-productive");
     const loop = loopOf(op.id);
-
-    // Replay the OLD predicate alongside, so the test proves the difference
-    // rather than asserting the new one in isolation: two consecutive
-    // checkpoints with an unchanged seenResultSigs.size.
-    let oldLastSize: number | null = null;
-    let oldDry = 0;
-    const oldPredicateWouldStop = (): boolean => {
-      const size = loop.seenResultSigs.size;
-      oldDry = oldLastSize !== null && size === oldLastSize ? oldDry + 1 : 0;
-      oldLastSize = size;
-      return oldDry >= 2;
-    };
-
-    learn(op.id, NOVELTY_MEMORY - 136);
-    expect(oldPredicateWouldStop()).toBe(false);
-    expect(evaluateCheckpointStop(op).stop).toBe(false);
-
-    learn(op.id, 150); // past the cap
+    learn(op.id, NOVELTY_MEMORY);
     expect(loop.seenResultSigs.size).toBe(NOVELTY_MEMORY);
-    expect(oldPredicateWouldStop()).toBe(false);
-    expect(evaluateCheckpointStop(op).stop).toBe(false);
 
-    learn(op.id, 40); // still learning every turn
-    expect(loop.seenResultSigs.size).toBe(NOVELTY_MEMORY); // flat
-    expect(oldPredicateWouldStop()).toBe(false); // old: dry once
-    expect(evaluateCheckpointStop(op).stop).toBe(false);
+    expect(stepsUntilStop(op, 200, () => learn(op.id, 1))).toBeNull();
+    // The Set's size never moved over those 200 steps; the counter did.
+    expect(loop.seenResultSigs.size).toBe(NOVELTY_MEMORY);
+    expect(loop.progressTotal).toBe(NOVELTY_MEMORY + 200);
 
-    learn(op.id, 40); // STILL learning
-    expect(loop.seenResultSigs.size).toBe(NOVELTY_MEMORY); // flat again
-    // The lie: the old check now calls a productive op dry and stops it.
-    expect(oldPredicateWouldStop()).toBe(true);
-    // The truth: the counter moved by 40, so the op keeps going.
-    expect(loop.progressTotal).toBe(NOVELTY_MEMORY + 94);
-    expect(evaluateCheckpointStop(op)).toMatchObject({ stop: false, reason: null });
+    expect(stepsUntilStop(op, 200, () => repeat(op.id))).toBe(DRY_STEPS);
+  });
+});
 
-    // And it can STILL stop honestly once the op actually goes dry.
-    repeat(op.id, 3);
-    expect(evaluateCheckpointStop(op).stop).toBe(false);
-    repeat(op.id, 3);
-    expect(evaluateCheckpointStop(op)).toMatchObject({ stop: true, reason: "dry-checkpoints" });
+describe("evaluateDryStop — waiting is not dryness", () => {
+  const WAITS: Array<[string, { tool: string; args: unknown }]> = [
+    ["a status poll", { tool: "process_status", args: { id: "p1" } }],
+    ["a sub-agent's status", { tool: "agent_status", args: { id: "a1" } }],
+    ["a delegated op", { tool: "op_wait", args: { op_id: "op_x" } }],
+    ["an app build", { tool: "build_next", args: {} }],
+    ["a sleeping shell command", { tool: "bash", args: { command: "sleep 30; cat build.log" } }],
+    ["a probe of a local server", { tool: "bash", args: JSON.stringify({ command: "curl -s http://localhost:3000/health" }) }],
+  ];
+
+  it.each(WAITS)("200 steps of %s with one unchanged answer do not stop the op", (_what, call) => {
+    const op = mkOp("op-waiting");
+    learn(op.id, 1);
+    evaluateDryStop(op, false);
+    expect(stepsUntilStop(op, 200, () => repeat(op.id), stepWaited([call]))).toBeNull();
+  });
+
+  it("one waiting call makes the step a wait, whatever ran beside it; work and nothing at all are not waits", () => {
+    const read = { tool: "read", args: { path: "a.ts" } };
+    expect(stepWaited([read, WAITS[0][1]])).toBe(true);
+    expect(stepWaited([read])).toBe(false);
+    expect(stepWaited([{ tool: "bash", args: { command: "npm test" } }])).toBe(false);
+    expect(stepWaited([])).toBe(false);
+  });
+
+  it("a wait between dry steps neither counts nor starts the count again", () => {
+    const op = mkOp("op-wait-between");
+    learn(op.id, 1);
+    evaluateDryStop(op, false);
+    expect(stepsUntilStop(op, 50, () => repeat(op.id))).toBeNull();
+    expect(stepsUntilStop(op, 200, () => repeat(op.id), true)).toBeNull();
+    expect(stepsUntilStop(op, 200, () => repeat(op.id))).toBe(DRY_STEPS - 50);
+  });
+});
+
+// The rule reads tool results, never which provider answered, so it holds on
+// each of them, at every loop-guard tier, on every lane. A provider added to
+// PROVIDER_IDS fails here until it has a model in this table.
+describe("the dry stop on every provider and lane", () => {
+  const MODEL_BY_PROVIDER: Record<(typeof PROVIDER_IDS)[number], string> = {
+    codex: "gpt-5.5-codex",
+    xai: "grok-4.6",
+    openai: "gpt-5.5",
+    anthropic: "claude-opus-5-5",
+    "anthropic-api": "claude-sonnet-5",
+    local: "qwen3:32b",
+    "ollama-cloud": "gpt-oss:120b",
+    gemini: "gemini-3-pro",
+    custom: "some-unknown-model",
+  };
+  const LANES = ["interactive", "build", "background", "agent"] as const;
+
+  it("has a model for every provider", () => {
+    expect(Object.keys(MODEL_BY_PROVIDER).sort()).toEqual([...PROVIDER_IDS].sort());
+  });
+
+  it.each(PROVIDER_IDS.flatMap((provider) => LANES.map((lane) => [provider, lane] as const)))("%s on the %s lane stops 80 steps after its last new result", async (provider, lane) => {
+    const op = mkOp(`op-${provider}-${lane}`);
+    op.lane = lane;
+    op.contextPack.routing = { ...op.contextPack.routing, lane, preferredProvider: provider };
+    const model = MODEL_BY_PROVIDER[provider];
+    // Another query each step, the same answer: new only at the first step.
+    const step = async (i: number) => {
+      const toolCalls = [{ tool: "search", args: { q: `q-${i}` } }];
+      await loopDetectionMiddleware.afterToolExecution!({
+        op, provider, model, turnIdx: i, toolCalls, toolResults: [{ content: "no matches", status: "ok" }],
+      } as never);
+      return evaluatePerTurnStop(op, i, stepWaited(toolCalls));
+    };
+    for (let i = 0; i < DRY_STEPS; i++) expect((await step(i)).stop).toBe(false);
+    expect(await step(DRY_STEPS)).toMatchObject({ stop: true, reason: "dry-checkpoints" });
   });
 });
 
 // REGRESSION. Successful committing results are excluded from the novelty SET
 // on purpose (a write's "ok" is not information), which meant an op whose
-// every turn wrote a NEW file never moved the counter and was stopped at its
-// third checkpoint as "nothing new" — nine fresh files on disk, all
-// "turned up nothing new". Progress is novel results OR novel mutation
-// targets; the counter must move on either.
-describe("evaluateCheckpointStop — write-only work is progress", () => {
+// every turn wrote a NEW file never moved the counter and was stopped as
+// "nothing new" with fresh files on disk. Progress is novel results OR novel
+// mutation targets; the counter must move on either.
+describe("evaluateDryStop — write-only work is progress", () => {
   it("(a) an op that writes a new file every turn is never dry", () => {
     const op = mkOp("op-write-only");
     let n = 0;
-    const scaffold = (files: number) => { for (let i = 0; i < files; i++) writeTurn(op.id, `/w/file-${n++}.ts`); };
-
-    scaffold(3);
-    expect(evaluateCheckpointStop(op).stop).toBe(false);
-    scaffold(3);
-    expect(evaluateCheckpointStop(op).stop).toBe(false);
-    scaffold(3);
-    expect(evaluateCheckpointStop(op)).toMatchObject({ stop: false, reason: null });
+    expect(stepsUntilStop(op, 200, () => writeTurn(op.id, `/w/file-${n++}.ts`))).toBeNull();
 
     const loop = loopOf(op.id);
     // The novelty SET still refuses the write's "ok" text — that exclusion is
     // load-bearing for the cycle detector and must survive this fix.
     expect(loop.seenResultSigs.size).toBe(0);
-    expect(loop.seenMutationTargets.size).toBe(9);
-    expect(loop.progressTotal).toBe(9);
+    expect(loop.seenMutationTargets.size).toBe(200);
+    expect(loop.progressTotal).toBe(200);
   });
 
   it("(b) rewriting ONE scratch file with new bytes every turn is the livelock shape — dry", () => {
     const op = mkOp("op-rewrite-one");
-    writeTurn(op.id, "/w/_scratch.html");
-    expect(evaluateCheckpointStop(op).stop).toBe(false); // first: nothing to compare against
-    for (let i = 0; i < 4; i++) writeTurn(op.id, "/w/_scratch.html"); // new content, same target
-    expect(evaluateCheckpointStop(op).stop).toBe(false); // dry once
-    for (let i = 0; i < 4; i++) writeTurn(op.id, "/w/_scratch.html");
-    expect(evaluateCheckpointStop(op)).toMatchObject({ stop: true, reason: "dry-checkpoints" });
+    // The first write is the new target; the 80 after it are not.
+    expect(stepsUntilStop(op, 200, () => writeTurn(op.id, "/w/_scratch.html"))).toBe(DRY_STEPS + 1);
     expect(loopOf(op.id).progressTotal).toBe(1);
   });
 
   it("(c) edit distinct files + an identical `npm test` output every turn is not dry", () => {
     const op = mkOp("op-edit-test");
     let n = 0;
-    const lap = (files: number) => { for (let i = 0; i < files; i++) editThenTestTurn(op.id, `/w/mod-${n++}.ts`); };
-
-    lap(2);
-    expect(evaluateCheckpointStop(op).stop).toBe(false);
-    lap(2);
-    expect(evaluateCheckpointStop(op).stop).toBe(false);
-    lap(2);
-    expect(evaluateCheckpointStop(op)).toMatchObject({ stop: false, reason: null });
+    expect(stepsUntilStop(op, 200, () => editThenTestTurn(op.id, `/w/mod-${n++}.ts`))).toBeNull();
 
     const loop = loopOf(op.id);
     // The test output was novel exactly once; every later turn's progress
     // came from the edit target alone.
     expect(loop.seenResultSigs.size).toBe(1);
-    expect(loop.progressTotal).toBe(1 + 6);
+    expect(loop.progressTotal).toBe(1 + 200);
   });
 });
 
@@ -477,22 +515,15 @@ describe("the token ceiling predicate", () => {
     expect(evaluateTokenCeiling(opWithCeiling("op-tok-nan", Number.NaN))).toMatchObject({ stop: false, reason: null });
   });
 
-  it("is PURE — the worker calls it every turn, so it must not consume the cadence", () => {
-    // evaluateCheckpointStop mutates the dry-checkpoint snapshot and may run
-    // only once per checkpoint. If the ceiling shared that path, a per-turn
-    // call would count phantom checkpoints and trip "dry" long before the
-    // cadence had actually come round.
+  it("is PURE — asking it does not move the dry count, which is counted once per step", () => {
     const op = opWithCeiling("op-tok-pure", 80_000);
-    const cadence = getMiddlewareState<{ dryCheckpoints: number; lastNovelTotal: number | null }>(
-      op.id, "checkpoint-cadence", () => ({ lastNovelTotal: null, dryCheckpoints: 0 }),
-    );
-    cadence.dryCheckpoints = 1;
-    cadence.lastNovelTotal = 7;
-
-    for (let i = 0; i < 5; i++) evaluateTokenCeiling(op);
-
-    expect(cadence.dryCheckpoints).toBe(1);
-    expect(cadence.lastNovelTotal).toBe(7);
+    learn(op.id, 1);
+    evaluateDryStop(op, false);
+    const asked = stepsUntilStop(op, 200, () => {
+      repeat(op.id);
+      for (let i = 0; i < 5; i++) evaluateTokenCeiling(op);
+    });
+    expect(asked).toBe(DRY_STEPS);
   });
 
   it("reads back as a recognized stop, so every partial surface renders it", () => {

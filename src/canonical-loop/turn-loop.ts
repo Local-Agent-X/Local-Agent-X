@@ -43,7 +43,7 @@ import { commitTurnInput } from "./turn-loop/commit-input.js";
 import { createTurnMiddlewarePhases, directiveSkipsToolDispatch } from "./turn-loop/middleware-phases.js";
 import { runAfterCommit } from "./turn-loop/after-commit.js";
 import { elapsedMs, monotonicNow } from "./elapsed.js";
-import { timeUnboundedTools, waitsOnOtherWork } from "./worker-wall-clock.js";
+import { stepWaited, timeUnboundedTools, waitsOnOtherWork } from "./worker-wall-clock.js";
 import { resumeOpModelLocks, yieldModelLocksWhileWaiting } from "./resource-locks.js";
 import { resourceLocksForProvider } from "../ops/provider-matrix.js";
 
@@ -154,6 +154,7 @@ export async function driveTurn(
     toolCount: toolSummary.length,
     messageCount: outcome.allMessages.length,
     cancelled: false,
+    waited: stepWaited(call.toolCalls),
     middlewareDirective: middlewareDirective ? reportedDirective(middlewareDirective) : undefined,
   };
 }

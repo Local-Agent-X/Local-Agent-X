@@ -15,7 +15,7 @@
  * This closes the gap the clock was added for (worker-wall-clock.ts): a cycle
  * longer than the detector's window with one trivially novel result per lap
  * moved the loop's progress counter every time while touching nothing. The
- * dry-checkpoint rule (checkpoint-stop.ts) still catches the quieter shapes,
+ * dry-stretch rule (checkpoint-stop.ts) still catches the quieter shapes,
  * and the spend and token ceilings still bound cost; this bounds work that
  * produces no work.
  *
@@ -24,14 +24,14 @@
  * unchanged tree says nothing about whether it is getting anywhere; a review
  * that read for 72 turns was stopped as stuck (worker parity audit,
  * 2026-12-13). Only a git root can be fingerprinted cheaply; any other root
- * falls back to the dry-checkpoint rule.
+ * falls back to the dry-stretch rule.
  *
  * The loop spawns nothing (canonical-loop-11-boundary-audit), so the
  * fingerprint itself lives in agency/work-tree-fingerprint.ts and the server
  * registers it here at boot; until then every check-in reads "unknown".
  */
 import { getMiddlewareState } from "./middlewares/state.js";
-import { evaluateTokenCeiling, type CheckpointStopDecision } from "./checkpoint-stop.js";
+import { evaluateDryStop, evaluateTokenCeiling, type CheckpointStopDecision } from "./checkpoint-stop.js";
 import { evaluateRepeatBrake, evaluateTurnBackstop } from "./worker-budget.js";
 import type { Op } from "../ops/types.js";
 import { toolsTagged } from "../tool-registry.js";
@@ -104,10 +104,11 @@ export async function evaluateWorkCheckIn(
 }
 
 /** The worker's per-turn stops, in order: the op's token ceiling, the
- *  repeat brake and the turn backstop (worker-budget.ts), then the check-in.
- *  One call so the worker's turn loop keeps one seam. */
-export async function evaluatePerTurnStop(op: Op, completedTurns: number): Promise<CheckpointStopDecision> {
-  for (const decide of [() => evaluateTokenCeiling(op), () => evaluateRepeatBrake(op), () => evaluateTurnBackstop(op, completedTurns)]) {
+ *  repeat brake and the turn backstop (worker-budget.ts), the dry stretches
+ *  (checkpoint-stop.ts; `waited` says this turn waited on other work), then the
+ *  check-in. One call so the worker's turn loop keeps one seam. */
+export async function evaluatePerTurnStop(op: Op, completedTurns: number, waited = false): Promise<CheckpointStopDecision> {
+  for (const decide of [() => evaluateTokenCeiling(op), () => evaluateRepeatBrake(op), () => evaluateTurnBackstop(op, completedTurns), () => evaluateDryStop(op, waited)]) {
     const decision = decide();
     if (decision.stop) return decision;
   }

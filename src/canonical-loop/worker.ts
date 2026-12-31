@@ -151,9 +151,9 @@ async function drive(op: Op, adapter: Adapter, workerId: string): Promise<void> 
       if (endedOnSpentWallClock(run, adapter, maxTurns, turnIdx)) break;
       if (count >= maxTurns) {
         // maxIterations is a checkpoint CADENCE for every lane, including
-        // interactive. Whether the op ends here is decided by real stop
-        // conditions (no new evidence / spend ceiling), not by an arbitrary
-        // turn count — see checkpoint-stop.ts.
+        // interactive. Whether the op ends here is decided by the spend
+        // ceiling, not by an arbitrary turn count — see checkpoint-stop.ts.
+        // A run with nothing new is found per turn, below.
         const stop = evaluateCheckpointStop(op);
         recordCheckpoint(run, maxTurns, turnIdx, stop);
         if (stop.stop) break;
@@ -235,15 +235,17 @@ async function drive(op: Op, adapter: Adapter, workerId: string): Promise<void> 
       // turn commitTurn already transitioned the op to succeeded/failed, so a
       // running → failed here would throw IllegalTransitionError. At this line the
       // op is provably still `running` and mid-loop, so the transition is legal.
-      // The token ceiling, then the work check-in: a worker whose tree has
-      // not changed across its last check-ins is stuck (work-check-in.ts).
-      const tokenStop = await evaluatePerTurnStop(op, turnIdx);
+      // The token ceiling, then the brakes on a run that is going nowhere:
+      // nothing new for too long, or a worker whose tree has not changed
+      // across its last check-ins (work-check-in.ts lists them in order).
+      const tokenStop = await evaluatePerTurnStop(op, turnIdx, r.waited);
       if (tokenStop.stop) {
         // The SAME terminal the cadence branch above takes, not a failure: the
         // op spent what it was given, which for a multi-turn op is an ordinary
         // way to end. Ending `failed`/`aborted` threw away every turn already
         // paid for and told every reporting surface the work was worthless.
-        recordCheckpoint(run, maxTurns, turnIdx, tokenStop);
+        // turnIdx is this turn's index, and this turn is committed.
+        recordCheckpoint(run, maxTurns, turnIdx + 1, tokenStop);
         break;
       }
 

@@ -9,6 +9,9 @@ export interface DriveTurnResult {
   messageCount: number;
   /** True if the turn was aborted mid-flight via cancel; commit was skipped. */
   cancelled: boolean;
+  /** The turn's calls waited on other work (worker-wall-clock.ts stepWaited),
+   *  so nothing new in it is no sign the op is stuck. */
+  waited?: boolean;
   /** A retryable adapter report asks the worker to release its lease and
    * requeue through the op's durable retry policy instead of busy-looping. */
   retryCode?: string;

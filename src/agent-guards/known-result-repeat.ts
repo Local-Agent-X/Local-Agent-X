@@ -101,6 +101,13 @@ export function isWaitingShell(command: string): boolean {
   return WAITING_SHELL_RE.test(command);
 }
 
+/** Is this call waiting on something: a status poll, or a waiting shell command? */
+export function isWaitingCall(call: { name: string; arguments: string }): boolean {
+  if (isStatusPoll(call.name)) return true;
+  const command = shellCommand(call);
+  return command !== undefined && isWaitingShell(command);
+}
+
 /**
  * Record this turn's results and return what to tell the model, or null.
  * A key whose result changed is re-stamped (a poll that moves is not a
@@ -116,9 +123,7 @@ export function noteKnownResultRepeats(
   const hits: Array<{ name: string; args: string; turn: number }> = [];
   calls.forEach((call, i) => {
     const result = results[i];
-    if (!result || skip(call) || isStatusPoll(call.name)) return;
-    const command = shellCommand(call);
-    if (command !== undefined && isWaitingShell(command)) return;
+    if (!result || skip(call) || isWaitingCall(call)) return;
     const key = `${call.name}:${call.arguments}`;
     const sig = resultSignature(result.content, result.status);
     const prev = state.byKey.get(key);

@@ -4,7 +4,7 @@
  *
  * A spawned agent's turns come in chunks (budget.maxIterations is a cadence),
  * and the next chunk is granted whenever the last one made progress: a new
- * result or a new file written (checkpoint-stop.ts, dry checkpoints), and for
+ * result or a new file written (checkpoint-stop.ts, dry stretches), and for
  * a worker that edits files, bytes changed on disk (work-check-in.ts). A
  * worker that is getting somewhere is never stopped for its count of calls,
  * because a fixed allowance ends finished-looking work half done.
@@ -14,8 +14,8 @@
  *   - REPEATED CALL. The same call, same arguments, same result, turn after
  *     turn. On a worker lane the loop guard only offers a strategy pivot for
  *     it and never counts it (a poll or a 429 retry repeats legitimately, but
- *     its result changes), so a worker that ignored the pivot ran until two
- *     dry checkpoints: hundreds of calls. The result has to match byte for
+ *     its result changes), so a worker that ignored the pivot ran on until
+ *     the dry stop: dozens of calls. The result has to match byte for
  *     byte, so a poll whose output moves, or an update_plan advance whose
  *     result names the next step, never counts.
  *   - TURN BACKSTOP. However much progress it reports, a worker stops after

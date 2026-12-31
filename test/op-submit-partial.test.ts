@@ -1,7 +1,7 @@
 /**
  * op_submit and op_submit_batch — a PARTIAL child is unfinished, not failed.
  *
- * A worker-lane op that stops at a dry checkpoint (checkpoint-stop.ts) ends
+ * A worker-lane op that stops with nothing new (checkpoint-stop.ts) ends
  * `succeeded / iteration_checkpoint` and reaches its parent as OpResult
  * status "partial" (await-op.ts). op_wait already rendered that correctly
  * (PARTIAL line first, child's final text after, isError:false). op_submit —
@@ -12,7 +12,7 @@
  *
  * Real seam: a genuine worker drives a scripted adapter against a live tool
  * dispatcher with the REAL loop-detection middleware, so the dry stop is
- * produced by production code, not seeded.
+ * decided by production code; the op only starts close to it.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { existsSync, rmSync } from "node:fs";
@@ -33,6 +33,7 @@ import {
 } from "../src/canonical-loop/index.js";
 import type { Op } from "../src/ops/types.js";
 import { FakeAdapter, scriptTurn } from "./canonical-loop/fake-adapter.js";
+import { bringNearDryStop } from "./canonical-loop/near-dry-stop.js";
 
 const runtimeFixture = vi.hoisted(() => ({ configure: vi.fn() }));
 vi.mock("../src/ops/tools/shared.js", async (importOriginal) => {
@@ -48,7 +49,7 @@ const created: string[] = [];
 const ORIGINAL_CONFIG = getRuntimeConfig();
 
 /** Per-op adapter chosen by the task text: a scripted spin that the dry
- *  checkpoint will stop (PLEASE_PARTIAL), a scripted failure (PLEASE_FAIL),
+ *  stop will end (PLEASE_PARTIAL), a scripted failure (PLEASE_FAIL),
  *  or a one-turn finish. */
 function installTaskScriptedAdapters(): void {
   runtimeFixture.configure.mockImplementation(async (op: Op) => {
@@ -57,8 +58,9 @@ function installTaskScriptedAdapters(): void {
     if (op.task.includes("PLEASE_PARTIAL")) {
       // Distinct arguments, identical results (dispatcher below): no exact-
       // repeat and a constant shape (no cycle), so the worker-lane pivot
-      // ceiling never arms and the DRY CHECKPOINT is what ends the op — the
+      // ceiling never arms and the DRY STOP is what ends the op — the
       // partial we are testing, not a loop abort.
+      bringNearDryStop(op, { ok: true }, 7);
       const script = Array.from({ length: 20 }, (_, i) =>
         scriptTurn({ text: `still going (${i})`, toolCalls: [{ toolCallId: `p-${op.id}-${i}`, tool: "search", args: { q: `q-${i}` } }] }),
       );
@@ -81,8 +83,8 @@ beforeEach(() => {
   setRuntimeConfig({ ...ORIGINAL_CONFIG, dailyBudgetUsd: 0, sessionBudgetUsd: 0 });
   runtimeFixture.configure.mockReset();
   installTaskScriptedAdapters();
-  // Identical result every call: loop-detection's progress counter never
-  // moves after the first, so the op is dry at its second and third checkpoint.
+  // Identical result every call, one the op has already seen (bringNearDryStop),
+  // so every step is a dry one.
   setToolDispatcher({
     async dispatch(call) {
       return { toolCallId: call.toolCallId, status: "ok", result: { ok: true }, durationMs: 0 };

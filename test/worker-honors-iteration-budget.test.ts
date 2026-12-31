@@ -29,6 +29,7 @@ import { join } from "node:path";
 
 import { setMiddlewareStack, _resetMiddlewareStack } from "../src/canonical-loop/middlewares/host.js";
 import { loopDetectionMiddleware } from "../src/canonical-loop/middlewares/loop-detection.js";
+import { budgetLadderMiddleware } from "../src/canonical-loop/middlewares/budget-ladder.js";
 import { getRuntimeConfig, setRuntimeConfig } from "../src/config.js";
 import {
   canonicalLoopEntry,
@@ -51,6 +52,7 @@ import { drainPendingNotifications, formatNotificationsForSystemPrompt } from ".
 import { cancelIdleNudge } from "../src/ops/idle-nudge.js";
 
 import { FakeAdapter, scriptTurn } from "./canonical-loop/fake-adapter.js";
+import { DRY_STEPS, bringNearDryStop } from "./canonical-loop/near-dry-stop.js";
 
 const OPS_BASE = join(homedir(), ".lax", "operations");
 const tracked: string[] = [];
@@ -175,8 +177,9 @@ describe("worker honors budget.maxIterations (CL-7 regression)", () => {
   // same answer: a worker learning nothing, which is the dry stop. One that
   // repeated the very same call and answer would meet the repeat brake first
   // (canonical-loop/worker-budget.ts), a different stop.
-  it("reports a worker-lane child that stopped at a dry checkpoint as PARTIAL to its parent", async () => {
+  it("reports a worker-lane child that stopped with nothing new as PARTIAL to its parent", async () => {
     const op = mkOp(3, "build");
+    bringNearDryStop(op, { ok: true }, 7);
     const script = Array.from({ length: 20 }, (_, i) =>
       scriptTurn({ toolCalls: [{ toolCallId: `partial-tc-${i}`, tool: "search", args: { q: `q-${i}` } }] }),
     );
@@ -195,6 +198,8 @@ describe("worker honors budget.maxIterations (CL-7 regression)", () => {
     const stop = readCanonicalEvents(op.id).filter(e => e.type === "iteration_checkpoint").at(-1)!;
     expect(stop.body).toMatchObject({ continuing: false, stopReason: "dry-checkpoints" });
     const completedTurns = (stop.body as { completedTurns: number }).completedTurns;
+    expect(completedTurns).toBe(7);
+    expect(fake.turnInputs.length).toBe(7);
 
     // The parent-facing result: `partial`, never `completed`.
     const result = await awaitCanonicalOp(op.id, 1_000);
@@ -224,6 +229,7 @@ describe("worker honors budget.maxIterations (CL-7 regression)", () => {
   it("surfaces a worker-lane dry stop to the chat session as PARTIAL, never completed", async () => {
     const sessionId = `sess-partial-observer-${Date.now()}`;
     const op = mkOp(3, "build");
+    bringNearDryStop(op, { ok: true }, 7);
     const script = Array.from({ length: 20 }, (_, i) =>
       scriptTurn({ toolCalls: [{ toolCallId: `partial-obs-tc-${i}`, tool: "search", args: { q: `q-${i}` } }] }),
     );
@@ -303,15 +309,15 @@ describe("worker honors budget.maxIterations (CL-7 regression)", () => {
     }
   });
 
-  it("stops an interactive op at the checkpoint where two in a row learned nothing", async () => {
-    // Same script, but the dispatcher returns the IDENTICAL result every time,
-    // so loop-detection's novelty counter stops moving after turn 0.
-    // Checkpoint 1 has no prior count to compare; checkpoints 2 and 3 are both
-    // dry, which is the stop.
-    const op = mkOp(3);
+  it("stops an interactive op 80 steps after its last new result, passing its checkpoints on the way", async () => {
+    // The dispatcher returns the IDENTICAL result every time, so
+    // loop-detection's novelty counter stops moving after the first step. The
+    // query changes each step: one repeated call is the exact-repeat guard's,
+    // which ends a chat far sooner.
+    const op = mkOp(30);
 
-    const script = Array.from({ length: 20 }, (_, i) =>
-      scriptTurn({ toolCalls: [{ toolCallId: `dry-tc-${i}`, tool: "search", args: {} }] }),
+    const script = Array.from({ length: DRY_STEPS + 20 }, (_, i) =>
+      scriptTurn({ toolCalls: [{ toolCallId: `dry-tc-${i}`, tool: "lookup", args: { q: `q-${i}` } }] }),
     );
     const fake = new FakeAdapter({ script });
     registerAdapterForOp(op.id, () => fake);
@@ -322,26 +328,83 @@ describe("worker honors budget.maxIterations (CL-7 regression)", () => {
     });
 
     canonicalLoopEntry(op);
-    await awaitTerminal(op.id);
+    await awaitTerminal(op.id, 170_000);
     await awaitIdle(5_000).catch(() => undefined);
 
     expect(readOp(op.id)?.canonical?.state).toBe("succeeded");
-    // Stopped well before the 20-turn script ran out, and after more than one
-    // checkpoint — proof it was the dry condition and not the old wall.
-    expect(fake.turnInputs.length).toBeGreaterThan(3);
-    expect(fake.turnInputs.length).toBeLessThan(20);
+    // One step that learned something, then the 80 that did not.
+    expect(fake.turnInputs.length).toBe(DRY_STEPS + 1);
 
     const checkpoints = readCanonicalEvents(op.id).filter(e => e.type === "iteration_checkpoint");
-    expect(checkpoints).toHaveLength(3);
+    expect(checkpoints).toHaveLength(3); // continued at 30 and 60, stopped at 81
     const last = checkpoints.at(-1)!;
-    expect(last.body).toMatchObject({ maxTurns: 3, continuing: false, stopReason: "dry-checkpoints" });
+    expect(last.body).toMatchObject({ maxTurns: 30, completedTurns: DRY_STEPS + 1, continuing: false, stopReason: "dry-checkpoints" });
     expect(checkpoints.slice(0, -1).every(c => c.body?.continuing === true)).toBe(true);
 
     // Terminal semantics soak-metrics / learned-effectiveness depend on: a
     // checkpoint stop is `succeeded` with the literal reason.
     const terminal = readCanonicalEvents(op.id).find(e => e.type === "state_changed" && e.body?.to === "succeeded");
     expect(terminal?.body).toMatchObject({ reason: "iteration_checkpoint" });
+  }, 180_000); // 81 real turns: about 11 s on a dev box
+
+  it("does not stop an op that is only waiting on a process, however long nothing changes", async () => {
+    const op = mkOp(3);
+    // Two more steps with nothing new would stop it; every step here waits.
+    bringNearDryStop(op, { state: "running" }, 2);
+    const script = Array.from({ length: 10 }, (_, i) =>
+      scriptTurn({ toolCalls: [{ toolCallId: `wait-tc-${i}`, tool: "process_status", args: { id: "p1", look: i } }] }),
+    );
+    script.push(scriptTurn({ text: "the build finished", terminal: "done" }));
+    const fake = new FakeAdapter({ script });
+    registerAdapterForOp(op.id, () => fake);
+    setToolDispatcher({
+      async dispatch(call) {
+        return { toolCallId: call.toolCallId, status: "ok", result: { state: "running" }, durationMs: 0 };
+      },
+    });
+
+    // Only the dry rule is under test: loop-detection's own nudges to a chat
+    // that keeps polling are not this file's subject.
+    setMiddlewareStack([{ name: loopDetectionMiddleware.name, afterToolExecution: loopDetectionMiddleware.afterToolExecution }]);
+    canonicalLoopEntry(op);
+    await awaitTerminal(op.id);
+    await awaitIdle(5_000).catch(() => undefined);
+
+    expect(fake.turnInputs.length).toBe(11);
+    const checkpoints = readCanonicalEvents(op.id).filter(e => e.type === "iteration_checkpoint");
+    expect(checkpoints.every(c => c.body?.continuing === true)).toBe(true);
+    expect((await awaitCanonicalOp(op.id, 1_000))?.status).toBe("completed");
   });
+
+  // The ladder runs before a turn, the dry count after it: driven by the real
+  // worker, the rung at turn 20 of a 40-step budget has turns 0 to 19 to judge.
+  it.each([
+    ["lookup", [20]], // turn 0 learned, 1 to 19 did not
+    ["process_status", []],
+  ] as const)("the budget ladder's nudges on a run of unchanging %s calls come at turns %j", async (tool, turns) => {
+    const op = mkOp(40);
+    const script = Array.from({ length: 24 }, (_, i) =>
+      scriptTurn({ toolCalls: [{ toolCallId: `ladder-tc-${i}`, tool, args: { id: "p1", look: i } }] }),
+    );
+    script.push(scriptTurn({ text: "done", terminal: "done" }));
+    registerAdapterForOp(op.id, () => new FakeAdapter({ script }));
+    setToolDispatcher({
+      async dispatch(call) {
+        return { toolCallId: call.toolCallId, status: "ok", result: { state: "running" }, durationMs: 0 };
+      },
+    });
+    setMiddlewareStack([
+      { name: loopDetectionMiddleware.name, afterToolExecution: loopDetectionMiddleware.afterToolExecution },
+      budgetLadderMiddleware,
+    ]);
+    canonicalLoopEntry(op);
+    await awaitTerminal(op.id, 50_000);
+    await awaitIdle(5_000).catch(() => undefined);
+
+    expect(readOp(op.id)?.canonical?.state).toBe("succeeded");
+    const fired = readCanonicalEvents(op.id).filter(e => e.type === "middleware_fired" && e.body?.name === "budget-ladder");
+    expect(fired.map(e => e.body?.turnIdx)).toEqual(turns);
+  }, 60_000);
 
   it("uses maxIterations as checkpoint cadence for unattended lanes", async () => {
     const op = mkOp(3, "background");

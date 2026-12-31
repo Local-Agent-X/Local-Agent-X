@@ -44,6 +44,7 @@ import { recordTerminalOutcome } from "./turn-loop/record-outcome.js";
 import type { Op } from "../ops/types.js";
 import type { Adapter } from "./adapter-contract.js";
 import { getToolTimeout } from "../tool-execution/tool-timeout.js";
+import { isWaitingCall } from "../agent-guards/known-result-repeat.js";
 import { TROUBLE_TO_OTHERS } from "./public/others-words.js";
 
 /** A positive, finite budget arms the timer; 0 / undefined never fires
@@ -70,6 +71,15 @@ export function unboundedToolMs(opId: string, now = Date.now()): number {
 /** A turn whose tool calls wait on other work: one of them is unbounded. */
 export function waitsOnOtherWork(calls: ReadonlyArray<{ tool: string }>): boolean {
   return calls.some((c) => getToolTimeout(c.tool) === 0);
+}
+
+/** A turn that waited: on an unbounded tool, by asking a status tool, or with a
+ *  shell command that sleeps or probes. One such call is enough, whatever ran
+ *  beside it. */
+export function stepWaited(calls: ReadonlyArray<{ tool: string; args: unknown }>): boolean {
+  return waitsOnOtherWork(calls) || calls.some((c) => isWaitingCall({
+    name: c.tool, arguments: typeof c.args === "string" ? c.args : JSON.stringify(c.args ?? null),
+  }));
 }
 
 /** Run a turn's tool calls, counting the time as a wait when one of them is unbounded. */

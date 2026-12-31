@@ -1,6 +1,8 @@
 /**
- * Checkpoint stop predicate — the ONE place that decides whether an op that
- * has just reached its iteration checkpoint should stop or keep going.
+ * The run's stop predicates: whether an op that is not finished should stop or
+ * keep going. evaluateCheckpointStop is asked at each iteration checkpoint;
+ * evaluateDryStop and evaluateTokenCeiling after every step (work-check-in.ts
+ * evaluatePerTurnStop is the one call that asks them).
  *
  * Why this exists. `budget.maxIterations` used to mean two different things
  * depending on the lane: a hard wall for `interactive` and a mere cadence for
@@ -13,7 +15,14 @@
  * So maxIterations is a CADENCE for every lane, and termination is decided
  * here by exactly two conditions that mean something:
  *
- *   (a) DRY CHECKPOINTS — two consecutive checkpoints that made no progress.
+ *   (a) DRY STRETCHES — DRY_STRETCHES stretches of DRY_STRETCH_STEPS steps in a
+ *       row that made no progress, whatever the op's own cadence is. It was
+ *       judged at checkpoints until 2026-12-30, so an op with a cadence of 160
+ *       that had stopped producing anything ran up to three more cadences
+ *       first (one recorded run spent its last 419 steps that way). The stop
+ *       reason is still `dry-checkpoints`: stored records and every reader
+ *       know it by that name. A step spent waiting on other work is not
+ *       counted (worker-wall-clock.ts stepWaited).
  *       Evidence is loop-detection's `progressTotal`, a MONOTONIC count fed by
  *       TWO sources: volatility-normalized distinct results (loop-progress.ts
  *       rememberNovelResult) and distinct mutation TARGETS (loop-detection
@@ -26,9 +35,7 @@
  *       `seenResultSigs.size` — that Set is a 256-entry FIFO whose size
  *       saturates, so a size comparison read every long, productive op as
  *       permanently dry past its 256th result and killed it mid-work while
- *       telling the user "nothing new turned up". budget-ladder's own
- *       `dryRungs` is not consulted either: it resets itself to 0 the moment it
- *       reaches 2, so a checkpoint could never observe it.
+ *       telling the user "nothing new turned up".
  *       That FIFO also means a spin wider than its memory re-mints each
  *       result as novel after its eviction and never reads dry here, so the
  *       memory is NOVELTY_MEMORY (8192), wider than any livelock's lap: a
@@ -37,9 +44,7 @@
  *       (work-check-in.ts) are what find it stuck. A clock a caller names
  *       still binds on every lane (worker-wall-clock.ts). A wall-clock stop is
  *       recorded as the third `CheckpointStopReason` below; it is decided in
- *       the worker against elapsed time, not here, because this predicate
- *       only runs when a checkpoint is REACHED and a spinning op with a large
- *       cadence may never reach one.
+ *       the worker against elapsed time, not here.
  *   (b) SPEND CEILING — real per-call API spend has reached the configured
  *       daily or session budget (ON by default: $75 / $15, config-schema.ts).
  *       Judged on THIS op's credential source, never a process global: a
@@ -58,7 +63,7 @@
  * checkpoint can ever observe a count past the ceiling. A stop condition that
  * cannot fire is not shipped.
  *
- * Cadence state lives in the per-op middleware registry (not a private Map) so
+ * The dry count lives in the per-op middleware registry (not a private Map) so
  * the existing op-terminal hook in event-emitter.ts clears it — no new leak.
  */
 import { getMiddlewareState } from "./middlewares/state.js";
@@ -180,57 +185,73 @@ export interface CheckpointStopDecision {
 const CONTINUE: CheckpointStopDecision = { stop: false, reason: null, detail: null };
 
 const LOOP_KEY = "loop-detection";
-const CADENCE_KEY = "checkpoint-cadence";
+const DRY_KEY = "dry-stretch";
 
-/** Consecutive no-new-evidence comparisons before stopping. Matches
- *  budget-ladder's own `dryRungs >= 2` threshold so "dry" means one thing. */
-const DRY_LIMIT = 2;
+/**
+ * How long a run may go without anything new: DRY_STRETCHES stretches of
+ * DRY_STRETCH_STEPS steps, 80 steps in a row.
+ *
+ * Measured over the 128 stored runs of 60 or more steps (2026-12-30): in every
+ * run that went on to finish, the longest stretch with nothing new was 26
+ * steps, so 80 is three times the worst healthy case.
+ *
+ * This does NOT catch a run that keeps producing trivially new results (the
+ * runs that prompted the measurement never went more than 5 steps without
+ * one). That is deliberate: no fact separates such a run from healthy work,
+ * and a guess would stop healthy work.
+ */
+export const DRY_STRETCH_STEPS = 40;
+export const DRY_STRETCHES = 2;
 
-interface CadenceState {
-  /** progressTotal at the previous checkpoint, null before the first. */
-  lastNovelTotal: number | null;
-  /** Consecutive checkpoints that saw no new distinct results. */
-  dryCheckpoints: number;
+interface DryState {
+  /** progressTotal after the last step. */
+  lastProgressTotal: number;
+  /** Steps in a row with nothing new, waiting steps left out. */
+  drySteps: number;
+}
+
+function dryState(opId: string): DryState {
+  return getMiddlewareState<DryState>(opId, DRY_KEY, () => ({ lastProgressTotal: 0, drySteps: 0 }));
 }
 
 /**
- * Decide whether the op stops at this checkpoint.
- *
- * MUTATES the per-op cadence snapshot, so it must be called exactly once per
- * checkpoint — the worker's single `iteration_checkpoint` site is that caller.
+ * The dry count as of the last COMMITTED step, for whoever else asks whether
+ * the op is getting anywhere (middlewares/budget-ladder.ts), so "dry" and
+ * "waiting" mean one thing. Before turn N runs, it covers turns 0 to N-1.
  */
-export function evaluateCheckpointStop(op: Op): CheckpointStopDecision {
-  const loop = getMiddlewareState<LoopState>(op.id, LOOP_KEY, createLoopState);
+export function drySoFar(opId: string): Readonly<DryState> {
+  return dryState(opId);
+}
 
-  // (a) Dry checkpoints.
-  const evidence = loop.progressTotal;
-  const cadence = getMiddlewareState<CadenceState>(op.id, CADENCE_KEY, () => ({
-    lastNovelTotal: null,
-    dryCheckpoints: 0,
-  }));
-  const dry = cadence.lastNovelTotal !== null && evidence === cadence.lastNovelTotal;
-  cadence.dryCheckpoints = dry ? cadence.dryCheckpoints + 1 : 0;
-  cadence.lastNovelTotal = evidence;
+/**
+ * Whether the op has gone DRY_STRETCHES stretches with nothing new.
+ *
+ * MUTATES the per-op count, so it must be called exactly once per step.
+ * `waited`: the step waited on other work, where an unchanged answer is what
+ * waiting looks like. It neither counts nor starts the count again.
+ */
+export function evaluateDryStop(op: Op, waited: boolean): CheckpointStopDecision {
+  const { progressTotal } = getMiddlewareState<LoopState>(op.id, LOOP_KEY, createLoopState);
+  const state = dryState(op.id);
+  if (progressTotal !== state.lastProgressTotal) state.drySteps = 0;
+  else if (!waited) state.drySteps++;
+  state.lastProgressTotal = progressTotal;
 
-  if (cadence.dryCheckpoints >= DRY_LIMIT) {
-    return {
-      stop: true,
-      reason: "dry-checkpoints",
-      detail: `two checkpoints in a row learned nothing new (${evidence} distinct results or targets over the whole op)`,
-    };
-  }
-
-  // (b) Spend ceiling.
-  return evaluateSpendCeiling(op);
+  if (state.drySteps < DRY_STRETCH_STEPS * DRY_STRETCHES) return CONTINUE;
+  return {
+    stop: true,
+    reason: "dry-checkpoints",
+    detail: `${state.drySteps} steps in a row learned nothing new (${progressTotal} distinct results or targets over the whole op)`,
+  };
 }
 
 /**
  * The op's own cumulative-token ceiling, as a STOP rather than a failure.
  *
- * Deliberately separate from evaluateCheckpointStop, which mutates the cadence
- * snapshot and so may be called only once per checkpoint. This one is pure, and
- * the worker calls it after EVERY turn — a token ceiling reached on turn 7 of a
- * 12-turn cadence must not run five more turns before anyone notices.
+ * Deliberately separate from evaluateCheckpointStop, which is asked only at a
+ * checkpoint. This one is pure, and the worker calls it after EVERY turn — a
+ * token ceiling reached on turn 7 of a 12-turn cadence must not run five more
+ * turns before anyone notices.
  *
  * It lives here, beside the other reasons, because it is the same decision they
  * are: the op has spent what it was given and should stop. It used to be a hard
@@ -258,7 +279,8 @@ export function evaluateTokenCeiling(op: Op): CheckpointStopDecision {
   };
 }
 
-function evaluateSpendCeiling(op: Op): CheckpointStopDecision {
+/** Decide whether the op stops at this checkpoint: the spend ceiling, (b) above. */
+export function evaluateCheckpointStop(op: Op): CheckpointStopDecision {
   // Read live so a Settings change applies mid-op.
   const cfg = getRuntimeConfig();
   const dailyBudgetUsd = cfg.dailyBudgetUsd ?? 0;

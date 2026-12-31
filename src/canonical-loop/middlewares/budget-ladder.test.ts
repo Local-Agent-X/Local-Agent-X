@@ -1,13 +1,31 @@
 import { describe, it, expect, beforeEach } from "vitest";
 import { budgetLadderMiddleware } from "./budget-ladder.js";
+import type { Op } from "../../ops/types.js";
 import { makeCanonicalLoopContext } from "./ctx.test-helper.js";
 import { getMiddlewareState, clearMiddlewareStateForOp } from "./state.js";
 import { createLoopState, noteToolResults, type LoopState } from "../../agent-guards/index.js";
 import { NOVELTY_MEMORY } from "../../agent-guards/loop-progress.js";
+import { evaluateDryStop } from "../checkpoint-stop.js";
+import { stepWaited } from "../worker-wall-clock.js";
 
 const MAX = 160;
 
+/** Turns committed so far, per op. */
+const committed = new Map<string, number>();
+
+/** Commit the turns before `turnIdx` the way the worker does: one dry check
+ *  each, after the turn. True when the dry stop would have ended the op. */
+function commitTurnsBefore(turnIdx: number, opId: string, waited = false): boolean {
+  let stopped = false;
+  for (let t = committed.get(opId) ?? 0; t < turnIdx; t++) {
+    stopped = evaluateDryStop({ id: opId } as Op, waited).stop || stopped;
+    committed.set(opId, t + 1);
+  }
+  return stopped;
+}
+
 function ctxAt(turnIdx: number, opId: string) {
+  commitTurnsBefore(turnIdx, opId);
   return makeCanonicalLoopContext({
     turnIdx,
     op: {
@@ -108,6 +126,34 @@ describe("budget-ladder — rungs", () => {
     expect((await budgetLadderMiddleware.beforeTurn!(ctxAt(80, opId))).kind).toBe("nudge");
     expect((await budgetLadderMiddleware.beforeTurn!(ctxAt(81, opId))).kind).toBe("continue");
     expect((await budgetLadderMiddleware.beforeTurn!(ctxAt(90, opId))).kind).toBe("continue");
+  });
+
+  it("fires again in every checkpoint stretch, at 200, 240 and 280 for a budget of 160, and at no other step", async () => {
+    setEvidence(opId, 5);
+    const fired: Array<[number, string | undefined]> = [];
+    for (let turn = 0; turn < 480; turn++) {
+      const r = await budgetLadderMiddleware.beforeTurn!(ctxAt(turn, opId));
+      if (r.kind === "nudge") fired.push([turn, r.reason]);
+    }
+    expect(fired).toEqual([
+      [80, "budget-ladder"], [120, "budget-ladder-dry"],
+      [200, "budget-ladder"], [240, "budget-ladder-dry"], [280, "budget-ladder"],
+      [360, "budget-ladder-dry"], [400, "budget-ladder"], [440, "budget-ladder-dry"],
+    ]);
+  });
+
+  it("stays silent in a later stretch while the op keeps learning", async () => {
+    for (let turn = 0; turn < 320; turn++) {
+      if (turn % 20 === 0) learn(opId, 1);
+      expect((await budgetLadderMiddleware.beforeTurn!(ctxAt(turn, opId))).kind).toBe("continue");
+    }
+  });
+
+  it("an op resumed past several rungs is checked once, not once per rung on the next turns", async () => {
+    setEvidence(opId, 5);
+    for (const turn of [285, 286, 287]) {
+      expect((await budgetLadderMiddleware.beforeTurn!(ctxAt(turn, opId))).kind).toBe("continue");
+    }
   });
 
   it("skips the ladder entirely on a small budget", async () => {
@@ -230,5 +276,60 @@ describe("budget-ladder — dry-rung stop", () => {
     expect(await reasonAt(80)).toBe("budget-ladder"); // one dry rung
     repeat(opId, 20);
     expect(await reasonAt(120)).toBe("budget-ladder-dry"); // two: stop and ask
+  });
+});
+
+describe("budget-ladder — waiting is not dryness", () => {
+  const POLL = stepWaited([{ tool: "process_status", args: { id: "p1" } }]);
+
+  /** Commit turns up to `turn` as waits or as work, then ask the ladder there. */
+  async function reasonAfter(turn: number, waited: boolean): Promise<string | undefined> {
+    commitTurnsBefore(turn, opId, waited);
+    return (await budgetLadderMiddleware.beforeTurn!(ctxAt(turn, opId)) as { reason?: string }).reason;
+  }
+
+  it("a run that only polls across four stretches hears nothing at any step", async () => {
+    learn(opId, 1);
+    for (let turn = 1; turn <= 4 * MAX; turn++) expect(await reasonAfter(turn, POLL)).toBeUndefined();
+  });
+
+  it("dry work gets the assessment at the rung, in the first stretch and after step 160, before the dry stop", async () => {
+    learn(opId, 1);
+    expect(await reasonAfter(40, false)).toBeUndefined();
+    expect(await reasonAfter(80, false)).toBe("budget-ladder");
+    learn(opId, 1); // turn 80 learns something: the next 40 dry steps are 81 to 120
+    expect(await reasonAfter(120, false)).toBeUndefined();
+    commitTurnsBefore(150, opId, true);
+    learn(opId, 1); // turn 150
+    expect(commitTurnsBefore(200, opId)).toBe(false);
+    expect(await reasonAfter(200, false)).toBe("budget-ladder");
+  });
+
+  it("sees the turns before the rung's own: 40 dry turns up to turn 79 count at 80, 39 do not", async () => {
+    const other = `${opId}-later`;
+    for (const [id, learnedAt, reason] of [[opId, 39, "budget-ladder"], [other, 40, undefined]] as const) {
+      learn(id, 1);
+      await budgetLadderMiddleware.beforeTurn!(ctxAt(learnedAt === 39 ? 39 : 40, id));
+      learn(id, 1); // the result of turn `learnedAt`, committed with it
+      if (learnedAt === 39) await budgetLadderMiddleware.beforeTurn!(ctxAt(40, id));
+      expect((await budgetLadderMiddleware.beforeTurn!(ctxAt(80, id)) as { reason?: string }).reason).toBe(reason);
+    }
+  });
+
+  it("a span part waiting and part work is judged on the work, which carries over to a later rung", async () => {
+    learn(opId, 1);
+    commitTurnsBefore(26, opId); // turn 0 learned, turns 1 to 25 are dry: 25
+    expect(await reasonAfter(40, true)).toBeUndefined();
+    commitTurnsBefore(54, opId); // 14 more: 39
+    expect(await reasonAfter(80, true)).toBeUndefined();
+    commitTurnsBefore(81, opId); // the 40th
+    expect(await reasonAfter(120, true)).toBe("budget-ladder");
+  });
+
+  it("once asked, an op that goes on waiting is not told to stop", async () => {
+    learn(opId, 1);
+    await reasonAfter(40, false);
+    expect(await reasonAfter(80, false)).toBe("budget-ladder");
+    for (const turn of [120, 200, 240, 280, 360]) expect(await reasonAfter(turn, true)).toBeUndefined();
   });
 });

@@ -53,6 +53,7 @@ const CALLERS: Record<string, How> = {
   "src/classifiers/followup-classify.ts": through("requestPreparation"),
   "src/classifiers/identity-extract.ts": through("endOfTurn"),
   "src/classifiers/oracle-probe-gen.ts": through("op", "workerOp"),
+  "src/classifiers/owner-now-says.ts": through("endOfTurn", "toolCall"),
   "src/classifiers/plan-extract.ts": through("endOfTurn"),
   "src/classifiers/regression-audit.ts": through("op", "workerOp", "agentRun"),
   "src/classifiers/same-email-again.ts": through("toolCall"),

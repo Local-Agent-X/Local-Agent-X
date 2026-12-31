@@ -1772,10 +1772,11 @@ body.sidebar-right #page-row{flex-direction:row-reverse}
 body.sidebar-right .agent-feeds{border-left:none;border-right:1px solid var(--border)}
 body.sidebar-right .agent-feeds.collapsed{border-right:none}
 body.sidebar-right .agent-feeds-resize-handle{left:auto;right:0}
-/* Default/persisted-fallback width (== AGENT_FEEDS_DEFAULT in chat-agent-feeds.js).
-   toggleAgentFeeds sets an inline width for the user's persisted/dragged width,
-   which overrides this; on dblclick-reset the inline width returns here to 320. */
-.agent-feeds.active{width:320px;min-width:320px;overflow:visible}
+/* Default/persisted-fallback width (== AGENT_FEEDS_DEFAULT in
+   chat-agent-feeds-resize.js, and #sidebar's own width, so the chat column sits
+   mid-window with both open). toggleAgentFeeds sets an inline width for the
+   user's persisted/dragged width, which overrides this. */
+.agent-feeds.active{width:256px;min-width:256px;overflow:visible}
 /* Drag handle on the panel's LEFT edge (panel is right-anchored). Absolutely
    positioned because the panel is a column flexbox, so a flex-child handle
    would be a horizontal bar, not a left-edge gutter. Clipped away when the

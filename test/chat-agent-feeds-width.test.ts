@@ -85,12 +85,23 @@ afterEach(() => {
 });
 
 describe("tab-aware right-panel defaults", () => {
-  it("opens ordinary tabs near one-third width and Browser near two-thirds", () => {
-    expect(agentFeedsDefaultWidth("agents", 1920, 1560)).toBe(634);
-    expect(agentFeedsDefaultWidth("artifacts", 1920, 1560)).toBe(634);
-    expect(agentFeedsDefaultWidth("terminal", 1920, 1560)).toBe(634);
+  it("opens ordinary tabs at the nav sidebar's width and Browser near two-thirds", () => {
+    expect(agentFeedsDefaultWidth("agents", 1920, 1560)).toBe(256);
+    expect(agentFeedsDefaultWidth("artifacts", 1920, 1560)).toBe(256);
+    expect(agentFeedsDefaultWidth("terminal", 1920, 1560)).toBe(256);
+    expect(agentFeedsDefaultWidth("agents", 1280, 920)).toBe(256);
     expect(agentFeedsDefaultWidth("browser", 1920, 1560)).toBe(1190);
     expect(agentFeedsDefaultWidth("changes", 1920, 1560)).toBe(960);
+  });
+
+  // With both sidebars at their defaults the chat column is the window's middle,
+  // so what is centred in it is centred on a theme's picture too.
+  it("an ordinary tab's default is the nav sidebar's default, in every place it is written", () => {
+    const css = readFileSync(join(here, "../public/css/app.css"), "utf8");
+    const nav = readFileSync(join(here, "../public/js/app-sidebar-toggle.js"), "utf8");
+    expect(css).toMatch(new RegExp(`#sidebar\\{width:${DEFAULT}px;min-width:${DEFAULT}px`));
+    expect(css).toContain(`.agent-feeds.active{width:${DEFAULT}px;min-width:${DEFAULT}px`);
+    expect(nav).toMatch(new RegExp(`DEFAULTW = ${DEFAULT}\\b`));
   });
 
   it("keeps manual widths separate between Browser and ordinary tabs", () => {
@@ -110,7 +121,7 @@ describe("tab-aware right-panel defaults", () => {
     applyAgentFeedsTabWidth("browser");
     expect(panel.style.width).toBe("1190px");
     applyAgentFeedsTabWidth("agents");
-    expect(panel.style.width).toBe("634px");
+    expect(panel.style.width).toBe("256px");
   });
 
   // 2026-12-18: the agent surfaced its browser into a closed panel last left on
@@ -129,17 +140,17 @@ describe("tab-aware right-panel defaults", () => {
     // Once open, a tab switch sets its width at once, with no spring.
     applyAgentFeedsTabWidth("agents");
     expect(running.has(panel)).toBe(false);
-    expect(panel.style.width).toBe("634px");
+    expect(panel.style.width).toBe("256px");
   });
 });
 
 describe("clampAgentFeedsWidth (C7 right-rail resize)", () => {
-  it("MIN is 260, the default is 320, and 720 is now only the no-viewport fallback", () => {
-    expect(MIN).toBe(260);
+  it("MIN and the default are 256, and 720 is now only the no-viewport fallback", () => {
+    expect(MIN).toBe(256);
     // Not a hard cap any more: the live ceiling is agentFeedsMaxWidth(), which
     // is viewport-derived so the BROWSER tab can run near-fullscreen.
     expect(MAX).toBe(720);
-    expect(DEFAULT).toBe(320);
+    expect(DEFAULT).toBe(256);
   });
 
   it("passes through an in-range width unchanged", () => {
@@ -223,10 +234,9 @@ describe("clampAgentFeedsWidth honours the injected ceiling", () => {
     expect(clampAgentFeedsWidth(9999, 1560)).toBe(1560);
   });
 
-  it("keeps the fallback default under a ceiling narrower than the default", () => {
-    // Returning DEFAULT (320) against a 300 ceiling would overflow the layout.
-    expect(clampAgentFeedsWidth(null, 300)).toBe(300);
-    expect(clampAgentFeedsWidth("garbage", 300)).toBe(300);
+  it("the fallback default never passes the ceiling", () => {
+    expect(clampAgentFeedsWidth(null, 300)).toBe(DEFAULT);
+    expect(clampAgentFeedsWidth("garbage", 300)).toBe(DEFAULT);
   });
 
   it("a ceiling below MIN cannot invert the clamp", () => {

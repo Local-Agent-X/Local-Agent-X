@@ -1,7 +1,8 @@
 // ── Agent Feeds: right-rail drag-to-resize + persist ──
 //
-// The Agents panel (#agent-feeds) opens to a mode-aware responsive width: about
-// one-third of the window for ordinary tabs and about two-thirds for Browser.
+// The Agents panel (#agent-feeds) opens to a mode-aware width: the nav sidebar's
+// own default for ordinary tabs, so with both open the chat column sits in the
+// middle of the window, and about two-thirds of the window for Browser.
 // A thin handle on the panel's inner edge lets the user resize it; ordinary and
 // Browser choices persist independently and are read by toggleAgentFeeds via
 // getAgentFeedsWidth().
@@ -18,8 +19,10 @@
 // scripts; toggleAgentFeeds only *calls* getAgentFeedsWidth at interaction
 // time (long after all scripts parse), so cross-file load order is not tight.
 
-var AGENT_FEEDS_MIN = 260, AGENT_FEEDS_DEFAULT = 320;
-var AGENT_FEEDS_DEFAULT_RATIO = 0.33, AGENT_FEEDS_BROWSER_RATIO = 0.62;
+// DEFAULT is the nav sidebar's default width (#sidebar in app.css, DEFAULTW in
+// app-sidebar-toggle.js); test/chat-agent-feeds-width.test.ts holds the three equal.
+var AGENT_FEEDS_MIN = 256, AGENT_FEEDS_DEFAULT = 256;
+var AGENT_FEEDS_BROWSER_RATIO = 0.62;
 var AGENT_FEEDS_WIDTH_KEY = 'lax_agent_feeds_width';
 var AGENT_FEEDS_BROWSER_WIDTH_KEY = 'lax_browser_panel_width';
 
@@ -90,8 +93,8 @@ function agentFeedsDefaultWidth(tab, viewportWidth, max) {
   if (!isFinite(vw) || vw <= 0) {
     try { vw = window.innerWidth || 0; } catch (e) { vw = 0; }
   }
-  var fallback = wide ? AGENT_FEEDS_MAX : AGENT_FEEDS_DEFAULT;
-  var target = vw > 0 ? Math.round(vw * (wide ? wide.ratio : AGENT_FEEDS_DEFAULT_RATIO)) : fallback;
+  if (!wide) return clampAgentFeedsWidth(AGENT_FEEDS_DEFAULT, max);
+  var target = vw > 0 ? Math.round(vw * wide.ratio) : AGENT_FEEDS_MAX;
   return clampAgentFeedsWidth(target, max);
 }
 

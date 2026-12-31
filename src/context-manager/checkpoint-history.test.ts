@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import type { ChatCompletionMessageParam } from "openai/resources/chat/completions.js";
 import { CHECKPOINT_KEEP_RECENT, conversationBudgetShare } from "./compaction-policy.js";
+import { summaryReplyChars } from "./summary-budget.js";
 import { totalTokens } from "./token-estimation.js";
 
 const summarize = vi.hoisted(() => vi.fn<(m: unknown[]) => Promise<string | null>>());
@@ -75,6 +76,27 @@ describe("deciding when to checkpoint", () => {
     // Byte-identical head, two messages apart.
     expect(second.messages[0]).toEqual(first.messages[0]);
     expect(String(second.messages[1].content)).toBe(String(first.messages[1].content));
+  });
+
+  // A summary for a large window may be 24,000 characters, and one that long is
+  // still the chat's own: taken for an outgrown one, it was rewritten, and the
+  // prefix with it, on every message past the line.
+  it("reuses the longest summary its window allows, byte for byte, until the tail has grown", async () => {
+    const window = 200_000;
+    const existing = { summary: "s".repeat(summaryReplyChars(window)), coversThrough: 40 };
+    // The tail alone is over budget, all of it in rows a new cut would keep.
+    const chat = [...conversation(41), ...Array.from({ length: 9 }, (_, i) =>
+      ({ role: i % 2 ? "user" : "assistant", content: `recent ${i} ${"y".repeat(70_000)}` } as ChatCompletionMessageParam))];
+    const first = await checkpointedHistory(chat, { compactionCheckpoint: existing }, window);
+    const second = await checkpointedHistory([...chat, msg(50)], { compactionCheckpoint: existing }, window);
+    expect(totalTokens(first.messages)).toBeGreaterThan(window * conversationBudgetShare(window));
+    expect(summarize).not.toHaveBeenCalled();
+    expect(JSON.stringify(second.messages.slice(0, first.messages.length))).toBe(JSON.stringify(first.messages));
+  });
+
+  it("tells the summarizer the chat's window", async () => {
+    await checkpointedHistory(conversation(60), {}, 8_000);
+    expect(summarize).toHaveBeenCalledWith(expect.any(Array), expect.objectContaining({ windowTokens: 8_000 }));
   });
 
   it("re-cuts only once the tail has grown enough to be worth it", async () => {

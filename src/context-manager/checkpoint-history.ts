@@ -32,7 +32,7 @@ import { createHash } from "node:crypto";
 import type { ChatCompletionMessageParam } from "openai/resources/chat/completions.js";
 import type { Session } from "../types.js";
 import { totalTokens } from "./token-estimation.js";
-import { LOCAL_SUMMARY_BUDGET } from "./summary-budget.js";
+import { summaryReplyChars } from "./summary-budget.js";
 import { summarizeOldMessages } from "./compaction.js";
 import { CHECKPOINT_SUMMARY_HEADER, splitOpeningBriefs, withoutCarriedBriefs } from "./opening-rows.js";
 import { transcriptDigest } from "./transcript-digest.js";
@@ -175,6 +175,7 @@ function nextCut(
   modelWindowTokens: number,
   budget: number,
 ): { coversThrough: number; carryChars: number } | null {
+  const replyChars = summaryReplyChars(modelWindowTokens);
   // Re-cut only if the tail has actually grown since the last cut;
   // otherwise there is nothing new to fold in and re-summarizing would only
   // churn the prefix.
@@ -183,16 +184,16 @@ function nextCut(
   const start = existing && covers(messages, existing) ? keptFrom(messages, existing) : from;
   const keptTokens = (cut: number): number => totalTokens(applyCheckpoint(messages, { summary: "", coversThrough: cut }, modelWindowTokens));
   const coversThrough = automaticCut(messages, Math.max(from, messages.length - CHECKPOINT_KEEP_RECENT), (cut) =>
-    cut > start && keptTokens(cut) <= budget - LOCAL_SUMMARY_BUDGET.replyChars / CHARS_PER_TOKEN);
+    cut > start && keptTokens(cut) <= budget - replyChars / CHARS_PER_TOKEN);
   // What the messages kept verbatim leave of the budget. A brief gets at most
   // half of it, and never the room the summary needs, so the folded chat is
   // under its line with space to grow before the next fold.
   const room = CHARS_PER_TOKEN * (budget - keptTokens(coversThrough));
-  const carryChars = Math.max(0, Math.floor(Math.min(room / 2, room - LOCAL_SUMMARY_BUDGET.replyChars)));
+  const carryChars = Math.max(0, Math.floor(Math.min(room / 2, room - replyChars)));
   // A brief carried under a larger model's window is what overfills this one:
   // that is worth a new cut however little the tail has grown.
   const outgrown = existing !== undefined && from <= messages.length
-    && existing.summary.length > carryChars + 2 * LOCAL_SUMMARY_BUDGET.replyChars;
+    && existing.summary.length > carryChars + 2 * replyChars;
   // Nor does a stored cut that split a call wait: whole again, it is what no longer fits.
   if (!outgrown) {
     if (existing && start === from && tailSinceCheckpoint < CHECKPOINT_REFRESH_MIN_GROWTH) return null;
@@ -249,7 +250,7 @@ export async function checkpointedHistory(
   if (!cut) return { messages: applied };
   const { coversThrough, carryChars } = cut;
   const summary = await whileCompacting(opts.sessionId, () =>
-    summarizeOldMessages(rowsToFold(messages, existing, coversThrough), { sessionId: opts.sessionId ?? null, carryChars }));
+    summarizeOldMessages(rowsToFold(messages, existing, coversThrough), { sessionId: opts.sessionId ?? null, windowTokens: modelWindowTokens, carryChars }));
   if (!summary) {
     // A failed summarize is not a reason to drop the user's conversation: send
     // what we have and let the turn-loop's in-op compaction bound the request.
@@ -329,7 +330,7 @@ export async function prepareCheckpoint(
   await prepared.start(sessionId, { coversThrough, rows: rowsHash(messages, coversThrough), existing }, async (signal) => {
     await holdUntil?.(signal);
     if (signal.aborted) return null;
-    return summarizeOldMessages(rowsToFold(messages, existing, coversThrough), { sessionId, carryChars, signal });
+    return summarizeOldMessages(rowsToFold(messages, existing, coversThrough), { sessionId, windowTokens: modelWindowTokens, carryChars, signal });
   }, { signal: opts.signal })?.written;
 }
 

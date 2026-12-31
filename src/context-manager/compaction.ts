@@ -4,6 +4,7 @@ import { createLogger } from "../logger.js";
 import { factNotesIn, stripHarnessMarkers, TOOL_RESULT_ROW_PREFIX } from "../harness-text.js";
 import { searchesOn, searchRecord } from "../providers/provider-search-history.js";
 import { guardedRewrite } from "./llm-rewrite-guard.js";
+import { harnessRowKind, type HarnessRowKind } from "../harness-rows.js";
 import { runForSession } from "../session/private-session.js";
 import { markedMessage, senderOf } from "../memory/message-sender.js";
 import { currentSummaryBudget, LOCAL_SUMMARY_BUDGET, type SummaryBudget } from "./summary-budget.js";
@@ -20,12 +21,13 @@ CONSTRAINTS: bullet list of "must do" / "must not do" rules the user stated. Pre
 FACTS_ABOUT_USER: bullet list of durable user facts mentioned (preferences, projects they own, tools they use). Skip transient mood.
 OUTSTANDING_ASKS: bullet list of work the user requested that wasn't yet completed. An ask marked "[assistant's reply omitted — it was given at the time]" was answered; list it only if a later message shows it still open. A draft shown to the user and still waiting for their yes belongs here: what it is, who or where it goes to, that it is not sent, and that its text must be shown again before it goes.
 WORK_DONE: bullet list of what the agent's tool calls changed or established — files created or edited (by path), commands, builds and tests run and whether they passed, errors still unresolved. Paths, names and pass/fail results exactly as they appear. Mark each change VERIFIED when a test, build or run after it passed, otherwise NOT VERIFIED.
-CURRENT_TASK_STATE: one paragraph — what is the agent in the middle of doing right now?
+RULED_OUT: bullet list of what was tried and failed, or was checked and is not the cause, each with the evidence: the command, file or result that ruled it out. List only what the segment shows being tested; an idea nobody tested is not ruled out. Keep what an earlier summary lists here unless a later result overturned it.
+CURRENT_TASK_STATE: one paragraph — what is the agent in the middle of doing right now, and which hypothesis or next step was it on, if any?
 
 Rules:
 - Quote user constraints near-verbatim — phrasing matters ("don't use X" vs "avoid X" can differ).
 - Skip filler like "you said hi, agent said hi back".
-- Skip tool call mechanics — only what they accomplished.
+- Skip tool call mechanics — only what they accomplished or ruled out. Name a command in plain words, never as the transcript's [called ...] markup.
 - No preamble, no closing remarks. Start with the first section header.
 - If the segment is genuinely empty of decisions/constraints/asks, reply with the single line: NOTHING_NOTABLE.`;
 
@@ -48,9 +50,9 @@ export function summarizeOldMessages(
      *  machine or not at all (session/private-session.ts). null: no chat's, or
      *  the caller already runs as the chat's work. */
     sessionId: string | null;
-    /** The chat model's context window, when the caller knows it: a hosted
-     *  summarizer then reads and writes in proportion (summary-budget.ts).
-     *  Absent → the local bound. */
+    /** The chat model's context window, when the caller knows it: it bounds how
+     *  long the summary may be. How much the summarizer reads follows its own
+     *  model (summary-budget.ts). */
     windowTokens?: number;
     /** How long a carried brief may be, from a caller that knows the room the
      *  chat has. Absent → DEFAULT_CARRY_CHARS. */
@@ -68,8 +70,10 @@ async function writeSummary(oldMessages: ChatCompletionMessageParam[], windowTok
   const { briefs, rest } = splitOpeningBriefs(oldMessages);
   const each = Math.floor(carryChars / Math.max(1, briefs.length));
   // A cut shorter than a summary says less than one: the summarizer reads the
-  // brief then, and only the note naming its file is carried.
-  const carries = each >= budget.replyChars || briefs.every((m) => messageText(m).length <= each);
+  // brief then, and only the note naming its file is carried. With no window
+  // the carry is the default length, set against the shortest summary bound.
+  const leastCarry = windowTokens ? budget.replyChars : LOCAL_SUMMARY_BUDGET.replyChars;
+  const carries = each >= leastCarry || briefs.every((m) => messageText(m).length <= each);
   const carried = briefs.map((m) => cutOpeningRow(messageText(m), carries ? each : 0));
   const segment = carries ? rest : oldMessages;
   if (segment.length === 0) return carried.join("\n\n") || null;
@@ -135,11 +139,11 @@ async function summarizeSegment(segment: ChatCompletionMessageParam[], budget: S
   }
 }
 
-// Transcript size bound: summary-budget.ts. A local summarizer keeps the 30k
-// characters that stay near 10k tokens even for dense snapshot text: Ollama
-// truncates an over-long prompt from the FRONT, dropping the instructions, and
-// the model then continues the conversation instead of summarizing
-// (reproduced 2026-09-14: a ~42k-token head of browser snapshots came back as
+// Transcript size bound: summary-budget.ts. A summarizer whose window
+// is not known keeps the 30k characters that stay near 10k tokens even for
+// dense snapshot text: Ollama truncates an over-long prompt from the FRONT,
+// dropping the instructions, and the model then continues the conversation
+// instead of summarizing (reproduced 2026-09-14: a ~42k-token head of browser snapshots came back as
 // "Now I'll archive the selected items. [called browser(...)]"). Tool results
 // only need "what they accomplished" (the prompt says so); user rows carry the
 // constraints the summary must never drop, so they keep the most.
@@ -159,11 +163,46 @@ function clip(text: string, max: number): string {
   return text.length > max ? `${text.slice(0, max)}… [${text.length - max} chars clipped]` : text;
 }
 
+/** The order rows are left out in when the transcript is over its budget. */
+const DROP_ORDER = ["scaffolding", "work", "user"] as const;
+type DropClass = (typeof DROP_ORDER)[number];
+
+/**
+ * When a row the harness wrote is left out, by what it was written for. It
+ * wears the user's role, and counted as the user's words it outlasted every
+ * assistant and tool row: a two-hour tool turn has a digest every few steps,
+ * and its summary was written from those. What the harness repeats or can look
+ * up again goes first; a row that carries work goes with the work, and what the
+ * chat is about stays as long as the user's words do.
+ */
+const HARNESS_DROP_CLASS: Record<HarnessRowKind, DropClass> = {
+  nudge: "scaffolding",
+  recall: "scaffolding",
+  digest: "scaffolding",
+  completion: "work", // what background work ended with
+  cutoff: "work", // the model's own reasoning
+  search: "work", // what it searched for
+  context: "user", // what the user's first message answers
+};
+
+/** The calls a stored assistant row made, which are beside its text: without
+ *  them a summary can say what came back and not what was run. An op's rows
+ *  have them in the text already (turn-loop/compact-history.ts). */
+function callsOn(m: ChatCompletionMessageParam): string {
+  if (m.role !== "assistant" || !m.tool_calls) return "";
+  return m.tool_calls.map((call) => {
+    if (call.type !== "function") return `[called ${call.type}()]`;
+    const { name, arguments: args } = call.function;
+    return `[called ${name}(${args.length > 200 ? `${args.slice(0, 200)}…` : args})]`;
+  }).join("\n");
+}
+
 /** Bounded `[role]: text` transcript. Tool results (role "tool", or the
  *  canonical loop's "[tool result]"-prefixed user rows) are clipped hardest; if
- *  it still exceeds the budget, the oldest non-user rows are dropped first and
- *  user rows only after those run out. The system rows it opens on share half
- *  the budget and are never dropped (opening-rows.ts).
+ *  it still exceeds the budget, rows are dropped oldest first: the harness's
+ *  own (HARNESS_DROP_CLASS), then the assistant's and the tools', and user rows
+ *  only after those run out. The system rows it opens on share half the budget
+ *  and are never dropped (opening-rows.ts).
  *
  *  A tool row's framing is dropped before the clip so the budget buys the
  *  tool's OUTPUT. memory_search wraps its hits in ~480 characters of harness
@@ -179,23 +218,25 @@ export function buildSummaryTranscript(messages: ChatCompletionMessageParam[], b
   const lead = leadingSystemRows(messages);
   const rows = messages.map((m, i) => {
     const text = messageText(m);
-    if (i < lead) return { line: `[${m.role}]: ${cutOpeningRow(text, Math.floor(budget.transcriptChars / 2 / lead))}`, isUser: false, opening: true, dropped: false };
+    if (i < lead) return { line: `[${m.role}]: ${cutOpeningRow(text, Math.floor(budget.transcriptChars / 2 / lead))}`, drops: "work" as DropClass, harness: false, opening: true, dropped: false };
     const kind = m.role === "tool" || text.startsWith(TOOL_RESULT_ROW_PREFIX) ? "tool" : m.role === "user" ? "user" : "assistant";
     const body = kind === "tool" ? stripHarnessMarkers(text).trim() : text;
     // What the harness stated about the call is kept whole, after the clip:
     // inside it, a long result would cut the note off its own end.
     // A search the provider ran is on the reply's row, not in its words.
-    const facts = kind === "tool" ? factNotesIn(text) : [searchRecord(searchesOn(m))];
+    const facts = kind === "tool" ? factNotesIn(text) : [searchRecord(searchesOn(m)), clip(callsOn(m), budget.rowChars.assistant)];
     const sender = kind === "user" ? senderOf(m, text) : undefined;
-    if (sender) return { line: markedMessage(text, sender, (words) => clip(words, budget.rowChars.user)), isUser: true, opening: false, dropped: false };
+    if (sender) return { line: markedMessage(text, sender, (words) => clip(words, budget.rowChars.user)), drops: "user" as DropClass, harness: false, opening: false, dropped: false };
     const line = [clip(body, budget.rowChars[kind]), ...facts].filter(Boolean).join(" ");
-    return { line: `[${m.role}]: ${line}`, isUser: kind === "user", opening: false, dropped: false };
+    const wroteFor = harnessRowKind(m);
+    const drops: DropClass = wroteFor ? HARNESS_DROP_CLASS[wroteFor] : kind === "user" ? "user" : "work";
+    return { line: `[${m.role}]: ${line}`, drops, harness: wroteFor !== undefined, opening: false, dropped: false };
   });
   let total = rows.reduce((sum, r) => sum + r.line.length + 2, 0);
-  for (const dropUsers of [false, true]) {
+  for (const going of DROP_ORDER) {
     for (const row of rows) {
       if (total <= budget.transcriptChars) break;
-      if (row.opening || row.dropped || row.isUser !== dropUsers) continue;
+      if (row.opening || row.dropped || row.drops !== going) continue;
       row.dropped = true;
       total -= row.line.length + 2;
     }
@@ -203,13 +244,13 @@ export function buildSummaryTranscript(messages: ChatCompletionMessageParam[], b
   // A kept user row whose reply was dropped reads as an unanswered ask, and the
   // summarizer listed such asks as OUTSTANDING (2026-09-27: a resume question
   // answered hours earlier came back as the current task). Say the reply
-  // existed.
+  // existed. A harness row between the two is no reply.
   const omitted = rows.filter((r) => r.dropped).length;
   const kept: string[] = [];
   rows.forEach((r, i) => {
     if (r.dropped) return;
-    const next = rows[i + 1];
-    kept.push(r.isUser && next && next.dropped && !next.isUser ? `${r.line}\n[assistant's reply omitted — it was given at the time]` : r.line);
+    const next = rows.slice(i + 1).find((later) => !later.harness);
+    kept.push(r.drops === "user" && next?.dropped && next.drops === "work" ? `${r.line}\n[assistant's reply omitted — it was given at the time]` : r.line);
   });
   if (omitted > 0) kept.unshift(`[${omitted} older messages omitted to fit the summarizer's context]`);
   return kept.join("\n\n");

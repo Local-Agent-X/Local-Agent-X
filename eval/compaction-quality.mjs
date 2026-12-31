@@ -56,7 +56,7 @@ for (const m of [...params.slice(0, 3), { role: "…", content: `… ${params.le
 }
 
 const startedAt = performance.now();
-const summary = await summarizeOldMessages(params);
+const summary = await summarizeOldMessages(params, { sessionId: null });
 const ms = Math.round(performance.now() - startedAt);
 
 console.log(`\n=== SUMMARY (${ms}ms, ${summary ? `${summary.length} chars ≈ ${Math.round(summary.length / 4)} tokens` : "NULL — summarizer failed"}) ===`);

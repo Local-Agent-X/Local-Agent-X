@@ -39,6 +39,7 @@ vi.mock("../anthropic-client/index.js", () => ({
 
 import { buildSummaryTranscript, summarizeOldMessages } from "./compaction.js";
 import { HARNESS_MARKERS, RETRIEVAL_RESULTS_INSTRUCTION, TOOL_RESULT_ROW_PREFIX, containsHarnessMarker } from "../harness-text.js";
+import { markHarnessRow, type HarnessRowKind } from "../harness-rows.js";
 import { LOCAL_SUMMARY_BUDGET } from "./summary-budget.js";
 
 const OLD_MESSAGES: ChatCompletionMessageParam[] = Array.from(
@@ -238,6 +239,71 @@ describe("summarizeOldMessages — bounded transcript (local 16k dispatch window
     expect(transcript).toMatch(/^\[\d+ older messages omitted/);
     expect(transcript).toContain("constraint A");
     expect(transcript).toContain("constraint B");
+  });
+
+  // A two-hour tool turn carries a digest and a nudge every few steps, all in
+  // the user's role (2026-12-30): kept to the last as the user's words, they
+  // left no room for a single thing the model had done.
+  describe("rows the harness wrote", () => {
+    const row = (content: string): ChatCompletionMessageParam => ({ role: "user", content });
+    const note = (kind: HarnessRowKind, content: string) => markHarnessRow(row(content), kind);
+    const work = (n: number, size = 300) => Array.from({ length: n }, (_, i): ChatCompletionMessageParam[] => [
+      { role: "assistant", content: `step ${i} tried ${"y".repeat(size)}` },
+      { role: "tool", tool_call_id: `t${i}`, content: `step ${i} gave ${"z".repeat(size)}` },
+    ]).flat();
+
+    it.each(["nudge", "recall", "digest"] as const)("%s rows go before the work, whatever their age", (kind) => {
+      const rows = [
+        row("find why it freezes"),
+        ...work(20),
+        ...Array.from({ length: 50 }, (_, i) => note(kind, `standing note ${i} ${"n".repeat(900)}`)),
+        row("and keep the map"),
+      ];
+      const transcript = buildSummaryTranscript(rows);
+      expect(transcript.length).toBeLessThanOrEqual(LOCAL_SUMMARY_BUDGET.transcriptChars + 200);
+      for (let i = 0; i < 20; i++) {
+        expect(transcript).toContain(`step ${i} tried`);
+        expect(transcript).toContain(`step ${i} gave`);
+      }
+      expect(transcript).toContain("find why it freezes");
+      expect(transcript).toContain("and keep the map");
+    });
+
+    it("the user's words outlast the harness's rows and the work", () => {
+      const rows = [row("never delete the map"), ...work(200), ...Array.from({ length: 50 }, (_, i) => note("digest", `d${i} ${"n".repeat(900)}`)), row("go on")];
+      const transcript = buildSummaryTranscript(rows);
+      expect(transcript).toContain("never delete the map");
+      expect(transcript).toContain("[user]: go on");
+      expect(transcript).toContain("step 199 gave");
+      expect(transcript).not.toMatch(/^\[user\]: d\d+ /m);
+    });
+
+    it("one that carries work, or what the chat is about, is not taken for a standing note", () => {
+      const rows = [
+        note("context", `the inbox item ${"c".repeat(500)}`), row("why?"), ...work(10),
+        note("completion", "the worker finished: 3 tests failed"), note("cutoff", "I was about to blame the driver"), note("search", "searched for driver bugs"),
+        ...Array.from({ length: 60 }, (_, i) => note("digest", `d${i} ${"n".repeat(900)}`)),
+      ];
+      const transcript = buildSummaryTranscript(rows);
+      for (const kept of ["the inbox item", "3 tests failed", "blame the driver", "searched for driver bugs"]) expect(transcript).toContain(kept);
+    });
+
+    it("one between an ask and its reply is no reply, and hides none", () => {
+      const answered = [row("is it done?"), note("digest", `d ${"n".repeat(1_900)}`), { role: "assistant", content: "yes, done" } as ChatCompletionMessageParam,
+        ...Array.from({ length: 40 }, () => note("digest", "n".repeat(900)))];
+      expect(buildSummaryTranscript(answered)).toContain("[user]: is it done?\n\n[assistant]: yes, done");
+      const cut = [row("is it done?"), note("digest", `d ${"n".repeat(900)}`), ...work(200)];
+      expect(buildSummaryTranscript(cut)).toContain("[user]: is it done?\n[assistant's reply omitted");
+    });
+  });
+
+  it("says what a stored assistant row ran, which is not in its text", () => {
+    const transcript = buildSummaryTranscript([{ role: "assistant", content: "", tool_calls: [
+      { id: "a", type: "function", function: { name: "bash", arguments: '{"command":"npm test"}' } },
+      { id: "b", type: "function", function: { name: "write", arguments: "x".repeat(900) } },
+    ] }]);
+    expect(transcript).toContain('[called bash({"command":"npm test"})]');
+    expect(transcript).toContain(`[called write(${"x".repeat(200)}…)]`);
   });
 
   // Keeping a user row but dropping its reply made an answered ask look

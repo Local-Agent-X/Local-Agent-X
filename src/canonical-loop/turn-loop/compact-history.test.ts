@@ -116,6 +116,53 @@ describe("toChatParams — tool payloads reach the token estimator (Defect A)", 
   });
 });
 
+// A two-hour turn gets a digest every few steps and a nudge now and then, all in
+// the user's role: the summarizer was shown those and no work (2026-12-30).
+describe("an op whose rows are mostly the harness's own", () => {
+  const noted = (id: string, kind: string, text: string): CanonicalMessage => ({ messageId: id, role: "user", content: { text, kind } });
+  const steps = Array.from({ length: 60 }, (_, i) => [
+    a(`a${i}`, "", [{ id: `t${i}`, name: "bash", arguments: `{"command":"build --without part-${i}"}` }]),
+    tr(`r${i}`, `t${i}`, `result ${i}: still frozen`),
+    noted(`d${i}`, "digest", `digest ${i} ${"n".repeat(900)}`),
+    noted(`n${i}`, "nudge", `nudge ${i} ${"n".repeat(900)}`),
+  ]).flat();
+  const msgs = [u("u1", "find the freeze; never delete the map"), ...steps, a("end", "working")];
+
+  it("gives the mid-turn summarizer the assistant and tool rows, and the user's words", async () => {
+    const { buildSummaryTranscript } = await vi.importActual<typeof import("../../context-manager/compaction.js")>("../../context-manager/compaction.js");
+    mockStatus.mockReturnValue(status(96, true));
+    mockSummarize.mockResolvedValue("the gist");
+    await compactHistory(msgs, "claude-opus-4-8");
+    const transcript = buildSummaryTranscript(mockSummarize.mock.calls[0][0]);
+    expect(transcript).toContain("never delete the map");
+    for (let i = 0; i < 58; i++) {
+      expect(transcript).toContain(`part-${i}"`);
+      expect(transcript).toContain(`result ${i}: still frozen`);
+    }
+    expect(transcript).not.toContain("digest 0 ");
+  });
+
+  // The mark is for the summarizer's reading alone: what goes to the model is
+  // the op's own rows, as they were.
+  it("never puts the mark on a row the model is sent", async () => {
+    mockStatus.mockReturnValue(status(96, true));
+    mockSummarize.mockResolvedValue("the gist");
+    const before = JSON.stringify(msgs);
+    const out = await compactHistory(msgs, "claude-opus-4-8");
+    expect(out.compacted).toBe(true);
+    expect(JSON.stringify(mockSummarize.mock.calls[0][0])).toContain('"_harness":"digest"');
+    expect(JSON.stringify(out.messages)).not.toContain("_harness");
+    expect(JSON.stringify(msgs)).toBe(before);
+  });
+
+  it("marks only a user row of a kind the harness writes, and changes no text", () => {
+    const rows = [noted("1", "digest", "same"), noted("2", "something-else", "same"), u("3", "same"), { messageId: "4", role: "control", content: { text: "same", kind: "nudge" } } as CanonicalMessage];
+    expect(toChatParams(rows)).toEqual([
+      { role: "user", content: "same", _harness: "digest" }, ...Array.from({ length: 3 }, () => ({ role: "user", content: "same" })),
+    ]);
+  });
+});
+
 describe("compactHistory", () => {
   it("is a no-op when under threshold and never calls the summarizer", async () => {
     mockStatus.mockReturnValue(status(10, false));

@@ -38,6 +38,7 @@ import { cutResultsToFit, resultCutsKey, withResultCuts } from "./fit-tool-resul
 import { extractText, extractToolResultText } from "./content-extract.js";
 import { pictureTokens } from "./row-pictures.js";
 import { shapeWithScreenshots, type ScreenshotsLeftOut } from "./supersede-screenshots.js";
+import { isHarnessRowKind, markHarnessRow } from "../../harness-rows.js";
 import { TOOL_RESULT_ROW_PREFIX } from "../../harness-text.js";
 import { createLogger } from "../../logger.js";
 
@@ -57,9 +58,18 @@ export function toChatParams(messages: CanonicalMessage[]): ChatCompletionMessag
       case "system": return { role: "system", content: extractText(m.content) };
       case "assistant": return { role: "assistant", content: assistantText(m.content) };
       case "tool_result": return { role: "user", content: `${TOOL_RESULT_ROW_PREFIX} ${extractToolResultText(m.content)}` };
-      default: return { role: "user", content: extractText(m.content) }; // user + control
+      default: return userRow(m); // user + control
     }
   });
+}
+
+/** A row in the user's role. One the harness wrote keeps its mark: without it a
+ *  long op's digests and nudges read as the user's words, and the summarizer was
+ *  shown those in place of the work (context-manager/compaction.ts). */
+function userRow(m: CanonicalMessage): ChatCompletionMessageParam {
+  const row: ChatCompletionMessageParam = { role: "user", content: extractText(m.content) };
+  const kind = (m.content as { kind?: unknown } | null | undefined)?.kind;
+  return m.role === "user" && isHarnessRowKind(kind) ? markHarnessRow(row, kind) : row;
 }
 
 // Assistant rows carry their tool invocations under `content.toolCalls`; the

@@ -10,8 +10,10 @@
  * or file is no yes to what took its place, from a card or the inbox.
  *
  * A call that can only reach the owner is not asked about when all it carries
- * could be read. What never leaves is refused in it all the same, and what
- * could not be read is asked about as in any other.
+ * could be read, nor when all the rest is a genuine picture or video that goes to
+ * the owner's own eyes and not to the model (genuine-media.ts, which says what is
+ * accepted unread by that). What never leaves is refused in it all the same, and
+ * what else could not be read is asked about as in any other.
  */
 import { createHash } from "node:crypto";
 import type { OpenPage } from "../browser/filled-fields.js";
@@ -29,7 +31,7 @@ import { carriedPrivate } from "./carried-private.js";
 import { CONTINUE, terminate, type PhaseOutcome, type ToolCallContext } from "./context.js";
 import { parkOrRefuse, takeOwnerYes } from "./deferred-call.js";
 import { yesCovers, type AskRecord } from "./owner-yes.js";
-import { addressesNamed, destinationsOf, LEAVES_THE_PAGE, reachesOnlyOwner, type PrivateGateDeps } from "./private-content-destinations.js";
+import { addressesNamed, destinationsOf, LEAVES_THE_PAGE, reachesOnlyOwner, showsOnlyToOwner, type PrivateGateDeps } from "./private-content-destinations.js";
 import { describeDestination } from "./send-destinations.js";
 import { addAsk } from "./standing-asks.js";
 
@@ -117,14 +119,15 @@ async function judge(ctx: ToolCallContext, given: RestrictionDeps): Promise<Judg
 async function judgeCovered(ctx: ToolCallContext, given: RestrictionDeps): Promise<Judged> {
   const { question, page, deps, args } = await lookAt(ctx, given);
   if (question === null) return { kind: "free" };
-  const { refused, unread, doubt, contents } = await carriedPrivate(ctx, page, deps);
+  const { refused, unread, onlyMedia, doubt, contents } = await carriedPrivate(ctx, page, deps);
   if (refused) {
     return { kind: "refused", result: blocked(
       `BLOCKED: this chat is restricted because the threat monitor caught a leak in it, and this ${ctx.tc.name} call carries ${refused}. It has not run, and the user was not asked: a yes would not let it out.`,
       { layer: "threat", userHint: USER_HINTS.outboundContent, recovery: "Leave that out of the call, or tell the user what needs it so they can do it themselves. Do not send it another way." },
     ) };
   }
-  if (unread.length === 0 && !doubt && reachesOnlyOwner(ctx)) return { kind: "free" };
+  const read = unread.length === 0 || (onlyMedia && showsOnlyToOwner(ctx.tc.name));
+  if (read && !doubt && reachesOnlyOwner(ctx)) return { kind: "free" };
   // What is filled in goes with a press; a look at the page sends none of it.
   const acts = PAGE_ACTING_ACTIONS.has(String(ctx.args.action ?? "").toLowerCase());
   // The window in front is not a place a yes can name: answering the card

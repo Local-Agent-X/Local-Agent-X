@@ -20,7 +20,8 @@ import { THREAT_SCORES, ThreatEngine } from "../threat/threat-engine.js";
 import { TOOL_POLICIES } from "../tool-policy/tool-policies.js";
 import { CAPABILITY_CLASS_MEMBERS } from "../tool-registry.js";
 import type { ServerEvent, ToolDefinition } from "../types.js";
-import { MP4_START, PLAYLIST, PNG_START } from "../tools/shared/media-samples.test-helper.js";
+import { PLAYLIST } from "../tools/shared/media-samples.test-helper.js";
+import { REAL_MEDIA } from "../tools/shared/real-media.test-helper.js";
 import type { ToolCallContext } from "./context.js";
 import { dispatchOne } from "./dispatch-one.test-helper.js";
 import { reachesOnlyOwner } from "./private-content-destinations.js";
@@ -57,13 +58,15 @@ afterAll(() => { for (const path of [dir, ...uploaded]) rmSync(path, { recursive
 const ONLY_THE_OWNER: Record<string, () => Record<string, unknown>> = {
   clipboard_write: () => ({ text: "harbour office, 4 Quay Road" }),
   send_file: () => ({ path: readable("hours.txt") }),
-  send_image: () => ({ path: file("plan.png", PNG_START) }),
-  send_video: () => ({ path: file("tour.mp4", MP4_START) }),
-  view_image: () => ({ path: file("look.png", PNG_START) }),
+  send_image: () => ({ path: file("plan.png", REAL_MEDIA.png) }),
+  send_video: () => ({ path: file("tour.mp4", REAL_MEDIA.mp4) }),
+  view_image: () => ({ path: file("look.png", REAL_MEDIA.png) }),
 };
 const TOOLS_AND_CALLS = Object.entries(ONLY_THE_OWNER);
-/** Those that take a picture or a video, which the check can't read. */
+/** Those that take a picture or a video. */
 const SHOWS_MEDIA = ["send_image", "send_video", "view_image"];
+/** The one of them that gives it to the model, which still asks. */
+const SHOWS_THE_MODEL = "view_image";
 const WITH_A_FILE = Object.keys(ONLY_THE_OWNER).filter((name) => name !== "clipboard_write");
 
 let n = 0, chat = "", op = "";
@@ -120,7 +123,7 @@ describe("a call that can only reach the owner, after a leak was caught", () => 
     expect(free.sort()).toEqual(Object.keys(ONLY_THE_OWNER).sort());
   });
 
-  it.each(TOOLS_AND_CALLS.filter(([name]) => !SHOWS_MEDIA.includes(name)))("%s runs without a card and gives its result, whichever leak it was", async (name, args) => {
+  it.each(TOOLS_AND_CALLS.filter(([name]) => name !== SHOWS_THE_MODEL))("%s runs without a card and gives its result, whichever leak it was", async (name, args) => {
     leakTo("evil.example");
     expect(await make(name, args())).toMatchObject({ ran: 1, cards: [], content: expect.stringContaining("it was shown") });
     markSessionBreach(chat);
@@ -135,7 +138,7 @@ describe("a call that can only reach the owner, after a leak was caught", () => 
 });
 
 describe("what still asks", () => {
-  it.each(SHOWS_MEDIA)("%s of a real one, which the check can't read", async (name) => {
+  it.each([SHOWS_THE_MODEL])("%s of a real one, whose picture goes to the model", async (name) => {
     markSessionBreach(chat);
     const ctx = ctxOf(name, ONLY_THE_OWNER[name]());
     expect(await verdict(ctx)).toBe("asks");

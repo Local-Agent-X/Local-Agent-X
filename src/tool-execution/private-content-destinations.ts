@@ -127,6 +127,15 @@ export async function destinationsOf(ctx: SentCall, deps: PrivateGateDeps): Prom
 
 const TO_THE_OWNER: ReadonlySet<DestinationSpec["to"]> = new Set(["user", "model"]);
 
+/** Does everything the tool takes go to the owner's own eyes, by its row, and none
+ *  of it to the model? Beside reachesOnlyOwner, for what the leak restriction lets
+ *  the owner be shown unread (genuine-media.ts). A row that declares no place, or
+ *  one more place, is not such a tool. */
+export function showsOnlyToOwner(toolName: string): boolean {
+  const places = policyRowOf(toolName)?.destination;
+  return !!places?.length && places.every(({ to }) => to === "user");
+}
+
 /** Is anyone but the owner at the other end of this chat? By the record of its
  *  running turn and by what kind of session it is: what a chat is shown goes to
  *  whoever is there, and a messaging channel carries it, looked-at pictures

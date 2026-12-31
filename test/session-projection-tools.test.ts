@@ -5,6 +5,7 @@
 // used to flush a separate bubble at each intermediate text entry, so a turn
 // that narrated between tool calls reloaded as several bars instead of one.
 import { describe, it, expect } from "vitest";
+import { readFileSync } from "node:fs";
 import { projectSessionForUI } from "../src/memory/session-message-log.js";
 import type { Session } from "../src/types.js";
 import { recordMessageProvenance } from "../src/memory/session-message-provenance.js";
@@ -77,6 +78,72 @@ describe("projectSessionForUI — one bubble + one tool bar per turn", () => {
     // Second turn had no tools → no bar.
     expect(out[3]._tools).toBeUndefined();
     expect(out[3].content).toBe("second done");
+  });
+});
+
+// One bubble, in the turn's order. Every call of a two-hour turn was drawn in
+// one group under all of its text, so the pictures the calls looked at piled up
+// at the end (the owner, 2026-12-31: "all the screen shots are gathered at the
+// end vs where they shoulda been in chat"). The row now carries the live page's
+// own order: a block per step's text, and on each call the block it came after.
+// Read back through the page's own segment rule (public/js/chat-turn-flow.js).
+describe("projectSessionForUI: a reopened reply keeps the order the turn went in", () => {
+  type Block = { id: string; type: string; text: string };
+  type Start = { type: string; name: string; afterBlock?: string | null };
+  type Row = { content: string; _blocks?: Block[]; _tools?: Start[] };
+  const flow = readFileSync(new URL("../public/js/chat-turn-flow.js", import.meta.url), "utf8");
+  const segmentsOf = new Function("window", `${flow.replace(/if \(typeof window[^\n]*_turnNowTicker[^\n]*/, "")}; return toolSegmentsOf;`)({}) as
+    (blocks: Block[] | undefined) => { of(t: Start): number };
+  /** The reply top to bottom: each text, and each run of calls where the page draws it. */
+  const drawn = (row: Row): string[] => {
+    const blocks = row._blocks ?? [];
+    const segments = segmentsOf(blocks);
+    const calls = (seg: number) => (row._tools ?? []).filter((t) => t.type === "start" && segments.of(t) === seg).map((t) => t.name);
+    return [...calls(0), ...blocks.flatMap((b, i) => [b.text, ...calls(i + 1)])];
+  };
+  const rowOf = (messages: unknown[]) => projectSessionForUI(sess(messages)).messages[1] as Row;
+
+  it("draws each run of calls between the words it ran between", () => {
+    const row = rowOf([
+      user("add rain"),
+      asstCall("c0", "read"), toolResult("c0", "x"),
+      asstText("Checking the renderer."),
+      asstCall("c1", "screenshot"), toolResult("c1", "shot"),
+      asstCall("c2", "bash"), toolResult("c2", "ok"),
+      asstText("Particles spawn but do not render."),
+      asstCall("c3", "screenshot"), toolResult("c3", "shot"),
+      asstText("Done."),
+    ]);
+    expect(drawn(row)).toEqual([
+      "read", "Checking the renderer.", "screenshot", "bash",
+      "Particles spawn but do not render.", "screenshot", "Done.",
+    ]);
+    // The joined text is unchanged: the phone and read-aloud read it.
+    expect(row.content).toBe("Checking the renderer.\n\nParticles spawn but do not render.\n\nDone.");
+  });
+
+  it("a step that speaks and calls in one row puts its words above its calls", () => {
+    const row = rowOf([
+      user("go"),
+      { role: "assistant", content: "Let me look.", tool_calls: [{ id: "c1", function: { name: "view_image", arguments: "{}" } }] },
+      toolResult("c1", "seen"),
+      asstText("It is dark."),
+    ]);
+    expect(drawn(row)).toEqual(["Let me look.", "view_image", "It is dark."]);
+  });
+
+  it("a turn of only calls, or only text, carries no order to keep", () => {
+    expect(rowOf([user("x"), asstCall("c1", "bash"), toolResult("c1", "ok")])._blocks).toBeUndefined();
+    expect(rowOf([user("x"), asstText("hello")])._blocks).toBeUndefined();
+  });
+
+  it("the next turn starts its own order", () => {
+    const out = projectSessionForUI(sess([
+      user("one"), asstText("a"), asstCall("c1", "bash"), toolResult("c1", "ok"),
+      user("two"), asstCall("c2", "read"), toolResult("c2", "ok"), asstText("b"),
+    ])).messages as Row[];
+    expect(drawn(out[1])).toEqual(["a", "bash"]);
+    expect(drawn(out[3])).toEqual(["read", "b"]);
   });
 });
 

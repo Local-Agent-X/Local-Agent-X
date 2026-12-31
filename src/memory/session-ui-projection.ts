@@ -170,8 +170,11 @@ export function projectSessionForUI(session: Session): Session {
     }
   }
 
-  type ToolEvent = { type: "start" | "end"; name: string; toolCallId?: string; resultCut?: true; args?: Record<string, unknown>; result?: string; allowed?: boolean; status?: ToolResultStatus; metadata?: Record<string, unknown>; media?: ToolEndMedia };
-  type UIAssistant = ChatCompletionMessageParam & { _tools?: ToolEvent[]; _notices?: HandoffNotice[]; _at?: number; _files?: TurnFileRef[]; _turnEnd?: "error" | "stopped"; _stopNote?: StopNote };
+  // afterBlock: the text block a call came after (null: before any), as the
+  // live page stamps it (public/js/chat-stream-reducer.js toolStartEntry).
+  type ToolEvent = { type: "start" | "end"; name: string; toolCallId?: string; afterBlock?: string | null; resultCut?: true; args?: Record<string, unknown>; result?: string; allowed?: boolean; status?: ToolResultStatus; metadata?: Record<string, unknown>; media?: ToolEndMedia };
+  type TextBlock = { id: string; type: "text"; text: string };
+  type UIAssistant = ChatCompletionMessageParam & { _tools?: ToolEvent[]; _blocks?: TextBlock[]; _notices?: HandoffNotice[]; _at?: number; _files?: TurnFileRef[]; _turnEnd?: "error" | "stopped"; _stopNote?: StopNote };
 
   const messages: ChatCompletionMessageParam[] = [];
   // One assistant bubble per turn — the SAME shape the live UI persists
@@ -183,8 +186,17 @@ export function projectSessionForUI(session: Session): Session {
   // "Agent activity" bar under every step instead of one long-running bar.
   // Accumulate BOTH the text fragments and the tool breadcrumbs across the
   // whole turn and emit exactly one consolidated bubble at the turn boundary.
+  //
+  // One bubble is not one heap. The turn's order is kept beside it, in the
+  // live page's own shape: each step's text is a block (`_blocks`) and each
+  // call names the block it came after, so a reopened reply draws its calls,
+  // and the pictures they looked at, between the words they ran between
+  // (the owner, 2026-12-31: "all the screen shots are gathered at the end vs
+  // where they shoulda been in chat"). Without it every call of a two-hour
+  // turn sat in one group under all of its text.
   let pendingTools: ToolEvent[] = [];
   let pendingText: string[] = [];
+  const lastBlock = (): string | null => (pendingText.length > 0 ? `b${pendingText.length}` : null);
   let pendingNotices: HandoffNotice[] = [];
   // The bubble is dated by the turn's first assistant row: when the reply began.
   let pendingAt: number | undefined;
@@ -197,6 +209,8 @@ export function projectSessionForUI(session: Session): Session {
     if (pendingTools.length === 0 && pendingText.length === 0 && pendingStopNote === undefined) { pendingEnd = undefined; return; }
     const out: UIAssistant = { role: "assistant", content: pendingText.join("\n\n") };
     if (pendingTools.length > 0) out._tools = pendingTools;
+    // Only a turn that has both: text alone, or calls alone, has no order to keep.
+    if (pendingTools.length > 0 && pendingText.length > 0) out._blocks = pendingText.map((text, i) => ({ id: `b${i + 1}`, type: "text", text }));
     if (pendingNotices.length > 0) out._notices = pendingNotices;
     if (pendingAt !== undefined) out._at = pendingAt;
     if (pendingEnd !== undefined) out._turnEnd = pendingEnd;
@@ -247,9 +261,13 @@ export function projectSessionForUI(session: Session): Session {
       // The provider's own searches in this step, before the calls it made
       // from what they found (canonical-loop/chat-runner/provider-search-events.ts).
       for (const args of searchesOn(m)) {
-        pendingTools.push({ type: "start", name: LAX_SEARCH_TOOL, args });
+        pendingTools.push({ type: "start", name: LAX_SEARCH_TOOL, afterBlock: lastBlock(), args });
         pendingTools.push({ type: "end", name: LAX_SEARCH_TOOL, allowed: true, result: PROVIDER_SEARCH_RESULT, status: "ok" });
       }
+      // A step's words come after what the provider searched to write them,
+      // and before the calls the step made.
+      const text = boundaryRowText(m) ?? (typeof m.content === "string" ? m.content : "");
+      if (text) pendingText.push(text);
       const tcalls = (m as unknown as { tool_calls?: Array<{ id: string; function?: { name: string; arguments: string } }> }).tool_calls;
       if (Array.isArray(tcalls)) {
         for (const tc of tcalls) {
@@ -257,7 +275,7 @@ export function projectSessionForUI(session: Session): Session {
           let args: Record<string, unknown> = {};
           try { args = JSON.parse(tc.function?.arguments || "{}"); } catch {}
           const callId = tc.id ? { toolCallId: tc.id } : {};
-          pendingTools.push({ type: "start", name, ...callId, args });
+          pendingTools.push({ type: "start", name, ...callId, afterBlock: lastBlock(), args });
           const { content: result, status, metadata, media } = toolResults.get(tc.id) ?? { content: "", status: "ok" as const };
           const shown = uiToolResultText(displayCopy(result));
           pendingTools.push({ type: "end", name, ...callId, allowed: true, result: shown, ...(result.length > UI_TOOL_RESULT_MAX_CHARS ? { resultCut: true as const } : {}), status, ...(metadata ? { metadata } : {}), ...(media ? { media } : {}) });
@@ -267,8 +285,6 @@ export function projectSessionForUI(session: Session): Session {
       }
       pendingEnd = turnEndOf(m) ?? pendingEnd;
       pendingStopNote = stopNoteOf(m) ?? pendingStopNote;
-      const text = boundaryRowText(m) ?? (typeof m.content === "string" ? m.content : "");
-      if (text) pendingText.push(text);
       continue;
     }
     // Non-user/assistant/tool row (e.g. a system message mid-thread): it ends

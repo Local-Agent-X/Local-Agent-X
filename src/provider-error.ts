@@ -29,6 +29,11 @@ export interface ProviderErrorFields {
    *  name did not resolve, the host refused or did not answer the connect).
    *  Never set beside refusedOnLoopback. */
   unreachable?: boolean;
+  /** Set beside unreachable when nothing at all answered: the name did not
+   *  resolve, there is no route, or the connect went unanswered. That is the
+   *  connection itself being down, which the recovery ladder waits out for
+   *  hours; a host that refused is there, so its service is what is down. */
+  connectionDown?: boolean;
   /** On a 429, which limit the provider says was hit, from its rate-limit
    *  headers (rateLimitSummary): "unified-5h-status=rejected unified-5h-reset=...".
    *  Logged by the recovery ladder, so a refusal can be traced to its limit. */
@@ -238,7 +243,10 @@ function setFields(fields: ProviderErrorFields): ProviderErrorFields {
   if (typeof fields.retryAfterMs === "number") out.retryAfterMs = fields.retryAfterMs;
   if (typeof fields.providerCode === "string" && CODE_SHAPE.test(fields.providerCode)) out.providerCode = fields.providerCode;
   if (fields.refusedOnLoopback === true) out.refusedOnLoopback = true;
-  else if (fields.unreachable === true) out.unreachable = true;
+  else if (fields.unreachable === true) {
+    out.unreachable = true;
+    if (fields.connectionDown === true) out.connectionDown = true;
+  }
   if (typeof fields.rateLimit === "string" && fields.rateLimit) out.rateLimit = fields.rateLimit.slice(0, RATE_LIMIT_SUMMARY_MAX);
   return out;
 }
@@ -280,13 +288,25 @@ const NEVER_CONNECTED: ReadonlySet<unknown> = new Set([
   "ECONNREFUSED", "ENOTFOUND", "EAI_AGAIN", "EHOSTUNREACH", "EHOSTDOWN", "ENETUNREACH", "ENETDOWN", "UND_ERR_CONNECT_TIMEOUT",
 ]);
 
-/** Whether a failed call never reached a server, by the socket error's code
- *  down its causes: an SDK says only "Connection error." itself. */
-function neverConnected(error: unknown, depth = 0): boolean {
+interface SocketFacts { unreachable?: unknown; code?: unknown; syscall?: unknown; cause?: unknown; errors?: unknown }
+
+/** Whether `test` holds for an error or anything down its causes: an SDK says
+ *  only "Connection error." itself. */
+function anyCause(error: unknown, test: (e: SocketFacts) => boolean, depth = 0): boolean {
   if (!error || typeof error !== "object" || depth > 5) return false;
-  const e = error as { unreachable?: unknown; code?: unknown; syscall?: unknown; cause?: unknown; errors?: unknown };
-  if (e.unreachable === true || NEVER_CONNECTED.has(e.code) || (e.code === "ETIMEDOUT" && e.syscall === "connect")) return true;
-  return [e.cause, ...(Array.isArray(e.errors) ? e.errors : [])].some((inner) => neverConnected(inner, depth + 1));
+  const e = error as SocketFacts;
+  return test(e) || [e.cause, ...(Array.isArray(e.errors) ? e.errors : [])].some((inner) => anyCause(inner, test, depth + 1));
+}
+
+/** Whether a failed call never reached a server, by the socket error's code. */
+function neverConnected(error: unknown): boolean {
+  return anyCause(error, (e) => e.unreachable === true || NEVER_CONNECTED.has(e.code) || (e.code === "ETIMEDOUT" && e.syscall === "connect"));
+}
+
+/** Whether, of a call that never connected, some address refused it: a host
+ *  that is there to refuse was reached over a connection that works. */
+function wasRefused(error: unknown): boolean {
+  return anyCause(error, (e) => e.code === "ECONNREFUSED");
 }
 
 /** A rate-limit header (Anthropic's, OpenAI's and the OpenAI-compatible ones', Retry-After). */
@@ -387,7 +407,7 @@ export function carriedErrorFields(event: ProviderErrorFields): ProviderErrorFie
  * APIError has all three). A `code` is the provider's only beside an HTTP
  * status: a Node system error's "ECONNRESET" is the socket's, not a reply's.
  * With no reply, whether the connection was refused on this machine, or never
- * made elsewhere.
+ * made elsewhere (and then whether anything answered at all).
  */
 export function providerErrorFieldsOf(error: unknown, now = Date.now()): ProviderErrorFields {
   if (!error || typeof error !== "object") return {};
@@ -402,6 +422,7 @@ export function providerErrorFieldsOf(error: unknown, now = Date.now()): Provide
         : error instanceof Error && typeof e.type === "string" && status !== undefined ? e.type : undefined,
     refusedOnLoopback: status === undefined && connectionRefusedOnLoopback(error),
     unreachable: status === undefined && neverConnected(error),
+    connectionDown: !wasRefused(error),
     rateLimit: typeof e.rateLimit === "string" ? e.rateLimit : rateLimitSummary(status, e.headers as HeaderSource),
   });
 }

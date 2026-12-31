@@ -194,7 +194,7 @@ Loose files at the root of `src/` (entry + cross-cutting surfaces).
 | `src/project-rosters.ts` | S |
 | `src/prompt-capture.ts` | S |
 | `src/prompt-telemetry.ts` | S |
-| `src/provider-error.ts` | S |
+| `src/provider-error.ts` | M |
 | `src/publish-operation-argv.ts` | S |
 | `src/publish-operation-table.ts` | S |
 | `src/publish-operation-vercel.ts` | S |
@@ -375,6 +375,7 @@ job. Comments are free: never cut them to fit.
 - `src/ops/operation-requirements.ts` — 290+ code lines (cap 350)
 - `src/protocols/learned-effectiveness.ts` — 290+ code lines (cap 350)
 - `src/protocols/skills-install.ts` — 290+ code lines (cap 350)
+- `src/providers/adapters/openai-http.ts` — 290+ code lines (cap 350)
 - `src/rbac.ts` — 290+ code lines (cap 350)
 - `src/security/secrets/credential-patterns.ts` — 290+ code lines (cap 350)
 - `src/tools/http-request.ts` — 290+ code lines (cap 350)
@@ -389,7 +390,6 @@ job. Comments are free: never cut them to fit.
 - `src/memory/auto-extract.ts` — 280+ code lines (cap 350)
 - `src/memory/index-facts-mutate.ts` — 280+ code lines (cap 350)
 - `src/protocols/builder.ts` — 280+ code lines (cap 350)
-- `src/providers/adapters/openai-http.ts` — 280+ code lines (cap 350)
 - `src/screen-stream/session.ts` — 280+ code lines (cap 350)
 - `src/test-suite.ts` — 280+ code lines (cap 350)
 - `src/tool-execution/pre-dispatch.ts` — 280+ code lines (cap 350)
@@ -400,6 +400,7 @@ job. Comments are free: never cut them to fit.
 - `src/tools/shell-sightings.ts` — 280+ code lines (cap 350)
 - `src/tools/ui-automation-win.ts` — 280+ code lines (cap 350)
 - `src/agent-request/prepare-request/build-system-prompt.ts#buildSystemPromptWithTelemetry` — 100+ own code lines (cap 100)
+- `src/canonical-loop/adapters/anthropic-transport.ts#stream` — 100+ own code lines (cap 100)
 - `src/canonical-loop/adapters/anthropic/stream-consume.ts#streamConsume` — 100+ own code lines (cap 100)
 - `src/security/layer/shell-policy.ts#evaluateShellCommand` — 100+ own code lines (cap 100)
 - `src/server/background-jobs/index.ts#startBackgroundJobs` — 100+ own code lines (cap 100)
@@ -420,7 +421,6 @@ job. Comments are free: never cut them to fit.
 - `src/autopilot/start.ts#startAutopilot` — 90+ own code lines (cap 100)
 - `src/broker-transport/vendor/chat.ts#parseEvent` — 90+ own code lines (cap 100)
 - `src/browser/layout-report.ts#buildLayoutReportScript` — 90+ own code lines (cap 100)
-- `src/canonical-loop/adapters/anthropic-transport.ts#stream` — 90+ own code lines (cap 100)
 - `src/canonical-loop/adapters/anthropic.ts#AnthropicAdapter.runTurn` — 90+ own code lines (cap 100)
 - `src/canonical-loop/adapters/codex.ts#CodexAdapter.runTurn` — 90+ own code lines (cap 100)
 - `src/canonical-loop/adapters/openai-compat/stream-once.ts#streamOnce` — 90+ own code lines (cap 100)
@@ -441,6 +441,7 @@ job. Comments are free: never cut them to fit.
 - `src/memory/tools/save.ts#withProfileWrite:callback@219` — 90+ own code lines (cap 100)
 - `src/plugin-system.ts#PluginManager.loadPluginAtPath` — 90+ own code lines (cap 100)
 - `src/protocols/builder.ts#createBuilderTools` — 90+ own code lines (cap 100)
+- `src/providers/adapters/openai-http.ts#OpenAIHttpAdapter.stream` — 90+ own code lines (cap 100)
 - `src/routes/agents/history.ts#handleAgentHistoryRoutes` — 90+ own code lines (cap 100)
 - `src/routes/agents/personal.ts#handlePersonalAgentRoutes` — 90+ own code lines (cap 100)
 - `src/routes/agents/projects.ts#handleProjectRoutes` — 90+ own code lines (cap 100)
@@ -501,7 +502,6 @@ job. Comments are free: never cut them to fit.
 - `src/plugin-system/tool-schema.ts#validateSchemaNode` — 80+ own code lines (cap 100)
 - `src/providers/adapters/ollama-native.ts#OllamaNativeAdapter.stream` — 80+ own code lines (cap 100)
 - `src/providers/adapters/openai-http.ts#call:callback` — 80+ own code lines (cap 100)
-- `src/providers/adapters/openai-http.ts#OpenAIHttpAdapter.stream` — 80+ own code lines (cap 100)
 - `src/routes/bridges/secrets.ts#handleSecretsRoutes` — 80+ own code lines (cap 100)
 - `src/routes/chat/delegation-handoff.ts#runDelegationHandoff` — 80+ own code lines (cap 100)
 - `src/routes/chat/run-chat-turn/canonical-run.ts#persistTurnState` — 80+ own code lines (cap 100)

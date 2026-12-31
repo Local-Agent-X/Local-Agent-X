@@ -256,3 +256,33 @@ describe("a connection refused with no reply", () => {
     expect(connectionRefusedOnLoopback({ message: "fetch failed", refusedOnLoopback: true })).toBe(true);
   });
 });
+
+describe("the connection itself is down", () => {
+  const socket = (code: string, extra: object = {}) => Object.assign(new Error(code), { code, ...extra });
+  const fetchFailed = (cause: unknown) => new TypeError("fetch failed", { cause });
+  const down = { unreachable: true, connectionDown: true };
+
+  it.each([
+    ["ENOTFOUND", {}], ["EAI_AGAIN", {}], ["ENETUNREACH", {}], ["ENETDOWN", {}], ["EHOSTUNREACH", {}], ["UND_ERR_CONNECT_TIMEOUT", {}],
+    ["ETIMEDOUT", { syscall: "connect" }],
+  ])("when nothing answered at all: %s", (code, extra) => {
+    expect(providerErrorFieldsOf(fetchFailed(socket(code, extra)), NOW)).toEqual(down);
+    // An SDK's timeout or connection error, with fetch's under it.
+    expect(providerErrorFieldsOf(new Error("Request timed out.", { cause: fetchFailed(socket(code, extra)) }), NOW)).toEqual(down);
+  });
+
+  it("not when any address refused, when it dropped once made, or when there was a reply", () => {
+    const mixed = new AggregateError([socket("ENETUNREACH"), socket("ECONNREFUSED", { address: "203.0.113.7" })]);
+    expect(providerErrorFieldsOf(fetchFailed(mixed), NOW)).toEqual({ unreachable: true });
+    for (const code of ["ECONNRESET", "UND_ERR_SOCKET", "UND_ERR_HEADERS_TIMEOUT", "UND_ERR_BODY_TIMEOUT", "ETIMEDOUT"]) {
+      expect(providerErrorFieldsOf(fetchFailed(socket(code)), NOW)).toEqual({});
+    }
+    expect(providerErrorFieldsOf(Object.assign(new Error("bad gateway", { cause: socket("ENOTFOUND") }), { status: 502 }), NOW)).toEqual({ statusCode: 502 });
+  });
+
+  it("is carried from one event to the next, and never beside a refusal on this machine", () => {
+    expect(carriedErrorFields(down)).toEqual(down);
+    expect(carriedErrorFields({ connectionDown: true })).toEqual({});
+    expect(carriedErrorFields({ ...down, refusedOnLoopback: true })).toEqual({ refusedOnLoopback: true });
+  });
+});

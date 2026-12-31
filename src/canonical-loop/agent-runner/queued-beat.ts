@@ -19,7 +19,8 @@ export function queuedFor(resourceLocks: readonly string[] | undefined): string 
 /** What an op parked by the provider recovery ladder waits for
  *  (turn-loop/provider-recovery-ladder.ts), from the wait it carries. */
 export function parkedFor(reason: string): string {
-  return reason === "rateLimit" ? "the model's rate limit to lift" : "the model provider to answer";
+  if (reason === "rateLimit") return "the model's rate limit to lift";
+  return reason === "connection" ? "the internet connection to come back" : "the model provider to answer";
 }
 
 /** What a queued op waits for when an earlier worker still holds its claim

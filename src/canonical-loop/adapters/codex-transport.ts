@@ -67,6 +67,9 @@ export function defaultCodexTransport(pinned?: { credential: string; source: Cre
             ((e as Error).message ?? "codex auth not configured") +
             ")",
           retryable: false,
+          // A renewal that never reached the sign-in server is the connection's
+          // failure, waited out like the model call's own.
+          ...providerErrorFieldsOf(e),
         };
         yield { type: "done" as const };
         return;

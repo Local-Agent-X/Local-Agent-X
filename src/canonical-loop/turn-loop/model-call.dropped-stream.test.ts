@@ -55,6 +55,31 @@ describe("a dropped connection mid-turn", () => {
     expect(recovery.clearAdapterThrowStreak).not.toHaveBeenCalled();
   });
 
+  // Every adapter finalizes what had streamed when the call failed, so a drop
+  // half way through an answer always comes with a finalized partial.
+  it("is recovered with the partial answer finalized too", async () => {
+    const out = await runModelCall(op, adapter([
+      { kind: "stream_chunk", body: { delta: "half an ans" } },
+      dropped,
+      { kind: "message_finalized", message: { messageId: "m1", role: "assistant", content: { text: "half an ans" } } },
+    ]), input, 3, deps());
+    expect(out.kind).toBe("ended");
+    expect(recovery.recoverAdapterThrow).toHaveBeenCalledTimes(1);
+  });
+
+  it("after its tool calls were in, leaves a step that goes on: they run, and nothing says it failed", async () => {
+    const d = deps();
+    const calls: AdapterReport[] = [{ kind: "tool_call_requested", call: { toolCallId: "c1", tool: "write", args: {} } }];
+    const out = await runModelCall(op, adapter([...calls, dropped]), input, 3, d);
+    if (out.kind !== "returned") throw new Error("not returned");
+    expect(out.call).toMatchObject({ adapterError: null, toolCalls: [{ toolCallId: "c1" }], result: { modelStop: "continue" } });
+    expect(out.call.result.terminalReason).toBeUndefined();
+    expect(d.emit.mock.calls.map(([, type, body]) => [type, (body as { retried?: boolean }).retried])).toEqual([["error", true]]);
+    // A tool the provider's own process ran is not known to be whole: as before.
+    const ran = await runModelCall(op, adapter([...calls, { kind: "tool_observed", tool: "bash" }, dropped]), input, 3, deps());
+    expect(ran.kind === "returned" && ran.call.adapterError).toMatchObject({ code: "transport_error" });
+  });
+
   it("is not redone once the turn asked for a tool: that call may have run", async () => {
     const out = await runModelCall(op, adapter([
       { kind: "tool_call_requested", call: { toolCallId: "c1", tool: "write", args: {} } },

@@ -59,6 +59,14 @@ describe("the provider retry line", () => {
     expect(text({ attempt: 2, of: 3, retryAt: now + 2_000, durable: false, reason: "rateLimit" }, now)).toBe("Provider busy, retrying in 2 s (attempt 2/3)");
   });
 
+  it("words a wait for the connection as one, with the next try and no count", () => {
+    const now = 1_000_000;
+    const waiting = (ms: number) => text({ attempt: 9, of: 0, retryAt: now + ms, durable: true, reason: "connection" }, now);
+    expect(waiting(15_000)).toBe("No connection, waiting for it to come back. Trying again in 15 s. Press Stop to cancel");
+    expect(waiting(180_000)).toBe("No connection, waiting for it to come back. Trying again in 3 min. Press Stop to cancel");
+    expect(waiting(-1)).toBe("No connection, trying again now");
+  });
+
   it("a chat waiting for this machine's GPU says what it waits for, with no countdown", () => {
     const now = 1_000_000;
     const entry: Record<string, unknown> = {};

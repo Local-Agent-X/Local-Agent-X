@@ -149,7 +149,8 @@ export interface CanonicalOpFields {
   retryNotBefore?: string | null;
   /** The provider outage this op is waiting out (turn-loop/provider-recovery-
    * ladder.ts): the wait it is on, of how many, the time waited so far, and
-   * the failure's category. Durable, so a restart mid-wait resumes the same
+   * the failure's category ("connection" when the internet itself is down;
+   * `of` is 0 when the waits are not counted out). Durable, so a restart mid-wait resumes the same
    * count; cleared by the next turn that gets past the model call. */
   providerWait?: { attempt: number; of: number; waitedMs: number; reason: string } | null;
   /** The earlier worker this op waits for before it can launch

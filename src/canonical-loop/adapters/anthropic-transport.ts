@@ -73,6 +73,9 @@ export function defaultAnthropicTransport(pinned?: { credential: string; source:
           code: "auth_unavailable",
           message: (e as Error).message ?? "anthropic auth not configured",
           retryable: false,
+          // A renewal that never reached the sign-in server is the connection's
+          // failure, waited out like the model call's own.
+          ...providerErrorFieldsOf(e),
         };
         yield { type: "done" };
         return;
@@ -135,6 +138,8 @@ export function defaultAnthropicTransport(pinned?: { credential: string; source:
             // The direct-HTTP path sets the reply's status, wait and error
             // type. The hidden CLI proxy (stream-cli/) cannot: the `claude`
             // subprocess reports a failure as result text, never the reply.
+            // Nor can it tell a connection that is down (connectionDown), so
+            // one is waited out there on the outage schedule.
             yield {
               type: "error",
               code: "transport_error",

@@ -121,7 +121,7 @@ function announceProviderWait(opId: string): void {
 }
 
 /**
- * One wait of a provider outage or rate limit: durable (retryNotBefore, and
+ * One wait of a provider outage, a rate limit or a connection that is down: durable (retryNotBefore, and
  * the count the ladder resumes from after a restart), announced as a countdown
  * the chat shows, and woken by the scheduler. A Stop that landed meanwhile
  * wakes it at once so the worker can end it cancelled.
@@ -136,7 +136,7 @@ async function parkForProvider(op: Op, code: string, plan: ProviderWaitPlan, fai
   op.lastFailureReason = `provider_wait:${code}`;
   persistOpKeepingSignals(op);
   transitionOp(op, "queued", `provider_wait:${code}`);
-  logger.warn(`[${op.id}] provider unavailable (${plan.reason}); waiting ${Math.round(delayMs / 1000)}s (wait ${plan.attempt}${plan.of > 0 ? ` of ${plan.of}` : ""})`);
+  logger.warn(`[${op.id}] ${plan.reason === "connection" ? "connection down" : "provider unavailable"} (${plan.reason}); waiting ${Math.round(delayMs / 1000)}s (wait ${plan.attempt}${plan.of > 0 ? ` of ${plan.of}` : ""})`);
   announceProviderWait(op.id);
   const { scheduleQueuedRetry } = await import("./scheduler.js");
   // A Stop that landed while the op was still running saw no queued op to

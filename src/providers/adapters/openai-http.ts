@@ -21,7 +21,7 @@ import { isLocalOnlyMode, isLoopbackUrl } from "../../local-only-policy.js";
 import { patientFetchInit } from "../../local-runtimes/patient-fetch.js";
 import { cacheRoutingHeaders } from "./xai-cache-routing.js";
 import { searchesOnXai, xaiResponsesStream } from "./xai-responses.js";
-import { providerErrorFieldsOf } from "../../provider-error.js";
+import { providerErrorFieldsOf, type ProviderErrorFields } from "../../provider-error.js";
 import {
   isReasoningEffortRejection,
   isTemperatureRejection,
@@ -172,6 +172,20 @@ async function* readCompletionStream(stream: Stream<OpenAI.Chat.ChatCompletionCh
   // Nothing came and no finish_reason closed it: the stream dropped, which
   // the turn's transport retry re-sends (transport-retry.ts invariant 7).
   yield { type: "done", stopReason: endOfStreamStop(stopReason, firstTokenMs !== undefined), ...(firstTokenMs !== undefined ? { firstTokenMs } : {}) };
+}
+
+/**
+ * What a request that failed says. The SDK calls every request fetch gave up
+ * on "Connection error." and keeps fetch's own words in the cause: alone, that
+ * reads as nothing known, and a connection reset ended the turn at once where
+ * the other providers' was waited out. A refusal on this machine keeps the
+ * short form: it is told by its field, and must fail fast.
+ */
+function requestFailureWords(e: Error, fields: ProviderErrorFields): string {
+  const said = e.message || "OpenAI stream error";
+  if (fields.statusCode !== undefined || fields.refusedOnLoopback) return said;
+  const cause = (e.cause as Error | undefined)?.message;
+  return cause ? `${said} (${cause})` : said;
 }
 
 export class OpenAIHttpAdapter extends BaseAdapter {
@@ -385,7 +399,8 @@ export class OpenAIHttpAdapter extends BaseAdapter {
     } catch (e) {
       // The SDK's APIError carries the reply's status, headers (Retry-After,
       // x-ratelimit-reset-*) and error code; providerErrorFieldsOf reads them.
-      yield { type: "error", message: (e as Error).message || "OpenAI stream error", ...providerErrorFieldsOf(e) };
+      const fields = providerErrorFieldsOf(e);
+      yield { type: "error", message: requestFailureWords(e as Error, fields), ...fields };
       return;
     }
 

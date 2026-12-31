@@ -6,7 +6,7 @@ import { BORROWED_SIGN_IN_MESSAGE, borrowsSignIn, readProviderCredentials, write
 
 import { createLogger } from "../logger.js";
 import { isLocalOnlyMode, LOCAL_ONLY_BLOCK_MESSAGE } from "../local-only-policy.js";
-import { readErrorBody, RefreshRefusedError } from "../provider-error.js";
+import { providerErrorFieldsOf, readErrorBody, RefreshRefusedError } from "../provider-error.js";
 const logger = createLogger("auth-anthropic");
 
 /**
@@ -162,8 +162,16 @@ export async function getAnthropicApiKey(): Promise<string> {
   // or not the binary is installed) — resolves through the one direct-token
   // resolver. This used to return the "cli" sentinel, which routed into a
   // `claude` subprocess and hung forever when the binary was missing.
-  const direct = await getAnthropicDirectToken();
+  let renewalFailure: unknown;
+  const direct = await getAnthropicDirectToken({ onRenewalFailed: (e) => { renewalFailure = e; } });
   if (direct) return `oauth:${direct}`;
+
+  // Signed in, but the token ran out while the sign-in server cannot be
+  // reached: the connection's failure, not a sign-in to do again. The cause
+  // carries it to the recovery ladder, which waits for the connection.
+  if (providerErrorFieldsOf(renewalFailure).unreachable) {
+    throw new Error("The Claude sign-in could not be renewed: the sign-in server could not be reached.", { cause: renewalFailure });
+  }
 
   throw new Error("Not signed in to a Claude subscription. Sign in via Settings → Account.");
 }
@@ -211,8 +219,9 @@ let rejectedCliFileToken: string | null = null;
  * stored expiry was just proven wrong), and a Claude CLI file token is
  * distrusted for the process. Returns a DIFFERENT token or null — never the
  * one that was rejected, so a caller retrying once cannot loop.
+ * `onRenewalFailed` hears why an expired token could not be renewed.
  */
-export async function getAnthropicDirectToken(opts: { rejected?: string } = {}): Promise<string | null> {
+export async function getAnthropicDirectToken(opts: { rejected?: string; onRenewalFailed?: (e: unknown) => void } = {}): Promise<string | null> {
   const rejected = opts.rejected;
   const envTok = process.env.ANTHROPIC_OAUTH_TOKEN?.trim();
   if (envTok) return envTok === rejected ? null : envTok;
@@ -225,6 +234,7 @@ export async function getAnthropicDirectToken(opts: { rejected?: string } = {}):
       const fresh = mustRefresh ? await refreshAnthropicTokens(tokens) : tokens;
       if (fresh.accessToken && fresh.accessToken !== rejected) return fresh.accessToken;
     } catch (e) {
+      opts.onRenewalFailed?.(e);
       logger.warn(`[auth-anthropic] direct-token refresh failed: ${(e as Error).message} — falling back to CLI path`);
     }
   }

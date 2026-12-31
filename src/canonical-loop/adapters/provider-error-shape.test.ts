@@ -16,6 +16,7 @@ import { fileURLToPath } from "node:url";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { PROVIDER_IDS, type ProviderId } from "../../providers/provider-ids.js";
 import type { ProviderErrorFields } from "../../provider-error.js";
+import type { Op } from "../../ops/types.js";
 import type { AdapterReport, TurnInput } from "../adapter-contract.js";
 
 // The adapters call the retry seam without a delay of their own; here it waits
@@ -336,6 +337,77 @@ describe("an adapter whose provider refuses before any answer", () => {
   });
 });
 
+/** The provider's adapter over the wire's real transport. */
+async function runTurn(provider: ProviderId, wire: Wire, report: (r: AdapterReport) => void): Promise<void> {
+  const site = PROVIDER_CALL_SITES[provider];
+  if (site === "openai-compat stream-once") {
+    const { streamOnce } = await import("./openai-compat/stream-once.js");
+    const { chatTransportFor } = await import("./openai-compat/chat-transport.js");
+    const { OllamaNativeAdapter } = await import("../../providers/adapters/ollama-native.js");
+    const { OpenAIHttpAdapter } = await import("../../providers/adapters/openai-http.js");
+    vi.mocked(chatTransportFor).mockResolvedValue(wire === "ollama-native" ? new OllamaNativeAdapter() : new OpenAIHttpAdapter());
+    await streamOnce({ ...providerReq("https://api.example.test/v1"), signal: signal() }, report, { isAborted: () => false });
+    return;
+  }
+  const transport = { stream: () => streamOf(wire) } as never;
+  if (site === "anthropic stream-consume") {
+    const { AnthropicAdapter } = await import("./anthropic.js");
+    await new AnthropicAdapter({ transport, model: "claude-sonnet-4-6" }).runTurn(turn, report);
+  } else if (site === "codex") {
+    const { CodexAdapter } = await import("./codex.js");
+    await new CodexAdapter({ transport, model: "gpt-5.5" }).runTurn(turn, report);
+  } else {
+    const { GeminiNativeAdapter } = await import("./gemini-native.js");
+    await new GeminiNativeAdapter({ transport, model: "gemini-3.1-pro-preview", apiKey: "k" }).runTurn(turn, report);
+  }
+}
+
+const rows = (Object.keys(PROVIDER_WIRES) as ProviderId[]).flatMap((p) => PROVIDER_WIRES[p].map((w) => [p, w] as const));
+
+// The internet is down: no provider's client gets any reply, and each says so
+// in its own shape. Every provider, over every wire it uses, ends in the
+// ladder's wait for the connection (turn-loop/provider-recovery-ladder.ts), so
+// a new one fails here until it does too.
+describe("no reply at all, from every provider", () => {
+  const nothing = { streamed: false, finalized: 0, toolCalls: 0, observedTools: 0 };
+  const socket = (code: string, extra: object = {}) => Object.assign(new Error(`socket: ${code}`), { code, ...extra });
+
+  /** Why the ladder parks a turn whose every request fails with `cause`. */
+  async function waitFor(provider: ProviderId, wire: Wire, cause: Error): Promise<string | undefined> {
+    vi.stubGlobal("fetch", vi.fn(async () => { throw new TypeError("fetch failed", { cause }); }));
+    const reports: AdapterReport[] = [];
+    await runTurn(provider, wire, (r) => { reports.push(r); });
+    const error = reports.find((r) => r.kind === "error");
+    expect(error, `${provider} over ${wire}`).toBeDefined();
+    const { recoverProviderOutage } = await import("../turn-loop/provider-recovery-ladder.js");
+    const op = { id: `op-offline-${provider}`, lane: "interactive", canonical: { state: "running" }, contextPack: { routing: { preferredProvider: provider } } } as unknown as Op;
+    return recoverProviderOutage(op, error, nothing)?.providerWait?.reason;
+  }
+
+  it("has every provider listed", () => {
+    expect([...new Set(rows.map(([provider]) => provider))].sort()).toEqual([...PROVIDER_IDS].sort());
+  });
+
+  it.each(rows)("%s over %s waits for the connection", async (provider, wire) => {
+    const down: Record<string, Error> = {
+      "the name did not resolve": socket("ENOTFOUND", { syscall: "getaddrinfo" }),
+      "the resolver did not answer": socket("EAI_AGAIN", { syscall: "getaddrinfo" }),
+      "no route": socket("ENETUNREACH", { syscall: "connect" }),
+      "the connect went unanswered (undici)": socket("UND_ERR_CONNECT_TIMEOUT"),
+      "every address went unanswered (Node)": Object.assign(new AggregateError([socket("ETIMEDOUT", { syscall: "connect" }), socket("ENETUNREACH", { syscall: "connect" })]), { code: "ETIMEDOUT" }),
+    };
+    for (const [what, cause] of Object.entries(down)) expect(await waitFor(provider, wire, cause), what).toBe("connection");
+  });
+
+  it.each(rows)("%s over %s keeps the outage schedule for what may be the provider's doing", async (provider, wire) => {
+    const either: Record<string, Error> = {
+      "a connection reset": socket("ECONNRESET", { syscall: "read" }),
+      "a remote host that refused": socket("ECONNREFUSED", { syscall: "connect", address: "203.0.113.7" }),
+    };
+    for (const [what, cause] of Object.entries(either)) expect(await waitFor(provider, wire, cause), what).toBe("network");
+  });
+});
+
 // A provider or proxy can quote the request it refused, credential included,
 // and the text goes on to the op's record, the log and the user. The retry
 // seam masks it for every provider, so what has to hold is that no adapter
@@ -345,33 +417,6 @@ describe("a credential in a provider's error text", () => {
   const RUN = "Zq8Rk2Wm5Tn9Xc4Vb7Lp";
   const SECRETS = [`sk-proj-${RUN}_${RUN}`, `sk-ant-api03-${RUN}`, "sk-Short1234", `xai-${RUN}${RUN}`, `AIza${RUN}abcdefghijklmno`, `eyJ${RUN}.eyJ${RUN}.${RUN}`, "Tok3nShort"];
   const quoted = `the task-runner key ${SECRETS.slice(0, -1).join(" and ")} with Authorization: Bearer Tok3nShort was refused`;
-
-  /** The provider's adapter over the wire's real transport. */
-  async function runTurn(provider: ProviderId, wire: Wire, report: (r: AdapterReport) => void): Promise<void> {
-    const site = PROVIDER_CALL_SITES[provider];
-    if (site === "openai-compat stream-once") {
-      const { streamOnce } = await import("./openai-compat/stream-once.js");
-      const { chatTransportFor } = await import("./openai-compat/chat-transport.js");
-      const { OllamaNativeAdapter } = await import("../../providers/adapters/ollama-native.js");
-      const { OpenAIHttpAdapter } = await import("../../providers/adapters/openai-http.js");
-      vi.mocked(chatTransportFor).mockResolvedValue(wire === "ollama-native" ? new OllamaNativeAdapter() : new OpenAIHttpAdapter());
-      await streamOnce({ ...providerReq("https://api.example.test/v1"), signal: signal() }, report, { isAborted: () => false });
-      return;
-    }
-    const transport = { stream: () => streamOf(wire) } as never;
-    if (site === "anthropic stream-consume") {
-      const { AnthropicAdapter } = await import("./anthropic.js");
-      await new AnthropicAdapter({ transport, model: "claude-sonnet-4-6" }).runTurn(turn, report);
-    } else if (site === "codex") {
-      const { CodexAdapter } = await import("./codex.js");
-      await new CodexAdapter({ transport, model: "gpt-5.5" }).runTurn(turn, report);
-    } else {
-      const { GeminiNativeAdapter } = await import("./gemini-native.js");
-      await new GeminiNativeAdapter({ transport, model: "gemini-3.1-pro-preview", apiKey: "k" }).runTurn(turn, report);
-    }
-  }
-
-  const rows = (Object.keys(PROVIDER_WIRES) as ProviderId[]).flatMap((p) => PROVIDER_WIRES[p].map((w) => [p, w] as const));
 
   async function errorsFrom(provider: ProviderId, wire: Wire, fetchImpl: () => Promise<Response>): Promise<string[]> {
     vi.stubGlobal("fetch", vi.fn(fetchImpl));

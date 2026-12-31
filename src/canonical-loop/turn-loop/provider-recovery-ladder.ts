@@ -3,7 +3,8 @@
  * model provider failed it, and of the counts that bound it.
  *
  *  - WAIT. The provider is briefly down (a 5xx, overloaded, a timeout or a
- *    dropped connection) or refusing with a rate limit, and the turn
+ *    dropped connection), refusing with a rate limit, or out of reach because
+ *    the connection itself is down, and the turn
  *    streamed, finalized and dispatched nothing. The turn ends asking the
  *    worker to park the op (DriveTurnResult.providerWait), which it does
  *    durably in worker-adapter-retry.ts (retryNotBefore + scheduleQueuedRetry),
@@ -33,9 +34,19 @@
  *    with no wait named: the chat that led a night's work and its three
  *    workers each re-sent three times in ten seconds and failed, the limit
  *    lifted at about 06:15, and nothing ran until the owner typed at 11:47.
+ *      A CONNECTION that is down is waited until it is back, on every lane:
+ *    nothing answered at all (provider-error.ts connectionDown: the name did
+ *    not resolve, no route, the connect went unanswered), so the internet is
+ *    what failed, not the provider. It is asked on CONNECTION_PROBE_STEPS_MS
+ *    and given up after CONNECTION_WAIT_LIMIT_MS. A connection that dropped
+ *    once made (a reset), a host that refused, and a timeout waiting for a
+ *    reply can each be the provider's doing, so they stay an outage; with the
+ *    internet down, the next probe meets no route and moves to this wait.
  *  - RESUME. The turn had streamed (or asked for a tool) before it failed:
  *    nothing is waited for; adapter-throw-recovery.ts retracts the partial and
- *    tells the model to resume, bounded by the resume streak kept here.
+ *    tells the model to resume, bounded by the resume streak kept here. When
+ *    the internet is still down, that re-sent call produces nothing and lands
+ *    in the wait above.
  *
  * Never waited for: billing (a quota only paying lifts is billing, not a rate
  * limit: resilience-policy.ts), auth, a missing model, a content filter, an
@@ -78,16 +89,26 @@ export interface TurnActivity {
 export interface ProviderWaitPlan {
   /** This wait, 1-based. */
   attempt: number;
-  /** The lane's most waits; 0 for a rate limit, whose waits are not counted
-   *  out: it is waited until it lifts. */
+  /** The lane's most waits; 0 for a rate limit or a connection that is down,
+   *  whose waits are not counted out: each is waited until it is over. */
   of: number;
   waitMs: number;
-  /** Every wait of this outage so far, this one included. */
+  /** Every wait of this kind so far, this one included. */
   waitedMs: number;
-  reason: ErrorCategory;
+  reason: ProviderWaitReason;
 }
 
-/** The failures a wait cures: an outage, or a rate limit. */
+/** Why an op is parked: the failure's category, or the connection being down. */
+export type ProviderWaitReason = ErrorCategory | "connection";
+
+/** The kinds of wait, each with its own schedule, limit and count. */
+type ProviderWaitKind = "outage" | "rateLimit" | "connection";
+
+function waitKindOf(reason: string): ProviderWaitKind {
+  return reason === "rateLimit" || reason === "connection" ? reason : "outage";
+}
+
+/** The categories a wait cures: an outage's, and a rate limit. */
 const WAITED_OUT: ReadonlySet<ErrorCategory> = new Set<ErrorCategory>(["network", "timeout", "overload", "rateLimit"]);
 
 /**
@@ -102,6 +123,14 @@ export const RATE_LIMIT_PROBE_STEPS_MS: readonly number[] = [15_000, 30_000, 60_
  *  also the longest single wait a provider is believed to ask for
  *  (provider-error.ts). Past it the op fails, saying so. */
 export const RATE_LIMIT_WAIT_LIMIT_MS = 24 * 60 * 60_000;
+
+/** The waits before each re-send of an op whose connection is down; the last
+ *  step repeats. A probe that finds no route costs nothing, so the op is at
+ *  most a few minutes behind the connection coming back. */
+export const CONNECTION_PROBE_STEPS_MS: readonly number[] = [15_000, 30_000, 60_000, 120_000, 180_000];
+/** The longest a connection is waited for, its waits in sum. Past it the op
+ *  fails, saying so. */
+export const CONNECTION_WAIT_LIMIT_MS = 6 * 60 * 60_000;
 
 const logger = createLogger("canonical-loop.provider-recovery-ladder");
 
@@ -119,11 +148,11 @@ function didAnything(activity: TurnActivity): boolean {
 }
 
 /**
- * The outage this failure is, when the ladder waits it out: its category and
- * the provider's own wait, if it said one. Null for anything else, and for a
- * turn that had already produced something.
+ * The outage this failure is, when the ladder waits it out: its category (or
+ * the connection being down) and the provider's own wait, if it said one. Null
+ * for anything else, and for a turn that had already produced something.
  */
-export function providerOutageCategory(error: unknown, activity: TurnActivity): { category: ErrorCategory; retryAfterMs?: number } | null {
+export function providerOutageCategory(error: unknown, activity: TurnActivity): { category: ProviderWaitReason; retryAfterMs?: number } | null {
   if (didAnything(activity)) return null;
   const failed = failedCallOf(error);
   if (failed.retryable === true || failed.code === "stalled" || failed.code === CONTEXT_WINDOW_EXCEEDED_CODE) return null;
@@ -131,6 +160,7 @@ export function providerOutageCategory(error: unknown, activity: TurnActivity): 
   // Only when nothing replied: a remote gateway's 5xx that reports its own
   // upstream refusal is an outage like any other.
   if (failed.statusCode === undefined && connectionRefusedOnLoopback(error)) return null;
+  if (failed.statusCode === undefined && failed.connectionDown) return { category: "connection" };
   const verdict = classifyProviderError(failed);
   return WAITED_OUT.has(verdict.category) ? { category: verdict.category, retryAfterMs: verdict.retryAfterMs } : null;
 }
@@ -165,27 +195,28 @@ export function rateLimitWaitMs(attempt: number, retryAfterMs?: number, random: 
 
 export type ProviderWaitDecision =
   | { kind: "wait"; plan: ProviderWaitPlan }
-  | { kind: "exhausted"; waits: number; waitedMs: number; reason: ErrorCategory };
-
-const isRateLimit = (reason: string): boolean => reason === "rateLimit";
+  | { kind: "exhausted"; waits: number; waitedMs: number; reason: ProviderWaitReason };
 
 /**
  * The next wait `op` takes, from the count it carries. An outage is exhausted
  * once the lane's waits are spent or the next one would run past the lane's
  * budget (a provider asking for long waits ends it sooner); a rate limit only
- * once it has held for RATE_LIMIT_WAIT_LIMIT_MS. The count is of one kind of
+ * once it has held for RATE_LIMIT_WAIT_LIMIT_MS, and a connection once it has
+ * been down for CONNECTION_WAIT_LIMIT_MS. The count is of one kind of
  * wait: an op that waited hours for a limit to lift has spent none of its
  * outage waits, and one that sat out a 503 has not begun waiting for a limit.
  */
-export function planProviderWait(op: Op, reason: ErrorCategory, retryAfterMs?: number, random: () => number = Math.random): ProviderWaitDecision {
+export function planProviderWait(op: Op, reason: ProviderWaitReason, retryAfterMs?: number, random: () => number = Math.random): ProviderWaitDecision {
   const carried = op.canonical?.providerWait;
-  const prior = carried && isRateLimit(carried.reason) === isRateLimit(reason) ? carried : null;
+  const kind = waitKindOf(reason);
+  const prior = carried && waitKindOf(carried.reason) === kind ? carried : null;
   const waits = prior?.attempt ?? 0;
   const waitedMs = prior?.waitedMs ?? 0;
   const attempt = waits + 1;
-  if (isRateLimit(reason)) {
-    const waitMs = rateLimitWaitMs(attempt, retryAfterMs, random);
-    if (waitedMs + waitMs > RATE_LIMIT_WAIT_LIMIT_MS) return { kind: "exhausted", waits, waitedMs, reason };
+  if (kind !== "outage") {
+    const rateLimited = kind === "rateLimit";
+    const waitMs = rateLimited ? rateLimitWaitMs(attempt, retryAfterMs, random) : jitteredStep(CONNECTION_PROBE_STEPS_MS, attempt, random);
+    if (waitedMs + waitMs > (rateLimited ? RATE_LIMIT_WAIT_LIMIT_MS : CONNECTION_WAIT_LIMIT_MS)) return { kind: "exhausted", waits, waitedMs, reason };
     return { kind: "wait", plan: { attempt, of: 0, waitMs, waitedMs: waitedMs + waitMs, reason } };
   }
   const policy = getProviderOutagePolicy(op.lane);
@@ -195,12 +226,22 @@ export function planProviderWait(op: Op, reason: ErrorCategory, retryAfterMs?: n
   return { kind: "wait", plan: { attempt, of: policy.maxRecoveryAttempts, waitMs, waitedMs: waitedMs + waitMs, reason } };
 }
 
-function exhaustedReason(decision: Extract<ProviderWaitDecision, { kind: "exhausted" }>, last: string, provider: string): string {
+/** "about 6 hours", of a wait that is measured in hours. */
+function aboutHours(ms: number): string {
+  const hours = Math.max(1, Math.round(ms / 3_600_000));
+  return `about ${hours} hour${hours === 1 ? "" : "s"}`;
+}
+
+function exhaustedReason(decision: Extract<ProviderWaitDecision, { kind: "exhausted" }>, last: string, name: string | null): string {
   const { waits, waitedMs } = decision;
+  const provider = name ?? "The model provider";
   const tries = `${waits} ${waits === 1 ? "retry" : "retries"}`;
-  if (isRateLimit(decision.reason)) {
-    const hours = Math.max(1, Math.round(waitedMs / 3_600_000));
-    return `${provider}'s rate limit held for about ${hours} hour${hours === 1 ? "" : "s"} (${tries}; last error: ${last.slice(0, 200)}). Stopping: try again later, or switch to another model.`;
+  const kind = waitKindOf(decision.reason);
+  if (kind !== "outage") {
+    const held = `for ${aboutHours(waitedMs)} (${tries}; last error: ${last.slice(0, 200)}). Stopping:`;
+    return kind === "rateLimit"
+      ? `${provider}'s rate limit held ${held} try again later, or switch to another model.`
+      : `The connection to ${name ?? "the model provider"} stayed down ${held} try again once this computer is back online.`;
   }
   const minutes = Math.max(1, Math.round(waitedMs / 60_000));
   return `${provider} stayed unavailable for about ${minutes} minute${minutes === 1 ? "" : "s"} (${tries}; last error: ${last.slice(0, 200)}). Stopping: try again in a few minutes, or switch to another model.`;
@@ -214,8 +255,8 @@ function exhaustedReason(decision: Extract<ProviderWaitDecision, { kind: "exhaus
  * wait a background op takes for its place in that line; 0 for anything else,
  * and on the interactive lane, which never queues behind background work.
  */
-function rateLimitLine(op: Op, outage: { category: ErrorCategory; retryAfterMs?: number }, coolDownMs: number | undefined, rateLimit: string | undefined): number {
-  if (!isRateLimit(outage.category)) return 0;
+function rateLimitLine(op: Op, outage: { category: ProviderWaitReason; retryAfterMs?: number }, coolDownMs: number | undefined, rateLimit: string | undefined): number {
+  if (waitKindOf(outage.category) !== "rateLimit") return 0;
   const asked = outage.retryAfterMs === undefined ? "no wait named" : `asked to wait ${Math.round(outage.retryAfterMs / 1000)}s`;
   logger.warn(`[${op.id}] ${op.model ?? "model"} rate-limited (${asked}): ${rateLimit ?? "no rate-limit headers"}`);
   noteRateLimited(op.model, coolDownMs, Date.now(), op.sessionId);
@@ -224,11 +265,12 @@ function rateLimitLine(op: Op, outage: { category: ErrorCategory; retryAfterMs?:
 
 /**
  * The model call failed before the turn produced anything. When the provider
- * is briefly down or refusing with a rate limit, the turn ends asking the
- * worker to park the op for the next wait; once those waits are spent, the op
- * fails with a readable reason. Undefined when this is not an outage the ladder waits out: the
- * caller's other recoveries apply. Deciding a wait writes nothing, so a turn
- * cancelled meanwhile is the worker's to end.
+ * is briefly down or refusing with a rate limit, or the connection is down,
+ * the turn ends asking the worker to park the op for the next wait; once those
+ * waits are spent, the op fails with a readable reason. Undefined when this is
+ * not an outage the ladder waits out: the caller's other recoveries apply.
+ * Deciding a wait writes nothing, so a turn cancelled meanwhile is the
+ * worker's to end.
  */
 export function recoverProviderOutage(op: Op, error: unknown, activity: TurnActivity, random: () => number = Math.random): DriveTurnResult | undefined {
   const outage = providerOutageCategory(error, activity);
@@ -244,8 +286,13 @@ export function recoverProviderOutage(op: Op, error: unknown, activity: TurnActi
       retryCode: failed.code ?? "provider_unavailable", retryMessage: failed.message, providerWait: plan,
     };
   }
-  const reason = exhaustedReason(decision, failed.message, modelServerName(op) ?? "The model provider");
-  emit(op.id, "error", { code: "adapter_error_exhausted", message: reason, retryable: false, ...wordsForPeople(op, failed) });
+  const reason = exhaustedReason(decision, failed.message, modelServerName(op));
+  const words = wordsForPeople(op, failed);
+  // The owner is shown their own words in place of the reason, so the hours go there too.
+  if (waitKindOf(decision.reason) === "connection" && words.userMessage) {
+    words.userMessage = `The connection stayed down for ${aboutHours(decision.waitedMs)}. ${words.userMessage}`;
+  }
+  emit(op.id, "error", { code: "adapter_error_exhausted", message: reason, retryable: false, ...words });
   // The outage is over for this op: a failed op keeps no wait to resume.
   if (op.canonical) {
     op.canonical.providerWait = null;

@@ -26,7 +26,7 @@ import type { DriveTurnResult } from "./types.js";
 import type { ErrorEventBody } from "../types.js";
 import { recoverAdapterThrow } from "./adapter-throw-recovery.js";
 import { wordsForPeople } from "./unreachable-provider.js";
-import { isDroppedTurn, recoverReportedAdapterError } from "./reported-adapter-recovery.js";
+import { isDroppedAfterCalls, isDroppedTurn, recoverReportedAdapterError } from "./reported-adapter-recovery.js";
 import { clearAdapterThrowStreak, recoverProviderOutage, type TurnActivity } from "./provider-recovery-ladder.js";
 import { elapsedMs, monotonicNow } from "../elapsed.js";
 import { carriedErrorFields, type ProviderErrorFields } from "../../provider-error.js";
@@ -219,7 +219,7 @@ export async function runModelCall(
   watchdog.disarm();
   // (read via a typed local: adapterError is assigned inside the stream
   // callback, which TS's narrowing can't see — it types the direct read `never`)
-  const reportedError = adapterError as AdapterError | null;
+  let reportedError = adapterError as AdapterError | null;
   const activity = activityOf();
   // The same for a reported one, before the dropped-turn and re-queue paths below.
   const waiting = reportedError ? recoverProviderOutage(op, reportedError, activity) : undefined;
@@ -228,6 +228,13 @@ export async function runModelCall(
   // before the streak is cleared, so its retries stay bounded.
   if (isDroppedTurn(reportedError, activity)) {
     return { kind: "ended", turnResult: recoverAdapterThrow(op, new Error(reportedError.message), turnIdx, recordReportedErrors) };
+  }
+  // Dropped once its tool calls were in: the step stands without the error, as
+  // one the model ended to have them run.
+  if (isDroppedAfterCalls(reportedError, activity)) {
+    recordReportedErrors(true);
+    reportedError = null;
+    result = { ...result, terminalReason: undefined, modelStop: "continue" };
   }
   // A model call that actually returned (success, or a reported kind:"error")
   // breaks the THROWN-error streak — the provider is responding again.

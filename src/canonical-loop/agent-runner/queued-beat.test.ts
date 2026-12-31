@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 const ops = new Map<string, { status: string; resourceLocks?: string[] }>();
 vi.mock("../../ops/op-store.js", () => ({ readOp: (id: string) => ops.get(id) }));
-const { beatWhileQueued, queuedFor } = await import("./queued-beat.js");
+const { beatWhileQueued, parkedFor, queuedFor } = await import("./queued-beat.js");
 
 afterEach(() => { vi.useRealTimers(); ops.clear(); });
 
@@ -19,6 +19,12 @@ describe("a run the scheduler has not started", () => {
     vi.advanceTimersByTime(5_000);
     expect(beats).toHaveLength(1);
     stop();
+  });
+
+  it("says what a parked op waits for, by the kind of wait", () => {
+    expect(parkedFor("rateLimit")).toBe("the model's rate limit to lift");
+    expect(parkedFor("connection")).toBe("the internet connection to come back");
+    expect(parkedFor("network")).toBe("the model provider to answer");
   });
 
   it("names the GPU only for a run that declared a GPU seat", () => {

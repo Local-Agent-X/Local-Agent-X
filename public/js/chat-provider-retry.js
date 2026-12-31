@@ -11,7 +11,8 @@
 // parked until the provider is back, which Stop cancels. A rate limit is
 // waited until it lifts, which can be hours: its line gives the wait in hours
 // and minutes and the time of day it ends, and counts no tries, since none
-// are counted out. The server says a parked turn's notice again each minute,
+// are counted out. So is a connection that is down, for up to six hours: its
+// line says it waits for the connection. The server says a parked turn's notice again each minute,
 // so a chat opened during the wait shows it. The provider and model never
 // change.
 //
@@ -56,6 +57,15 @@
     return 'Rate limit reached, trying again in ' + waitText(leftMs) + at + '. Press Stop to cancel';
   }
 
+  // "No connection, waiting for it to come back. Trying again in 3 min. Press
+  // Stop to cancel": how long the connection stays down is nobody's to say,
+  // so the countdown is to the next try.
+  function connectionText(notice, now) {
+    var leftMs = notice.retryAt - now;
+    if (leftMs <= 0) return 'No connection, trying again now';
+    return 'No connection, waiting for it to come back. Trying again in ' + waitText(leftMs) + '. Press Stop to cancel';
+  }
+
   // "Provider busy, retrying in 8 s (attempt 2/3)" for the in-call retry;
   // "Provider unavailable, retrying in 30 s (2/3). Press Stop to cancel" for
   // the parked turn. At zero the countdown reads "now" until the provider's
@@ -72,6 +82,7 @@
     // Loading, or reading a long conversation: nothing comes back until it is done.
     if (notice.reason === 'local_model_reading') return 'The local model is still reading the conversation';
     if (notice.durable && notice.reason === 'rateLimit') return rateLimitText(notice, now);
+    if (notice.durable && notice.reason === 'connection') return connectionText(notice, now);
     var left = seconds(notice.retryAt - now);
     var when = left > 0 ? 'retrying in ' + left + ' s' : 'retrying now';
     if (notice.durable) {

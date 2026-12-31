@@ -90,6 +90,15 @@ describe("a reply that would end a run interrupted mid-work", () => {
     expect(note()).toBe(INTERRUPTED_WORK_NOTE);
   });
 
+  // The stored steps cannot tell a lookup made to answer the message from a
+  // run that went on looking, so neither is taken as going back to work.
+  it("is sent back when a run that had landed nothing made calls after the message that landed nothing either", () => {
+    step(0, call("grep", false));
+    noteMessageRead(OP.id, 1);
+    step(1, call("read", false));
+    expect(note(NO_STEPS, [call("read", false)])).toBe(INTERRUPTED_WORK_NOTE);
+  });
+
   it("holds for a run with open steps of its own that has landed nothing yet", () => {
     step(0, call("read", false));
     noteMessageRead(OP.id, 1);
@@ -144,19 +153,6 @@ describe("a reply that is left to end the run", () => {
     noteMessageRead(OP.id, 1);
     step(1, call("memory_save", true));
     expect(note()).toBe(INTERRUPTED_WORK_NOTE);
-  });
-
-  it("when a run that had landed nothing went on calling tools after the message", () => {
-    step(0, call("grep", false));
-    noteMessageRead(OP.id, 1);
-    step(1, call("read", false));
-    expect(note()).toBeNull();
-  });
-
-  it("when the reply's own step called a tool, for a run that had landed nothing", () => {
-    step(0, call("grep", false));
-    noteMessageRead(OP.id, 1);
-    expect(note(NO_STEPS, [call("read", false)])).toBeNull();
   });
 
   it("when all the run had done was keep its own step list or memory", () => {

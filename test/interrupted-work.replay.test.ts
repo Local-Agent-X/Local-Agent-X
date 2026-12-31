@@ -209,6 +209,21 @@ describe("a run interrupted mid-work by a message", () => {
     expect(notesFired(op.id)).toEqual(["nudge@4"]);
   }, 30_000);
 
+  // The known cost: these steps look the same as a run that looked one thing
+  // up to answer and left its work, so this one is told once too.
+  it("an answer being looked up, sharpened by a second message: told once at its end, then let go", async () => {
+    const { op, sessionId } = mkOp("question_run");
+    const seen = await drive(op, [
+      works(lookUp(0)),
+      stoppedByMessage(sessionId, "I mean the homepage one"),
+      works(lookUp(2)),
+      says("The homepage loading screen is in loader.js."),
+      says("That is everything."),
+    ]);
+    expect(seen).toEqual([0, 1, 2, 3, 4]);
+    expect(notesFired(op.id)).toEqual(["nudge@4"]);
+  }, 30_000);
+
   it("a model that takes the note as its cue to stop is let go: it is said once", async () => {
     const { op, sessionId } = mkOp("stops_twice");
     const seen = await drive(op, [
@@ -247,18 +262,6 @@ describe("a run interrupted mid-work by a message", () => {
 });
 
 describe("runs the note stays out of", () => {
-  it("an answer being looked up, sharpened by a second message, that goes on looking", async () => {
-    const { op, sessionId } = mkOp("question_run");
-    const seen = await drive(op, [
-      works(lookUp(0)),
-      stoppedByMessage(sessionId, "I mean the homepage one"),
-      works(lookUp(2)),
-      says("The homepage loading screen is in loader.js."),
-    ]);
-    expect(seen).toEqual([0, 1, 2, 3]);
-    expect(notesFired(op.id)).toEqual([]);
-  }, 30_000);
-
   it("a message that arrives as the run is finishing: the model had already ended", async () => {
     const { op, sessionId } = mkOp("follow_up");
     const finishesAsMessageArrives: Step = (report, turnIdx) => {

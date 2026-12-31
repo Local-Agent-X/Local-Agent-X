@@ -19,11 +19,10 @@
  *      follows that reply rather than interrupting work;
  *   2. it was doing something before the message: it had landed a change or
  *      holds open steps it laid out itself, or it had called a tool at all;
- *   3. it has not gone on since, so it neither went back to that work nor took
- *      the message as new work. After a change or with open steps, going on is
- *      a change: a lookup made to answer the message is part of the answer.
- *      After calls that changed nothing, going on is any call: a run that was
- *      looking things up and looks up more is still at it;
+ *   3. nothing has been changed since, so nothing shows it went back to that
+ *      work or took the message as new work. A call that changes nothing does
+ *      not show it: a lookup made to answer the message is part of the answer,
+ *      and the stored steps cannot tell it from a run that went on looking;
  *   4. the app has sent it no note since, and this is the first reply that
  *      would end the run.
  * Whether the message asked for the work to stop is the model's to read: the
@@ -35,8 +34,9 @@
  * six page actions in and none of them a change by the committing rule, was
  * asked why it had switched routes, answered, and the run ended. Work done
  * through calls that land nothing (a browser, a search, a read-through) is
- * work, and the sharpened question now draws the note when the answer follows
- * with no call in between.
+ * work. The cost is taken knowingly (owner's call, 2026-12-31): a run that
+ * changes nothing and was sent a new direction mid-way draws the note once at
+ * its end, one step more, so that no interrupted run is left where it stood.
  *
  * Kept in memory per op (middlewares/state.ts, dropped when the op ends), and
  * read back from the op's stored steps the first time a process asks: a run
@@ -143,8 +143,8 @@ const ran = (call: OpTurnToolSummary): boolean =>
  * interruption: the first such reply after the message settles it either way,
  * so a model told once is not told again. `holdsOpenSteps` is the step list's
  * answer (middlewares/open-steps.ts endsWithOpenSteps), asked only when the
- * run had landed nothing before the message. Without either, the run's calls
- * are what it was doing, and any call since the message is it going on.
+ * run had landed nothing before the message. Without either, the calls the
+ * run had made are what it was doing.
  */
 export function interruptedWorkNote(
   op: Pick<Op, "id">,
@@ -160,9 +160,7 @@ export function interruptedWorkNote(
   const within = (from: number, to: number, did: (call: OpTurnToolSummary) => boolean): boolean =>
     turns.some((turn) => turn.turnIdx >= from && turn.turnIdx < to && (turn.toolCallSummary ?? []).some(did));
   if (within(readAt, Infinity, landed) || toolSummary.some(landed)) return null;
-  if (!within(0, readAt, landed) && !holdsOpenSteps()) {
-    if (!within(0, readAt, ran) || within(readAt, Infinity, ran) || toolSummary.some(ran)) return null;
-  }
+  if (!within(0, readAt, landed) && !holdsOpenSteps() && !within(0, readAt, ran)) return null;
   const notedSince = readOpMessages(op.id).some((row) =>
     row.turnIdx > readAt && (row.content as { kind?: unknown } | null)?.kind === "nudge");
   return notedSince ? null : INTERRUPTED_WORK_NOTE;

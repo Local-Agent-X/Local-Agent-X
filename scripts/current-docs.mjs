@@ -47,6 +47,7 @@ export const currentDocs = [
   "docs/proposals/egress-consolidation.md",
   "docs/proposals/security-modes.md",
   "docs/proposals/harness-worker-kinds.md",
+  "docs/proposals/google-mcp-move.md",
   "docs/harness/README.md",
   "docs/harness/LOCAL_MODEL_HARNESS_BRIEF.md",
   "docs/harness/MODEL_AUTO_ADAPT_BRIEF.md",

@@ -4,15 +4,15 @@
  * with the service.
  *
  * LAX's own app. Its client ID is public, like the OpenAI, xAI and Anthropic
- * sign-ins' (src/auth/). A Google desktop app also has a "secret" that Google
- * says it does not treat as confidential, but this repo keeps every secret
- * out of source, so it is read from `oauth-clients.json` in the data folder:
+ * sign-ins' (src/auth/), and is all LAX's app needs: it is a desktop app,
+ * which cannot keep a secret, so PKCE proves the sign-in. Google documents a
+ * desktop app's secret as optional, for the code trade and for a renewal.
+ * `oauth-clients.json` in the data folder points LAX at another app, which is
+ * how one is tried before its ID is shipped here:
  *   { "google": { "clientId": "....apps.googleusercontent.com", "clientSecret": "..." } }
- * A clientId there replaces the built-in one, which is how a release build or
- * a developer points LAX at an app before it is shipped. A service whose
- * desktop apps have no secret (Microsoft) needs only the ID. Until what the
- * service needs exists, LAX's own app is not set up and only the user's own
- * can sign in.
+ * `clientSecret` may be left out; one given there is sent, but only with the
+ * clientId beside it. Until there is an ID, LAX's own app is not set up and
+ * only the user's own can sign in.
  */
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -50,11 +50,12 @@ function fromDataFolder(client: LaxClient): { clientId?: unknown; clientSecret?:
 export function laxOAuthClient(auth: Pick<OAuthSignIn, "client" | "clientSecret">): OAuthClient | null {
   if (!auth.client) return null;
   const file = fromDataFolder(auth.client);
-  const clientId = typeof file.clientId === "string" && file.clientId ? file.clientId : LAX_CLIENT_IDS[auth.client];
-  if (!clientId) return null;
-  if (!auth.clientSecret) return { clientId, own: false };
-  const clientSecret = typeof file.clientSecret === "string" ? file.clientSecret : "";
-  return clientSecret ? { clientId, clientSecret, own: false } : null;
+  if (typeof file.clientId !== "string" || !file.clientId) {
+    const clientId = LAX_CLIENT_IDS[auth.client];
+    return clientId ? { clientId, own: false } : null;
+  }
+  const clientSecret = auth.clientSecret && typeof file.clientSecret === "string" ? file.clientSecret : "";
+  return { clientId: file.clientId, ...(clientSecret ? { clientSecret } : {}), own: false };
 }
 
 /** The app a sign-in uses: the user's own when what it needs is stored, else LAX's. */

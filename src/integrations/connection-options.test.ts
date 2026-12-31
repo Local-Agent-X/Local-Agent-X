@@ -61,7 +61,7 @@ describe("connection_options", () => {
   });
 
   it("says the Google sign-in can be used once LAX's own app, or the user's, is there", async () => {
-    writeFileSync(join(dir, "oauth-clients.json"), JSON.stringify({ google: { clientId: "1-a.apps.googleusercontent.com", clientSecret: "test" } }));
+    writeFileSync(join(dir, "oauth-clients.json"), JSON.stringify({ google: { clientId: "1-a.apps.googleusercontent.com" } }));
     expect(named(await connectionRoutes(), "Google").state).toBe("ready");
     rmSync(join(dir, "oauth-clients.json"));
     vault.set("GOOGLE_OAUTH_CLIENT_ID", "id").set("GOOGLE_OAUTH_CLIENT_SECRET", "test");

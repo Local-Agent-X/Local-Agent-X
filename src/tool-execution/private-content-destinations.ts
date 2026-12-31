@@ -17,6 +17,12 @@ import { egressPayload } from "./egress-payload.js";
 import { isLiveSpec, resolveSpec, siteOf, unknownDestination, type Destination } from "./send-destinations.js";
 import { computerPayload, queryForegroundApp, readClipboardText, type ForegroundApp } from "./private-content-computer.js";
 import { isPairedMachineTool } from "../mcp-client/tool-facts.js";
+import { isLocalPath } from "../security/layer/local-path.js";
+import { parseMessagingSessionTarget } from "../session/channel-registry.js";
+import { turnBridgeOf } from "../session/turn-starter.js";
+import type { DestinationSpec } from "../tool-policy/tool-policies.types.js";
+import { resolveAgentPath } from "../workspace/paths.js";
+import { whoAsked } from "./who-asked.js";
 
 export interface PrivateGateDeps {
   /** The page the session's browser is on, for a browser write. */
@@ -112,4 +118,29 @@ export async function destinationsOf(ctx: SentCall, deps: PrivateGateDeps): Prom
     else out.push(...await (spec.to === "browser-page" ? browserDestinations(ctx, deps) : foregroundDestination(ctx, deps)));
   }
   return out;
+}
+
+const TO_THE_OWNER: ReadonlySet<DestinationSpec["to"]> = new Set(["user", "model"]);
+
+/** Is it established that this call can reach nobody but the owner? For the
+ *  leak restriction, which does not ask about such a call. `destinationsOf`
+ *  answering [] does not establish it: an email with nobody in it and a paired
+ *  machine answer that too. Every part must hold, and what can't be told is no:
+ *   - each place the tool's row declares, whatever this call's arguments, is
+ *     the owner or the model the chat already runs on;
+ *   - the chat it is made in is the owner's, on this app: what a chat is shown
+ *     goes to whoever is at its other end, and a messaging channel carries it,
+ *     looked-at pictures included, through a service of someone else's;
+ *   - the files it opens are on this computer: opening one on another machine
+ *     tells that machine its name. */
+export function reachesOnlyOwner(ctx: Pick<ToolCallContext, "tc" | "args" | "sessionId" | "callContext" | "operationId">): boolean {
+  const row = policyRowOf(ctx.tc.name);
+  if (!row?.destination?.length || !row.destination.every(({ to }) => TO_THE_OWNER.has(to))) return false;
+  if (turnBridgeOf(ctx.sessionId) || parseMessagingSessionTarget(ctx.sessionId ?? "")) return false;
+  const who = whoAsked(ctx).kind;
+  if (who === "someone-else" || who === "unrecorded") return false;
+  return (row.pathArgs ?? []).every(({ arg }) => {
+    const path = ctx.args[arg];
+    return path === undefined || (typeof path === "string" && isLocalPath(resolveAgentPath(path, ctx.sessionId)));
+  });
 }

@@ -1,11 +1,12 @@
 import type { ServerContext } from "../../../server-context.js";
 import type { ServerEvent } from "../../../types.js";
-import type { PreparedAgentRequest } from "../../../agent-request/types.js";
+import type { ChannelKind, PreparedAgentRequest } from "../../../agent-request/types.js";
 import { ThreatEngine } from "../../../threat/threat-engine.js";
 import { heldOnceCleaned, ReplyText } from "./reply-text.js";
 import { sanitizeModelOutput, stripLeakedSpecialTokensStreaming } from "../../../providers/output-sanitize.js";
 import { DIRECTIVE_VERB_RE, type SseSink } from "./types.js";
 import { APP_TURN, recordTurnStarter, type TurnStarter } from "../../../session/turn-starter.js";
+import { isMessagingChannelId } from "../../../session/channel-registry.js";
 import { messageStarted } from "../../../chat-ws/received-messages.js";
 import { endsReply } from "../../../chat-ws/state.js";
 import { acceptanceOnce } from "./acceptance.js";
@@ -77,6 +78,8 @@ export interface InstallEventWiringInput {
   onChatRegistered: (token: AbortController) => void;
   /** Who sent the message this turn answers; absent means the app posted it. */
   startedBy?: TurnStarter;
+  /** Where the turn came in. */
+  channel?: ChannelKind;
 }
 
 /** The error a turn ends on when the injection canary trips. A caller-started
@@ -105,7 +108,7 @@ export async function installEventWiring(input: InstallEventWiringInput): Promis
 
   // The turn slot is held (see abortController above): on record before any tool call.
   // A thread a caller wrote into is marked as reading outside content there too.
-  recordTurnStarter(sessionId, input.startedBy ?? APP_TURN);
+  recordTurnStarter(sessionId, input.startedBy ?? APP_TURN, isMessagingChannelId(input.channel) ? input.channel : undefined);
   let beforeEnd = () => {}; // until there is a reply to clean
   const wsChat = ctx.chatWs.startChat(sessionId, () => beforeEnd());
   input.onChatRegistered(wsChat.abort);

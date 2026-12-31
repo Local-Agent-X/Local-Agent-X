@@ -20,6 +20,7 @@
  */
 
 import { describe, it, expect, vi, beforeEach } from "vitest";
+import type { ChannelKind } from "../../../agent-request/types.js";
 import type { ServerEvent } from "../../../types.js";
 
 const { checkOutputMock } = vi.hoisted(() => ({
@@ -45,11 +46,11 @@ vi.mock("../system-prompt-augmentations.js", () => ({
 import { installEventWiring, userMessageEvent } from "./event-wiring.js";
 import { acceptanceOnce } from "./acceptance.js";
 import { acquireTurn, releaseTurn } from "../../../session/turn-lock.js";
-import { OWNER_TURN, turnStarterOf, type TurnStarter } from "../../../session/turn-starter.js";
+import { OWNER_TURN, turnBridgeOf, turnStarterOf, type TurnStarter } from "../../../session/turn-starter.js";
 import { clearExternalIngestion, hasExternalIngestion } from "../../../data-lineage/external.js";
 import { whoAsked } from "../../../tool-execution/who-asked.js";
 
-async function makeWiring(startedBy?: TurnStarter, sessionId = "sess-wiring-test") {
+async function makeWiring(startedBy?: TurnStarter, sessionId = "sess-wiring-test", channel?: ChannelKind) {
 	const sse: ServerEvent[] = [];
 	const ws: ServerEvent[] = [];
 	const abortController = new AbortController();
@@ -76,6 +77,7 @@ async function makeWiring(startedBy?: TurnStarter, sessionId = "sess-wiring-test
 		abortController,
 		onChatRegistered: () => {},
 		startedBy,
+		channel,
 	});
 	// The user's row goes out as the turn registers; the cases below start after it.
 	const echoed = ws.splice(0);
@@ -96,6 +98,20 @@ describe("who started the turn", () => {
 			releaseTurn(SESSION);
 		}
 		expect(turnStarterOf(SESSION)).toBeNull();
+	});
+
+	it("so is the messaging channel it came in on, until it ends or the next turn comes in on none", async () => {
+		acquireTurn(SESSION, new AbortController());
+		try {
+			await makeWiring(OWNER_TURN, SESSION, "telegram");
+			expect(turnBridgeOf(SESSION)).toBe("telegram");
+			await makeWiring(OWNER_TURN, SESSION, "mobile");
+			expect(turnBridgeOf(SESSION)).toBeNull();
+			await makeWiring(OWNER_TURN, SESSION, "whatsapp");
+		} finally {
+			releaseTurn(SESSION);
+		}
+		expect(turnBridgeOf(SESSION)).toBeNull();
 	});
 });
 

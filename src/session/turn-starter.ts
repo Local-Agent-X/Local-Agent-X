@@ -24,6 +24,7 @@
  * started it, and the mark lives in memory only, so the owner's first turn
  * there after a restart, typed or spoken, must not read as a clean chat.
  */
+import type { MessagingChannelId } from "./channel-registry.js";
 import { hasActiveTurn, onTurnRelease } from "./turn-lock.js";
 import { learnedPieces } from "./learned-pieces.js";
 import { holdsCallerWrittenText } from "../memory/synthetic-sessions.js";
@@ -69,6 +70,10 @@ export function ownerTurn(sent: { composedByApp?: true; typedParts?: readonly st
 }
 
 const live = new Map<string, TurnStarter>();
+/** The messaging channel the running turn's answer goes back over, for a turn
+ *  that came in on one: its bridge sends on the pictures the turn's tools make
+ *  or look at. The session's id does not say (a linked chat has its own). */
+const bridged = new Map<string, MessagingChannelId>();
 /** When the owner last sent each chat a message; kept for the chat's life,
  *  as its outside reads are (data-lineage/external.ts). */
 const ownerSpoke = new Map<string, number>();
@@ -76,16 +81,27 @@ const ownerSpoke = new Map<string, number>();
  *  the next one starts, for a call that lands after a stop released it. */
 const heardLatest = new Set<string>();
 
-/** Record who started the turn holding `sessionId`'s slot. Without a held
- *  slot nothing would ever forget the record, so nothing is recorded. */
-export function recordTurnStarter(sessionId: string, starter: TurnStarter): void {
+/** Record who started the turn holding `sessionId`'s slot, and the messaging
+ *  channel it came in on, if one. Without a held slot nothing would ever
+ *  forget the record, so nothing is recorded. */
+export function recordTurnStarter(sessionId: string, starter: TurnStarter, bridge?: MessagingChannelId): void {
   if (!hasActiveTurn(sessionId)) return;
   live.set(sessionId, starter);
+  if (bridge) bridged.set(sessionId, bridge); else bridged.delete(sessionId);
   if (starter.who === "owner") ownerSpoke.set(sessionId, Date.now());
   if (starter.who === "owner" && starter.heard) heardLatest.add(sessionId); else heardLatest.delete(sessionId);
   // After the owner's mark, so the caller's rows count as read since then.
   if (holdsCallerWrittenText(sessionId)) recordExternalIngestion(sessionId);
-  onTurnRelease(sessionId, () => { if (live.get(sessionId) === starter) live.delete(sessionId); });
+  onTurnRelease(sessionId, () => {
+    if (live.get(sessionId) !== starter) return;
+    live.delete(sessionId);
+    bridged.delete(sessionId);
+  });
+}
+
+/** The messaging channel the session's running turn answers over, or null. */
+export function turnBridgeOf(sessionId: string | undefined): MessagingChannelId | null {
+  return (sessionId && bridged.get(sessionId)) || null;
 }
 
 /** Who started the session's running turn, or null when none is on record. */

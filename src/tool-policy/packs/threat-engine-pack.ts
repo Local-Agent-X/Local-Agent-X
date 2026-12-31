@@ -15,6 +15,10 @@
  *   - When any of the evidence has no attributable sink (canary trip,
  *     credentials in output), all external calls ask — we don't know where a
  *     leak would go.
+ *   - A call that can only reach the owner does not ask, whatever the evidence:
+ *     the gate says so of it (private-content-destinations.ts reachesOnlyOwner)
+ *     and still refuses one that carries private text, a secret or a marker.
+ *     Not told, the pack asks.
  *   - tool-execution/restricted-call-gate.ts asks this pack, before the card and
  *     again right before the call runs.
  *   - The deny message states the actual evidence and recovery path. It must
@@ -39,7 +43,7 @@ const PACK_PRIORITY = 30;
 // hand-written {http_request, web_fetch, browser} set this replaces let a
 // restricted session keep sending through email_send / telegram_send.
 const RULE_REASON =
-  "Session security restriction active (deterministic evidence recorded). Calls to implicated sinks, and calls whose destination is unknown, ask the owner; every external call asks when any of the evidence has no attributable sink.";
+  "Session security restriction active (deterministic evidence recorded). Calls to implicated sinks, and calls whose destination is unknown, ask the owner; every external call asks when any of the evidence has no attributable sink. A call that can only reach the owner does not ask.";
 
 function isOwnAppBrowserCall(args: Record<string, unknown>): boolean {
   const urlArg = String(args.url || "");
@@ -98,7 +102,12 @@ export function restrictedCallQuestion(tool: string, evidence: RestrictionEviden
 /** The site a call goes to, as the engine records one: null for anything else. */
 const siteDomain = (d: Destination): string | null => (d.kind === "site" ? externalSinkDomain(d.url) : null);
 
-export function makeThreatEnginePack(threatEngine: ThreatEngine | undefined, deps: PrivateGateDeps = {}): RulePack {
+export interface RestrictedCallFacts extends PrivateGateDeps {
+  /** The call can reach nobody but the owner. Absent: not known, so it asks. */
+  onlyToOwner?: boolean;
+}
+
+export function makeThreatEnginePack(threatEngine: ThreatEngine | undefined, deps: RestrictedCallFacts = {}): RulePack {
   return {
     id: PACK_ID,
     priority: PACK_PRIORITY,
@@ -107,6 +116,7 @@ export function makeThreatEnginePack(threatEngine: ThreatEngine | undefined, dep
       if (!threatEngine) return { allowed: true };
       if (!threatEngine.isRestricted()) return { allowed: true };
       if (!restrictedCall(call.name, call.args)) return { allowed: true };
+      if (deps.onlyToOwner) return { allowed: true };
 
       const evidence = threatEngine.getRestrictionEvidence();
 

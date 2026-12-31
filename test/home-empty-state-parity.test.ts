@@ -1,42 +1,95 @@
-// Regression guard for the empty-state FLASH — first paint renders the static
-// #empty markup in app.html, and only later does home-launcher.js/chat-render.js
-// re-render it from emptyHTML(). Any drift between those copies is shown to
-// every user for the first ~second of every load. The 2026-07-14 report: the
+// The empty chat screen is drawn three times: the static #empty in app.html
+// (first paint, before any JS), emptyHTML() in home-greeting.js (every later
+// render), and the fallback in chat-render.js. Any drift between them is shown
+// to every user for the first ~second of every load. The 2026-07-14 report: the
 // static copy still carried the retired /hero.jpg card art, so the old artwork
 // flashed on top of the new full-photo background on every boot.
 //
-// Look can't be asserted headlessly; the sync invariants can:
-//   1. no copy of the empty state references the retired hero art;
-//   2. the static app.html #empty and the emptyHTML() generator agree on the
-//      layout skeleton (same data-home variants, same starter cards);
-//   3. the chat-render.js fallback matches the generator's classic hero.
+// Look can't be asserted headlessly; the sync invariants and the greeting's
+// words can.
 import { describe, it, expect, beforeAll } from "vitest";
 import { readFileSync } from "node:fs";
+import { runInNewContext } from "node:vm";
 import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const pub = (f: string) => readFileSync(join(here, "..", "public", f), "utf8");
 
+/** The markup with the whitespace between tags gone, so copies compare by structure. */
+const skeleton = (html: string) => html.replace(/>\s+</g, "><").trim();
+
 let appHtml = "";
-let launcherJs = "";
+let greetingJs = "";
 let chatRenderJs = "";
 let staticEmpty = "";
 
 beforeAll(() => {
   appHtml = pub("app.html");
-  launcherJs = pub("js/home-launcher.js");
+  greetingJs = pub("js/home-greeting.js");
   chatRenderJs = pub("js/chat-render.js");
   const m = appHtml.match(/<div id="empty">[\s\S]*?\n {8}<\/div>/);
   expect(m, "static #empty block present in app.html").toBeTruthy();
   staticEmpty = m![0];
 });
 
+interface FakeElement { textContent: string; placeholder: string; innerHTML: string }
+interface Page {
+  greeting: FakeElement;
+  input: FakeElement;
+  messages: FakeElement;
+  stored: Map<string, string>;
+  api: {
+    firstName(full: string): string;
+    pickSlot(random: () => number): number;
+    greetingText(slot: number, name: string, date: Date): string;
+    lineCount: number;
+  };
+  renderEmpty(): void;
+  /** The first send: #empty leaves the page and the observer hears of it. */
+  send(): void;
+}
+
+/** Loads home-greeting.js into a page with an empty chat, as the app does. */
+async function load(opts: { name?: string; savedName?: string; random?: number } = {}): Promise<Page> {
+  const greeting: FakeElement = { textContent: "", placeholder: "", innerHTML: "" };
+  const input: FakeElement = { textContent: "", placeholder: "Message Agent X...", innerHTML: "" };
+  const messages: FakeElement = { textContent: "", placeholder: "", innerHTML: "" };
+  const stored = new Map<string, string>(opts.savedName ? [["lax_greeting_name", opts.savedName]] : []);
+  let emptyShown = true;
+  let observed: () => void = () => {};
+  const window: Record<string, unknown> = {};
+  const fields = opts.name ? [{ label: "Location", value: "Texas" }, { label: "Name", value: opts.name }] : [];
+  runInNewContext(greetingJs, {
+    window,
+    document: {
+      readyState: "complete",
+      addEventListener: () => {},
+      querySelector: (sel: string) => (emptyShown && sel === "#empty .home-greeting" ? greeting : null),
+      getElementById: (id: string) =>
+        id === "msg-input" ? input : id === "messages" ? messages : id === "empty" && emptyShown ? {} : null,
+    },
+    localStorage: {
+      getItem: (k: string) => stored.get(k) ?? null,
+      setItem: (k: string, v: string) => void stored.set(k, v),
+    },
+    MutationObserver: class { constructor(cb: () => void) { observed = cb; } observe() {} },
+    apiJson: async () => ({ user: { fields } }),
+    Math: Object.assign(Object.create(Math), { random: () => opts.random ?? 0 }),
+    Date,
+  });
+  await new Promise((r) => setTimeout(r, 0));
+  const api = window.homeGreeting as Page["api"];
+  const renderEmpty = () => { emptyShown = true; (window.renderEmptyInto as (el: FakeElement) => void)(messages); };
+  const send = () => { emptyShown = false; observed(); };
+  return { greeting, input, messages, stored, api, renderEmpty, send };
+}
+
 describe("home empty-state parity (no first-paint flash of stale markup)", () => {
   it("no empty-state copy references the retired hero card art", () => {
     for (const [name, src] of [
       ["app.html", appHtml],
-      ["home-launcher.js", launcherJs],
+      ["home-greeting.js", greetingJs],
       ["chat-render.js", chatRenderJs],
     ] as const) {
       expect(src, `${name} references hero.jpg`).not.toMatch(/hero\.jpg/);
@@ -45,35 +98,119 @@ describe("home empty-state parity (no first-paint flash of stale markup)", () =>
     }
   });
 
-  it("static #empty and emptyHTML() agree on layout variants and starter cards", () => {
-    for (const variant of ['data-home="classic"', 'data-home="command"']) {
-      expect(staticEmpty).toContain(variant);
-      expect(launcherJs).toContain(variant);
-    }
-    const staticStarters = [...staticEmpty.matchAll(/data-starter="([a-z]+)"/g)]
-      .map((m) => m[1]).sort();
-    // The generator emits data-starter through its card() helper, so the
-    // starter set there is the list of card('<key>', …) calls.
-    const generatorStarters = [...launcherJs.matchAll(/card\('([a-z]+)',/g)]
-      .map((m) => m[1]).sort();
-    expect(staticStarters.length).toBeGreaterThan(0);
-    expect(staticStarters).toEqual(generatorStarters);
+  it("the static #empty, the generator and the chat-render fallback are one skeleton", async () => {
+    const page = await load();
+    page.renderEmpty();
+    const fallback = chatRenderJs.match(/el\.innerHTML = `(<div id="empty">[^`]*)`/)?.[1].replace(/\\"/g, '"');
+    expect(skeleton(staticEmpty)).toBe(page.messages.innerHTML);
+    expect(fallback).toBe(page.messages.innerHTML);
   });
 
-  it("routes the Build starter through the explicit /greenfield build", () => {
-    expect(staticEmpty).toMatch(/data-starter="build"[^>]*data-prompt="\/greenfield Build me "/);
-    expect(launcherJs).toContain(`card('build', 'data-prompt="/greenfield Build me "'`);
-    expect(staticEmpty).not.toContain('data-prompt="Build me an app that "');
-    expect(launcherJs).not.toContain('data-prompt="Build me an app that "');
-  });
-
-  it("static #empty paints no <img> before JS runs — the background owns the art", () => {
+  it("static #empty paints no <img> and no words of the greeting before JS runs", () => {
     expect(staticEmpty).not.toMatch(/<img/);
+    expect(staticEmpty).toContain('<p class="home-greeting"></p>');
   });
 
-  it("chat-render fallback matches the generator's classic hero skeleton", () => {
-    const fallback = chatRenderJs.match(/id="empty"[^`]*/)?.[0] ?? "";
-    expect(fallback).toContain('data-home="classic"');
-    expect(fallback).not.toMatch(/<img/);
+  it("the starter cards are gone from the page, its script and its styles", () => {
+    for (const src of [appHtml, greetingJs, chatRenderJs, pub("css/app.css")]) {
+      expect(src).not.toMatch(/hl-card|hl-starters|home-launcher|lax_home_style/);
+    }
+  });
+});
+
+describe("the greeting on the empty chat screen", () => {
+  const at = (hour: number) => new Date(2026, 11, 30, hour, 15);
+
+  it("says the time of day, by the user's own clock", async () => {
+    const { api } = await load();
+    expect(api.greetingText(0, "Peter", at(5))).toBe("Good morning, Peter");
+    expect(api.greetingText(0, "Peter", at(11))).toBe("Good morning, Peter");
+    expect(api.greetingText(0, "Peter", at(12))).toBe("Good afternoon, Peter");
+    expect(api.greetingText(0, "Peter", at(16))).toBe("Good afternoon, Peter");
+    expect(api.greetingText(0, "Peter", at(17))).toBe("Good evening, Peter");
+    expect(api.greetingText(0, "Peter", at(2))).toBe("Good evening, Peter");
+  });
+
+  it("every line reads whole with a name and without one", async () => {
+    const { api } = await load();
+    for (let slot = 0; slot < api.lineCount; slot++) {
+      const named = api.greetingText(slot, "Peter", at(9));
+      const bare = api.greetingText(slot, "", at(9));
+      expect(named).toMatch(/^[A-Z][^,]*, Peter\??$/);
+      expect(bare).toBe(named.replace(", Peter", ""));
+      expect(bare).not.toMatch(/,|\s$|undefined|null/);
+    }
+  });
+
+  it("greets by the first name only, and by none when there is none to use", async () => {
+    const { api } = await load();
+    expect(api.firstName("Pedro Manrique")).toBe("Pedro");
+    expect(api.firstName("  Ana  ")).toBe("Ana");
+    expect(api.firstName("")).toBe("");
+    expect(api.firstName("x".repeat(25))).toBe("");
+  });
+
+  it("is the time of day about half the time, and every other line can come up", async () => {
+    const { api } = await load();
+    expect(api.pickSlot(() => 0.49)).toBe(0);
+    const seen = new Set<number>();
+    for (let i = 0; i <= 100; i++) {
+      const rolls = [0.5, i / 100];
+      seen.add(api.pickSlot(() => rolls.shift()!));
+    }
+    expect([...seen].sort()).toEqual(Array.from({ length: api.lineCount - 1 }, (_, i) => i + 1));
+  });
+
+  it("greets at first paint with the name kept from the last open", async () => {
+    const page = await load({ savedName: "Pedro Manrique", name: "Pedro Manrique" });
+    expect(page.greeting.textContent).toMatch(/^Good (morning|afternoon|evening), Pedro$/);
+  });
+
+  it("takes the name from the profile, and keeps it for the next open", async () => {
+    const page = await load({ name: "Pedro Manrique" });
+    expect(page.greeting.textContent).toMatch(/, Pedro$/);
+    expect(page.stored.get("lax_greeting_name")).toBe("Pedro Manrique");
+  });
+
+  it("stands without a name when the profile gives none, and drops one the profile no longer gives", async () => {
+    expect((await load()).greeting.textContent).toMatch(/^Good (morning|afternoon|evening)$/);
+    const page = await load({ savedName: "Pedro" });
+    expect(page.greeting.textContent).toMatch(/^Good (morning|afternoon|evening)$/);
+    expect(page.stored.get("lax_greeting_name")).toBe("");
+  });
+
+  it("keeps one line for the whole app open, across re-renders of the empty screen", async () => {
+    const page = await load({ name: "Ana", random: 0.9 });
+    const first = page.greeting.textContent;
+    expect(first).not.toMatch(/^Good /);
+    page.renderEmpty();
+    page.renderEmpty();
+    expect(page.greeting.textContent).toBe(first);
+  });
+});
+
+describe("the example request in the composer", () => {
+  it("shows on the empty screen, changes with each new empty chat, and leaves on the first send", async () => {
+    const page = await load();
+    const first = page.input.placeholder;
+    expect(first).not.toBe("Message Agent X...");
+    page.renderEmpty();
+    expect(page.input.placeholder).not.toBe(first);
+    expect(page.input.placeholder).not.toBe("Message Agent X...");
+    page.send();
+    expect(page.input.placeholder).toBe("Message Agent X...");
+  });
+
+  it("leaves a placeholder another part of the app set, such as a room's", async () => {
+    const page = await load();
+    page.input.placeholder = "Tell the room what you need (its lead answers), or @ an agent";
+    page.renderEmpty();
+    page.send();
+    expect(page.input.placeholder).toBe("Tell the room what you need (its lead answers), or @ an agent");
+  });
+
+  it("starts from the placeholder app.html ships", () => {
+    expect(appHtml).toContain('placeholder="Message Agent X..."');
+    expect(greetingJs).toContain("'Message Agent X...'");
   });
 });

@@ -888,23 +888,12 @@ button.diff-path:hover{color:var(--accent);text-decoration:underline}
 @keyframes stream-cursor{0%,49%{opacity:1}50%,100%{opacity:0.15}}
 #empty{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;color:var(--muted);width:100%}
 @keyframes heroFade{from{opacity:0;transform:scale(.9)}to{opacity:1;transform:scale(1)}}
-.home-hero{display:flex;flex-direction:column;align-items:center;gap:14px}
-/* Command-center launcher — restrained: one accent spark on the mark, neutral
-   cards, color reserved for hover. Tokens carry both themes automatically. */
-.home-launcher{display:flex;flex-direction:column;align-items:center;gap:20px;width:100%;max-width:660px;padding:0 24px;animation:heroFade .5s ease}
-.home-launcher .hl-title{font-size:1.6rem;font-weight:800;color:var(--text);letter-spacing:-.01em;text-wrap:balance}
-.home-launcher .hl-starters{display:grid;grid-template-columns:repeat(2,1fr);gap:12px;width:100%}
-.home-launcher .hl-card{display:flex;flex-direction:column;align-items:flex-start;gap:6px;text-align:left;padding:16px;background:var(--surface);border:1px solid var(--border);border-radius:12px;cursor:pointer;transition:border-color .15s,background .15s;font-family:var(--font)}
-.home-launcher .hl-card:hover{border-color:var(--accent);background:color-mix(in srgb, var(--accent) 5%, var(--surface))}
-.home-launcher .hl-ci{font-size:1.15rem;color:var(--accent)}
-.home-launcher .hl-ct{font-size:.95rem;font-weight:600;color:var(--text)}
-.home-launcher .hl-cs{font-size:.78rem;color:var(--muted);line-height:1.35}
-/* The one-column collapse for these cards is a `@container chat` step beside
-   #chat-main, not a @media query here: .home-launcher renders inside #messages,
-   so its width is the chat column's. Keyed to the window it stayed two-up in a
-   360px column whenever the right rail was dragged wide. */
+.home-hero{display:flex;flex-direction:column;align-items:center;gap:14px;max-width:100%;padding:0 24px}
 #empty h2{font-family:var(--mono);color:var(--accent);font-size:1.5rem;letter-spacing:3px;text-shadow:0 0 20px var(--accent-dim)}
-#empty p{font-size:.85rem;max-width:400px;text-align:center;line-height:1.6}
+/* The greeting sits on the theme's artwork, so it takes the wordmark's face and
+   glow rather than body text, which the art swallows. Its height is held while
+   blank so first paint does not shift when the line is filled in. */
+#empty .home-greeting{font-family:var(--mono);color:var(--accent);font-size:1.15rem;letter-spacing:1px;line-height:1.4;min-height:1.4em;max-width:640px;text-align:center;text-wrap:balance;overflow-wrap:anywhere;text-shadow:0 0 20px var(--accent-dim);animation:heroFade .5s ease}
 /* Jump-to-bottom pill — floats centered just above the composer. Anchored to
    #input-area's top edge (bottom:100%) so it clears the composer controls at
    any composer height. Hidden by default (opacity + pointer-events); chat-ws.js
@@ -1697,7 +1686,7 @@ body.app-ready #desktop-titlebar,body.app-ready #sidebar,body.app-ready #main,bo
      3px letter-spacing on a single unbreakable line — so it, not any message,
      is what sets #messages' horizontal overflow at the bottom of the range. */
   #empty h2{font-size:1.15rem;letter-spacing:1px}
-  .home-launcher .hl-starters{grid-template-columns:1fr}
+  #empty .home-greeting{font-size:.95rem;letter-spacing:.5px}
   #status-bar{padding:2px 4px 0;font-size:.58rem}
   #voice-pop{right:-8px;width:min(280px,92cqw)}
 }

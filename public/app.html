@@ -39,7 +39,7 @@
 <link rel="preload" href="/hero-master.png" as="image"/>
 <link rel="icon" type="image/x-icon" href="/favicon.ico"/>
 <link rel="icon" type="image/png" sizes="192x192" href="/favicon.png"/>
-<link rel="stylesheet" href="/css/app.css?v=vb93"/>
+<link rel="stylesheet" href="/css/app.css?v=vb94"/>
 <link rel="stylesheet" href="/css/catalog.css?v=v5"/>
 <link rel="stylesheet" href="/css/agents-hub.css?v=v9"/>
 <link rel="stylesheet" href="/css/browser-workspace.css?v=v4"/>
@@ -265,44 +265,15 @@
       <!-- Another agent in this chat's files or folder (chat-agent-feeds-claims.js): shown only then, until dismissed. -->
       <div id="agents-clash" class="agents-clash" role="status" style="display:none"></div>
       <div id="messages" role="log" aria-label="Chat messages" aria-live="polite">
-        <!-- Empty/home state. Two layouts share the #empty element (its
-             presence gates render + is removed on first send in chat-send.js):
-             the classic hero, and the "command center" launcher gated behind
-             the lax_home_style setting. home-launcher.js picks which to show;
-             default = classic so the flag is a pure, revertable toggle.
-             This static copy MUST stay in sync with emptyHTML() in
-             home-launcher.js — it's what first paint shows before any JS
-             runs, so a stale copy here flashes retired art on every load
-             (test/home-empty-state-parity.test.ts guards this). -->
+        <!-- Empty/home state: the wordmark and one greeting line. Its presence
+             gates render, and chat-send.js removes it on the first send.
+             This static copy is what first paint shows before any JS runs, so
+             it MUST match emptyHTML() in home-greeting.js, which fills the
+             greeting in (test/home-empty-state-parity.test.ts guards this). -->
         <div id="empty">
-          <div class="home-hero" data-home="classic">
+          <div class="home-hero">
             <h2>LOCAL AGENT X</h2>
-            <p>Select a chat or start a new one.</p>
-          </div>
-          <div class="home-launcher" data-home="command" hidden>
-            <h2 class="hl-title">What's next?</h2>
-            <div class="hl-starters" role="list">
-              <button class="hl-card" role="listitem" data-starter="research" data-prompt="Research: ">
-                <span class="hl-ci" aria-hidden="true">&#9673;</span>
-                <span class="hl-ct">Research</span>
-                <span class="hl-cs">Deep-dive a question, cited</span>
-              </button>
-              <button class="hl-card" role="listitem" data-starter="build" data-prompt="/greenfield Build me ">
-                <span class="hl-ci" aria-hidden="true">&#9650;</span>
-                <span class="hl-ct">Build</span>
-                <span class="hl-cs">Ship an app from an idea</span>
-              </button>
-              <button class="hl-card" role="listitem" data-starter="automate" data-nav="missions">
-                <span class="hl-ci" aria-hidden="true">&#8635;</span>
-                <span class="hl-ct">Automate</span>
-                <span class="hl-cs">Schedule a recurring job</span>
-              </button>
-              <button class="hl-card" role="listitem" data-starter="apps" data-nav="apps">
-                <span class="hl-ci" aria-hidden="true">&#9638;</span>
-                <span class="hl-ct">Open app</span>
-                <span class="hl-cs">Pick up where you left off</span>
-              </button>
-            </div>
+            <p class="home-greeting"></p>
           </div>
         </div>
       </div>
@@ -1996,7 +1967,7 @@
 <script src="/js/app.js?v=va10"></script>
 <script src="/js/restart-wait.js?v=1"></script>
 <script src="/js/update-banner.js?v=2"></script>
-<script src="/js/home-launcher.js?v=v1"></script>
+<script src="/js/home-greeting.js?v=v1"></script>
 <script type="module" src="/js/voice-sphere.js?v=vb8"></script>
 <script type="module" src="/js/memory-brain.js?v=v17"></script>
 <script src="/js/voice/hotkey-capture.js?v=v1"></script>
@@ -2137,7 +2108,7 @@
 <script src="/js/chat-render-window.js?v=v1"></script>
 <script src="/js/chat-app-message.js?v=v5"></script>
 <script src="/js/chat-peer-message.js?v=v1"></script>
-<script src="/js/chat-render.js?v=v17"></script>
+<script src="/js/chat-render.js?v=v18"></script>
 <script src="/js/chat-scroll-anchor.js?v=v1"></script>
 <script src="/js/chat-render-open-state.js?v=v4"></script>
 <script src="/js/chat-render-live.js?v=v7"></script>

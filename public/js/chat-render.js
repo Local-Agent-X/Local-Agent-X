@@ -204,13 +204,12 @@ function renderMessages() {
   // is a short distance from its end and reads as following.
   const wasFollowing = !userScrolledUp;
   if (!activeChat || activeChat.messages.length === 0) {
-    // Empty-state markup is owned by home-launcher.js (single source of truth
-    // for both the classic hero and the flag-gated command-center layout).
-    const sub = activeChat ? 'Start your conversation below.' : 'Select a chat or start a new one.';
+    // Empty-state markup is owned by home-greeting.js (the wordmark and the
+    // line that greets the user).
     if (typeof window.renderEmptyInto === 'function') {
-      window.renderEmptyInto(el, sub);
+      window.renderEmptyInto(el);
     } else {
-      el.innerHTML = `<div id="empty"><div class="home-hero" data-home="classic"><h2>LOCAL AGENT X</h2><p>${sub}</p></div></div>`;
+      el.innerHTML = `<div id="empty"><div class="home-hero"><h2>LOCAL AGENT X</h2><p class="home-greeting"></p></div></div>`;
     }
     _liveMessageNodes.clear();
     return;

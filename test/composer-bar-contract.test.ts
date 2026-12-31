@@ -239,15 +239,6 @@ describe("composer overflow folding", () => {
     expect(overflowJs).toContain("classList.toggle('composer-pop'");
   });
 
-  it("keys the home-launcher collapse to the chat column too", () => {
-    // .home-launcher renders inside #messages, so its width is the chat
-    // column's — the last window-scoped rule aimed at chat-pane content.
-    const step560 = css.slice(css.indexOf("@container chat (max-width: 560px)"));
-    expect(step560.slice(0, step560.indexOf("@container chat (max-width: 460px)")))
-      .toContain(".home-launcher .hl-starters");
-    expect(css).not.toMatch(/@media \(max-width:560px\)\{\.home-launcher/);
-  });
-
   it("re-folds after every chips rebuild and dismisses against the other popovers", () => {
     // updateStatusBar rewrites #composer-chips wholesale, resurrecting the Plan
     // chip and project picker in the row.

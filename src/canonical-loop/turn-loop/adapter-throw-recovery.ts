@@ -67,7 +67,7 @@ export function recoverContextOverflow(op: Op, message: string, _turnIdx: number
     return null;
   }
   overflowAttempts.set(op.id, attempts);
-  forceCompactNext(op.id, { promptTokens: refusedPromptTokens(message) });
+  forceCompactNext(op.id, { promptTokens: refusedPromptTokens(message), again: attempts > 1 });
   // Retract this turn's rendered-but-uncommitted partial so user-view matches
   // the committed history the retry rebuilds from. Ahead of any error: a phone
   // ends its reply at one, and what it showed by then could not be taken back.

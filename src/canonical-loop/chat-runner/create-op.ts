@@ -12,6 +12,7 @@ import { localPromptSplit, sentSections, trailingRowText } from "./local-prompt-
 import { remeasurePromptTelemetry } from "../../prompt-telemetry.js";
 import { foldSystemRowsIntoPrompt } from "./message-convert.js";
 import { appendSystemPromptSection } from "../../context/system-prompt-builder.js";
+import { noteOpeningSummary } from "../turn-loop/compact-summary-cache.js";
 import { preflightCapabilityAwarePrompt } from "../prompt-preflight.js";
 import type { OpenAICompatTarget } from "../adapters/openai-compat.js";
 import { recordHistoryLinks, recordUserLinks } from "../../browser/site-provenance.js";
@@ -106,6 +107,7 @@ export async function createChatOp(ctx: CanonicalChatContext): Promise<CreatedCh
   noteTurnOp(ctx.sessionId, ctx.signal, op.id);
 
   trackOpForSession(op.id, ctx.sessionId, ctx.message);
+  noteOpeningSummary(op.id, systemHistory);
   // Earlier messages too: provenance lives in memory, and a restart would
   // otherwise forget a link the user pasted before it, or one a tool printed
   // (a build's download link, opened after a restart, asked the owner whether

@@ -86,6 +86,7 @@ describe("a chat's summary, on every provider", () => {
       expect(newCheckpoint?.summary).toBe(SUMMARY);
       const [prompt] = wire.prompts;
       expect(prompt).toMatch(/^RULED_OUT: .*evidence/m);
+      expect(prompt).toMatch(/^FINDINGS: .*evidence.*user saw.*own words.*newer/m);
       expect(prompt).toMatch(/^CURRENT_TASK_STATE: .*hypothesis or next step/m);
       expect(prompt.length).toBeGreaterThan(reads * 0.95);
       expect(prompt.length).toBeLessThan(reads + 6_000);
@@ -100,6 +101,7 @@ describe("a chat's summary, on every provider", () => {
       expect((await checkpointByHand(chat, undefined, "by-hand"))?.summary).toBe(SUMMARY);
       expect(wire.prompts[0].length).toBeGreaterThan(reads * 0.95);
       expect(wire.prompts[0]).toContain("RULED_OUT:");
+      expect(wire.prompts[0]).toContain("FINDINGS:");
     });
 
     it(`${id}: so does a summary inside a turn`, async () => {

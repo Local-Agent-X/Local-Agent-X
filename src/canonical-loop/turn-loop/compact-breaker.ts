@@ -149,7 +149,12 @@ export function compactionBreakerState(
 // caller that wants a fresh summary for its own reasons (strategy-pivot.ts)
 // says nothing about size.
 export interface ForcedCompaction {
-  refused?: { /** What the refusal said the request was, when it did. */ promptTokens?: number };
+  refused?: {
+    /** What the refusal said the request was, when it did. */
+    promptTokens?: number;
+    /** The retry after an earlier refusal was refused too. */
+    again?: boolean;
+  };
 }
 const forcedOps = new Map<string, ForcedCompaction>();
 

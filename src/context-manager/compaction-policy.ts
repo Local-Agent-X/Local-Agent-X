@@ -39,8 +39,8 @@
 //     widened in the default band to a token budget (TURN_TAIL_WINDOW_SHARE),
 //     because it resizes per turn against the model window; before any of
 //     that it stubs older rounds' tool output (PRUNE_KEEP_TOOL_ROUNDS);
-//   - the chat lane keeps a flat per-channel row count (40 web / 30
-//     otherwise) because it truncates before token sizing ever runs.
+//   - the between-messages checkpoint keeps a least row count, widened to the
+//     same token budget (keptTailTokens).
 
 import { getSetting } from "../settings.js";
 import { COMPACT_AT_RANGE, COMPACT_AT_TOKENS_RANGE, DEFAULT_COMPACT_AT, DEFAULT_COMPACT_AT_TOKENS } from "./compact-at-range.js";
@@ -115,10 +115,9 @@ export function prepareSummaryAtTokens(windowTokens: number): { midTask: number;
 // ─── Turn-loop keep tiers (consumed by turn-loop/compact-history.ts) ────────
 
 /**
- * How many trailing rows the turn loop keeps verbatim when it compacts,
- * tightening as fullness climbs. `forced` = the provider already rejected the
- * call as over-window, so the estimate is proven low — keep the aggressive
- * minimum instead of trusting it.
+ * The least trailing rows the turn loop keeps verbatim when it compacts,
+ * tightening as fullness climbs; what fits beyond them is turnTailBudgetTokens'
+ * to say. `forced` = the provider already rejected the call as over-window.
  */
 export const TURN_KEEP_TIERS = {
 	default: 6,
@@ -129,20 +128,57 @@ export const TURN_KEEP_TIERS = {
 } as const;
 
 /**
- * In the default band the turn loop keeps, after a summary, as many recent rows
- * verbatim as fit in this share of the window — never fewer than the keep
- * tier's count, and never more than half the conversation's own tokens, so a
- * summary always frees at least half of it even when the system prompt is the
- * bulk of the window. Six rows is three tool calls of working memory; a fifth
- * of a measured window is the recent stretch a coding agent keeps referring
- * back to. The tight and aggressive tiers, and a forced pass, keep their counts:
- * there the estimate may already be low.
+ * After a summary the model keeps as many recent rows verbatim as fit in this
+ * share of the window: never fewer than the lane's row count, and never more
+ * than half the conversation's own tokens, so a summary always frees at least
+ * half of it even when the system prompt is the bulk of the window. Six rows is
+ * three tool calls of working memory; a fifth of a measured window is the recent
+ * stretch a coding agent keeps referring back to.
  */
 export const TURN_TAIL_WINDOW_SHARE = 0.2;
 
-export function turnTailBudgetTokens(percentage: number, forced: boolean, windowTokens: number, conversationTokens: number): number {
-	if (forced || percentage >= TURN_KEEP_TIERS.tightAtPct) return 0;
-	return Math.floor(Math.min(windowTokens * TURN_TAIL_WINDOW_SHARE, conversationTokens / 2));
+export function keptTailTokens(windowTokens: number, conversationTokens: number): number {
+	return Math.max(0, Math.floor(Math.min(windowTokens * TURN_TAIL_WINDOW_SHARE, conversationTokens / 2)));
+}
+
+/** The share of the request budget a view that had to shrink is brought to:
+ *  under every compaction line, so the next steps have room. */
+export const FITTED_SHARE = 0.7;
+
+export interface TurnTailSizing {
+	/** How full the window is now. */
+	percentage: number;
+	/** The tokens a request may use. */
+	windowTokens: number;
+	/** The conversation and the rest of the request, as estimated. */
+	conversationTokens: number;
+	baselineTokens: number;
+	/** The longest summary that will stand in front of the tail. */
+	summaryTokens: number;
+	/** Real tokens for each estimated one (at least 1): a refusal, or the
+	 *  provider's own count, shows how low the estimate reads this history. */
+	undercount: number;
+	/** The provider refused the request: "once", or "again" after a retry this
+	 *  budget already shaped. "refresh": a pass asked for only to have a fresh,
+	 *  small view. */
+	forced?: "once" | "again" | "refresh";
+}
+
+/**
+ * The turn loop's tail, in estimated tokens. Past the tight line, or once
+ * refused, it is also held to the room the request really has, with the
+ * estimate corrected by what is known of its error. It used to be 0 there, and
+ * being over the line says nothing about how much fits under it: a chat of 181K
+ * tokens moved to a model with room for 180K came out as one summary and no
+ * recent step, 140K of the window empty (2026-12-31). A second refusal in a row
+ * proves this sizing wrong, so then only the keep tier's rows stay.
+ */
+export function turnTailBudgetTokens(t: TurnTailSizing): number {
+	if (t.forced === "again" || t.forced === "refresh") return 0;
+	if (!t.forced && t.percentage < TURN_KEEP_TIERS.tightAtPct) return keptTailTokens(t.windowTokens, t.conversationTokens);
+	const window = t.windowTokens / Math.max(1, t.undercount);
+	const room = window * FITTED_SHARE - t.baselineTokens - t.summaryTokens;
+	return Math.max(0, Math.floor(Math.min(keptTailTokens(window, t.conversationTokens), room)));
 }
 
 export function turnCompactionKeepLast(percentage: number, forced: boolean): number {
@@ -169,8 +205,9 @@ export function conversationBudgetShare(windowTokens = 0): number {
 	return compactionTriggers(windowTokens).warningAt / 100;
 }
 
-/** Messages always kept verbatim after a checkpoint, so the model still sees
- *  the immediate exchange rather than a summary of it. */
+/** The least messages kept verbatim after a checkpoint, so the model still sees
+ *  the immediate exchange rather than a summary of it. keptTailTokens keeps more
+ *  where they fit: after a long tool run eight messages are four calls. */
 export const CHECKPOINT_KEEP_RECENT = 8;
 
 /** Re-cut only once the verbatim tail has grown this much past the last

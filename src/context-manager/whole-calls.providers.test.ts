@@ -16,6 +16,7 @@ import { PROVIDER_IDS, type ProviderId } from "../providers/provider-ids.js";
 import { applyCheckpoint, checkpointedHistory, rowsSinceCheckpoint } from "./checkpoint-history.js";
 import { CHECKPOINT_KEEP_RECENT, conversationBudgetShare } from "./compaction-policy.js";
 import { effectiveContextWindow } from "./effective-window.js";
+import { totalTokens } from "./token-estimation.js";
 import { CHAT_ROW_PAIRING, lastWholeRows, wholeCallCut } from "./whole-calls.js";
 
 type Row = ChatCompletionMessageParam;
@@ -63,7 +64,8 @@ it("lists every provider", () => {
 describe.each(PROVIDER_IDS.map((id) => [id, WINDOWS[id]] as const))("on %s", (_id, window) => {
   it("the automatic cut keeps a call beside its results", async () => {
     const start = older(window);
-    const chat = [...start, user("read them"), calls(...ids(12)), ...ids(12).map((id) => result(id))];
+    // More results than the kept stretch has room for, so it ends among them.
+    const chat = [...start, user("read them"), calls(...ids(12)), ...ids(12).map((id) => result(id, fill(window, 0.05)))];
     const out = await checkpointedHistory(chat, {}, window);
     expect(out.newCheckpoint?.coversThrough).toBe(start.length + 1); // at the call
     expectNoneLost(chat, out.messages);
@@ -84,10 +86,20 @@ describe.each(PROVIDER_IDS.map((id) => [id, WINDOWS[id]] as const))("on %s", (_i
     expectNoneLost(chat, out.messages);
   });
 
-  it("a cut that splits nothing falls where it always did", async () => {
-    const chat = [...older(window), ...ids(10).flatMap((id) => [calls(id), result(id)])];
+  it("a cut that splits nothing keeps the least count when the rows are large", async () => {
+    const chat = [...older(window), ...ids(10).flatMap((id) => [calls(id), result(id, fill(window, 0.1))])];
     const out = await checkpointedHistory(chat, {}, window);
     expect(out.newCheckpoint?.coversThrough).toBe(chat.length - CHECKPOINT_KEEP_RECENT);
+  });
+
+  it("and as many more as fit when they are small, short of half the budget", async () => {
+    const start = older(window);
+    const chat = [...start, ...ids(30).flatMap((id) => [calls(id), result(id)])];
+    const out = await checkpointedHistory(chat, {}, window);
+    expect(out.newCheckpoint!.coversThrough).toBeLessThanOrEqual(start.length);
+    expect(out.newCheckpoint!.coversThrough).toBeGreaterThan(0);
+    expect(totalTokens(out.messages)).toBeLessThan(window * conversationBudgetShare(window) * 0.6);
+    expectNoneLost(chat, out.messages);
   });
 
   it("a stored cut inside a call's results sends the call again, with no new summary", async () => {

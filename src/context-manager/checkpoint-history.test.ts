@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import type { ChatCompletionMessageParam } from "openai/resources/chat/completions.js";
-import { CHECKPOINT_KEEP_RECENT, conversationBudgetShare } from "./compaction-policy.js";
+import { CHECKPOINT_KEEP_RECENT, conversationBudgetShare, keptTailTokens } from "./compaction-policy.js";
 import { summaryReplyChars } from "./summary-budget.js";
 import { totalTokens } from "./token-estimation.js";
 
@@ -11,6 +11,15 @@ const { applyCheckpoint, checkpointedHistory } = await import("./checkpoint-hist
 
 const msg = (i: number): ChatCompletionMessageParam =>
   ({ role: i % 2 === 0 ? "user" : "assistant", content: `message ${i} ${"x".repeat(400)}` } as ChatCompletionMessageParam);
+
+/** The recent rows kept: all that fit the kept stretch's tokens, and no more. */
+const expectKeptStretch = (out: ChatCompletionMessageParam[], whole: ChatCompletionMessageParam[], budget: number) => {
+  const kept = out.length - 1;
+  expect(out.slice(1)).toEqual(whole.slice(-kept));
+  expect(kept).toBeGreaterThan(CHECKPOINT_KEEP_RECENT);
+  expect(totalTokens(whole.slice(-kept))).toBeLessThanOrEqual(budget);
+  expect(totalTokens(whole.slice(-kept - 1))).toBeGreaterThan(budget);
+};
 
 const conversation = (n: number) => Array.from({ length: n }, (_, i) => msg(i));
 
@@ -50,9 +59,9 @@ describe("deciding when to checkpoint", () => {
   it("checkpoints once the conversation outgrows its share of the window", async () => {
     const out = await checkpointedHistory(conversation(60), {}, 8_000);
     expect(out.newCheckpoint, "a conversation over budget should have been checkpointed").toBeDefined();
-    expect(out.newCheckpoint!.coversThrough).toBe(52); // keeps the last 8 verbatim
+    expect(out.newCheckpoint!.coversThrough).toBe(60 - (out.messages.length - 1));
     expect(out.messages[0].role).toBe("system");
-    expect(out.messages).toHaveLength(9);
+    expectKeptStretch(out.messages, conversation(60), keptTailTokens(8_000, totalTokens(conversation(60))));
   });
 
   // A cut against a guessed window (an unmeasured local model's floor) is
@@ -61,7 +70,7 @@ describe("deciding when to checkpoint", () => {
     const out = await checkpointedHistory(conversation(60), {}, 8_000, { windowIsGuess: true });
     expect(out.newCheckpoint).toBeUndefined();
     expect(out.messages[0].role).toBe("system");
-    expect(out.messages).toHaveLength(9);
+    expectKeptStretch(out.messages, conversation(60), keptTailTokens(8_000, totalTokens(conversation(60))));
   });
 
   // The whole point: the old part must be the SAME bytes next message, or the
@@ -138,17 +147,17 @@ describe("the measured system prompt and tools take room from the conversation",
     expect(out.newCheckpoint).toBeUndefined();
     expect(summarize).not.toHaveBeenCalled();
   };
-  const expectFolded = (out: Awaited<ReturnType<typeof checkpointedHistory>>) => {
-    expect(out.newCheckpoint?.coversThrough).toBe(MESSAGES - CHECKPOINT_KEEP_RECENT);
-    expect(out.messages).toHaveLength(CHECKPOINT_KEEP_RECENT + 1);
+  const expectFolded = (out: Awaited<ReturnType<typeof checkpointedHistory>>, overheadTokens: number) => {
+    expect(out.newCheckpoint?.coversThrough).toBe(MESSAGES - (out.messages.length - 1));
     expect(out.messages[0].role).toBe("system");
     expect(String(out.messages[0].content)).toContain("fixed the invoice bug");
-    expect(out.messages.slice(1)).toEqual(chat.slice(-CHECKPOINT_KEEP_RECENT));
+    // Never more than half of what the overhead leaves the conversation.
+    expectKeptStretch(out.messages, chat, Math.min(keptTailTokens(WINDOW, totalTokens(chat)), (foldLine - overheadTokens) / 2));
   };
 
   it("folds a chat that fits alone but not beside its overhead", async () => {
     expectWhole(await checkpointedHistory(chat, {}, WINDOW));
-    expectFolded(await checkpointedHistory(chat, {}, WINDOW, { overheadTokens: room + 2 * margin }));
+    expectFolded(await checkpointedHistory(chat, {}, WINDOW, { overheadTokens: room + 2 * margin }), room + 2 * margin);
   });
 
   it("leaves the chat whole when a small overhead still fits beside it", async () => {
@@ -157,7 +166,7 @@ describe("the measured system prompt and tools take room from the conversation",
 
   it("folds as the overhead passes the room the chat leaves, not before", async () => {
     expectWhole(await checkpointedHistory(chat, {}, WINDOW, { overheadTokens: room - margin }));
-    expectFolded(await checkpointedHistory(chat, {}, WINDOW, { overheadTokens: room + margin }));
+    expectFolded(await checkpointedHistory(chat, {}, WINDOW, { overheadTokens: room + margin }), room + margin);
   });
 });
 

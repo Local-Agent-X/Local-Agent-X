@@ -48,6 +48,8 @@ import { comingUpLine, COMING_UP_WINDOW_MS } from "./coming-up.js";
 import { eventsBetween, type CalendarEvent } from "../../calendar/index.js";
 import { openPublishFollowUps } from "../../inbox/publish-follow-ups.js";
 import { wrapExternalContent } from "../../sanitize.js";
+import { findingsIn } from "../../context-manager/summary-findings.js";
+import { summariesInView } from "./compact-summary-cache.js";
 
 const logger = createLogger("canonical-loop.situational-awareness");
 
@@ -145,9 +147,16 @@ export async function buildSituationalAwareness(op: Op, turnIdx: number): Promis
     toldUser,
     comingUp,
     publishFollowUps,
+    findings: findingsInView(op.id),
   });
   if (digest) logger.debug(`op=${op.id} turn=${turnIdx} digest:\n${digest}`);
   return digest;
+}
+
+/** What the summary the model works from established. The newest summary that
+ *  lists any, alone: an older one may hold what it has since overturned. */
+function findingsInView(opId: string): string[] {
+  return summariesInView(opId).map(findingsIn).find((found) => found.length > 0) ?? [];
 }
 
 /** The next commitments; a calendar that cannot be read never fails the turn. */
@@ -189,6 +198,8 @@ export function composeDigest(input: {
   toldUser?: Array<{ title: string; createdAt: number; updatedAt?: number }>;
   /** Open follow-ups from earlier publishes of the repository in use, one per line. */
   publishFollowUps?: string[];
+  /** What the summary in view lists as established, the most useful first (summary-findings.ts). */
+  findings?: string[];
 }): string | null {
   const { turnIdx, recent, firstUserText } = input;
   const successCriteria = input.successCriteria ?? [];
@@ -218,6 +229,9 @@ export function composeDigest(input: {
   if (input.projectCheck) lines.push(input.projectCheck);
   const followUps = publishFollowUpsLine(input.publishFollowUps ?? []);
   if (followUps) lines.push(followUps);
+
+  const known = findingsLine(input.findings ?? []);
+  if (known) lines.push(known);
 
   const planLine = openStepsLine(openTasks);
   if (planLine) lines.push(planLine);
@@ -251,6 +265,21 @@ function openStepsLine(openTasks: { id: string; description: string }[]): string
   });
   const more = openTasks.length > OPEN_STEPS_CAP ? ` (+${openTasks.length - OPEN_STEPS_CAP} more)` : "";
   return `Open plan steps still to finish${more}:\n  ${shown.join("\n  ")}`;
+}
+
+// A reminder of the summary's own list, which is far behind by now, not a
+// second one: few, short, and said to be older than what followed it.
+const FINDINGS_CAP = 5;
+const FINDING_MAX_CHARS = 240;
+
+function findingsLine(findings: string[]): string | null {
+  if (findings.length === 0) return null;
+  const shown = findings.slice(0, FINDINGS_CAP).map((finding) => {
+    const text = finding.replace(/\s+/g, " ").trim();
+    return text.length > FINDING_MAX_CHARS ? `${text.slice(0, FINDING_MAX_CHARS)}…` : text;
+  });
+  const more = findings.length > FINDINGS_CAP ? ` (+${findings.length - FINDINGS_CAP} more there)` : "";
+  return `Established earlier, from the FINDINGS in your summary of this conversation${more}. Anything you have seen since that disagrees is newer and wins:\n  - ${shown.join("\n  - ")}`;
 }
 
 const FOLLOW_UPS_CAP = 6;

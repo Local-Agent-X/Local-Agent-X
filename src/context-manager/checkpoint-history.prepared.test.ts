@@ -45,12 +45,17 @@ describe("a checkpoint's summary written ahead", () => {
   it("is used at the line with no summarizer call, the rows since verbatim, and the same bytes on every later message", async () => {
     await prepare(chat(NEAR));
     expect(summarize).toHaveBeenCalledTimes(1);
+    const [summarized] = summarize.mock.calls[0];
     summarize.mockClear();
 
     const out = await next(chat(OVER));
     expect(summarize).not.toHaveBeenCalled();
-    expect(out.newCheckpoint).toEqual({ summary: "written ahead", coversThrough: NEAR - 8 });
-    expect(out.messages.slice(1)).toEqual(chat(OVER).slice(NEAR - 8));
+    const cut = out.newCheckpoint!.coversThrough;
+    expect(out.newCheckpoint).toEqual({ summary: "written ahead", coversThrough: cut });
+    // Cut from what was there when it was written, the least count or more kept.
+    expect(cut).toBeLessThanOrEqual(NEAR - 8);
+    expect(summarized).toHaveLength(cut);
+    expect(out.messages.slice(1)).toEqual(chat(OVER).slice(cut));
 
     const later = await next(chat(OVER + 2), out.newCheckpoint);
     expect(summarize).not.toHaveBeenCalled();

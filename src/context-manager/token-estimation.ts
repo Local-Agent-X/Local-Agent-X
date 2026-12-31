@@ -2,8 +2,12 @@ import type { ChatCompletionMessageParam } from "openai/resources/chat/completio
 
 /** Estimate token count for a string (~4 chars per token, rough but fast) */
 export function estimateTokens(text: string): number {
-  if (!text) return 0;
-  return Math.ceil(text.length / 3.5); // Slightly conservative
+  return tokensInChars(text.length);
+}
+
+/** The estimate for text of a known length that is not written yet. */
+export function tokensInChars(chars: number): number {
+  return Math.ceil(chars / 3.5); // Slightly conservative
 }
 
 /** About what one picture costs. A desktop screenshot is drawn 1,280 pixels

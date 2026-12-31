@@ -31,6 +31,17 @@ describe("composeDigest", () => {
     expect(d).toContain("publish-review");
   });
 
+  it("reminds of what the summary established, the first few, and that newer results win", () => {
+    const findings = Array.from({ length: 7 }, (_, i) => `fact ${i}`);
+    const d = composeDigest({ turnIdx: 8, recent: [], firstUserText: "", findings })!;
+    expect(d).toContain("from the FINDINGS in your summary of this conversation (+2 more there)");
+    expect(d).toContain("newer and wins");
+    expect(d).toContain("- fact 4");
+    expect(d).not.toContain("fact 5");
+    expect(composeDigest({ turnIdx: 0, recent: [], firstUserText: "", findings: ["x".repeat(2_000)] })!.length).toBeLessThan(700);
+    expect(composeDigest({ turnIdx: 0, recent: [], firstUserText: "", findings: [] })).toBeNull();
+  });
+
   it("returns null when there's nothing useful (turn 0, no recent actions)", () => {
     expect(composeDigest({ turnIdx: 0, recent: [], firstUserText: "x" })).toBeNull();
   });

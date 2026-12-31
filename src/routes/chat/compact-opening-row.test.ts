@@ -152,7 +152,7 @@ describe("a long chat folded between messages", () => {
     const row = brief(chars, "plan");
     const out = await checkpointedHistory([system(row), ...rows(60, 40_000)], {}, LARGE_WINDOW);
 
-    expect(out.newCheckpoint?.coversThrough).toBe(53);
+    expect(out.newCheckpoint?.coversThrough).toBe(49); // the newest 12 rows fit the kept stretch (keptTailTokens)
     expect(systemTexts(out.messages)).toEqual([`[Earlier in this conversation]\n${row}\n\n${SUMMARY}`]);
     expect(totalTokens(out.messages)).toBeLessThanOrEqual(foldLine(LARGE_WINDOW));
     expect(model.prompts).toHaveLength(1);
@@ -179,7 +179,7 @@ describe("a long chat folded between messages", () => {
     const row = brief(200_000, "plan");
     const chat = [system(row), ...rows(60, 40_000)];
     const { newCheckpoint } = await checkpointedHistory(chat, {}, LARGE_WINDOW);
-    const turns = await twentyTurns([...chat.slice(0, 53), ...rows(8, 100, "s")], 32_768, newCheckpoint);
+    const turns = await twentyTurns([...chat.slice(0, newCheckpoint!.coversThrough), ...rows(8, 100, "s")], 32_768, newCheckpoint);
     for (const { sent } of turns) expect(totalTokens(sent)).toBeLessThanOrEqual(foldLine(32_768));
     expect(turns.map((t) => t.calls)).toEqual([1, ...Array(19).fill(0)]);
     expectCut(systemTexts(turns[0].sent)[0], "plan", row);

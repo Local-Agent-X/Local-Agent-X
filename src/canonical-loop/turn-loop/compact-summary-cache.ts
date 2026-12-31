@@ -106,12 +106,27 @@ export function pinSummary(
   cache.set(opId, { covered, prefixHash: hashHead(messages, covered), summary, block, touchedAt: Date.now() });
 }
 
+/** What the op's prompt opened on: the chat's own summary of its earlier
+ *  messages (create-op.ts). It stays in the prompt for the whole op. */
+const openings = new Map<string, string>();
+
+export function noteOpeningSummary(opId: string, systemHistory: string): void {
+  if (!systemHistory.trim()) return;
+  openings.set(opId, systemHistory);
+  if (openings.size > MAX_TRACKED_OPS) openings.delete(openings.keys().next().value as string);
+}
+
+/** The summaries the op's model has in view, newest first. */
+export function summariesInView(opId: string): string[] {
+  return [cache.get(opId)?.summary, openings.get(opId)].filter((text) => text !== undefined);
+}
+
 /** Drop one op's pin, or every pin (tests). The only production caller is
  *  compact-history.ts's FORCED pass (the provider refused the pinned view as
  *  too large, so the retry must not rebuild it); there is no op-terminal
  *  caller, so a finished op's entry lives until the MAX_TRACKED_OPS LRU evicts
  *  it. */
 export function clearSummaryCache(opId?: string): void {
-  if (opId === undefined) cache.clear();
+  if (opId === undefined) { cache.clear(); openings.clear(); }
   else cache.delete(opId);
 }

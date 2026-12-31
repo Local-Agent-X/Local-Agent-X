@@ -15,9 +15,10 @@ import type { ChatCompletionMessageParam } from "openai/resources/chat/completio
 import type { CanonicalMessage } from "../contract-types.js";
 import type { LastTurnUsage } from "../op-usage.js";
 import { contextStatusForTokens, getContextStatus } from "../../context-manager/status.js";
-import { compactionTriggers, prepareSummaryAtTokens, PRUNE_BATCH_MIN_RECLAIM_TOKENS, toolRoundPruneAtPercent, turnCompactionKeepLast, turnTailBudgetTokens } from "../../context-manager/compaction-policy.js";
+import { compactionTriggers, FITTED_SHARE, prepareSummaryAtTokens, PRUNE_BATCH_MIN_RECLAIM_TOKENS, toolRoundPruneAtPercent, turnCompactionKeepLast, turnTailBudgetTokens } from "../../context-manager/compaction-policy.js";
 import { wholeCallCut, type ToolPairing } from "../../context-manager/whole-calls.js";
-import { messageTokens } from "../../context-manager/token-estimation.js";
+import { messageTokens, tokensInChars } from "../../context-manager/token-estimation.js";
+import { summaryReplyChars } from "../../context-manager/summary-budget.js";
 import type { AnthropicBillingLane } from "../../context-manager/effective-window.js";
 import type { TokenAnchor } from "../../context-manager/token-estimation.js";
 import { locateAnchor, withoutPicturesGone } from "./usage-anchor.js";
@@ -211,9 +212,7 @@ function viewShape(opId: string | undefined, pin: PinnedSummary | null): string 
   return boundary || pin || cuts ? `${boundary}|${pin?.key ?? ""}${cuts ? `|${cuts}` : ""}` : "";
 }
 
-/** The share of the request budget a view that had to shrink is brought to:
- *  under every compaction line, so the next steps have room. */
-const FITTED_SHARE = 0.7;
+/** FITTED_SHARE for a refusal that names no size. */
 const FITTED_SHARE_SIZE_UNSAID = 0.5;
 
 /** Whether a view freed of its old pictures is far enough under "Compact at" to
@@ -242,12 +241,31 @@ function noteViewEstimate(opId: string | undefined, rows: CanonicalMessage[], le
 }
 
 /**
- * The view cut to what the model really holds. The characters estimate reads
- * link- and code-heavy text up to half low, so it is scaled by the best count
+ * Real tokens for each estimated one, at least 1. The characters estimate reads
+ * link- and code-heavy text up to half low, so it is held against the best count
  * there is of the view it was made from: the refusal's own, the provider's
  * usage behind `status`, or, for a refusal that names no size, the budget the
- * request was refused for exceeding. That last is only the least it can have
- * been, so the view is cut further.
+ * request was refused for exceeding.
+ */
+function undercountOf(
+  beforeTokens: number,
+  status: ReturnType<typeof getContextStatus>,
+  refused: ForcedCompaction["refused"],
+  baselineTokens: number,
+  opId: string | undefined,
+): number {
+  const denser = (real: number, estimated: number) => real / Math.max(1, estimated + baselineTokens);
+  return Math.max(
+    1,
+    denser(status.usedTokens, beforeTokens),
+    refused ? denser(refused.promptTokens ?? status.maxTokens, (opId && lastViewEstimate.get(opId)) || beforeTokens) : 0,
+  );
+}
+
+/**
+ * The view cut to what the model really holds (undercountOf). A refusal that
+ * names no size says only the least the request can have been, so the view is
+ * cut further.
  */
 function fitToWindow(
   next: CanonicalMessage[],
@@ -259,13 +277,7 @@ function fitToWindow(
   stored: CanonicalMessage[],
   leftOut: ReadonlySet<string>,
 ): CanonicalMessage[] {
-  const denser = (real: number, estimated: number) => real / Math.max(1, estimated + baselineTokens);
-  const beforeTokens = estimateView(before, leftOut);
-  const scale = Math.max(
-    1,
-    denser(status.usedTokens, beforeTokens),
-    refused ? denser(refused.promptTokens ?? status.maxTokens, (opId && lastViewEstimate.get(opId)) || beforeTokens) : 0,
-  );
+  const scale = undercountOf(estimateView(before, leftOut), status, refused, baselineTokens, opId);
   const share = refused && refused.promptTokens === undefined ? FITTED_SHARE_SIZE_UNSAID : FITTED_SHARE;
   const budget = Math.floor((status.maxTokens * share) / scale) - baselineTokens;
   return cutResultsToFit(next, estimateView(next, leftOut), budget, opId, stored);
@@ -370,7 +382,7 @@ export async function compactHistory(
     return done(view, reshaped, opId || !reshaped ? viewShape(opId, pin) : undefined);
   };
   const summarize = (at: SummarizeRequest["status"]): SummarizeRequest =>
-    ({ rows: pruned.messages, view, pin, status: at, forced, gate, model, opId, baselineTokens, sessionBacked, transport, leftOut: withWaiting });
+    ({ rows: pruned.messages, view, pin, status: at, forced, refused: forcing?.refused, gate, model, opId, baselineTokens, sessionBacked, transport, leftOut: withWaiting });
   if (!forced && !status.shouldCompact) {
     if (mayWriteAhead && status.usedTokens >= prepareSummaryAtTokens(status.maxTokens).midTask) writeHeadAhead(summarize(status));
     return asItStands();
@@ -408,6 +420,8 @@ interface SummarizeRequest {
   pin: PinnedSummary | null;
   status: ReturnType<typeof getContextStatus>;
   forced: boolean;
+  /** Set when the pass answers a refused request. */
+  refused: ForcedCompaction["refused"];
   gate: { skip: boolean; tripped: boolean };
   model: string;
   opId: string | undefined;
@@ -423,12 +437,20 @@ const PRIOR_SUMMARY_LEAD = "Summary of the conversation before this segment. Car
 
 /** Where the head to summarize ends, and what the summarizer reads of it. Null
  *  when there is no safe split past what is already summarized. */
-function headToSummarize({ rows, view, pin, status, forced, leftOut }: SummarizeRequest): { splitIdx: number; segment: ChatCompletionMessageParam[] } | null {
+function headToSummarize({ rows, view, pin, status, forced, refused, opId, baselineTokens, leftOut }: SummarizeRequest): { splitIdx: number; segment: ChatCompletionMessageParam[] } | null {
   // Keep tiers (incl. the forced/overflow aggressive minimum) are policy —
   // context-manager/compaction-policy.ts owns the values.
   const keepLast = turnCompactionKeepLast(status.percentage, forced);
   const inView = estimateView(view, leftOut);
-  const tailBudget = turnTailBudgetTokens(status.percentage, forced, status.maxTokens, inView);
+  const tailBudget = turnTailBudgetTokens({
+    percentage: status.percentage,
+    windowTokens: status.maxTokens,
+    conversationTokens: inView,
+    baselineTokens,
+    summaryTokens: tokensInChars(summaryReplyChars(status.maxTokens)),
+    undercount: undercountOf(inView, status, refused, baselineTokens, opId),
+    ...(forced ? { forced: refused ? (refused.again ? "again" as const : "once" as const) : "refresh" as const } : {}),
+  });
   const splitIdx = Math.min(safeSplitIndex(rows, keepLast), tailBudgetSplit(rows, toChatParams(rows), tailBudget, leftOut));
   const covered = pin?.covered ?? 0;
   if (splitIdx <= covered) return null;
@@ -541,8 +563,8 @@ async function summarizeHead(req: SummarizeRequest): Promise<{ messages: Canonic
 /**
  * The earliest safe split whose tail fits in `budget` tokens. After a summary
  * the tail is the model's working memory, and the keep tier's handful of rows
- * left a tool loop seeing its last two or three calls. A budget of 0 (the tight
- * tiers, a forced pass) leaves the tier's count alone.
+ * left a tool loop seeing its last two or three calls. A budget of 0 leaves the
+ * tier's count alone.
  */
 function tailBudgetSplit(messages: CanonicalMessage[], params: ChatCompletionMessageParam[], budget: number, leftOut: ReadonlySet<string>): number {
   if (budget <= 0) return messages.length;

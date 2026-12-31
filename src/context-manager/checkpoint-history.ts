@@ -31,7 +31,7 @@
 import { createHash } from "node:crypto";
 import type { ChatCompletionMessageParam } from "openai/resources/chat/completions.js";
 import type { Session } from "../types.js";
-import { totalTokens } from "./token-estimation.js";
+import { messageTokens, totalTokens } from "./token-estimation.js";
 import { summaryReplyChars } from "./summary-budget.js";
 import { summarizeOldMessages } from "./compaction.js";
 import { CHECKPOINT_SUMMARY_HEADER, splitOpeningBriefs, withoutCarriedBriefs } from "./opening-rows.js";
@@ -45,6 +45,7 @@ import {
   CHECKPOINT_REFRESH_MIN_GROWTH,
   conversationBudgetShare,
   finishedTurnPruneAtTokens,
+  keptTailTokens,
   MANUAL_COMPACT_KEEP_RECENT,
   prepareSummaryAtTokens,
 } from "./compaction-policy.js";
@@ -167,6 +168,18 @@ export interface CheckpointSizing {
 const foldBudget = (modelWindowTokens: number, overheadTokens = 0): number =>
   Math.floor(modelWindowTokens * conversationBudgetShare(modelWindowTokens)) - overheadTokens;
 
+/** Where the messages worth keeping verbatim start: at least the newest
+ *  CHECKPOINT_KEEP_RECENT, and as many more as keptTailTokens has room for, up
+ *  to half of what the conversation may be, so the fold leaves room to grow. */
+function recentFrom(messages: ChatCompletionMessageParam[], existing: Checkpoint | undefined, modelWindowTokens: number, budget: number): number {
+  const asSent = shortenSpentAppRequests(finishedTurnsPruned(messages, existing, modelWindowTokens));
+  const conversation = totalTokens(applyCheckpoint(messages, existing, modelWindowTokens));
+  let left = Math.min(keptTailTokens(modelWindowTokens, conversation), budget / 2);
+  let start = messages.length;
+  while (start > 0 && (left -= messageTokens(asSent[start - 1])) >= 0) start--;
+  return Math.max(0, Math.min(start, messages.length - CHECKPOINT_KEEP_RECENT));
+}
+
 /** Where the next checkpoint cuts, and how long a brief it may carry; null when
  *  too little is new since the last one to be worth another. */
 function nextCut(
@@ -183,7 +196,7 @@ function nextCut(
   const tailSinceCheckpoint = messages.length - from;
   const start = existing && covers(messages, existing) ? keptFrom(messages, existing) : from;
   const keptTokens = (cut: number): number => totalTokens(applyCheckpoint(messages, { summary: "", coversThrough: cut }, modelWindowTokens));
-  const coversThrough = automaticCut(messages, Math.max(from, messages.length - CHECKPOINT_KEEP_RECENT), (cut) =>
+  const coversThrough = automaticCut(messages, Math.max(from, recentFrom(messages, existing, modelWindowTokens, budget)), (cut) =>
     cut > start && keptTokens(cut) <= budget - replyChars / CHARS_PER_TOKEN);
   // What the messages kept verbatim leave of the budget. A brief gets at most
   // half of it, and never the room the summary needs, so the folded chat is

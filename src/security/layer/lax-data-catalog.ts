@@ -250,6 +250,9 @@ export const LAX_DATA_CATALOG: readonly LaxDataEntry[] = [
   // (agent-request/prepare-request/session-tool-memory.ts): read back at the
   // chat's next turn to send it the same tool list.
   ...at("card", "holds which tools each chat has loaded, which it is sent again at its next turn", "session-tools"),
+  // The parts of each chat's system prompt held for the chat
+  // (context/session-prompt-pins.ts): read back into that prompt as they are.
+  ...at("card", "holds parts of each chat's instructions and memory context, which it is sent again at its next turn", "session-prompt-pins"),
   // What agents working in parallel tell each other (agency/work-claims.ts,
   // handover-notes.ts): read back into their prompts and their write checks.
   ...at("card", "holds what your agents tell each other about the work each is doing, which they read back", "coordination"),

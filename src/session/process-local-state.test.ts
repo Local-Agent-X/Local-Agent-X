@@ -83,7 +83,7 @@ const NOT_PROCESS_LOCAL: Record<string, string> = {
   "src/chat-ws/broadcast.ts": "delivery to tabs, on this server",
   "src/chat-ws/received-messages.ts": "messages this server received and has not run or saved yet",
   "src/chat-ws/session-event-observers.ts": "delivery to observers, on this server",
-  "src/context/session-prompt-snapshot.ts": "a chat turn's prompt",
+  "src/context/session-prompt-pins.ts": "a chat turn's prompt, and kept on disk",
   "src/memory/curate-nudge.ts": "a chat turn's nudge",
   "src/net/egress-proxy-session.ts": "tickets are issued during the run by the process that runs the shell, whose own proxy reads them",
   "src/ops/idle-nudge.ts": "a chat's notify mark, on this server",

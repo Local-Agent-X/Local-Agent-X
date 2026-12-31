@@ -17,19 +17,26 @@
  * A tool loaded since stays listed; the manifest's own text says such a tool is
  * called directly. A tool that appears mid-chat (a new MCP server) is not
  * listed until the next rebuild; tool_search finds it either way.
+ *
+ * The pin is kept on disk with the chat's other prompt pins
+ * (context/session-prompt-pins.ts), so a restart does not rebuild it.
  */
 import type { ToolDefinition } from "../types.js";
+import { _resetSessionPromptPinsForTests, pinForSessionPrompt, sessionPromptPin } from "../context/session-prompt-pins.js";
 import { buildDeferredToolManifest } from "./tool-prompt-builder.js";
 
-const MAX_CHATS = 500;
+const PIN_KEY = "deferred-manifest";
 
 interface Pin {
   text: string;
   /** The tools the text names as deferred. */
-  deferred: ReadonlySet<string>;
+  deferred: readonly string[];
 }
 
-const pins = new Map<string, Pin>();
+function pinOf(sessionId: string): Pin | undefined {
+  const pin = sessionPromptPin<Partial<Pin>>(sessionId, PIN_KEY);
+  return pin && typeof pin.text === "string" && Array.isArray(pin.deferred) ? { text: pin.text, deferred: pin.deferred } : undefined;
+}
 
 function deferredNames(all: readonly ToolDefinition[], loaded: readonly ToolDefinition[]): Set<string> {
   const loadedNames = new Set(loaded.map((t) => t.name));
@@ -37,7 +44,8 @@ function deferredNames(all: readonly ToolDefinition[], loaded: readonly ToolDefi
 }
 
 function stillHolds(pin: Pin, deferredNow: ReadonlySet<string>, nameable: ReadonlySet<string>): boolean {
-  for (const name of deferredNow) if (!pin.deferred.has(name)) return false;
+  const named = new Set(pin.deferred);
+  for (const name of deferredNow) if (!named.has(name)) return false;
   for (const name of pin.deferred) if (!nameable.has(name)) return false;
   return true;
 }
@@ -55,16 +63,14 @@ export function sessionDeferredManifest(
 ): string {
   if (!sessionId) return buildDeferredToolManifest(all, loaded);
   const deferredNow = deferredNames(all, loaded);
-  const pin = pins.get(sessionId);
+  const pin = pinOf(sessionId);
   if (pin && stillHolds(pin, deferredNow, new Set(all.map((t) => t.name)))) return pin.text;
   const text = buildDeferredToolManifest(all, loaded);
-  pins.delete(sessionId);
-  pins.set(sessionId, { text, deferred: deferredNow });
-  while (pins.size > MAX_CHATS) pins.delete(pins.keys().next().value as string);
+  pinForSessionPrompt(sessionId, PIN_KEY, { text, deferred: [...deferredNow] } satisfies Pin);
   return text;
 }
 
 /** Test seam. */
 export function _resetDeferredManifestPinsForTests(): void {
-  pins.clear();
+  _resetSessionPromptPinsForTests();
 }

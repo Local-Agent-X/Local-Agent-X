@@ -25,6 +25,7 @@ import { existsSync, unlinkSync } from "node:fs";
 import { join } from "node:path";
 
 import { forgetAnswered } from "../chat-ws/answered-messages.js";
+import { forgetSessionPromptPins } from "../context/session-prompt-pins.js";
 import { forgetSessionContextReading } from "../canonical-loop/public/context-reading.js";
 import type { MemoryIndex, SessionStore } from "../memory/index.js";
 import { repointFile } from "../memory/index-sync.js";
@@ -122,6 +123,7 @@ export async function startChatFresh(deps: ChatRemovalDeps, id: string): Promise
   await deps.flushSession(id);
   deps.dropSession(id);
   forgetSessionContextReading(id);
+  forgetSessionPromptPins(id);
   return deps.sessionStore.archive(id, (oldPath, newPath) => {
     repointFile(deps.memoryIndex.maintenanceDb(), oldPath, newPath);
   });
@@ -146,6 +148,7 @@ async function eraseLocalCopies(deps: ChatRemovalDeps, id: string): Promise<bool
   forgetRestriction(id);
   forgetSessionContextReading(id);
   forgetAnswered(id);
+  forgetSessionPromptPins(id);
   const transcripts = deps.sessionStore.erase(id);
   for (const p of transcripts) deps.memoryIndex.forgetChunksAtPath(p);
   const summary = join(deps.dataDir, "memory", "session-summaries", `${id}.md`);

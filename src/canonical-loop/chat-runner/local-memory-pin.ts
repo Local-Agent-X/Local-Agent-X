@@ -19,33 +19,38 @@
  * profile files, and neither means it left memory; a corrected fact arrives
  * as a new line, which the row says supersedes the head. When the told lines
  * outgrow MAX_TOLD_LINES the head is rebuilt from current memory, one full
- * re-read, and the count starts over. The pin lives in this process: after a
- * restart the next message builds a new head, also one re-read.
+ * re-read, and the count starts over. The pin is kept on disk with the chat's
+ * other prompt pins (context/session-prompt-pins.ts): it lived in this process
+ * until 2026-12-31, and every restart built a new head, one re-read of the
+ * whole chat per restart.
  */
+import { _resetSessionPromptPinsForTests, pinForSessionPrompt, sessionPromptPin } from "../../context/session-prompt-pins.js";
 
 /** Lines a chat is told after its head was built, before the head is rebuilt. */
 export const MAX_TOLD_LINES = 60;
-const MAX_SESSIONS = 64;
+const PIN_KEY = "memory-context";
 
 interface Pin {
   /** The block the head was built with, byte for byte. */
   text: string;
   /** Every memory line the model has been given: the head's, plus each told since. */
-  told: Set<string>;
+  told: string[];
   /** Lines told since the head was built. */
   toldSince: number;
 }
 
-const pins = new Map<string, Pin>();
+function pinOf(sessionId: string): Pin | undefined {
+  const pin = sessionPromptPin<Partial<Pin>>(sessionId, PIN_KEY);
+  return pin && typeof pin.text === "string" && Array.isArray(pin.told) && typeof pin.toldSince === "number"
+    ? { text: pin.text, told: pin.told, toldSince: pin.toldSince } : undefined;
+}
 
 function lines(text: string): string[] {
   return text.split("\n").map((l) => l.trimEnd()).filter((l) => l.trim() !== "");
 }
 
 function pinFresh(sessionId: string, text: string): { head: string; changes: string } {
-  pins.delete(sessionId);
-  pins.set(sessionId, { text, told: new Set(lines(text)), toldSince: 0 });
-  while (pins.size > MAX_SESSIONS) pins.delete(pins.keys().next().value as string);
+  pinForSessionPrompt(sessionId, PIN_KEY, { text, told: [...new Set(lines(text))], toldSince: 0 } satisfies Pin);
   return { head: text, changes: "" };
 }
 
@@ -54,13 +59,13 @@ function pinFresh(sessionId: string, text: string): { head: string; changes: str
  * since the head was built ("" when none). `current` is the block rebuilt now.
  */
 export function pinMemoryContext(sessionId: string, current: string): { head: string; changes: string } {
-  const pin = pins.get(sessionId);
+  const pin = pinOf(sessionId);
   if (!pin) return pinFresh(sessionId, current);
-  const added = [...new Set(lines(current))].filter((l) => !pin.told.has(l));
+  const told = new Set(pin.told);
+  const added = [...new Set(lines(current))].filter((l) => !told.has(l));
   if (added.length === 0) return { head: pin.text, changes: "" };
   if (pin.toldSince + added.length > MAX_TOLD_LINES) return pinFresh(sessionId, current);
-  for (const l of added) pin.told.add(l);
-  pin.toldSince += added.length;
+  pinForSessionPrompt(sessionId, PIN_KEY, { text: pin.text, told: [...pin.told, ...added], toldSince: pin.toldSince + added.length } satisfies Pin);
   return {
     head: pin.text,
     changes: ["<memory_changes>",
@@ -71,5 +76,5 @@ export function pinMemoryContext(sessionId: string, current: string): { head: st
 
 /** Test seam. */
 export function _resetMemoryPinsForTests(): void {
-  pins.clear();
+  _resetSessionPromptPinsForTests();
 }

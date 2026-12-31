@@ -35,7 +35,7 @@ describe("turn trace store", () => {
     expect(publishTurnTrace(id, 3, trace())).toBe(true);
     expect(existsSync(opTurnTracePath(id, 3))).toBe(true);
     const back = readTurnTrace(id, 3);
-    expect(back?.schemaVersion).toBe(2);
+    expect(back?.schemaVersion).toBe(3);
     expect(back?.opId).toBe(id);
     expect(back?.turnIdx).toBe(3);
     expect(back?.runId).toBe(resolveRunId());
@@ -125,6 +125,97 @@ describe("turn trace store", () => {
       const back = readTurnTrace(id, 1);
       expect(back?.request.messages).toEqual([row(1)]);
       expect(back?.request.messagesFrom).toEqual({ turnIdx: 0, count: 1 });
+    });
+  });
+
+  // The owner, 2026-12-30, on the traces that were half the op store: keep the
+  // history, "yes shrink", and "automatically every chat so it saves small
+  // moving forward".
+  describe("the prompt and the tool list stored once", () => {
+    const PROMPT = `You are the agent. ${"rule ".repeat(4000)}`;
+    const TOOLS = Array.from({ length: 40 }, (_, i) => ({ name: `tool_${i}`, description: `does thing ${i} ${"d".repeat(300)}`, parameters: { type: "object", properties: { path: { type: "string" } } } }));
+    const step = (over: Partial<TurnTrace["request"]> = {}): TurnTrace =>
+      ({ ...trace(), request: { ...trace().request, systemPrompt: PROMPT, tools: TOOLS, ...over } });
+    type Stored = { schemaVersion: number; request: { systemPrompt: string; tools: unknown[]; systemPromptFrom?: number; toolsFrom?: number } };
+    const stored = (id: string, idx: number) => JSON.parse(gunzipSync(readFileSync(opTurnTracePath(id, idx))).toString("utf8")) as Stored;
+    const bytes = (id: string, idx: number) => readFileSync(opTurnTracePath(id, idx)).length;
+
+    it("a step that sent the same prompt and tools names the step that holds them, and reads back whole", () => {
+      const id = opId();
+      for (const idx of [0, 1, 2]) publishTurnTrace(id, idx, step());
+      expect(stored(id, 0).request).toMatchObject({ systemPrompt: PROMPT, tools: TOOLS });
+      expect(stored(id, 0).request.systemPromptFrom).toBeUndefined();
+      for (const idx of [1, 2]) {
+        // Always the step that holds it whole, never the step before: one read puts it back.
+        expect(stored(id, idx).request).toMatchObject({ systemPrompt: "", systemPromptFrom: 0, tools: [], toolsFrom: 0 });
+        const back = readTurnTrace(id, idx);
+        expect(back?.request.systemPrompt).toBe(PROMPT);
+        expect(back?.request.tools).toEqual(TOOLS);
+        expect(back?.request.systemPromptFrom).toBeUndefined();
+        expect(back?.request.toolsFrom).toBeUndefined();
+      }
+      expect(bytes(id, 1)).toBeLessThan(bytes(id, 0) / 2);
+    });
+
+    it("stores a prompt or a tool list again when it changes, each on its own", () => {
+      const id = opId();
+      const fewer = TOOLS.slice(0, 12);
+      publishTurnTrace(id, 0, step());
+      publishTurnTrace(id, 1, step({ systemPrompt: `${PROMPT} One more rule.` }));
+      publishTurnTrace(id, 2, step({ systemPrompt: `${PROMPT} One more rule.`, tools: fewer }));
+      publishTurnTrace(id, 3, step({ systemPrompt: `${PROMPT} One more rule.`, tools: fewer }));
+      expect(stored(id, 1).request).toMatchObject({ systemPrompt: `${PROMPT} One more rule.`, tools: [], toolsFrom: 0 });
+      expect(stored(id, 1).request.systemPromptFrom).toBeUndefined();
+      expect(stored(id, 2).request).toMatchObject({ systemPrompt: "", systemPromptFrom: 1, tools: fewer });
+      expect(stored(id, 2).request.toolsFrom).toBeUndefined();
+      expect(stored(id, 3).request).toMatchObject({ systemPromptFrom: 1, toolsFrom: 2 });
+      for (const [idx, prompt, tools] of [[0, PROMPT, TOOLS], [1, `${PROMPT} One more rule.`, TOOLS], [3, `${PROMPT} One more rule.`, fewer]] as const) {
+        expect(readTurnTrace(id, idx)?.request.systemPrompt).toBe(prompt);
+        expect(readTurnTrace(id, idx)?.request.tools).toEqual(tools);
+      }
+    });
+
+    it("goes back to an earlier prompt by storing it again, never by naming a step it has passed", () => {
+      const id = opId();
+      publishTurnTrace(id, 0, step());
+      publishTurnTrace(id, 1, step({ systemPrompt: "another prompt" }));
+      publishTurnTrace(id, 2, step());
+      expect(stored(id, 2).request.systemPrompt).toBe(PROMPT);
+      expect(readTurnTrace(id, 2)?.request.systemPrompt).toBe(PROMPT);
+    });
+
+    it("keeps one run's prompt out of another's", () => {
+      const a = opId(), b = opId();
+      publishTurnTrace(a, 0, step());
+      publishTurnTrace(b, 1, step());
+      expect(stored(b, 1).request.systemPrompt).toBe(PROMPT);
+      expect(stored(b, 1).request.systemPromptFrom).toBeUndefined();
+    });
+
+    it("stores an empty prompt and an empty tool list as they are", () => {
+      const id = opId();
+      publishTurnTrace(id, 0, step({ systemPrompt: "", tools: [] }));
+      publishTurnTrace(id, 1, step({ systemPrompt: "", tools: [] }));
+      expect(stored(id, 1).request.systemPromptFrom).toBeUndefined();
+      expect(stored(id, 1).request.toolsFrom).toBeUndefined();
+      expect(readTurnTrace(id, 1)?.request).toMatchObject({ systemPrompt: "", tools: [] });
+    });
+
+    it("says which part is missing when the trace holding it is gone", () => {
+      const id = opId();
+      publishTurnTrace(id, 0, step());
+      publishTurnTrace(id, 1, step());
+      rmSync(opTurnTracePath(id, 0));
+      const back = readTurnTrace(id, 1);
+      expect(back?.request).toMatchObject({ systemPrompt: "", systemPromptFrom: 0, tools: [], toolsFrom: 0 });
+    });
+
+    it("still reads a trace written before, whole as it was stored", () => {
+      const id = opId();
+      publishTurnTrace(id, 0, step());
+      const old = stored(id, 0);
+      expect(old.request.systemPromptFrom).toBeUndefined();
+      expect(readTurnTrace(id, 0)?.request).toMatchObject({ systemPrompt: PROMPT, tools: TOOLS });
     });
   });
 

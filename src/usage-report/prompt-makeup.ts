@@ -53,7 +53,8 @@ function sizeOf(row: Record<string, unknown>): number {
  *  `promptTokens`; null when its full request cannot be read. */
 export function promptMakeup(opId: string, turnIdx: number, promptTokens: number): PromptPart[] | null {
   const trace = readTurnTrace(opId, turnIdx);
-  if (!trace || trace.request.messagesFrom) return null;
+  const rq = trace?.request;
+  if (!trace || !rq || rq.messagesFrom || rq.systemPromptFrom !== undefined || rq.toolsFrom !== undefined) return null;
   const chars = new Map<string, { rows: number; chars: number }>();
   const add = (source: string, size: number, rows = 1) => {
     const part = chars.get(source) ?? { rows: 0, chars: 0 };

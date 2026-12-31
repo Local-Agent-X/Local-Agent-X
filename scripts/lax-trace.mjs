@@ -29,6 +29,9 @@ function readJson(path) { try { return JSON.parse(readFileSync(path, "utf8")); }
  * readTurnTrace is the twin of this). `cache` (a Map) saves re-reading a chain
  * when every turn of an op is read. When the earlier trace is gone, the stored
  * rows come back with `messagesFrom` still set: the history is partial.
+ * The system prompt and the tool list are stored on the step that first sent
+ * them and named after that (`systemPromptFrom`, `toolsFrom`); they are put
+ * back the same way, and a name still set means the trace holding it is gone.
  */
 export function readTraceFile(turnsDir, idx, cache = new Map()) {
   if (cache.has(idx)) return cache.get(idx);
@@ -42,6 +45,14 @@ export function readTraceFile(turnsDir, idx, cache = new Map()) {
       const { messagesFrom: _named, ...request } = trace.request;
       trace = { ...trace, request: { ...request, messages: [...base.request.messages.slice(0, from.count), ...trace.request.messages] } };
     }
+  }
+  for (const [part, named] of [["systemPrompt", "systemPromptFrom"], ["tools", "toolsFrom"]]) {
+    const at = trace?.request?.[named];
+    if (at === undefined || at >= idx) continue;
+    const holder = readTraceFile(turnsDir, at, cache);
+    if (!holder || holder.request[named] !== undefined) continue;
+    const { [named]: _held, ...request } = trace.request;
+    trace = { ...trace, request: { ...request, [part]: holder.request[part] } };
   }
   cache.set(idx, trace);
   return trace;
@@ -146,6 +157,8 @@ export function renderTurn(t, { prompt = false } = {}) {
   }
   if (rq.options) out.push(`  options: ${JSON.stringify(rq.options)}`);
   if (rq.messagesFrom) out.push(`  history PARTIAL: the trace holding its first ${rq.messagesFrom.count} rows (turn ${rq.messagesFrom.turnIdx}) is missing`);
+  if (rq.systemPromptFrom !== undefined) out.push(`  system prompt MISSING: the trace holding it (turn ${rq.systemPromptFrom}) is gone`);
+  if (rq.toolsFrom !== undefined) out.push(`  tool list MISSING: the trace holding it (turn ${rq.toolsFrom}) is gone`);
   const rs = tr.response;
   out.push(`  response: stop=${rs.stopReason ?? "-"} usage=${rs.usage ? `${rs.usage.promptTokens ?? "-"} in / ${rs.usage.completionTokens ?? "-"} out / ${rs.usage.cachedTokens ?? "-"} cached` : "none"}` +
     `${rs.promptOverWindow ? " PROMPT-OVER-WINDOW" : ""}${rs.stoppedByGuard ? ` guard=${rs.stoppedByGuard}` : ""}${rs.error ? ` error=${rs.error.code}: ${rs.error.message}` : ""}`);

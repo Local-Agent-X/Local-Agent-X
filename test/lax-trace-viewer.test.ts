@@ -1,7 +1,7 @@
 // The trace viewer reads only the op store: operation.json, the turn rows and
 // the gzipped trace artifacts. It lists ops with their measured numbers, shows
 // one op turn by turn, and names where two ops' prompts stop agreeing.
-import { mkdtempSync, mkdirSync, writeFileSync } from "node:fs";
+import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, it, expect, beforeAll } from "vitest";
@@ -88,6 +88,61 @@ describe("lax-trace viewer", () => {
     }
     expect(turns[2].trace.request.messages).toEqual(rows);
     expect(viewer.renderTurn(turns[2])).toContain("6 messages");
+  });
+
+  // The store keeps the system prompt and the tool list on the step that first
+  // sent them; the viewer puts them back exactly as the engine's reader does.
+  it("puts a step's prompt and tool list back exactly as the engine's reader does", async () => {
+    const { readTurnTrace } = await import("../src/canonical-loop/turn-trace-store.js");
+    const id = "op_chat_turn_eeee4444";
+    const dir = join(data, "operations", id);
+    mkdirSync(join(dir, "op-turns"), { recursive: true });
+    writeFileSync(join(dir, "operation.json"), JSON.stringify({ id, type: "chat_turn", status: "completed", createdAt: "2026-09-19T00:00:10.000Z" }));
+    const prompts = ["first prompt", "first prompt", "second prompt", "second prompt"];
+    const tools = [[{ name: "read" }, { name: "bash" }], [{ name: "read" }, { name: "bash" }], [{ name: "read" }, { name: "bash" }], [{ name: "read" }]];
+    prompts.forEach((systemPrompt, idx) => {
+      writeFileSync(join(dir, "op-turns", `${idx}.json`), JSON.stringify({ turn: { turnIdx: idx } }));
+      publishTurnTrace(id, idx, {
+        model: "claude-opus-5-5",
+        request: { systemPrompt, messages: [{ role: "user", content: "hi" }], tools: tools[idx] },
+        response: { rawText: "", text: "", thinking: "", toolCalls: [], error: null },
+        timing: { startedAt: "2026-09-19T00:00:00.000Z", endedAt: "2026-09-19T00:00:00.500Z", modelMs: 500 },
+      });
+    });
+    // Read one step at a time too, as the replay scripts do, not only the whole op.
+    expect(viewer.readTraceFile(join(dir, "op-turns"), 3).request).toMatchObject({ systemPrompt: "second prompt", tools: [{ name: "read" }] });
+    const turns = viewer.resolveOp(data, "eeee4444").turns;
+    turns.forEach((t: { idx: number; trace: { request: Record<string, unknown> } }) => {
+      const engine = readTurnTrace(id, t.idx)?.request;
+      expect(t.trace.request.systemPrompt).toBe(prompts[t.idx]);
+      expect(t.trace.request.tools).toEqual(tools[t.idx]);
+      expect(t.trace.request.systemPrompt).toBe(engine?.systemPrompt);
+      expect(t.trace.request.tools).toEqual(engine?.tools);
+      expect(t.trace.request.systemPromptFrom).toBeUndefined();
+      expect(t.trace.request.toolsFrom).toBeUndefined();
+    });
+    expect(viewer.renderTurn(turns[3])).toContain("1 tools [read]");
+    expect(viewer.renderTurn(turns[3])).not.toContain("MISSING");
+  });
+
+  it("says a prompt is missing when the trace holding it is gone", () => {
+    const id = "op_chat_turn_ffff5555";
+    const dir = join(data, "operations", id, "op-turns");
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(data, "operations", id, "operation.json"), JSON.stringify({ id, type: "chat_turn", status: "completed", createdAt: "2026-09-19T00:00:11.000Z" }));
+    for (const idx of [0, 1]) {
+      writeFileSync(join(dir, `${idx}.json`), JSON.stringify({ turn: { turnIdx: idx } }));
+      publishTurnTrace(id, idx, {
+        model: "claude-opus-5-5",
+        request: { systemPrompt: "the prompt", messages: [{ role: "user", content: `hi ${idx}` }], tools: [{ name: "read" }] },
+        response: { rawText: "", text: "", thinking: "", toolCalls: [], error: null },
+        timing: { startedAt: "2026-09-19T00:00:00.000Z", endedAt: "2026-09-19T00:00:00.500Z", modelMs: 500 },
+      });
+    }
+    rmSync(join(dir, "0.trace.json.gz"));
+    const shown = viewer.renderTurn(viewer.resolveOp(data, "ffff5555").turns[1]);
+    expect(shown).toContain("system prompt MISSING: the trace holding it (turn 0) is gone");
+    expect(shown).toContain("tool list MISSING: the trace holding it (turn 0) is gone");
   });
 
   it("refuses an ambiguous suffix and names both candidates", () => {

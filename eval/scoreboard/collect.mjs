@@ -1,8 +1,8 @@
 // Reads one run's steps out of what each harness leaves behind, in the shape
 // loop-detector.mjs takes: { index, toolCalls: [{ name, args }], results: [string] }.
 import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync } from "node:fs";
-import { join } from "node:path";
-import { gunzipSync } from "node:zlib";
+import { basename, dirname, join } from "node:path";
+import { readTraceFile } from "../../scripts/lax-trace.mjs";
 
 function readJson(path) { try { return JSON.parse(readFileSync(path, "utf8")); } catch { return null; } }
 
@@ -46,15 +46,12 @@ export function laxSteps(dataDir, sessionId) {
         }
       }
       steps.push({ index: steps.length, toolCalls, results });
-      try {
-        const t = JSON.parse(gunzipSync(readFileSync(file.replace(/\.json$/, ".trace.json.gz"))).toString("utf8"));
-        promptPerTurn.push({
-          systemPromptTokensEst: estimateTokens(t.request?.systemPrompt),
-          promptTokens: t.response?.usage?.promptTokens ?? null,
-        });
-      } catch {
-        promptPerTurn.push({ systemPromptTokensEst: null, promptTokens: null });
-      }
+      // Through the viewer's reader: a step's trace names the earlier one that
+      // holds its system prompt, and only that reader puts it back.
+      const t = readTraceFile(dirname(file), parseInt(basename(file), 10));
+      promptPerTurn.push(t
+        ? { systemPromptTokensEst: estimateTokens(t.request?.systemPrompt), promptTokens: t.response?.usage?.promptTokens ?? null }
+        : { systemPromptTokensEst: null, promptTokens: null });
     }
   }
   return { steps, promptPerTurn, iterationCap, opDirs };

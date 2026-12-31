@@ -1,6 +1,8 @@
 // Which successful reads put the user's private content in front of the model:
 // an email body, a page in the user's browser, a document from the user's
-// own folders (Documents, Desktop, Downloads, OneDrive), or a reply from
+// own folders (Documents, Desktop, Downloads, OneDrive), what an API answered
+// to a request signed in as the user's mail, calendar and files account
+// (integrations/private-accounts.ts), or a reply from
 // another Agent X this machine paired with that marked it private. The agent's workspace is excluded even when
 // it sits inside Documents, as it does in the packaged app: those are the
 // agent's working files, and counting them would prompt on every deploy.
@@ -8,8 +10,10 @@
 // check is private-content-gate.ts.
 
 import { homedir } from "node:os";
+import { createHash } from "node:crypto";
 import type { ToolResult } from "../types.js";
-import { addressesIn, bareHost, recordPrivateRead, type PrivateRead } from "../data-lineage/private-content.js";
+import { messageCorrespondents, privateAccountOf, readableAnswer } from "../integrations/private-accounts.js";
+import { addressesIn, bareHost, privateFileLabel, recordPrivateRead, rememberPrivateFile, type PrivateRead } from "../data-lineage/private-content.js";
 import { lastBrowserPageUrl } from "../browser/site-provenance.js";
 import { BROWSER_LIST_ACTIONS } from "../tools/browser-tools/action-tables.js";
 import { declaredPaths, outputOf, pathSpecsForCall } from "../tool-registry.js";
@@ -19,13 +23,13 @@ import { workspaceRoot } from "../config.js";
 import { pathIsWithin, userContentDirs } from "../security/layer/file-access.js";
 import { isPairedMachineTool, mcpToolFacts } from "../mcp-client/tool-facts.js";
 
-/** The user's own document a read named, or null. Respects action-scoped path specs. */
-function personalDocumentRead(toolName: string, args: Record<string, unknown>, sessionId: string): string | null {
+/** The user's own document, or file saved from their account, a read named, or null. Respects action-scoped path specs. */
+function personalDocumentRead(toolName: string, args: Record<string, unknown>, sessionId: string): PrivateRead | null {
   for (const spec of pathSpecsForCall(toolName, args)) {
     if (spec.action !== "read" || spec.json) continue;
     for (const raw of declaredPaths(args, spec) ?? []) {
       const path = raw && fileOpened(spec, raw, sessionId);
-      const doc = path && personalDocumentPath(path, sessionId);
+      const doc = path && privateDocument(path, sessionId);
       if (doc) return doc;
     }
   }
@@ -40,6 +44,33 @@ export function personalDocumentPath(raw: unknown, sessionId: string): string | 
   const path = resolveAgentPath(raw, sessionId);
   if (pathIsWithin(workspaceRoot(), path)) return null;
   return userContentDirs(homedir()).some((dir) => pathIsWithin(dir, path)) ? path : null;
+}
+
+/** A document of the user's own, or a file this session saved out of their
+ *  account, as a source; null for any other file. */
+export function privateDocument(path: string, sessionId: string): { label: string; key: string } | null {
+  const doc = personalDocumentPath(path, sessionId);
+  if (doc) return { label: doc, key: doc };
+  const resolved = resolveAgentPath(path, sessionId);
+  const saved = privateFileLabel(sessionId, resolved);
+  return saved ? { label: saved, key: resolved } : null;
+}
+
+/** What a request signed in as the user's account returned, each answer a
+ *  source of its own like an email. Its mail bodies come encoded, so what the
+ *  model reads in them is recorded beside the answer as it stands. */
+function recordAccountRead(sessionId: string, args: Record<string, unknown>, result: ToolResult, content: string): void {
+  const account = privateAccountOf(args);
+  if (!account) return;
+  const saved = result.metadata?.saved_to;
+  if (typeof saved === "string") { rememberPrivateFile(sessionId, saved, `a file from ${account.label}`); return; }
+  const read = {
+    label: account.label,
+    key: `account:${createHash("sha256").update(content).digest("hex")}`,
+    correspondents: messageCorrespondents(account, args, content).flatMap(addressesIn),
+  };
+  recordPrivateRead(sessionId, read, content);
+  recordPrivateRead(sessionId, read, readableAnswer(content));
 }
 
 export function recordPrivateReadFromResult(
@@ -70,8 +101,9 @@ export function recordPrivateReadFromResult(
     recordPrivateRead(sessionId, browserRead(sessionId, args), content);
     return;
   }
+  if (toolName === "http_request") recordAccountRead(sessionId, args, result, content);
   const doc = personalDocumentRead(toolName, args, sessionId);
-  if (doc) recordPrivateRead(sessionId, { label: doc, key: doc }, content);
+  if (doc) recordPrivateRead(sessionId, doc, content);
 }
 
 /** The source key of the browser's own lists: its history, bookmarks and open tabs. */

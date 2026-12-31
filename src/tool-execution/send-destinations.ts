@@ -41,7 +41,7 @@ export const unknownDestination = (label: string): Destination => ({ kind: "unkn
 /** Every recipient in these address fields. A field with an `@` the address
  *  pattern did not account for is a recipient the gate cannot name, so it
  *  counts as unknown rather than being dropped. */
-function recipients(fields: unknown[]): Destination[] {
+export function recipients(fields: unknown[]): Destination[] {
   const out: Destination[] = [];
   for (const f of fields) {
     if (typeof f !== "string" || !f.trim()) continue;

@@ -61,6 +61,10 @@ interface SessionPrivate {
   approved: Set<string>;
   /** Digests of the links pages showed (shownLinkDigest). */
   links: Set<string>;
+  /** Files saved out of a private account, by path (rememberPrivateFile). */
+  files: Map<string, string>;
+  /** Sources put in the user's own account (rememberKeptInAccount). */
+  kept: Map<string, PrivateContentMatch>;
 }
 
 const bySession = new Map<string, SessionPrivate>();
@@ -69,7 +73,7 @@ declareProcessLocalState("private reads", (sessionId) => hasPrivateReads(session
 function stateOf(sessionId: string): SessionPrivate {
   let state = bySession.get(sessionId);
   if (!state) {
-    state = { held: { entries: [], hashes: 0 }, pages: { entries: [], hashes: 0 }, seen: new Set(), approved: new Set(), links: new Set() };
+    state = { held: { entries: [], hashes: 0 }, pages: { entries: [], hashes: 0 }, seen: new Set(), approved: new Set(), links: new Set(), files: new Map(), kept: new Map() };
     bySession.set(sessionId, state);
   }
   return state;
@@ -147,6 +151,29 @@ export function recordPrivateRead(sessionId: string, read: PrivateRead, content:
   }
 }
 
+const fileKey = (path: string): string => (process.platform === "win32" ? path.toLowerCase() : path);
+
+/** A download from a private account (a Drive file): opening it later, or
+ *  attaching it, is private wherever it was saved. */
+export function rememberPrivateFile(sessionId: string, path: string, label: string): void {
+  if (sessionId && path) stateOf(sessionId).files.set(fileKey(path), label);
+}
+
+export function privateFileLabel(sessionId: string, path: string): string | null {
+  return bySession.get(sessionId)?.files.get(fileKey(path)) ?? null;
+}
+
+/** Private text was put in the user's own account, which shows it to nobody.
+ *  Sharing it from there names the item, not the text, so the call that does
+ *  is judged as carrying these. */
+export function rememberKeptInAccount(sessionId: string, sources: readonly PrivateContentMatch[]): void {
+  for (const source of sources) stateOf(sessionId).kept.set(source.key, source);
+}
+
+export function keptInAccount(sessionId: string): PrivateContentMatch[] {
+  return [...(bySession.get(sessionId)?.kept.values() ?? [])];
+}
+
 /** Has this session read anything private? Lets a send skip working out its
  *  payload (a paste reads the OS clipboard) when nothing could match. */
 export function hasPrivateReads(sessionId: string): boolean {
@@ -220,8 +247,10 @@ export function privateShareApproved(sessionId: string, sourceKey: string, desti
 export function propagatePrivateContent(fromSessionId: string, toSessionId: string): number {
   const from = bySession.get(fromSessionId);
   if (!from || fromSessionId === toSessionId) return 0;
-  if (from.held.entries.length + from.pages.entries.length === 0) return 0;
+  if (from.held.entries.length + from.pages.entries.length + from.files.size + from.kept.size === 0) return 0;
   const to = stateOf(toSessionId);
+  for (const [path, label] of from.files) to.files.set(path, label);
+  for (const [key, source] of from.kept) to.kept.set(key, source);
   let carried = 0;
   for (const [source, pool] of [[from.held, to.held], [from.pages, to.pages]] as const) {
     for (const entry of source.entries) {

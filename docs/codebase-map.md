@@ -13,7 +13,7 @@ code lines (comments and blank lines are free; tiers, not raw counts, so trivial
 *Oversized*: non-test files over 350 code lines and functions (`file#function`) over 100 of
 their own — the source-hygiene caps; each is held at its size in `.code-size-ratchet`.
 
-**Totals:** 86 top-level dirs · 86 live · 0 with no live importer · 2952 non-test source files · 13 oversized · 368 nearing the size cap.
+**Totals:** 86 top-level dirs · 86 live · 0 with no live importer · 2953 non-test source files · 13 oversized · 368 nearing the size cap.
 
 ## Live directories (by how wired-in they are)
 
@@ -51,7 +51,7 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 | `src/net/` | 34 | 15 | L |  |
 | `src/protocols/` | 32 | 54 | XL |  |
 | `src/classifiers/` | 31 | 19 | L |  |
-| `src/integrations/` | 27 | 38 | L |  |
+| `src/integrations/` | 29 | 39 | XL |  |
 | `src/persistence/` | 27 | 4 | M |  |
 | `src/voice/` | 27 | 90 | XL |  |
 | `src/sandbox/` | 26 | 19 | L |  |

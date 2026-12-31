@@ -20,13 +20,16 @@
 // unattended run, whose "user" row may be a mission prompt or another model's
 // delegation.
 //
+// A request signed in as the user's own mail, calendar and files account is
+// judged by who it reaches, not by the service's host (accountSend below).
+//
 // Which calls are sends, what they carry and where it goes:
 // private-content-destinations.ts.
 
 import type { PhaseOutcome, ToolCallContext } from "./context.js";
 import { CONTINUE } from "./context.js";
 import {
-  addressesIn, bareHost, findPrivateContent, hasPrivateReads, privateShareApproved, rememberPrivateShare, withoutLinksTo, withoutShownLinksTo,
+  addressesIn, bareHost, findPrivateContent, hasPrivateReads, keptInAccount, privateShareApproved, rememberKeptInAccount, rememberPrivateShare, withoutLinksTo, withoutShownLinksTo,
   type PrivateContentMatch,
 } from "../data-lineage/private-content.js";
 import { isTrustedDestination, isTrustedEmailRecipient } from "../tools/http-egress-guard.js";
@@ -37,10 +40,11 @@ import { addAsk, SWITCH_SETTLES, trustedSiteSettles } from "./standing-asks.js";
 import { boundAgentFreedoms, boundAgentReadOnlyTrusted } from "../session/agent-binding.js";
 import { registrableDomain } from "../browser/registrable-domain.js";
 import { destinationsOf, payloadOf, sendsOffBox, type PrivateGateDeps } from "./private-content-destinations.js";
-import { describeDestination, destinationKey, type Destination } from "./send-destinations.js";
+import { describeDestination, destinationKey, recipients, type Destination } from "./send-destinations.js";
+import { accountRequest, signedInAddresses } from "../integrations/private-accounts.js";
 import { UnreadableClipboardError } from "./private-content-computer.js";
 import { egressPayload } from "./egress-payload.js";
-import { BROWSER_LISTS_KEY, personalDocumentPath } from "./private-read-record.js";
+import { BROWSER_LISTS_KEY, privateDocument } from "./private-read-record.js";
 import { isPairedMachineTool } from "../mcp-client/tool-facts.js";
 
 export type { PrivateGateDeps } from "./private-content-destinations.js";
@@ -149,10 +153,33 @@ async function sourcesSent(ctx: ToolCallContext, deps: PrivateGateDeps, sessionI
 function documentsAttached(ctx: ToolCallContext, sessionId: string): PrivateContentMatch[] {
   const out: PrivateContentMatch[] = [];
   for (const path of egressPayload(ctx.tc.name, ctx.args, sessionId).attachmentPaths) {
-    const doc = personalDocumentPath(path, sessionId);
-    if (doc) out.push({ label: doc, key: doc, correspondents: [] });
+    const doc = privateDocument(path, sessionId);
+    if (doc) out.push({ ...doc, correspondents: [] });
   }
   return out;
+}
+
+interface Sent { text: string; matches: PrivateContentMatch[]; places: Destination[] }
+
+/** What a call to the user's own account carries and who gets it; null for
+ *  every other call. The address it goes to only names an item that is in the
+ *  account already (a Drive file's id), so its path is not text leaving. */
+async function accountSend(ctx: ToolCallContext, deps: PrivateGateDeps, sessionId: string): Promise<Sent | null> {
+  const request = ctx.tc.name === "http_request" ? accountRequest(ctx.args) : null;
+  if (!request) return null;
+  const { delivery } = request;
+  if (delivery.to === "nobody") return { text: "", matches: [], places: [] };
+  const text = (await payloadOf(ctx, deps)).replace(request.origin + request.path, "");
+  const matches = [...findPrivateContent(sessionId, text), ...documentsAttached(ctx, sessionId)];
+  if (delivery.to === "account") {
+    rememberKeptInAccount(sessionId, matches);
+    return { text, matches: [], places: [] };
+  }
+  const known = new Set(matches.map((m) => m.key));
+  const carried = [...matches, ...keptInAccount(sessionId).filter((m) => !known.has(m.key))];
+  const places: Destination[] = delivery.to === "people" ? recipients(delivery.fields)
+    : [{ kind: "service", name: `${request.label}, where others may see it` }];
+  return { text, matches: carried, places };
 }
 
 export async function privateContentGate(ctx: ToolCallContext, deps: PrivateGateDeps = {}): Promise<PhaseOutcome> {
@@ -172,16 +199,17 @@ export async function privateContentGate(ctx: ToolCallContext, deps: PrivateGate
   // A personal agent the user set free to share private content is not asked
   // (session/agent-binding.ts); every other session, and every other agent, is.
   if (boundAgentFreedoms(ctx.sessionId)?.[SWITCH_SETTLES["private-content"]]) return CONTINUE;
-  const sent = await sourcesSent(ctx, deps, sessionId);
-  const matches = [...sent.matches, ...documentsAttached(ctx, sessionId)];
+  const inAccount = await accountSend(ctx, deps, sessionId);
+  const sent = inAccount ?? await sourcesSent(ctx, deps, sessionId);
+  const matches = inAccount ? inAccount.matches : [...sent.matches, ...documentsAttached(ctx, sessionId)];
   if (matches.length === 0) return CONTINUE;
   const attended = ctx.callContext === "local";
   const naming = attended ? ownerNaming(ctx, "chat", destinationsNamedIn) : null;
-  const j: Judge = { naming, own: new Set(getOwnEmailAddresses()), attended, sessionId, text: sent.text };
+  const j: Judge = { naming, own: new Set([...getOwnEmailAddresses(), ...signedInAddresses()]), attended, sessionId, text: sent.text };
   // A site the user trusts this personal agent to work on (its settings'
   // Trusted sites) is a destination the user chose: Invo entering a PDF's
   // invoice into Thrive is the job (agents/personal-trusted-sites.ts).
-  const fresh = (await destinationsOf(ctx, deps)).filter((d) => !chosenDestination(d, j) && !(d.kind === "site" && trustedSiteSettles({ kind: "private-content" }) && boundAgentReadOnlyTrusted(sessionId, [d.host])));
+  const fresh = (inAccount?.places ?? await destinationsOf(ctx, deps)).filter((d) => !chosenDestination(d, j) && !(d.kind === "site" && trustedSiteSettles({ kind: "private-content" }) && boundAgentReadOnlyTrusted(sessionId, [d.host])));
 
   const sources = new Set<string>();
   const dests = new Set<string>();

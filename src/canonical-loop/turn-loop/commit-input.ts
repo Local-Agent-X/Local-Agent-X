@@ -66,6 +66,7 @@ export function commitTurnInput(turn: CommittableTurn): CommitTurnInput {
     redirectText: pendingRedirect?.text,
     modelMs: call.modelMs,
     toolDispatchMs: turn.toolDispatchMs,
+    cutOffByUser: call.result.cutOffByUser !== undefined,
     trace: call.result.trace,
     contextSpend: (rows) => roundSpend(turn.op, turn.input, rows, call.result.trace?.request),
     learnedOutcome: outcome.terminalOutcome ?? undefined,

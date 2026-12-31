@@ -33,6 +33,7 @@ import {
   awaitIdle,
   readCanonicalEvents,
   readOpMessages,
+  readOpTurns,
   resetCanonicalRuntime,
   resetScheduler,
 } from "../src/canonical-loop/index.js";
@@ -187,6 +188,9 @@ describe("a run interrupted mid-work by a message", () => {
     expect(seen).toEqual([0, 1, 2, 3, 4, 5]);
     expect(notesFired(op.id)).toEqual(["nudge@4"]);
     expect(notesRead(op.id)).toBe(1);
+    // The stopped reply is on its stored step and no other, which is what a
+    // run resumed after a restart reads it back from.
+    expect(readOpTurns(op.id).filter(turn => turn.cutOffByUser).map(turn => turn.turnIdx)).toEqual([2]);
   }, 30_000);
 
   it("a model that takes the note as its cue to stop is let go: it is said once", async () => {

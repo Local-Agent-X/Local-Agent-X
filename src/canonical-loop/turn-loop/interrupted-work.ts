@@ -28,12 +28,14 @@
  * the user sharpened while the answer was being looked up drew the note at the
  * end of every such answer.
  *
- * Kept in memory per op (middlewares/state.ts, dropped when the op ends). A run
- * resumed after a restart has no record and gets no note.
+ * Kept in memory per op (middlewares/state.ts, dropped when the op ends), and
+ * read back from the op's stored steps the first time a process asks: a run
+ * resumed after a restart knows what the one before it knew.
  */
 import type { Op } from "../../ops/types.js";
 import type { ToolCallSummary } from "../types.js";
-import { readOpMessages, readOpTurns } from "../store.js";
+import { readCanonicalEvents, readOpMessages, readOpTurns } from "../store.js";
+import { isMidTurnMessageRow } from "../public/message-ids.js";
 import { getMiddlewareState } from "../middlewares/state.js";
 import { rowCommittedSubstantiveWork, type OpTurnToolSummary } from "../../committing-tool-check.js";
 import { isMemoryWrite } from "../../tool-registry.js";
@@ -50,8 +52,38 @@ interface StepRecord {
 
 const NONE = -1;
 
+/**
+ * The record as the op's stored steps give it, for a process that has none: a
+ * new op (nothing stored, nothing found) or one resumed after a restart. The
+ * same three facts the notes below set, read from where each is kept: a
+ * stopped reply on its turn row, a reply that ended as a turn with no tool
+ * call or a `reopen` fire, a message as its row. The latest message that
+ * interrupted work is pending again; judging it twice sends nothing twice,
+ * because the note it drew the first time is itself a note sent since.
+ */
+function storedRecord(opId: string): StepRecord {
+  const turns = new Map(readOpTurns(opId).map((turn) => [turn.turnIdx, turn]));
+  if (turns.size === 0) return { cutOffAt: NONE, replyEndedAt: NONE, readAt: null };
+  const messageSteps = [...new Set(readOpMessages(opId).filter((row) => isMidTurnMessageRow(row.messageId)).map((row) => row.turnIdx))];
+  const reopened = new Set(messageSteps.length === 0 ? [] : readCanonicalEvents(opId)
+    .filter((event) => event.type === "middleware_fired" && (event.body as { outcome?: unknown }).outcome === "reopen")
+    .map((event) => (event.body as { turnIdx?: unknown }).turnIdx));
+  const cutOff = (turnIdx: number): boolean => turns.get(turnIdx)?.cutOffByUser === true;
+  const replyEnded = (turnIdx: number): boolean => {
+    const turn = turns.get(turnIdx);
+    return !!turn && ((turn.toolCallSummary ?? []).length === 0 || reopened.has(turnIdx));
+  };
+  const last = Math.max(...turns.keys());
+  const interrupted = messageSteps.filter((step) => step > 0 && (cutOff(step - 1) || !replyEnded(step - 1)));
+  return {
+    cutOffAt: cutOff(last) ? last : NONE,
+    replyEndedAt: replyEnded(last) ? last : NONE,
+    readAt: interrupted.length > 0 ? Math.max(...interrupted) : null,
+  };
+}
+
 function recordOf(opId: string): StepRecord {
-  return getMiddlewareState<StepRecord>(opId, "interrupted-work", () => ({ cutOffAt: NONE, replyEndedAt: NONE, readAt: null }));
+  return getMiddlewareState<StepRecord>(opId, "interrupted-work", () => storedRecord(opId));
 }
 
 /** This step's reply was stopped so a waiting message could be read

@@ -61,6 +61,7 @@ export interface CommitTurnInput {
   /** Written beside the turn record after it is durable; never part of it. */
   trace?: TurnTrace;
   nextTurnPivot?: OpTurnRow["nextTurnPivot"];
+  cutOffByUser?: boolean;
   /** The note behind a terminalReason:"error" turn (a middleware abort's
    *  message). Becomes op.lastFailureReason when this commit fails the op —
    *  without it the op failed as `turn_error` and the card said only "failed". */
@@ -188,6 +189,7 @@ function commitOwnedTurn(input: CommitTurnInput & { leaseClaim: LeaseClaim }): C
     ...(input.modelMs !== undefined ? { modelMs: input.modelMs } : {}),
     ...(input.toolDispatchMs !== undefined ? { toolDispatchMs: input.toolDispatchMs } : {}),
     ...(input.nextTurnPivot ? { nextTurnPivot: input.nextTurnPivot } : {}),
+    ...(input.cutOffByUser ? { cutOffByUser: true as const } : {}),
   };
   const messages = input.messages.map((message, index): OpMessageRow => ({
     messageId: message.messageId ?? `msg-${randomUUID()}`,

@@ -302,9 +302,9 @@ sizes in tens. Before adding to one, find the job that grew and move it to a mod
 job. Comments are free: never cut them to fit.
 
 - `src/browser/manager.ts` — 350+ code lines (cap 350)
+- `src/canonical-loop/checkpoint.ts` — 350+ code lines (cap 350)
 - `src/agents/personal.ts` — 340+ code lines (cap 350)
 - `src/browser/observation.ts` — 340+ code lines (cap 350)
-- `src/canonical-loop/checkpoint.ts` — 340+ code lines (cap 350)
 - `src/canonical-loop/container-execution-backend.ts` — 340+ code lines (cap 350)
 - `src/canonical-loop/provider-adapter-factory.ts` — 340+ code lines (cap 350)
 - `src/memory/promotion-gate.ts` — 340+ code lines (cap 350)

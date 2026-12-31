@@ -233,6 +233,10 @@ export interface OpTurnRow {
    * dispatch duration this turn). Soak telemetry sums across rounds.
    */
   toolDispatchMs?: number;
+  /** The reply on this turn was stopped so a waiting user message could be
+   *  read (TurnResult.cutOffByUser). Stored so a run resumed after a restart
+   *  still knows the model had not finished here (turn-loop/interrupted-work.ts). */
+  cutOffByUser?: true;
   /** A strategy pivot selected from this turn's completed tool results.
    *  Stored in the turn row so a crash after commit cannot lose the next-turn
    *  instruction. Materialization into op_messages is idempotent. */

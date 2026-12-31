@@ -28,7 +28,7 @@ vi.mock("./nudges.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("./nudges.js")>()),
   appendNudgeAsUserMessage: vi.fn(() => true),
 }));
-vi.mock("../store.js", () => ({ readOpTurns: vi.fn(() => []) }));
+vi.mock("../store.js", () => ({ readOpTurns: vi.fn(() => []), readOpMessages: vi.fn(() => []), readCanonicalEvents: vi.fn(() => []) }));
 vi.mock("../op-model.js", () => ({ resolveOpModel: vi.fn(() => "grok-4.3") }));
 vi.mock("../../tool-tracker.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../tool-tracker.js")>()),

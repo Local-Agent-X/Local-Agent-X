@@ -5,7 +5,7 @@ import { afterEach, expect, it, vi } from "vitest";
 import type { OpMessageRow } from "../types.js";
 
 const rows: OpMessageRow[] = [];
-vi.mock("../store.js", () => ({ appendOpMessage: (row: OpMessageRow) => { rows.push(row); }, readOpMessages: () => rows }));
+vi.mock("../store.js", () => ({ appendOpMessage: (row: OpMessageRow) => { rows.push(row); }, readOpMessages: () => rows, readOpTurns: () => [] }));
 vi.mock("../event-emitter.js", () => ({ emit: () => {} }));
 vi.mock("../../ops/session-bridge.js", async (importOriginal) => ({ ...await importOriginal<typeof import("../../ops/session-bridge.js")>(), getSessionForOp: () => "sess-parts" }));
 

@@ -70,6 +70,7 @@ function turnRowProblems(value: unknown, providerValid: (value: unknown) => bool
     [`modelMs=${row.modelMs}`, optionalFinite(row.modelMs)],
     [`toolDispatchMs=${row.toolDispatchMs}`, optionalFinite(row.toolDispatchMs)],
     ["nextTurnPivot", isNextTurnPivot(row.nextTurnPivot)],
+    ["cutOffByUser", row.cutOffByUser === undefined || row.cutOffByUser === true],
   ];
   return checks.filter(([, ok]) => !ok).map(([name]) => name);
 }

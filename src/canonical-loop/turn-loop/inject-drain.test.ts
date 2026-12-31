@@ -8,6 +8,8 @@ const rows: OpMessageRow[] = [];
 vi.mock("../store.js", () => ({
   appendOpMessage: vi.fn((row: OpMessageRow) => { rows.push(row); }),
   readOpMessages: vi.fn(() => rows),
+  // interrupted-work.ts reads an op's stored steps the first time it is asked.
+  readOpTurns: vi.fn(() => []),
 }));
 vi.mock("../event-emitter.js", () => ({ emit: vi.fn() }));
 const sessionOfOp: Record<string, string> = { "op-drain": "sess-drain", "op-other": "sess-other" };

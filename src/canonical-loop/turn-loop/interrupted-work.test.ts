@@ -8,17 +8,20 @@
 // fact an adapter supplies (the reply was stopped for the message) is pinned
 // for every provider in adapters/user-cut-off.providers.test.ts.
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import type { OpMessageRow, OpTurnRow, ToolCallSummary } from "../types.js";
+import type { CanonicalEvent, OpMessageRow, OpTurnRow, ToolCallSummary } from "../types.js";
 
 const turns: OpTurnRow[] = [];
 const rows: OpMessageRow[] = [];
+const events: CanonicalEvent[] = [];
 vi.mock("../store.js", () => ({
   readOpTurns: vi.fn(() => turns),
   readOpMessages: vi.fn(() => rows),
+  readCanonicalEvents: vi.fn(() => events),
 }));
 
 import { INTERRUPTED_WORK_NOTE, interruptedWorkNote, noteMessageRead, noteStepCutOff, noteReplyEnded } from "./interrupted-work.js";
 import { _resetMiddlewareStates } from "../middlewares/state.js";
+import { MID_TURN_MESSAGE_PREFIX } from "../public/message-ids.js";
 
 const OP = { id: "op-interrupted" };
 const call = (tool: string, committing: boolean): ToolCallSummary => ({ tool, argsHash: "h", resultStatus: "ok", durationMs: 1, committing });
@@ -35,6 +38,7 @@ const note = (holdsOpenSteps = NO_STEPS, onThisStep: ToolCallSummary[] = []) => 
 beforeEach(() => {
   turns.length = 0;
   rows.length = 0;
+  events.length = 0;
   _resetMiddlewareStates();
 });
 
@@ -177,5 +181,90 @@ describe("a second message", () => {
     step(1, call("edit", true));
     noteMessageRead(OP.id, 2);
     expect(note()).toBe(INTERRUPTED_WORK_NOTE);
+  });
+});
+
+// The record is in memory, and a process that has none reads it back from what
+// each step stored: the stopped reply on its turn row, the message as its row,
+// a "done" kept open for a message as its fire. A run the app died under and
+// took up again is judged as it would have been.
+describe("after a restart, from the op's stored steps", () => {
+  /** The process is gone; what it stored is not. */
+  const restart = (): void => _resetMiddlewareStates();
+  const stoppedStep = (turnIdx: number): void => {
+    turns.push({ opId: OP.id, turnIdx, toolCallSummary: [], cutOffByUser: true } as unknown as OpTurnRow);
+  };
+  const messageAt = (turnIdx: number): void => {
+    rows.push({ messageId: `${MID_TURN_MESSAGE_PREFIX}${turnIdx}`, opId: OP.id, turnIdx, seqInTurn: 0, role: "user", content: { text: "a question" }, createdAt: "" });
+  };
+  const reopenedAt = (turnIdx: number): void => {
+    events.push({ type: "middleware_fired", body: { name: "late-inject", reason: "late-inject", outcome: "reopen", turnIdx } } as unknown as CanonicalEvent);
+  };
+
+  it("the live run, with the app restarted between the message and the answer", () => {
+    step(0, call("edit", true));
+    stoppedStep(1);
+    messageAt(2);
+    restart();
+    expect(note()).toBe(INTERRUPTED_WORK_NOTE);
+  });
+
+  it("a message read after a step that was still calling tools", () => {
+    step(0, call("edit", true));
+    step(1, call("grep", false));
+    messageAt(2);
+    restart();
+    expect(note()).toBe(INTERRUPTED_WORK_NOTE);
+  });
+
+  it("a restart between the stopped reply and the message being read", () => {
+    step(0, call("edit", true));
+    stoppedStep(1);
+    restart();
+    noteMessageRead(OP.id, 2);
+    expect(note()).toBe(INTERRUPTED_WORK_NOTE);
+  });
+
+  it("stays silent when the reply before the message had ended", () => {
+    step(0, call("edit", true));
+    step(1);
+    messageAt(2);
+    restart();
+    expect(note()).toBeNull();
+  });
+
+  it("stays silent when that reply said done with a tool call and only the message kept the run open", () => {
+    step(0, call("edit", true));
+    step(1, call("edit", true));
+    reopenedAt(1);
+    messageAt(2);
+    restart();
+    expect(note()).toBeNull();
+  });
+
+  it("does not say it twice: the note sent before the restart is a note sent since", () => {
+    step(0, call("edit", true));
+    stoppedStep(1);
+    messageAt(2);
+    expect(note()).toBe(INTERRUPTED_WORK_NOTE);
+    nudgeAt(3);
+    restart();
+    expect(note()).toBeNull();
+  });
+
+  it("stays silent when work landed after the message, before or after the restart", () => {
+    step(0, call("edit", true));
+    stoppedStep(1);
+    messageAt(2);
+    step(2, call("edit", true));
+    restart();
+    expect(note()).toBeNull();
+  });
+
+  it("finds nothing in a run no message interrupted", () => {
+    step(0, call("edit", true));
+    step(1, call("edit", true));
+    restart();
+    expect(note()).toBeNull();
   });
 });

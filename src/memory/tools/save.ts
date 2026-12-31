@@ -2,17 +2,18 @@ import { readFileSync, existsSync } from "node:fs";
 import { withProfileWrite } from "../profile-write-queue.js";
 import { join } from "node:path";
 import type { MemoryIndex } from "../../memory/index.js";
-import { PERSONALITY_FILES, setUserScalarField } from "../personality.js";
+import { ownersRuleIn, PERSONALITY_FILES, setUserScalarField } from "../personality.js";
 import { settleProfile } from "../personality-confirmed.js";
 import { settledRulesNote } from "../settled-rules.js";
 import { ownersRuleOver } from "../profile-sources.js";
+import { ownerJudgedNote } from "../owner-judged.js";
 import {
   writeMemorySafely,
   appendAgentLogEntry,
   MemoryWriteBlocked,
   MAX_PROFILE_CHARS,
 } from "../write-safely.js";
-import { createInternalMemoryContext, profileFieldTarget, promotionContextFromToolArgs } from "../promotion-gate.js";
+import { createInternalMemoryContext, newestMessageOf, profileFieldTarget, promotionContextFromToolArgs } from "../promotion-gate.js";
 import { withoutEvidence } from "../evidence-args.js";
 import { OWNER_QUOTE_PARAM } from "../owner-quote.js";
 import { sessionIdOf, withoutInternalArgs } from "../../tool-execution/internal-args.js";
@@ -320,7 +321,7 @@ export function createSaveTools(memory: MemoryIndex) {
             target: `memory:profile:${fileKey}`,
             sessionId: sessionIdOf(args) ?? "default",
           });
-          const { content: settled, settled: rules } = await settleProfile(updated, ownersRuleOver({ target: filePath, before: existing, promotion }));
+          const { content: settled, settled: rules } = await settleProfile(updated, await ownersRuleIn(updated, { target: filePath, before: existing, promotion }));
           updated = settled;
 
           try {
@@ -340,7 +341,7 @@ export function createSaveTools(memory: MemoryIndex) {
           memory.markDirty();
 
           return {
-            content: `Updated ${filename} (${action}${action === "replace_section" ? `: ${args.section_heading}` : ""}, now ${updated.length}${limit ? `/${limit}` : ""} chars)${settledRulesNote(rules, newContent)}`,
+            content: `Updated ${filename} (${action}${action === "replace_section" ? `: ${args.section_heading}` : ""}, now ${updated.length}${limit ? `/${limit}` : ""} chars)${settledRulesNote(rules, newContent)}${ownerJudgedNote(newestMessageOf(promotion))}`,
           };
         });
       },

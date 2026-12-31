@@ -304,7 +304,7 @@ export class MemoryManager {
     const typed = input.typedText ?? input.userMessage;
     if (typed.trim()) {
       try {
-        await autoExtractAndSave(this.index, typed, input.agentResponse, input.sessionId, input.hasExternalTaint, input.userMessageId, input.heard);
+        await autoExtractAndSave(this.index, typed, input.agentResponse, input.sessionId, input.hasExternalTaint, input.userMessageId, input.heard, input.turnMessages);
       } catch (e) {
         logger.warn("autoExtractAndSave failed:", (e as Error).message);
       }

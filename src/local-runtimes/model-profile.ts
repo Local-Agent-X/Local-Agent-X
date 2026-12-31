@@ -131,8 +131,11 @@ export const ModelProfileSchema = z.object({
    *  stepListSeed: the turn-0 "lay out a step list" nudge on worker lanes
    *  (canonical-loop/middlewares/open-steps.ts).
    *  commitReview: a fresh-context review of a chat's own commit before it is
-   *  made (tool-execution/commit-review-gate.ts). */
-  guards: z.object({ stepListSeed: z.boolean().optional(), commitReview: z.boolean().optional() }).strict().optional(),
+   *  made (tool-execution/commit-review-gate.ts).
+   *  exactWordsOnly: what the user said before gives way only to a message that
+   *  says the new thing word for word; the model is not asked whether a looser
+   *  one says it (classifiers/owner-now-says.ts). */
+  guards: z.object({ stepListSeed: z.boolean().optional(), commitReview: z.boolean().optional(), exactWordsOnly: z.boolean().optional() }).strict().optional(),
   notes: z.string().optional(),
 }).strict();
 

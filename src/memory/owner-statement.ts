@@ -1,6 +1,6 @@
 /**
  * Whether a message of the user's is a statement and nothing else: the proof that lets
- * a save end what they said before (promotion-gate.ts ownerSaysExactly). It compares
+ * a save end what they said before (owner-proof.ts ownerNowSays). It compares
  * words in order. No share of words, no likeness, no reading of what a sentence means.
  *
  * The whole message is the statement. No other sentence can be shown to be unrelated
@@ -41,7 +41,7 @@
  * Another word at either end ("greet me in Spanish lol") is part of what they said: a
  * statement without it is not proven, one with it is no exact opposite of anything.
  *
- * Misses, all to the safe side: other wordings, a request among others in one message, a
+ * Misses, all to the safe side, and left to a model to judge (owner-judged.ts): other wordings, a request among others in one message, a
  * list with commas, hyphened words, a first name in the statement where USER.md has more,
  * "greet me in Spanish please" with no comma, "his" or "her" for the user.
  * Read wrongly, where a name opens with one of the words above or holds an "I": "Hey, Jude

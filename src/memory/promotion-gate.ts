@@ -2,8 +2,7 @@ import { createHash } from "node:crypto";
 import { normalizeFactLine, splitDeclaredFacts, splitMultiFactBlob } from "./fact-split.js";
 import { EXTERNAL_CONTENT_EVIDENCE_RE } from "../external-content-markers.js";
 import { sanitizeForMemory } from "../sanitize.js";
-import { isExactOpposite } from "./fact-opposites.js";
-import { saysOnly } from "./owner-statement.js";
+import type { NewestMessage } from "./owner-judged.js";
 import { supportedBy } from "./span-support.js";
 import { startOfText } from "./text-utils.js";
 import { isFoundQuote, isOwnStatement, quotesOfSplitFact, sameWords, type KeptQuote, type OwnerQuote } from "./owner-quote.js";
@@ -30,8 +29,9 @@ export interface MemoryPromotionClaims {
    *  (conduct-rule.ts typedRulesIn). Read through typedRulesOf only. */
   typedRules?: readonly string[];
   /** All of the newest message, when every word of it is on record as the user's own,
-   *  and the name USER.md gives them. Read through ownerSaysExactly only. */
-  newest?: { message: string; name: string };
+   *  the name USER.md gives them, and what was said just before it. Proves something
+   *  through owner-proof.ts only. */
+  newest?: NewestMessage;
 }
 
 export interface MemoryPromotionCapability { readonly kind: "memory-promotion" }
@@ -527,22 +527,18 @@ export const hasFoundQuote = (context?: MemoryPromotionContext): boolean => type
 /** The rules for how to treat the user this save may hold: those they typed. */
 export const typedRulesOf = (context?: MemoryPromotionContext): readonly string[] => claimsOf(context)?.typedRules ?? [];
 
-/** Whether the user themselves, in the message this save answers, says `statement`
- *  and nothing else: the one proof a save has that a statement is the user's own
- *  newest word, which is what lets it end a fact the user gave before. The save must
- *  quote that message, but a quote found somewhere in it is no such proof: the message
- *  has to be the statement (owner-statement.ts lists all that is forgiven). `wholeRule`:
- *  what it would end is the statement's exact opposite, so its words are a whole rule. */
-export function ownerSaysExactly(context: MemoryPromotionContext | undefined, statement: string, wholeRule = false): boolean {
-  const claims = claimsOf(context);
-  return !!claims?.newest && !!claims.quotes?.some((q) => q.found === "turn") && saysOnly(claims.newest.message, statement, claims.newest.name, wholeRule);
+/** The message this save answers, for a model to judge what it says (owner-judged.ts). */
+export const newestMessageOf = (context?: MemoryPromotionContext): NewestMessage | undefined => claimsOf(context)?.newest;
+
+/** Try a save out under `context` without spending it. */
+export function unspent(context: MemoryPromotionContext | undefined, tryOut: () => unknown): void {
+  const state = context?.capability && states.get(context.capability);
+  const consumed = state?.consumed;
+  try { tryOut(); } finally { if (state) state.consumed = consumed!; }
 }
 
-/** Whether the user themselves says `rule` against an older `prohibition`: exactly it, and
- *  it is the exact opposite. What the model declares or infers is never read for it. */
-export function saidAgainst(context: MemoryPromotionContext | undefined, rule: string, prohibition: string): boolean {
-  return isExactOpposite(rule, prohibition) && ownerSaysExactly(context, rule, true);
-}
+/** That message, where the save quotes it: only then may it prove anything (owner-proof.ts). */
+export const quotedMessageOf = (context?: MemoryPromotionContext): NewestMessage | undefined => (claimsOf(context)?.quotes?.some((q) => q.found === "turn") ? newestMessageOf(context) : undefined);
 
 export function assertMemoryPromotionAllowed(content: string, target: string, context?: MemoryPromotionContext, consume = true): void {
   assertMemoryPromotionCapability(context?.capability, {

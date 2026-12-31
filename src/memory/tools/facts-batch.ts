@@ -31,12 +31,16 @@ export function addedTo({ gained, fact }: { gained?: boolean; fact?: { userQuote
   return fact?.userQuote ? "; their words are now kept with it" : "; it is now protected as theirs";
 }
 
-export function saveFactsBatch(
+export async function saveFactsBatch(
   memory: MemoryIndex,
   facts: string[],
   contexts: MemoryPromotionContext[],
   opts: { kind?: FactKind; confidence: number; sourceFileOf: (promotion: MemoryPromotionContext) => string; target: string; sourceMessageId?: string; by?: "agent" | "background" },
-): BatchFactResult[] {
+): Promise<BatchFactResult[]> {
+  const optsFor = (promotion: MemoryPromotionContext) => ({
+    kind: opts.kind, confidence: opts.confidence, sourceFile: opts.sourceFileOf(promotion), promotion, sourceMessageId: opts.sourceMessageId, by: opts.by,
+  });
+  await memory.askOwnerFirst(facts.slice(0, MAX_FACTS_PER_CALL).map((content, i) => ({ content, opts: optsFor(contexts[i]) })));
   return facts.map((fact, i) => {
     if (i >= MAX_FACTS_PER_CALL) {
       return {
@@ -48,14 +52,7 @@ export function saveFactsBatch(
     try {
       const promotion = contexts[i];
       const gated = runMemoryGate({ content: fact, source: "tool", target: opts.target, promotion });
-      const result = memory.rememberFact(gated, {
-        kind: opts.kind,
-        confidence: opts.confidence,
-        sourceFile: opts.sourceFileOf(promotion),
-        promotion,
-        sourceMessageId: opts.sourceMessageId,
-        by: opts.by,
-      });
+      const result = memory.rememberFact(gated, optsFor(promotion));
       if (!result.ok) {
         return { fact, status: "skipped" as const, detail: `not saved (${result.error ?? "unknown error"})` };
       }

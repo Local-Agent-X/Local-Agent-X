@@ -145,6 +145,18 @@ const OPENING_DOTS = /^(?:\.{2,}|[\u2026\u22EF])(?![.\u2026\u22EF\p{N}])/u;
 /** Whether a question mark of any script stands anywhere in `message`. */
 const asks = (message: string): boolean => QUESTION.test(message) || (message.includes(";") && /\p{Script=Greek}/u.test(message));
 
+/** Whether `words` are only ever asked in `message`: a question mark is in them, or comes
+ *  next wherever they stand. */
+export function isAskedIn(message: string, words: string): boolean {
+  const [said, sought] = [message, words].map(comparable);
+  if (sought === "" || asks(sought)) return true;
+  for (let at = said.indexOf(sought); at !== -1; at = said.indexOf(sought, at + 1)) {
+    const next = [...said.slice(at + sought.length).trimStart()][0] ?? "";
+    if (!QUESTION.test(next) && !(next === ";" && /\p{Script=Greek}/u.test(sought))) return false;
+  }
+  return true;
+}
+
 /** `text` without the quotation marks round it, or the one a cut left on one side. After
  *  a digit a closing one may be a unit (6'2"). */
 function withoutQuotationMarks(text: string): string {

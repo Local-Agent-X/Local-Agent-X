@@ -21,7 +21,8 @@ import type { ToolDefinition, ToolResult } from "../types.js";
 import { ProjectStore, type Project } from "../agent-store/index.js";
 import { seedProjectRosters } from "../project-rosters.js";
 import { readProjectBrief, updateProjectBrief } from "../memory/project-brief.js";
-import { promotionContextFromToolArgs } from "../memory/promotion-gate.js";
+import { newestMessageOf, promotionContextFromToolArgs } from "../memory/promotion-gate.js";
+import { ownerJudgedNote } from "../memory/owner-judged.js";
 import { OWNER_QUOTE_PARAM } from "../memory/owner-quote.js";
 import { settledRulesNote } from "../memory/settled-rules.js";
 import { sessionIdOf } from "../tool-execution/internal-args.js";
@@ -278,15 +279,16 @@ export function createProjectTools(): ToolDefinition[] {
         if (!project) return err(`Project not found: ${ref}. Use project_list to see available projects.`);
         try {
           let told = "";
+          const promotion = promotionContextFromToolArgs(args, {
+            content,
+            source: "model-tool:project_brief_update",
+            target: "memory:project-brief",
+            sessionId: sessionIdOf(args) ?? "default",
+          });
           await updateProjectBrief(project.id, content, {
             title: project.name,
-            onSettled: (settled) => { told = settledRulesNote(settled, content); },
-            promotion: promotionContextFromToolArgs(args, {
-              content,
-              source: "model-tool:project_brief_update",
-              target: "memory:project-brief",
-              sessionId: sessionIdOf(args) ?? "default",
-            }),
+            onSettled: (settled) => { told = settledRulesNote(settled, content) + ownerJudgedNote(newestMessageOf(promotion)); },
+            promotion,
           });
           return ok(`Updated brief for '${project.name}'.${told}`);
         } catch (e) {

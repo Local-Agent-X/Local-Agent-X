@@ -13,7 +13,7 @@ code lines (comments and blank lines are free; tiers, not raw counts, so trivial
 *Oversized*: non-test files over 350 code lines and functions (`file#function`) over 100 of
 their own — the source-hygiene caps; each is held at its size in `.code-size-ratchet`.
 
-**Totals:** 86 top-level dirs · 86 live · 0 with no live importer · 2953 non-test source files · 13 oversized · 368 nearing the size cap.
+**Totals:** 86 top-level dirs · 86 live · 0 with no live importer · 2952 non-test source files · 13 oversized · 366 nearing the size cap.
 
 ## Live directories (by how wired-in they are)
 
@@ -23,18 +23,18 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 | `src/security/` | 260 | 98 | XL | 2 |
 | `src/session/` | 240 | 32 | L |  |
 | `src/tools/` | 234 | 340 | XL | 3 |
-| `src/tool-execution/` | 179 | 139 | XL | 1 |
-| `src/canonical-loop/` | 135 | 382 | XL |  |
-| `src/providers/` | 126 | 33 | L |  |
+| `src/tool-execution/` | 178 | 138 | XL | 1 |
+| `src/canonical-loop/` | 135 | 381 | XL |  |
+| `src/providers/` | 127 | 33 | L |  |
 | `src/util/` | 124 | 7 | S |  |
-| `src/memory/` | 114 | 191 | XL | 1 |
+| `src/memory/` | 113 | 193 | XL | 1 |
 | `src/workspace/` | 113 | 4 | M |  |
 | `src/data-lineage/` | 84 | 18 | L |  |
 | `src/browser/` | 82 | 143 | XL | 1 |
 | `src/agency/` | 75 | 67 | XL |  |
 | `src/chat-ws/` | 75 | 30 | L |  |
 | `src/broker-transport/` | 64 | 60 | XL | 1 |
-| `src/local-runtimes/` | 62 | 40 | XL |  |
+| `src/local-runtimes/` | 62 | 39 | XL |  |
 | `src/tool-policy/` | 58 | 22 | L |  |
 | `src/threat/` | 51 | 18 | L |  |
 | `src/agent-store/` | 50 | 9 | M |  |
@@ -49,9 +49,9 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 | `src/agent-request/` | 34 | 23 | L |  |
 | `src/context/` | 34 | 13 | M |  |
 | `src/net/` | 34 | 15 | L |  |
+| `src/classifiers/` | 33 | 20 | L |  |
 | `src/protocols/` | 32 | 54 | XL |  |
-| `src/classifiers/` | 31 | 19 | L |  |
-| `src/integrations/` | 29 | 39 | XL |  |
+| `src/integrations/` | 27 | 38 | L |  |
 | `src/persistence/` | 27 | 4 | M |  |
 | `src/voice/` | 27 | 90 | XL |  |
 | `src/sandbox/` | 26 | 19 | L |  |
@@ -69,10 +69,10 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 | `src/auto-build/` | 16 | 113 | XL |  |
 | `src/sync/` | 15 | 30 | L |  |
 | `src/app-scaffold/` | 12 | 7 | M |  |
-| `src/agent-guards/` | 11 | 15 | L |  |
 | `src/calendar/` | 11 | 10 | M |  |
 | `src/codex-client/` | 11 | 8 | M |  |
 | `src/whatsapp-bridge/` | 11 | 9 | M |  |
+| `src/agent-guards/` | 10 | 15 | L |  |
 | `src/bridge-voice/` | 10 | 6 | M |  |
 | `src/publish-review/` | 10 | 10 | M |  |
 | `src/android/` | 9 | 8 | M |  |
@@ -147,7 +147,6 @@ Loose files at the root of `src/` (entry + cross-cutting surfaces).
 | `src/crash-analytics.ts` | S |
 | `src/datadir-lock.ts` | S |
 | `src/db-migrations.ts` | S |
-| `src/default-temperature.ts` | S |
 | `src/demo-recorder.ts` | S |
 | `src/desktop-bridge.ts` | S |
 | `src/desktop-prebuild-marker.ts` | S |
@@ -310,7 +309,7 @@ job. Comments are free: never cut them to fit.
 - `src/canonical-loop/container-execution-backend.ts` — 340+ code lines (cap 350)
 - `src/canonical-loop/provider-adapter-factory.ts` — 340+ code lines (cap 350)
 - `src/canonical-loop/turn-loop/compact-history.ts` — 340+ code lines (cap 350)
-- `src/memory/tools/facts.ts` — 340+ code lines (cap 350)
+- `src/memory/index-facts.ts` — 340+ code lines (cap 350)
 - `src/server/background-jobs/index.ts` — 340+ code lines (cap 350)
 - `src/tool-execution/unnamed-delete-gate.ts` — 340+ code lines (cap 350)
 - `src/tools/input-tools.ts` — 340+ code lines (cap 350)
@@ -322,8 +321,8 @@ job. Comments are free: never cut them to fit.
 - `src/browser/in-app-actions.ts` — 330+ code lines (cap 350)
 - `src/canonical-loop/container-runtime-projection.ts` — 330+ code lines (cap 350)
 - `src/mcp-client/index.ts` — 330+ code lines (cap 350)
-- `src/memory/index-facts.ts` — 330+ code lines (cap 350)
 - `src/memory/promotion-gate.ts` — 330+ code lines (cap 350)
+- `src/memory/tools/facts.ts` — 330+ code lines (cap 350)
 - `src/net/egress-proxy-core.ts` — 330+ code lines (cap 350)
 - `src/secrets.ts` — 330+ code lines (cap 350)
 - `src/server/handler-events.ts` — 330+ code lines (cap 350)
@@ -355,6 +354,7 @@ job. Comments are free: never cut them to fit.
 - `src/context/system-prompt-builder.ts` — 300+ code lines (cap 350)
 - `src/local-runtimes/certification-runner.ts` — 300+ code lines (cap 350)
 - `src/mcp-client/remote-transport-base.ts` — 300+ code lines (cap 350)
+- `src/memory/auto-extract.ts` — 300+ code lines (cap 350)
 - `src/memory/index-facts-mutate.ts` — 300+ code lines (cap 350)
 - `src/memory/tools/save.ts` — 300+ code lines (cap 350)
 - `src/memory/write-safely.ts` — 300+ code lines (cap 350)
@@ -387,12 +387,10 @@ job. Comments are free: never cut them to fit.
 - `src/app-runtime/registry.ts` — 280+ code lines (cap 350)
 - `src/auto-build/finish-gates/run.ts` — 280+ code lines (cap 350)
 - `src/browser/single-press.ts` — 280+ code lines (cap 350)
-- `src/canonical-loop/adapters/openai-compat.ts` — 280+ code lines (cap 350)
 - `src/canonical-loop/index.ts` — 280+ code lines (cap 350)
 - `src/canonical-loop/process-relay-journal.ts` — 280+ code lines (cap 350)
 - `src/canonical-loop/runtime-failover.ts` — 280+ code lines (cap 350)
 - `src/integrations/registry.ts` — 280+ code lines (cap 350)
-- `src/memory/auto-extract.ts` — 280+ code lines (cap 350)
 - `src/protocols/builder.ts` — 280+ code lines (cap 350)
 - `src/screen-stream/session.ts` — 280+ code lines (cap 350)
 - `src/test-suite.ts` — 280+ code lines (cap 350)
@@ -443,9 +441,8 @@ job. Comments are free: never cut them to fit.
 - `src/memory/auto-extract.ts#autoExtractAndSave` — 90+ own code lines (cap 100)
 - `src/memory/extract.ts#runExtraction` — 90+ own code lines (cap 100)
 - `src/memory/index-facts.ts#retainSmart` — 90+ own code lines (cap 100)
-- `src/memory/tools/facts.ts#remember.execute` — 90+ own code lines (cap 100)
 - `src/memory/tools/save.ts#createSaveTools` — 90+ own code lines (cap 100)
-- `src/memory/tools/save.ts#withProfileWrite:callback@221` — 90+ own code lines (cap 100)
+- `src/memory/tools/save.ts#withProfileWrite:callback@222` — 90+ own code lines (cap 100)
 - `src/plugin-system.ts#PluginManager.loadPluginAtPath` — 90+ own code lines (cap 100)
 - `src/protocols/builder.ts#createBuilderTools` — 90+ own code lines (cap 100)
 - `src/providers/adapters/openai-http.ts#OpenAIHttpAdapter.stream` — 90+ own code lines (cap 100)
@@ -499,6 +496,7 @@ job. Comments are free: never cut them to fit.
 - `src/memory/index-search/search.ts#searchInIndex` — 80+ own code lines (cap 100)
 - `src/memory/index-sync.ts#syncIndex` — 80+ own code lines (cap 100)
 - `src/memory/profile-text.ts#dedupeProfileLines` — 80+ own code lines (cap 100)
+- `src/memory/tools/facts.ts#remember.execute` — 80+ own code lines (cap 100)
 - `src/memory/tools/forget.ts#memory_forget.execute` — 80+ own code lines (cap 100)
 - `src/memory/tools/search/memory-recall.ts#memory_recall.execute` — 80+ own code lines (cap 100)
 - `src/ops/tools/shared.ts#configureDelegatedRuntime` — 80+ own code lines (cap 100)
@@ -641,7 +639,6 @@ job. Comments are free: never cut them to fit.
 - `src/mcp-client/integrity.ts#verifyOrTrust` — 60+ own code lines (cap 100)
 - `src/memory/end-of-turn-write.ts#runEndOfTurnMemoryWrite` — 60+ own code lines (cap 100)
 - `src/memory/index-search/vector-search-worker.ts#scanChunks` — 60+ own code lines (cap 100)
-- `src/memory/tools/facts.ts#update_fact.execute` — 60+ own code lines (cap 100)
 - `src/ops/tools/op-status.ts#opStatusTool.execute` — 60+ own code lines (cap 100)
 - `src/ops/tools/op-submit-batch.ts#runDependencyBatch` — 60+ own code lines (cap 100)
 - `src/plugin-system/list-items.ts#call:callback` — 60+ own code lines (cap 100)

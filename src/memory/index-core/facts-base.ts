@@ -20,9 +20,15 @@ import { listFactEvents, withFactActor, type FactEvent, type FactEventOp } from 
 import { undoFactEvent, type UndoResult } from "../fact-undo.js";
 import { rowToFact, slugify } from "../utils.js";
 import { scoreFact, type ImportanceScore } from "../cognitive/importance/index.js";
-import type { MemoryPromotionContext } from "../promotion-gate.js";
+import { newestMessageOf, unspent, type MemoryPromotionContext } from "../promotion-gate.js";
+import { askOwnerJudge, undone } from "../owner-judged.js";
 import { join } from "node:path";
 import { userNameIn } from "../profile-text.js";
+
+/** How a tool saves one fact. */
+export interface FactSaveOptions { kind?: FactKind; confidence?: number; sourceFile?: string; promotion?: MemoryPromotionContext; sourceMessageId?: string; by?: "agent" | "background" }
+/** A save not made yet; `query`: it corrects the fact that names. */
+export interface FactSave { query?: string; content: string; opts?: FactSaveOptions }
 
 export abstract class MemoryFactsBase {
   protected abstract db: InstanceType<typeof Database>;
@@ -116,24 +122,33 @@ export abstract class MemoryFactsBase {
 
   // ── Single-fact agent API (used by remember / update_fact / forget tools) ──
 
-  rememberFact(
-    content: string,
-    opts?: { kind?: FactKind; confidence?: number; sourceFile?: string; promotion?: MemoryPromotionContext; sourceMessageId?: string; by?: "agent" | "background" }
-  ): FactsMutate.OneFactResult {
-    const result = withFactActor(this.db, opts?.by ?? "agent", () => FactsMutate.rememberFact(this.db, this.hasFts, content, opts), { unlessSet: true });
-    // A fact that was already saved keeps the message it came from, and its page did not change.
+  /** Before the saves of one call are made, have a model judge what of the user's newest
+   *  message they hang on and it does not say word for word (owner-judged.ts). Each is
+   *  made and taken back, so only what changes its outcome is asked. */
+  async askOwnerFirst(saves: readonly FactSave[]): Promise<void> {
+    await askOwnerJudge(newestMessageOf(saves[0]?.opts?.promotion), () => undone(this.db, () => {
+      for (const save of saves) unspent(save.opts?.promotion, () => this.writeFact(save));
+    }));
+  }
+
+  /** The database's part of a save. A fact that was already there keeps the message it came from. */
+  private writeFact({ query, content, opts }: FactSave): FactsMutate.OneFactResult {
+    const result = withFactActor(this.db, opts?.by ?? "agent", () => (query === undefined
+      ? FactsMutate.rememberFact(this.db, this.hasFts, content, opts)
+      : FactsMutate.updateFact(this.db, this.hasFts, query, content, opts)), { unlessSet: true });
     if (result.fact && !result.alreadySaved) this.recordSourceMessage(result.fact, opts?.sourceMessageId);
+    return result;
+  }
+
+  rememberFact(content: string, opts?: FactSaveOptions): FactsMutate.OneFactResult {
+    const result = this.writeFact({ content, opts });
+    // The page of a fact that was already saved did not change.
     if (result.fact && (!result.alreadySaved || result.gained || result.ended?.length)) this.refreshEntityPages([result.fact, ...(result.ended ?? [])]);
     return result;
   }
 
-  updateFact(
-    query: string,
-    newContent: string,
-    opts?: { kind?: FactKind; confidence?: number; sourceFile?: string; promotion?: MemoryPromotionContext; sourceMessageId?: string; by?: "agent" | "background" }
-  ): FactsMutate.OneFactResult {
-    const result = withFactActor(this.db, opts?.by ?? "agent", () => FactsMutate.updateFact(this.db, this.hasFts, query, newContent, opts), { unlessSet: true });
-    if (result.fact && !result.alreadySaved) this.recordSourceMessage(result.fact, opts?.sourceMessageId);
+  updateFact(query: string, newContent: string, opts?: FactSaveOptions): FactsMutate.OneFactResult {
+    const result = this.writeFact({ query, content: newContent, opts });
     if (result.fact) this.refreshEntityPages([result.fact, ...this.factsById([result.oldFactId]), ...(result.ended ?? [])]);
     return result;
   }

@@ -14,7 +14,7 @@
  *                   fail-open to the regex verdict, the prior behavior)
  *
  * A prohibition is the losing bullet only when it is proven that the user now
- * says exactly the opposite (`overrules`). The LLM is no part of that proof: it
+ * says exactly the opposite (`overrules`). This LLM is no part of that proof: it
  * sees the two rules, never the user's message. It can only veto, and then
  * both are kept, now and in later passes, and the caller says so. A rule proven
  * that way is not dropped for another prohibition on a null either (proven-rules.ts).

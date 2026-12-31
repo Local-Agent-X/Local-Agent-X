@@ -12,7 +12,7 @@
  * memory_changes reads it back.
  *
  * A rule ("- Greet Peter in Spanish") is noted when it is a prohibition, or when
- * the user said it against one (promotion-gate.ts saidAgainst). Where both were
+ * the user said it against one (owner-proof.ts saidAgainst). Where both were
  * kept, that note keeps the rule beside the prohibition in later passes until it
  * is spent (ownersRuleOver). It never retires anything. The log only grows, so a
  * spent note stays as history, with the line that spent it after it.
@@ -26,7 +26,8 @@ import { externalSourcesOf } from "../data-lineage/external.js";
 import { findContradictions, hasNegation } from "./contradiction-sweep.js";
 import type { RuleOverrules } from "./proven-rules.js";
 import { ruleBulletOf } from "./profile-text.js";
-import { ownerSaysExactly, saidAgainst, type MemoryPromotionContext } from "./promotion-gate.js";
+import { ownerNowSays, ownerSaysWordForWord, saidAgainst, type OwnerProof } from "./owner-proof.js";
+import type { MemoryPromotionContext } from "./promotion-gate.js";
 
 export const PROFILE_SOURCES_FILE = ".profile-sources.jsonl";
 
@@ -41,6 +42,8 @@ export interface ProfileSource {
   /** For a rule: the prohibition the user said the opposite of, and whether it left the file. */
   over?: string;
   retired?: boolean;
+  /** A model judged that the user's message said it: it is not the rule word for word. */
+  judged?: true;
   /** For a prohibition: what the user had said against it stopped counting here. */
   spent?: true;
   /** The writer: "tool" (the agent in a chat), "eot" (after a turn), "sync", ... */
@@ -74,17 +77,18 @@ export function newProfileFields(before: string, after: string): Array<{ field: 
 const RULE = "rule";
 const rulesIn = (md: string): Set<string> => new Set(md.split("\n").flatMap((line) => ruleBulletOf(line) ?? []));
 
-type RuleNote = Pick<ProfileSource, "field" | "value" | "over" | "retired" | "spent">;
+type RuleNote = Pick<ProfileSource, "field" | "value" | "over" | "retired" | "judged" | "spent">;
 
 /** What a write says of rules: those the file had, those saved, which rule the user is
  *  proven to say, and against which older opposite, and which prohibition is said or saved again. */
 function ruleWrite({ before, promotion, saved }: { before: string; promotion?: MemoryPromotionContext; saved?: string }) {
   const [had, given] = [rulesIn(before), rulesIn(saved ?? promotion?.evidenceContent ?? "")];
-  const said = (rule: string, prohibition: string) => given.has(rule) && had.has(prohibition) && saidAgainst(promotion, rule, prohibition);
+  const said = (rule: string, prohibition: string): OwnerProof => given.has(rule) && had.has(prohibition) && saidAgainst(promotion, rule, prohibition);
   return {
     had, said,
-    proven: (rule: string) => given.has(rule) && (ownerSaysExactly(promotion, rule) || [...had].some((prohibition) => said(rule, prohibition))),
-    again: (prohibition: string) => given.has(prohibition) || ownerSaysExactly(promotion, prohibition),
+    proven: (rule: string): OwnerProof => given.has(rule) && ([...had].map((prohibition) => said(rule, prohibition)).find(Boolean) || ownerNowSays(promotion, rule)),
+    // No line of this write, so nothing a model is asked about.
+    again: (prohibition: string) => given.has(prohibition) || ownerSaysWordForWord(promotion, prohibition),
   };
 }
 
@@ -129,7 +133,7 @@ function ruleNotes(args: { target: string; before: string; after: string; promot
     ...[...has].flatMap((value): RuleNote[] => [
       ...(hasNegation(value) && !had.has(value) ? [{ field: RULE, value }] : []),
       ...(proven(value) ? [...had] : []).filter((prohibition) => mayContradict(value, prohibition))
-        .map((prohibition) => ({ field: RULE, value, over: prohibition, retired: !has.has(prohibition) })),
+        .map((prohibition) => ({ field: RULE, value, over: prohibition, retired: !has.has(prohibition), ...(proven(value) === "judged" ? { judged: true as const } : {}) })),
     ]),
   ];
 }
@@ -194,7 +198,7 @@ export function describeProfileSource(r: ProfileSource, date: (ms: number) => st
   const chat = r.sessionId ? ` (chat ${r.sessionId})` : "";
   const read = r.readFrom?.length ? `; that chat had read ${r.readFrom.join(", ")} before it` : "";
   const origin = r.origin ? `; judged as ${r.origin.replace(/_/g, " ")}` : "";
-  const over = r.over ? `; the user said it against "${r.over.slice(0, 120)}", which ${r.retired ? "was retired" : "was kept beside it"}` : "";
+  const over = r.over ? `; ${r.judged ? "the user's message was judged to say it" : "the user said it"} against "${r.over.slice(0, 120)}", which ${r.retired ? "was retired" : "was kept beside it"}` : "";
   if (r.spent) return `${r.file}: from ${date(r.at)} on, "${r.value.slice(0, 120)}" was no longer overruled by what the user had said before`;
   return `${r.file} "${r.field}: ${r.value.slice(0, 120)}" set on ${date(r.at)}: ${how}${chat}${read}${origin}${over}`;
 }

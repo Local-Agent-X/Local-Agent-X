@@ -23,7 +23,8 @@ import type { ToolDefinition, ToolResult } from "../types.js";
 import { AgentRunStore, AgentTemplateStore } from "../agent-store/index.js";
 import { Handler } from "../agency/handler.js";
 import { addAgentNote, AGENT_NOTES_TARGET } from "../memory/agent-notes.js";
-import { promotionContextFromToolArgs } from "../memory/promotion-gate.js";
+import { newestMessageOf, promotionContextFromToolArgs } from "../memory/promotion-gate.js";
+import { ownerJudgedNote } from "../memory/owner-judged.js";
 import { OWNER_QUOTE_PARAM } from "../memory/owner-quote.js";
 import { settledRulesNote } from "../memory/settled-rules.js";
 import { wrapExternalContent } from "../sanitize.js";
@@ -114,10 +115,11 @@ export function createPersonalAgentTools(deps: { waitMs?: number; sleep?: (ms: n
         if (!note) return err("agent_note needs the `note` to keep.");
         try {
           let told = "";
+          const promotion = promotionContextFromToolArgs(args, { content: note, source: "model-tool:agent_note", target: AGENT_NOTES_TARGET, sessionId: sessionIdOf(args) ?? "default" });
           await addAgentNote(agent.id, note, {
             title: agent.name,
-            onSettled: (settled) => { told = settledRulesNote(settled, note); },
-            promotion: promotionContextFromToolArgs(args, { content: note, source: "model-tool:agent_note", target: AGENT_NOTES_TARGET, sessionId: sessionIdOf(args) ?? "default" }),
+            onSettled: (settled) => { told = settledRulesNote(settled, note) + ownerJudgedNote(newestMessageOf(promotion)); },
+            promotion,
           });
           return ok(told ? `Your notes are updated, from your next chat or run on.${told}` : "Noted. It will be in your notes from your next chat or run.");
         } catch (e) {

@@ -4,9 +4,11 @@ import { displayContent } from "../utils.js";
 import { userStatementSource } from "../fact-provenance-label.js";
 import { looksLikeMultiFactBlob, splitDeclaredFacts, splitMultiFactBlob } from "../fact-split.js";
 import { addedTo, batchReport, saveFactsBatch } from "./facts-batch.js";
+import { ownerJudgedNote } from "../owner-judged.js";
 import { confirmForget, confirmUpdate } from "./fact-confirmation.js";
 import { runMemoryGate, MemoryWriteBlocked } from "../write-safely.js";
 import {
+  newestMessageOf,
   promotionContextFromToolArgs,
   rememberRequestOf,
   splitBatchPromotionContext,
@@ -203,20 +205,16 @@ function rememberTool(memory: MemoryIndex) {
             target,
             promotion,
           });
-          const result = memory.rememberFact(gated, {
-            kind,
-            confidence,
-            sourceFile: authorizedSource(provenance, promotion, sessionIdOf(args)),
-            promotion,
-            sourceMessageId: userMessageIdOf(args),
-            by: actorOf(args),
-          });
+          const opts = { kind, confidence, promotion, sourceFile: authorizedSource(provenance, promotion, sessionIdOf(args)), sourceMessageId: userMessageIdOf(args), by: actorOf(args) };
+          await memory.askOwnerFirst([{ content: gated, opts }]);
+          const result = memory.rememberFact(gated, opts);
+          const judged = ownerJudgedNote(newestMessageOf(promotion));
           if (!result.ok) {
             return { content: formatToolError("remember failed", result), isError: true };
           }
           const f = result.fact!;
           if (result.alreadySaved) {
-            return { content: `Already saved as #${f.id}${addedTo(result)}: ${displayContent(f).slice(0, 80)}` };
+            return { content: `Already saved as #${f.id}${addedTo(result)}: ${displayContent(f).slice(0, 80)}${judged}` };
           }
           memory.markDirty();
           if (result.indexFailed) {
@@ -227,7 +225,7 @@ function rememberTool(memory: MemoryIndex) {
             };
           }
           return {
-            content: `Remembered [${f.kind}, c=${f.confidence}, provenance=${provenance}] #${f.id}: ${displayContent(f).slice(0, 80)}`,
+            content: `Remembered [${f.kind}, c=${f.confidence}, provenance=${provenance}] #${f.id}: ${displayContent(f).slice(0, 80)}${judged}`,
           };
         }
         // Batch: derive per-fact capabilities from the ONE stamped parent
@@ -237,7 +235,7 @@ function rememberTool(memory: MemoryIndex) {
         // never claims more than landed — partial success lists each
         // saved / blocked / skipped fact on its own line.
         const derived = splitBatchPromotionContext(promotion, request.declared);
-        const results = saveFactsBatch(memory, derived.facts, derived.contexts, {
+        const results = await saveFactsBatch(memory, derived.facts, derived.contexts, {
           kind,
           confidence,
           sourceMessageId: userMessageIdOf(args),
@@ -247,7 +245,7 @@ function rememberTool(memory: MemoryIndex) {
         });
         const report = batchReport(results, `${kind ?? "observation"}, c=${confidence}, provenance=${provenance}`);
         if (!report.isError) memory.markDirty();
-        return { content: report.content, isError: report.isError };
+        return { content: report.content + ownerJudgedNote(newestMessageOf(promotion)), isError: report.isError };
       } catch (e) {
         if (e instanceof MemoryWriteBlocked) {
           return { content: `BLOCKED: ${e.reason}`, isError: true };
@@ -332,20 +330,15 @@ export function createFactsTools(memory: MemoryIndex) {
             target,
             promotion,
           });
-          const result = memory.updateFact(query, gated, {
-            kind,
-            confidence,
-            sourceFile: authorizedSource(provenance, promotion, sessionIdOf(args)),
-            promotion,
-            sourceMessageId: userMessageIdOf(args),
-            by: actorOf(args),
-          });
+          const opts = { kind, confidence, promotion, sourceFile: authorizedSource(provenance, promotion, sessionIdOf(args)), sourceMessageId: userMessageIdOf(args), by: actorOf(args) };
+          await memory.askOwnerFirst([{ query, content: gated, opts }]);
+          const result = memory.updateFact(query, gated, opts);
           if (!result.ok) {
             return { content: formatToolError("update_fact failed", result), isError: true };
           }
           memory.markDirty();
           return {
-            content: `Updated fact #${result.oldFactId} → #${result.newFactId}: ${displayContent(result.fact!).slice(0, 80)}`,
+            content: `Updated fact #${result.oldFactId} → #${result.newFactId}: ${displayContent(result.fact!).slice(0, 80)}${ownerJudgedNote(newestMessageOf(promotion))}`,
           };
         } catch (e) {
           if (e instanceof MemoryWriteBlocked) {

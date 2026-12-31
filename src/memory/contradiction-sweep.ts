@@ -25,7 +25,7 @@
  *      a line a model inferred from overturning a prohibition.
  *   5. The exception: the user's own newer word. An item's `overrules` says
  *      it is proven that the user has since said exactly the opposite of a
- *      prohibition (promotion-gate.ts saidAgainst, owner-statement.ts); then
+ *      prohibition (owner-proof.ts saidAgainst, owner-statement.ts); then
  *      the prohibition is the one dropped. Without proof the negation is kept.
  *
  * Exclusive-slot rule (same polarity):

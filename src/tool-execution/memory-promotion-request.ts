@@ -14,7 +14,9 @@ import { isQuote, quotedWords, quoteMatcher, sameWords, sameWordsInOtherMarks, t
 import { describeMemoryPromotionRequest, rememberRequestOf, type MemoryPromotionRequest } from "../memory/promotion-gate.js";
 import { userNameIn } from "../memory/profile-text.js";
 import { quotesToKeep } from "../memory/stored-user-quote.js";
-import { isHarnessRow } from "../harness-rows.js";
+import type { EarlierMessage } from "../classifiers/owner-now-says.js";
+import { isAppWritten, isHarnessRow } from "../harness-rows.js";
+import { sentByOf } from "../sent-by.js";
 import { turnWasHeard, typedMidTurnOf } from "../session/turn-starter.js";
 import type { ToolCallContext } from "./context.js";
 import { ownerTypedSpans } from "./unnamed-delete-gate.js";
@@ -50,13 +52,28 @@ function isWholeMessage(ctx: ToolCallContext, typed: string): boolean {
   return typeof whole === "string" && whole.trim() === typed && !addedTo;
 }
 
+/** How much of what stood before a message helps to read it: "yes, that one again". */
+const EARLIER_MESSAGES = 4;
+const EARLIER_CHARS = 600;
+
+/** The last few messages before the newest one, each by who wrote it. Never proof of anything
+ *  (memory/owner-judged.ts): the agent's words since the message are not among them. */
+function earlierThan(rows: NonNullable<ToolCallContext["priorMessages"]>, message: string): EarlierMessage[] {
+  const at = rows.findLastIndex((row) => row.role === "user" && !isHarnessRow(row) && typeof row.content === "string" && row.content.trim() === message);
+  return rows.slice(0, at === -1 ? rows.length : at).flatMap((row): EarlierMessage[] => {
+    if ((row.role !== "user" && row.role !== "assistant") || isHarnessRow(row) || typeof row.content !== "string" || !row.content.trim()) return [];
+    const who = sentByOf(row)?.who ?? "owner";
+    return [{ from: row.role === "assistant" && !isAppWritten(row) ? "assistant" : row.role === "user" && who === "owner" ? "user" : "someone else", text: row.content.trim().slice(-EARLIER_CHARS) }];
+  }).slice(-EARLIER_MESSAGES);
+}
+
 /** The newest message, when the user wrote all of it and it is on record as theirs:
  *  one with a paste or the page's own text in it may go on in what is not. */
 function newestOf(ctx: ToolCallContext, { turn, onRecord }: ReturnType<typeof ownerTypedSpans>): Pick<MemoryPromotionRequest, "newest"> {
   const [message, piece] = [turn.messages[0]?.text.trim(), turn.pieces[0]?.trim()];
   const whole = turn.messages.length === 1 && turn.pieces.length === 1 && message === piece;
   if (!message || !whole || !isWholeMessage(ctx, message) || onRecord.messages.at(-1)?.text.trim() !== message) return {};
-  return { newest: { message, name: userNameIn(join(getLaxDir(), "memory")) } };
+  return { newest: { message, name: userNameIn(join(getLaxDir(), "memory")), earlier: earlierThan(ctx.priorMessages ?? [], message) } };
 }
 
 export function memoryPromotionRequestOf(ctx: ToolCallContext): MemoryPromotionRequest | null {
@@ -75,7 +92,7 @@ export function memoryPromotionRequestOf(ctx: ToolCallContext): MemoryPromotionR
   if (given.length === 0) return { ...request, ...typedRules };
   // The target names the fact a correction replaces.
   const saved = `${request.target}\n${request.content}`;
-  // Only a save that quotes the newest message may prove anything by it (promotion-gate.ts ownerSaysExactly).
+  // Only a save that quotes the newest message may prove anything by it (owner-proof.ts).
   const newest = quotes.some(({ found }) => found === "turn") ? newestOf(ctx, typed) : {};
   return { ...request, ...typedRules, ...newest, quotes, keptQuotes: quotesToKeep(quotes, { saved, message: typed.turn.pieces, heard: turnWasHeard(ctx.sessionId), wordsOf: inTurn }) };
 }

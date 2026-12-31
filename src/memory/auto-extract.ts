@@ -15,7 +15,11 @@ import { stripHarnessScaffolding } from "../sanitize.js";
 import { createUserEvidenceCapability, mintedOrigin, TAINTED_SOURCE_SUFFIX, type MemoryPromotionClaims, type MemoryPromotionContext } from "./promotion-gate.js";
 import { TAINTED_FACT_SOURCE_PREFIX, userStatementSource } from "./fact-provenance-label.js";
 import { externalContentVerdict } from "../data-lineage/external.js";
-import { outsidePastes, wordsIn } from "../session/typed-parts.js";
+import { outsidePastes, pastesIn, wordsIn } from "../session/typed-parts.js";
+import type { ChatCompletionMessageParam } from "openai/resources/chat/completions.js";
+import { isHarnessRow } from "../harness-rows.js";
+import { sentByOf } from "../sent-by.js";
+import type { NewestMessage } from "./owner-judged.js";
 import { quoteMatcher, type OwnerQuote } from "./owner-quote.js";
 import { supportedBy } from "./span-support.js";
 import { newConductRule, typedRulesIn } from "./conduct-rule.js";
@@ -25,7 +29,7 @@ import { quotesToKeep } from "./stored-user-quote.js";
 import { createLogger } from "../logger.js";
 import { withProfileWrite } from "./profile-write-queue.js";
 import { establishedName } from "./profile-name.js";
-import { profileText } from "./profile-text.js";
+import { profileText, userNameIn } from "./profile-text.js";
 import { setUserScalarField } from "./personality.js";
 const logger = createLogger("memory.auto-extract");
 
@@ -147,6 +151,18 @@ function asTheySaidIt(fact: string, span: string, message: string): { content: s
   return { content, evidenceSpan: content };
 }
 
+/** The message of the turn's rows, when it is all the user said in the turn, `typed` is all
+ *  of it, and its row's record says they wrote it. Then it may prove a change of mind as the
+ *  one a tool's save quotes does (owner-proof.ts). */
+function newestIn(turnRows: readonly unknown[] | null | undefined, typed: string, memoryDir: string): NewestMessage | undefined {
+  const [row, ...more] = ((turnRows ?? []) as ChatCompletionMessageParam[]).filter((each) => each.role === "user" && !isHarnessRow(each));
+  const by = sentByOf(row);
+  const message = typed.trim();
+  const whole = typeof row?.content === "string" && row.content.trim() === message && wordsIn(typed) === typed && pastesIn(typed).length === 0;
+  const theirs = by?.who === "owner" && !by.unproven && (by.parts ?? [message]).join("").trim() === message;
+  return more.length === 0 && whole && theirs ? { message, name: userNameIn(memoryDir) } : undefined;
+}
+
 /** The audit label an extracted fact is declared under (what is stored:
  *  index-facts.ts sourceToStore): the user's own statement, or theirs in the pass's words. */
 function extractedSource(promotion: MemoryPromotionContext, heard: boolean): string {
@@ -176,6 +192,8 @@ export async function autoExtractAndSave(
   userMessageId?: string,
   /** The message is a transcript of what the user said aloud. */
   heard = false,
+  /** The turn's own rows, by which the message is known to be the user's (newestIn). */
+  turnRows?: readonly unknown[] | null,
 ): Promise<void> {
   // The turn has just ended; the classifier's call below takes its time.
   const saidAt = Date.now();
@@ -249,6 +267,7 @@ export async function autoExtractAndSave(
   }
   if (!facts) return;
 
+  const newest = newestIn(turnRows, userMessage, memory["memoryDir"]);
   const promotionFor = (
     fact: string,
     target: string,
@@ -269,6 +288,8 @@ export async function autoExtractAndSave(
         content, target, source: promotionSource, sessionId: sid,
         provenance: "user_statement", confidence, userMessage, evidenceSpan,
         ...borneOut(content, evidenceSpan, userMessage, heard),
+        // One of its own for each fact, which is a save by itself.
+        ...(newest ? { newest: { ...newest } } : {}),
       });
       return {
         origin: mintedOrigin(capability), capability, evidenceContent: content, target,

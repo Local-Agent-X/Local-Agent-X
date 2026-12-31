@@ -19,6 +19,8 @@ writeFileSync(join(dataDir, "memory", "USER.md"), "# About Me\n\n- Name: Peter\n
 /** What the classifier says of a pair: they contradict, they do not, or it cannot be asked. */
 let verdict: boolean | null = true;
 vi.mock("../classifiers/contradiction-confirm.js", () => ({ confirmContradictionPair: async () => verdict }));
+// Here nobody can judge looser words (owner-judged.test.ts).
+vi.mock("../classifiers/owner-now-says.js", () => ({ askWhatOwnerNowSays: async () => null }));
 
 const { createContext } = await import("../tool-execution/context.js");
 const { requireApprovalPhase } = await import("../tool-execution/require-approval.js");

@@ -29,7 +29,7 @@ export function settledRulesNote(settled: readonly SettledRule[], written: strin
     if (!own.has(line)) return `\nTaken out: "${line}". It contradicts "${other}".`;
     if (why === "judged") return `\nNOT kept: "${line}". The user did say it, but the file also says "${other}", which was judged to contradict it. ${ASK}`;
     const unproven = hasNegation(other) && !hasNegation(line)
-      ? ", and it is not proven that the user now says exactly that: the save has to quote their newest message, and that has to be the rule, word for word and nothing else" : "";
+      ? ", and it is not proven that the user now says exactly that: the save has to quote their newest message, and that has to say it, best word for word and nothing else" : "";
     return `\nNOT kept: "${line}". The file says "${other}"${unproven}. ${ASK}`;
   }))].join("");
 }

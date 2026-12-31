@@ -1,0 +1,396 @@
+// A change of mind in loose words ("actually, back to tea") counts once a model judged that
+// the user's newest message says it. It is asked only when the outcome hangs on it, once for
+// a save, and only a yes that rests on words standing in the message changes anything.
+// The approval phase, the tools, the gate and the stores are the real ones; the model is not.
+import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import type { ChatCompletionMessageParam } from "openai/resources/chat/completions.js";
+import type { SecurityLayer } from "../security/index.js";
+
+const dataDir = mkdtempSync(join(tmpdir(), "lax-owner-judged-"));
+const prevDataDir = process.env.LAX_DATA_DIR;
+process.env.LAX_DATA_DIR = dataDir;
+mkdirSync(join(dataDir, "memory"), { recursive: true });
+writeFileSync(join(dataDir, "memory", "USER.md"), "# About Me\n\n- Name: Peter\n", "utf-8");
+
+interface Asked { user_name: string; earlier: Array<{ from: string; text: string }>; newest_message: string; statements: Array<{ n: number; statement: string; replaces_opposite?: true }> }
+/** The questions put to the model, and what it replies to each: null, no reply came. */
+let asked: Asked[] = [];
+let reply: (input: Asked) => unknown = () => null;
+let model = "claude-opus-5-6";
+const says = (answer: string, quote: string) => (input: Asked) => ({ answers: input.statements.map(({ n }) => ({ n, answer, quote })) });
+const yes = (quote: string) => says("yes", quote);
+
+vi.mock("../providers/resolve-provider-context.js", () => ({ resolveProviderContext: async () => (model === "none" ? null : { provider: "anthropic", apiKey: "k", model }) }));
+vi.mock("../classifiers/classify-with-llm.js", async (original) => ({
+  ...(await original<typeof import("../classifiers/classify-with-llm.js")>()),
+  classifyJson: async (call: { category: string; role: string; userPrompt: string; validate: (parsed: unknown) => unknown }) => {
+    expect([call.category, call.role]).toEqual(["owner-now-says", "review"]);
+    asked.push(JSON.parse(call.userPrompt) as Asked);
+    const given = reply(asked.at(-1)!);
+    return given === null ? null : call.validate(given);
+  },
+}));
+vi.mock("../classifiers/contradiction-confirm.js", () => ({ confirmContradictionPair: async () => true }));
+vi.mock("./resolver.js", async (original) => ({ ...(await original<typeof import("./resolver.js")>()), resolveFact: async () => ({ op: "ADD", reason: "new" }) }));
+let extracted: unknown = null;
+vi.mock("../classifiers/identity-extract.js", () => ({ extractIdentityFactsWithLLM: async () => extracted }));
+
+const { createContext } = await import("../tool-execution/context.js");
+const { requireApprovalPhase } = await import("../tool-execution/require-approval.js");
+const { clearSessionProfile, setSessionProfile } = await import("../autonomy/profile-store.js");
+const { getTurnRegistry, releaseTurn } = await import("../session/turn-lock.js");
+const { OWNER_TURN, recordTurnStarter } = await import("../session/turn-starter.js");
+const { markSentBy } = await import("../sent-by.js");
+const { exportFactsForSync, importFactsFromSync } = await import("../sync/facts-sync.js");
+const { MemoryIndex } = await import("./index.js");
+const { addAgentNote, AGENT_NOTES_TARGET, agentNotesText } = await import("./agent-notes.js");
+const { autoExtractAndSave } = await import("./auto-extract.js");
+const { updateProjectBrief } = await import("./project-brief.js");
+const { createInternalMemoryContext, describeMemoryPromotionRequest, promotionContextFromToolArgs } = await import("./promotion-gate.js");
+const { createChangesTool } = await import("./tools/changes.js");
+const { createFactsTools } = await import("./tools/facts.js");
+const { createSaveTools } = await import("./tools/save.js");
+
+type Memory = InstanceType<typeof MemoryIndex>;
+type Row = { id: number; content: string; valid_to: number | null; invalidated_by: number | null; invalidation_reason: string | null };
+let root: string;
+let memory: Memory;
+let session: string;
+let seq = 0;
+
+const open = (at: string): Memory => {
+  const opened = new MemoryIndex(at, { minScore: -1 });
+  mkdirSync(opened.getMemoryDir(), { recursive: true });
+  return opened;
+};
+beforeEach(() => {
+  [asked, reply, model, extracted] = [[], () => null, "claude-opus-5-6", null];
+  root = mkdtempSync(join(tmpdir(), "lax-owner-judged-memory-"));
+  memory = open(root);
+  session = `owner-judged-${seq++}`;
+  setSessionProfile(session, "Power");
+  expect(getTurnRegistry().acquireTurn(session, new AbortController(), "chat")).toBe(true);
+  recordTurnStarter(session, OWNER_TURN);
+});
+afterEach(() => {
+  releaseTurn(session);
+  clearSessionProfile(session);
+  memory.close();
+  rmSync(root, { recursive: true, force: true });
+});
+afterAll(() => {
+  if (prevDataDir === undefined) delete process.env.LAX_DATA_DIR; else process.env.LAX_DATA_DIR = prevDataDir;
+  rmSync(dataDir, { recursive: true, force: true });
+});
+
+const said = (content: string): ChatCompletionMessageParam => markSentBy({ role: "user", content }, { who: "owner" });
+const agent = (content: string): ChatCompletionMessageParam => ({ role: "assistant", content });
+let messages = 0;
+
+async function approved(name: string, input: Record<string, unknown>, rows: ChatCompletionMessageParam[], callContext = "local"): Promise<Record<string, unknown>> {
+  const args: Record<string, unknown> = { ...input, _sessionId: session, _userMessageId: `um-${messages++}` };
+  const ctx = createContext({
+    tc: { id: `tc-${session}`, name, arguments: JSON.stringify(args) }, toolMap: new Map(), security: {} as SecurityLayer,
+    sessionId: session, callContext: callContext as "local", operationId: `op-${session}`, priorMessages: rows,
+  });
+  ctx.args = args;
+  expect((await requireApprovalPhase(ctx)).kind).toBe("continue");
+  return args;
+}
+async function call(name: string, input: Record<string, unknown>, rows: ChatCompletionMessageParam[], callContext?: string): Promise<string> {
+  const args = await approved(name, input, rows, callContext);
+  const tool = [...createFactsTools(memory), ...createSaveTools(memory)].find((t) => t.name === name)!;
+  const result = await (tool.execute as (a: Record<string, unknown>) => Promise<{ content: string; isError?: boolean }>)(args);
+  expect(result.isError, result.content).toBeFalsy();
+  return result.content;
+}
+const remember = (content: string, quote: string, rows: ChatCompletionMessageParam[] = [said(quote)], callContext?: string) =>
+  call("remember", { content, quote, kind: "opinion", provenance: "user_statement" }, rows, callContext);
+const rows = (of = memory) => of["db"].prepare("SELECT * FROM facts ORDER BY id").all() as Row[];
+const current = (of = memory) => rows(of).filter((r) => r.valid_to === null).map((r) => r.content);
+
+const TEA = "User prefers tea in the morning";
+const COFFEE = "User prefers coffee in the morning";
+/** Tea, then coffee, each word for word: nobody is asked. */
+async function teaThenCoffee(): Promise<void> {
+  await remember(TEA, "I prefer tea in the morning");
+  await remember(COFFEE, "I prefer coffee in the morning");
+  expect(current()).toEqual([TEA, COFFEE]);
+  expect(asked).toEqual([]);
+}
+const BACK = "actually, back to tea";
+
+describe("a fact the user goes back to in loose words", () => {
+  it.each([
+    [BACK, "back to tea"],
+    ["I went back to tea, can you update that?", "I went back to tea"],
+    ["tea again for me from now on 🍵 my stomach hates coffee", "tea again for me from now on"],
+  ])("is the newest again, on one question: %s", async (message, quote) => {
+    await teaThenCoffee();
+    reply = yes(quote);
+    const told = await remember(TEA, quote, [said("I prefer coffee in the morning"), agent("Noted."), said(message)]);
+    expect(current()).toEqual([COFFEE, TEA]);
+    expect(rows()[0]).toMatchObject({ content: TEA, invalidated_by: rows()[2].id, invalidation_reason: `superseded by #${rows()[2].id} (judged from the user's message): said again` });
+    expect(told).toContain(`The user's newest message was judged to say "${TEA}"`);
+    expect(asked).toEqual([{
+      user_name: "Peter", newest_message: message, statements: [{ n: 1, statement: TEA }],
+      earlier: [{ from: "user", text: "I prefer coffee in the morning" }, { from: "assistant", text: "Noted." }],
+    }]);
+  });
+
+  it("through update_fact", async () => {
+    await teaThenCoffee();
+    reply = yes("I went back to tea");
+    const told = await call("update_fact", { query: "coffee", content: TEA, quote: "I went back to tea", provenance: "user_statement" }, [said("I went back to tea, can you update that? Tea in the morning.")]);
+    expect(current()).toEqual([TEA]);
+    expect(rows().at(-1)).toMatchObject({ content: TEA, valid_to: null });
+    expect(told).toContain("was judged to say");
+    expect(asked).toHaveLength(1);
+  });
+
+  it("can be undone like one said word for word", async () => {
+    await teaThenCoffee();
+    reply = yes("back to tea");
+    await remember(TEA, "back to tea", [said(BACK)]);
+    const saved = memory.memoryChanges({ ops: ["create"] })[0];
+    expect(memory.undoMemoryChange(saved.id, "user").ok).toBe(true);
+    expect(current()).toEqual([TEA, COFFEE]);
+  });
+
+  it("reads the same on the user's other machine", async () => {
+    await teaThenCoffee();
+    const [carried, elsewhere] = [join(root, "sync"), mkdtempSync(join(tmpdir(), "lax-owner-judged-other-"))];
+    mkdirSync(carried);
+    let there = open(elsewhere);
+    const sync = () => { exportFactsForSync(root, carried); there.close(); importFactsFromSync(elsewhere, carried); there = open(elsewhere); };
+    try {
+      sync();
+      reply = yes("back to tea");
+      await remember(TEA, "back to tea", [said(BACK)]);
+      sync();
+      expect(current(there).sort()).toEqual([COFFEE, TEA]);
+    } finally { there.close(); rmSync(elsewhere, { recursive: true, force: true }); }
+  });
+});
+
+describe("what does not count, so both stay and the agent is told to ask", () => {
+  const unproven = async (message = BACK, quote = "back to tea") => {
+    await teaThenCoffee();
+    const told = await remember(TEA, quote, [said(message)]);
+    expect(rows().filter((r) => r.valid_to === null)).toHaveLength(2);
+    expect(rows()).toHaveLength(2);
+    expect(asked).toHaveLength(1);
+    expect(told).toMatch(/What the user said before stays: .*Ask the user which one stands\./);
+    return told;
+  };
+
+  it.each<[string, (input: Asked) => unknown]>([
+    ["no", says("no", "")],
+    ["cannot tell", says("cannot tell", "")],
+    ["yes, on words that are not in the message", yes("I prefer tea in the morning")],
+    ["yes, on no words", yes("")],
+    ["yes, on a mark", yes(",")],
+    ["yes, on half a word", yes("back to te")],
+    ["another word", says("probably", "back to tea")],
+    ["both yes and no", () => ({ answers: [{ n: 1, answer: "yes", quote: "back to tea" }, { n: 1, answer: "no", quote: "" }] })],
+    ["about another statement", () => ({ answers: [{ n: 2, answer: "yes", quote: "back to tea" }] })],
+  ])("the answer is %s", async (_what, given) => {
+    reply = given;
+    expect(await unproven()).toContain("was not judged to say it");
+  });
+
+  it.each<[string, (input: Asked) => unknown]>([
+    ["no answer came", () => null],
+    ["the call failed", () => { throw new Error("overloaded"); }],
+    ["the answer is no list", () => ({ answer: "yes" })],
+  ])("%s", async (_what, given) => {
+    reply = given;
+    expect(await unproven()).toContain("could not be judged");
+  });
+
+  // What the model has to make of these is in its instructions; here it answers rightly.
+  it.each([
+    ["sarcasm", "as if I'd ever drink tea", "ever drink tea"],
+    ["a hypothetical", "if I went back to tea I would sleep better", "back to tea"],
+    ["another person", "my brother is back to tea", "back to tea"],
+    ["the topic alone", "tea is on the shopping list", "tea"],
+  ])("%s, answered no", async (_what, message, quote) => {
+    reply = says("no", "");
+    await unproven(message, quote);
+  });
+
+  it("a question, even where the model takes it for a statement", async () => {
+    reply = yes("go back to tea");
+    await unproven("should I go back to tea?", "go back to tea");
+  });
+});
+
+describe("nobody is asked", () => {
+  it.each<[string, string, ChatCompletionMessageParam[], string?]>([
+    ["of another agent or person's message", "back to tea", [markSentBy({ role: "user", content: BACK }, { who: "other" })]],
+    ["of a message the app posted", "back to tea", [markSentBy({ role: "user", content: BACK }, { who: "app" })]],
+    ["of a paste", "back to tea", [said(`<pasted_content id="1">${BACK}</pasted_content>`)]],
+    ["of a message with a paste in it", "back to tea", [said(`${BACK} <pasted_content id="1">my notes</pasted_content>`)]],
+    ["of a message with a file on it", "back to tea", [markSentBy({ role: "user", content: `${BACK}\n\n[attached: tea.pdf]` }, { who: "owner", parts: [BACK] })]],
+    ["of outside content", "back to tea", [said(`<<<EXTERNAL_UNTRUSTED_CONTENT id="a">>>\n${BACK}\n<<<END_EXTERNAL_UNTRUSTED_CONTENT id="a">>>`)]],
+    ["of the agent's own words", "back to tea", [said("hm"), agent(BACK)]],
+    ["of an earlier message", "back to tea", [said(BACK), agent("ok"), said("save it")]],
+    ["when the save quotes nothing", "", [said(BACK)]],
+    ["in a scheduled job", "back to tea", [said(BACK)], "cron"],
+  ])("%s", async (_what, quote, chat, callContext) => {
+    await teaThenCoffee();
+    reply = yes("back to tea");
+    await remember(TEA, quote, chat, callContext);
+    expect(asked).toEqual([]);
+    expect(rows().slice(0, 2).every((r) => r.valid_to === null)).toBe(true);
+  });
+
+  it.each(["qwen3:8b", "llama3:8b", "gpt-4o-mini", "", "none"])("on a model that is not trusted with it: %s", async (weak) => {
+    await teaThenCoffee();
+    [model, reply] = [weak, yes("back to tea")];
+    expect(await remember(TEA, "back to tea", [said(BACK)])).toMatch(/could not be judged\. Ask the user/);
+    expect(asked).toEqual([]);
+    expect(rows()).toHaveLength(2);
+  });
+
+  it("where the message proves it word for word", async () => {
+    await teaThenCoffee();
+    const told = await remember(TEA, "I prefer tea in the morning");
+    expect(current()).toEqual([COFFEE, TEA]);
+    expect(rows()[0].invalidation_reason).toBe(`superseded by #${rows()[2].id}: said again`);
+    expect(told).not.toContain("judged");
+    expect(asked).toEqual([]);
+  });
+
+  it("where nothing stands against the save", async () => {
+    await remember(TEA, "tea, mostly", [said("tea, mostly")]);
+    // Said again, with nothing said since.
+    await remember(TEA, "tea it is", [said("tea it is")]);
+    await call("update_fact", { query: "tea", content: "User prefers tea at noon", quote: "tea at noon", provenance: "user_statement" }, [said("make that tea at noon")]);
+    expect(current()).toEqual(["User prefers tea at noon"]);
+    expect(asked).toEqual([]);
+  });
+});
+
+describe("a rule against its prohibition", () => {
+  const NEVER = "Never greet Peter in Spanish";
+  const GREET = "Greet Peter in Spanish";
+  const MESSAGE = "From today greet me in Spanish, my mother-in-law moved in";
+  const QUOTE = "greet me in Spanish";
+  const path = () => join(memory.getMemoryDir(), "HEART.md");
+  const lines = (text: string) => text.split(/\r?\n/).filter((l) => l.startsWith("- "));
+  const profile = (message = MESSAGE) => {
+    writeFileSync(path(), `# Heart\n\n## Rules\n- ${NEVER}\n`, "utf-8");
+    return call("memory_update_profile", { file: "heart", action: "append", content: `## Greeting\n- ${GREET}`, quote: QUOTE }, [said(message)]);
+  };
+
+  it("in a fact", async () => {
+    await remember(NEVER.replace("Peter", "@Peter"), "Never greet me in Spanish");
+    reply = yes(QUOTE);
+    await remember(GREET.replace("Peter", "@Peter"), QUOTE, [said(MESSAGE)]);
+    expect(current()).toEqual([GREET]);
+    expect(rows()[0].invalidation_reason).toBe("superseded by #2 (judged from the user's message): the opposite was said");
+    expect(asked.map((a) => a.statements)).toEqual([[{ n: 1, statement: GREET, replaces_opposite: true }]]);
+  });
+
+  it("in a profile, and the record says it was judged", async () => {
+    reply = yes(QUOTE);
+    const told = await profile();
+    expect(told).toContain(`Retired "${NEVER}"`);
+    expect(told).toContain(`was judged to say "${GREET}"`);
+    expect(lines(readFileSync(path(), "utf-8"))).toEqual([`- ${GREET}`]);
+    expect(asked).toHaveLength(1);
+    const { content } = await createChangesTool(memory).execute({ query: NEVER });
+    expect(content).toContain(`the user's message was judged to say it against "${NEVER}", which was retired`);
+  });
+
+  it("in a profile, not judged so: the line is not kept, and that is told", async () => {
+    reply = says("cannot tell", "");
+    expect(await profile()).toMatch(/NOT kept: .*was not judged to say it/s);
+    expect(lines(readFileSync(path(), "utf-8"))).toEqual([`- ${NEVER}`]);
+    expect(asked).toHaveLength(1);
+  });
+
+  it("a profile save that no prohibition stands against asks nothing", async () => {
+    writeFileSync(path(), `# Heart\n\n## Rules\n- Never use emojis\n- ${NEVER}\n`, "utf-8");
+    await call("memory_update_profile", { file: "heart", action: "append", content: "## Style\n- Keep answers short", quote: "short answers" }, [said("short answers, thanks a lot")]);
+    expect(asked).toEqual([]);
+  });
+
+  it.each<[string, () => Promise<string>]>([
+    ["a project's brief", async () => {
+      const opts = { memDir: memory.getMemoryDir(), title: "P" };
+      await updateProjectBrief("p1", `## Rules\n- ${NEVER}`, { ...opts, promotion: createInternalMemoryContext(`## Rules\n- ${NEVER}`, "memory:project-brief", "test") });
+      const input = { project: "p1", content: `## More\n- ${GREET}`, quote: QUOTE };
+      const args = await approved("project_brief_update", input, [said(MESSAGE)]);
+      return updateProjectBrief("p1", input.content, { ...opts, promotion: promotionContextFromToolArgs(args, describeMemoryPromotionRequest("project_brief_update", args, session)!) });
+    }],
+    ["an agent's notes", async () => {
+      await addAgentNote("a1", `## Rules\n- ${NEVER}`, { title: "A" });
+      const input = { note: `## More\n- ${GREET}`, quote: QUOTE };
+      const args = await approved("agent_note", input, [said(MESSAGE)]);
+      await addAgentNote("a1", input.note, { title: "A", promotion: promotionContextFromToolArgs(args, { ...describeMemoryPromotionRequest("agent_note", args, session)!, target: AGENT_NOTES_TARGET }) });
+      return agentNotesText("a1");
+    }],
+  ])("in %s", async (_what, write) => {
+    reply = yes(QUOTE);
+    expect(lines(await write())).toEqual([`- ${GREET}`]);
+    expect(asked).toHaveLength(1);
+  });
+});
+
+it("several facts of one save are judged in one call, each by itself", async () => {
+  await teaThenCoffee();
+  await remember("User prefers trains to planes", "I prefer trains to planes");
+  await remember("User prefers planes to trains", "I prefer planes to trains");
+  reply = () => ({ answers: [{ n: 1, answer: "yes", quote: "back to tea" }, { n: 2, answer: "no", quote: "" }] });
+  const told = await call("remember", { facts: [TEA, "User prefers trains to planes", "User likes jazz"], quotes: ["back to tea", "back to tea", "back to tea"], kind: "opinion", provenance: "user_statement" }, [said(`${BACK}, and trains are fine I guess`)]);
+  expect(asked.map((a) => a.statements.map((s) => s.statement))).toEqual([[TEA, "User prefers trains to planes"]]);
+  expect(current()).toEqual([COFFEE, "User prefers trains to planes", "User prefers planes to trains", TEA, "User likes jazz"]);
+  expect(told).toMatch(/was judged to say "User prefers tea in the morning"[\s\S]*What the user said before stays/);
+});
+
+describe("the background pass over a finished turn", () => {
+  const CAN = "User can swim";
+  const CANNOT = "User can't swim";
+  const learn = async (message: string, turn: ChatCompletionMessageParam[], span = "I can swim") => {
+    extracted = { ongoing_state: [CAN], evidence_spans: { ongoing_state: [span] } };
+    await autoExtractAndSave(memory, message, "Nice!", session, false, "um-late", false, turn);
+  };
+  const before = () => call("remember", { content: CANNOT, quote: "I can't swim", provenance: "user_statement" }, [said("I can't swim")]);
+
+  it("ends what the message says is over, word for word with nobody asked", async () => {
+    await before();
+    await learn("ok, I can swim", [said("ok, I can swim"), agent("Nice!")]);
+    expect(current()).toEqual([CAN]);
+    expect(asked).toEqual([]);
+  });
+
+  it("ends it on a model's reading too, on one question", async () => {
+    await before();
+    reply = yes("I can swim");
+    const message = "guess what, after ten lessons I can swim!!";
+    await learn(message, [said(message), agent("Nice!")]);
+    expect(current()).toEqual([CAN]);
+    expect(rows()[0].invalidation_reason).toContain("(judged from the user's message): the opposite was said");
+    expect(asked).toHaveLength(1);
+  });
+
+  it.each<[string, (message: string) => ChatCompletionMessageParam[]]>([
+    ["no rows are at hand", () => []],
+    ["the row has no record of who wrote it", (m) => [{ role: "user", content: m }]],
+    ["somebody else wrote it", (m) => [markSentBy({ role: "user", content: m }, { who: "other" })]],
+    ["the page wrote in it too", (m) => [markSentBy({ role: "user", content: `Caption: ${m}` }, { who: "owner", parts: [m] })]],
+    ["the user went on while the turn ran", (m) => [said(m), said("no wait, scratch that")]],
+  ])("proves nothing where %s", async (_what, turn) => {
+    await before();
+    reply = yes("I can swim");
+    const message = "guess what, now I can swim";
+    await learn(message, turn(message));
+    expect(current()).toContain(CANNOT);
+    expect(asked).toEqual([]);
+  });
+});

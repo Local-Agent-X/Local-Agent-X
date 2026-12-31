@@ -16,7 +16,7 @@ import { join } from "node:path";
 
 /** Whether the message a save answers says exactly the fact. */
 let ownerSays = false;
-vi.mock("./promotion-gate.js", async (original) => ({ ...(await original<typeof import("./promotion-gate.js")>()), ownerSaysExactly: () => ownerSays }));
+vi.mock("./owner-proof.js", async (original) => ({ ...(await original<typeof import("./owner-proof.js")>()), ownerNowSays: () => ownerSays }));
 
 import { MemoryIndex } from "../memory/index.js";
 import { authorizeTestFactMutations } from "./test-promotion.test-helper.js";

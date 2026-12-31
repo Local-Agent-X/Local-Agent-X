@@ -7,7 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 /** What the user is proven to say, word for word, in the message a save answers. */
 let proven: string[] = [];
-vi.mock("./promotion-gate.js", async (original) => ({ ...(await original<typeof import("./promotion-gate.js")>()), ownerSaysExactly: (_context: unknown, statement: string) => proven.includes(statement) }));
+vi.mock("./owner-proof.js", async (original) => ({ ...(await original<typeof import("./owner-proof.js")>()), ownerNowSays: (_context: unknown, statement: string) => proven.includes(statement) }));
 vi.mock("./resolver.js", async (original) => ({ ...(await original<typeof import("./resolver.js")>()), resolveFact: vi.fn() }));
 
 import { exportFactsForSync, importFactsFromSync } from "../sync/facts-sync.js";

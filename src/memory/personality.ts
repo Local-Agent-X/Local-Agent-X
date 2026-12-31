@@ -9,7 +9,9 @@ import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { safeReadTextFile } from "./utils.js";
 import { writeMemorySafely } from "./write-safely.js";
-import { createInternalMemoryContext } from "./promotion-gate.js";
+import { createInternalMemoryContext, newestMessageOf } from "./promotion-gate.js";
+import { askOwnerJudge } from "./owner-judged.js";
+import { ownersRuleOver } from "./profile-sources.js";
 import { findContradictions, hasNegation, type ContradictionPair } from "./contradiction-sweep.js";
 import { provenPairs, settleProven, type Line, type RuleOverrules } from "./proven-rules.js";
 import { stripHtmlComments } from "../sanitize.js";
@@ -188,6 +190,14 @@ export function settleMarkdown(content: string, overrules?: RuleOverrules): { co
   const { drops, settled } = settleProven(proven, () => null);
   const pairs = otherPairs(rules, new Set(proven.map(({ drop }) => drop)), new Set(drops.map(({ drop }) => drop)));
   return { content: applyProfileDrops(out, [...drops, ...pairs]).join("\n") + "\n", settled: [...settled, ...pairs.map((pair) => droppedLine(out, pair))] };
+}
+
+/** ownersRuleOver for a write that would leave `content`, once a model has judged what of the
+ *  rules at stake in it the user's message does not say word for word (owner-judged.ts). */
+export async function ownersRuleIn(content: string, write: Parameters<typeof ownersRuleOver>[0]): Promise<RuleOverrules> {
+  const overrules = ownersRuleOver(write);
+  await askOwnerJudge(newestMessageOf(write.promotion), () => provenPairs(ruleLines(dedupeProfileLines(content)), overrules));
+  return overrules;
 }
 
 /** The prose-rule bullets of the deduped lines, by line index. Scalar "- Field: value"

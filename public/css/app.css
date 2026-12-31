@@ -591,6 +591,13 @@ button.send-now:hover,button.send-now:focus-visible{text-decoration:underline}
 .activity-unseen{padding:0 6px;border:1px solid var(--border);border-radius:999px;cursor:pointer;white-space:nowrap}
 .activity-group-body{max-height:320px;overflow-y:auto;margin:2px 0 4px 6px;padding-left:10px;border-left:1px solid var(--border)}
 .activity-group:not(.open) .activity-group-body{display:none}
+/* What the group's calls looked at: small pictures at the end of its line, each opening large (chat-tool-cards.js). */
+.activity-group:has(> .shown-pictures){display:flex;flex-wrap:wrap;align-items:center;column-gap:10px}
+.activity-group:has(> .shown-pictures) > .activity-latest,.activity-group:has(> .shown-pictures) > .activity-group-body{flex-basis:100%}
+.shown-pictures{display:flex;flex-wrap:wrap;gap:6px;margin-left:auto}
+.shown-pictures:empty{display:none}
+.shown-pictures img{height:36px;width:auto;max-width:96px;object-fit:cover;border-radius:5px;border:1px solid var(--border);cursor:zoom-in;display:block;transition:border-color .15s}
+.shown-pictures img:hover{border-color:var(--accent)}
 @media (prefers-reduced-motion: reduce){.activity-chevron{transition:none}}
 @keyframes turn-now-pulse{0%,100%{opacity:.35}50%{opacity:1}}
 @media (prefers-reduced-motion: reduce){.turn-now::before{animation:none}}
@@ -1538,6 +1545,10 @@ button.diff-path:hover{color:var(--accent);text-decoration:underline}
 .image-viewer-img{max-width:100%;max-height:100%;object-fit:contain;border-radius:8px;box-shadow:0 0 40px rgba(0,0,0,.5);cursor:default}
 .image-viewer-close{position:fixed;top:calc(var(--chrome-top) + 12px);right:16px;width:36px;height:36px;padding:0;border:1px solid rgba(255,255,255,.25);border-radius:50%;background:rgba(20,20,20,.7);color:#fff;font-size:22px;line-height:1;cursor:pointer;transition:background .15s,border-color .15s}
 .image-viewer-close:hover,.image-viewer-close:focus-visible{background:rgba(60,60,60,.9);border-color:#fff}
+.image-viewer-steps{position:fixed;bottom:16px;left:50%;transform:translateX(-50%);display:flex;align-items:center;gap:14px;padding:4px 10px;border-radius:18px;background:rgba(20,20,20,.7);color:#fff;font-size:.85rem;cursor:default}
+.image-viewer-step{width:30px;height:30px;padding:0;border:0;border-radius:50%;background:transparent;color:#fff;font-size:22px;line-height:1;cursor:pointer}
+.image-viewer-step:hover:not(:disabled),.image-viewer-step:focus-visible{background:rgba(255,255,255,.15)}
+.image-viewer-step:disabled{opacity:.3;cursor:default}
 
 /* ── Raw markdown view (feature 90) ── */
 .raw-md{background:var(--bg);border:1px solid var(--border);border-radius:8px;padding:12px;font-family:var(--mono);font-size:.82rem;white-space:pre-wrap;word-break:break-word;color:var(--text);margin:0}

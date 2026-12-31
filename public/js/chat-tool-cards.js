@@ -337,6 +337,70 @@ function updateToolProgress(container, toolName, message) {
   }
 }
 
+// ── The pictures the agent looked at ──
+//
+// A tool that shows the model a picture (view_image, a screenshot, a page
+// capture) left the reader with "read 1 file" and nothing to look at. Each one
+// is now a small thumbnail at the end of its group's line, one per picture, and
+// a click opens it large in the viewer (image-viewer.js), which steps through
+// every picture the reply looked at (the owner, 2026-12-30: "we see a small
+// picture in chat that we can click on and make big").
+//
+// The server keeps the copy the model saw and names it on the result
+// (`metadata.pictures`, src/tool-execution/shown-pictures.ts); the names reach
+// here on the live tool_end event and on a reloaded row alike. A result's
+// metadata is partly a tool's own, so only a name of that exact shape is drawn.
+var SHOWN_PICTURE_NAME = /^shown-[0-9a-f]{32}\.(?:png|jpg|webp|gif)$/;
+
+// Pure: the kept pictures a result names, in the order the model saw them.
+function shownPicturesOf(metadata) {
+  var pictures = metadata && metadata.pictures;
+  if (!Array.isArray(pictures)) return [];
+  return pictures.filter(function (n) { return typeof n === 'string' && SHOWN_PICTURE_NAME.test(n); });
+}
+
+// The strip a group's thumbnails sit in, made on the first one. It follows the
+// group's line, so a closed group still shows what its calls looked at.
+function _shownStripOf(card) {
+  var group = card.closest('.activity-group');
+  var host = group || card.parentElement;
+  if (!host) return null;
+  var strip = host.querySelector(':scope > .shown-pictures');
+  if (strip) return strip;
+  strip = document.createElement('div');
+  strip.className = 'shown-pictures';
+  var header = group && group.querySelector(':scope > .activity-group-header');
+  if (header) header.insertAdjacentElement('afterend', strip);
+  else host.appendChild(strip);
+  return strip;
+}
+
+// Draw the thumbnails of one ended call. A picture already on the strip is not
+// drawn again: a render pass repeats every call, and looking at the same
+// picture twice in one stretch is still one picture to show.
+function attachShownPictures(card, metadata) {
+  var names = shownPicturesOf(metadata);
+  if (!card || names.length === 0) return;
+  var strip = _shownStripOf(card);
+  if (!strip) return;
+  var tok = (typeof AUTH_TOKEN === 'string' && AUTH_TOKEN) ? '?token=' + encodeURIComponent(AUTH_TOKEN) : '';
+  names.forEach(function (name) {
+    var path = '/uploads/' + name;
+    var drawn = Array.prototype.some.call(strip.querySelectorAll('img'), function (el) {
+      return (el.getAttribute('src') || '').split('?')[0] === path;
+    });
+    if (drawn) return;
+    var img = document.createElement('img');
+    img.src = path + tok;
+    img.alt = 'Picture the agent looked at';
+    img.title = 'Click to enlarge';
+    img.loading = 'lazy';
+    // A copy that is gone (another computer's chat, a cleared folder) leaves no broken frame.
+    img.addEventListener('error', function () { img.remove(); });
+    strip.appendChild(img);
+  });
+}
+
 // Inline media preview for generate_image / edit_image / generate_video tool
 // results. Injects an <img> / <video> directly into the assistant's message
 // body — NOT inside the collapsed Agent activity dropdown. The dropdown
@@ -366,8 +430,11 @@ function mediaRoutesOf(result, media) {
   return found;
 }
 
-function attachMediaPreview(card, toolName, result, media) {
-  if (!card || (!result && !media)) return;
+function attachMediaPreview(card, toolName, result, media, metadata) {
+  if (!card) return;
+  // What the call looked at, small, on its group's line (above).
+  attachShownPictures(card, metadata);
+  if (!result && !media) return;
   // A picture or video any tool sent (send_video, send_image) carries `media`;
   // the media tools' text is scanned too, for rows saved before the carry.
   const sent = media && (media.kind === 'image' || media.kind === 'video');

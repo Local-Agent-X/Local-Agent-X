@@ -224,6 +224,14 @@ interface ToolResultBase {
   _media?: { kind: "image" | "video" | "file"; path: string; mime: string; name?: string };
 
   /**
+   * The pictures this result showed the model (`_image`, `_images`), by the
+   * names their kept copies have under /uploads/. Set by the dispatch
+   * pipeline (tool-execution/shown-pictures.ts), never by a tool; the chat
+   * draws them as thumbnails. Not fed to the model.
+   */
+  _shown?: string[];
+
+  /**
    * The files whose text this result prints line by line, each under its own
    * path. Only the tool knows which file a printed line is of, so it says so
    * here, and the stale-read guard's record (tools/shell-sightings.ts) takes

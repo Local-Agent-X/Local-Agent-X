@@ -544,7 +544,7 @@ function _showCallOutcome(card, te, endEvt) {
   const md = endEvt.metadata || {};
   const refusedBy = endEvt.status === 'blocked' && md.layer === 'plugin' && md.plugin ? 'Plugin ' + md.plugin + ' refused: ' : '';
   card.querySelector('.tool-detail').textContent = refusedBy + (detailText || fallback);
-  attachMediaPreview(card, te.name, rawResult, endEvt.media);
+  attachMediaPreview(card, te.name, rawResult, endEvt.media, endEvt.metadata);
 }
 
 // The files the turn wrote, outside the collapsed groups like the notices:

@@ -19,7 +19,7 @@ const here = dirname(fileURLToPath(import.meta.url));
 const read = (f: string) => readFileSync(join(here, "../public/js/" + f), "utf8");
 
 interface Page {
-  attachMediaPreview: (card: Element, tool: string, result: string) => void;
+  attachMediaPreview: (card: Element, tool: string, result: string, media?: unknown, metadata?: Record<string, unknown>) => void;
   renderChatCards: (cards: Array<Record<string, unknown>>) => HTMLElement;
   openLightbox: (src: string) => void;
   fitImageSize: (w: number, h: number, roomW: number, roomH: number) => { width: number; height: number } | null;
@@ -153,6 +153,112 @@ describe("the picture of a card", () => {
     expect(rightClick(link).defaultPrevented).toBe(false);
     click(link);
     expect(isOpen()).toBe(false);
+  });
+});
+
+// What the agent looked at (view_image, a screenshot): the owner, 2026-12-30,
+// "when the agent takes screen shots we see a small picture in chat that we can
+// click on and make big", and of several, "every picture gets its own".
+describe("the pictures the agent looked at", () => {
+  const A = "shown-" + "a".repeat(32) + ".png";
+  const B = "shown-" + "b".repeat(32) + ".jpg";
+  const C = "shown-" + "c".repeat(32) + ".png";
+  // One stretch of calls, as chat-tool-cards.js builds it, holding `cards` calls.
+  const group = (cards = 1): HTMLElement => {
+    const g = document.createElement("div");
+    g.className = "activity-group";
+    g.innerHTML = '<div class="activity-group-header"></div><div class="activity-latest"></div><div class="activity-group-body">' + '<div class="tool-card"></div>'.repeat(cards) + "</div>";
+    return body().appendChild(g);
+  };
+  const look = (card: Element, pictures: unknown) => page.attachMediaPreview(card, "view_image", "Image loaded", undefined, { pictures });
+  const thumbs = (root: Element = body()) => Array.from(root.querySelectorAll<HTMLImageElement>(".shown-pictures img"));
+  const paths = (root?: Element) => thumbs(root).map((img) => img.getAttribute("src"));
+  const counter = () => viewer()?.querySelector(".image-viewer-count")?.textContent;
+  const arrows = () => Array.from(viewer()!.querySelectorAll<HTMLButtonElement>(".image-viewer-step"));
+  const key = (k: string) => document.dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true, cancelable: true }));
+
+  it("are small pictures on the group's own line, one for each, shown while the group is closed", () => {
+    const g = group(2);
+    const [first, second] = Array.from(g.querySelectorAll(".tool-card"));
+    look(first, [A]);
+    look(second, [B, C]);
+    expect(paths()).toEqual([`/uploads/${A}?token=tok`, `/uploads/${B}?token=tok`, `/uploads/${C}?token=tok`]);
+    const strip = g.querySelector(".shown-pictures")!;
+    expect(strip.parentElement).toBe(g);
+    expect(strip.previousElementSibling).toBe(g.querySelector(".activity-group-header"));
+    expect(g.querySelector(".activity-group-body .shown-pictures")).toBeNull();
+  });
+
+  it("are drawn once however often the reply is drawn again, and once for a picture looked at twice", () => {
+    const g = group(2);
+    const [first, second] = Array.from(g.querySelectorAll(".tool-card"));
+    for (let pass = 0; pass < 3; pass++) { look(first, [A]); look(second, [A, B]); }
+    expect(paths()).toEqual([`/uploads/${A}?token=tok`, `/uploads/${B}?token=tok`]);
+  });
+
+  it("draw nothing for a name that is not a kept picture's, whatever a tool put in its metadata", () => {
+    const g = group();
+    look(g.querySelector(".tool-card")!, ["../config.json", "https://example.com/x.png", "shown-short.png", 7, null, { name: A }]);
+    look(g.querySelector(".tool-card")!, "not a list");
+    expect(thumbs()).toEqual([]);
+    expect(g.querySelector(".shown-pictures")).toBeNull();
+  });
+
+  it("leave no broken frame for a copy that is gone", () => {
+    const g = group();
+    look(g.querySelector(".tool-card")!, [A, B]);
+    thumbs()[0].dispatchEvent(new Event("error"));
+    expect(paths()).toEqual([`/uploads/${B}?token=tok`]);
+  });
+
+  it("open large on a click, with every picture of the reply to step through", () => {
+    look(group().querySelector(".tool-card")!, [A]);
+    look(group().querySelector(".tool-card")!, [B, C]);
+    click(thumbs()[1]);
+    expect(isOpen()).toBe(true);
+    expect(viewed()).toBe(`/uploads/${B}?token=tok`);
+    expect(counter()).toBe("2 of 3");
+    click(arrows()[1]);
+    expect([viewed(), counter()]).toEqual([`/uploads/${C}?token=tok`, "3 of 3"]);
+    expect(arrows()[1].disabled).toBe(true);
+    click(arrows()[0]);
+    click(arrows()[0]);
+    expect([viewed(), counter()]).toEqual([`/uploads/${A}?token=tok`, "1 of 3"]);
+    expect(arrows()[0].disabled).toBe(true);
+  });
+
+  it("step with the left and right arrow keys, stopping at each end", () => {
+    look(group().querySelector(".tool-card")!, [A, B]);
+    click(thumbs()[0]);
+    key("ArrowLeft");
+    expect(counter()).toBe("1 of 2");
+    key("ArrowRight");
+    key("ArrowRight");
+    expect([viewed(), counter()]).toEqual([`/uploads/${B}?token=tok`, "2 of 2"]);
+  });
+
+  it("show no arrows for a single picture, nor for a picture of another kind", () => {
+    look(group().querySelector(".tool-card")!, [A]);
+    click(thumbs()[0]);
+    expect(isOpen()).toBe(true);
+    expect(viewer()!.querySelector(".image-viewer-steps")).toBeNull();
+    click(generatedPicture());
+    expect(viewer()!.querySelector(".image-viewer-steps")).toBeNull();
+    key("ArrowRight");
+    expect(viewed()).toBe("/images/f176f896-couple.jpg?token=tok");
+  });
+
+  it("have the chat pictures' menu, naming the kept copy", () => {
+    look(group().querySelector(".tool-card")!, [A]);
+    rightClick(thumbs()[0]);
+    expect(menuLabels()).toEqual(["Copy image", "Open file location", "Copy file location"]);
+    pick("Open file location");
+    expect(apiPost).toHaveBeenLastCalledWith("/api/artifacts/reveal", { ref: `/uploads/${A}`, session: "" });
+  });
+
+  it("sit after the call's card when the call is in no group", () => {
+    look(document.querySelector(".tool-card")!, [A]);
+    expect(body().querySelector(":scope > .shown-pictures img")).not.toBeNull();
   });
 });
 

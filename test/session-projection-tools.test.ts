@@ -102,6 +102,16 @@ describe("projectSessionForUI — the end event carries the row's metadata and m
     expect(JSON.stringify(end.media)).not.toContain("C:\\\\ws");
   });
 
+  it("the pictures a look tool showed the model reach the reloaded card by name", () => {
+    const pictures = ["shown-0123456789abcdef0123456789abcdef.png"];
+    const end = endOf(sess([
+      user("check the screenshot"),
+      asstCall("c1", "view_image", { path: "shot.png" }),
+      { role: "tool", tool_call_id: "c1", content: "Image loaded: shot.png", _status: "ok", _metadata: { pictures } } as never,
+    ]));
+    expect(end.metadata).toEqual({ pictures });
+  });
+
   it("a refusal's block scalars lie over its metadata, so the notice still keys on the layer", () => {
     const end = endOf(sess([
       user("send it"),

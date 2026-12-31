@@ -24,8 +24,9 @@ export interface ToolMessageCarry {
   _status: ToolResultStatus;
   _block?: ToolBlockRecord;
   _media?: ToolResult["_media"];
-  /** The result's metadata, every string scrubbed (`scrubMetadata`), and which
-   *  screen its picture shows (`_image.screen`). Absent on
+  /** The result's metadata, every string scrubbed (`scrubMetadata`), which
+   *  screen its picture shows (`_image.screen`) and the pictures it showed the
+   *  model, as the chat draws them (`pictures`, shown-pictures.ts). Absent on
    *  a row written before the carry held it (2026-10-18) and on a result that
    *  had none. */
   _metadata?: Record<string, unknown>;
@@ -121,7 +122,10 @@ export function toolMessage(toolCallId: string, result: ToolResult, content: str
   if (block) message._block = block;
   if (result._media) message._media = result._media;
   const screen = result._image?.screen;
-  const metadata = screen ? { ...carriedMetadata(result, content), screen: scrubMetadata(screen) } : carriedMetadata(result, content);
+  const pictures = result._shown?.length ? result._shown : undefined;
+  const metadata = screen || pictures
+    ? { ...carriedMetadata(result, content), ...(screen ? { screen: scrubMetadata(screen) } : {}), ...(pictures ? { pictures } : {}) }
+    : carriedMetadata(result, content);
   if (metadata) message._metadata = metadata;
   return message;
 }

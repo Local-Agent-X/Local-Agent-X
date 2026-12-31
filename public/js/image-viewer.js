@@ -40,7 +40,49 @@ function closeLightbox() {
   if (lb) lb.style.display = 'none';
 }
 
-function openLightbox(src) {
+// The pictures the open viewer steps through, and which one it is on. One
+// picture opened alone is a set of one, with nothing to step to.
+var _viewerSet = { srcs: [], index: 0 };
+
+// Pure: the place `step` away from `index` in a set of `count`, or -1 at an end.
+function viewerStepIndex(index, count, step) {
+  var next = index + step;
+  return next >= 0 && next < count ? next : -1;
+}
+
+function stepLightbox(step) {
+  var next = viewerStepIndex(_viewerSet.index, _viewerSet.srcs.length, step);
+  if (next >= 0) openLightbox(_viewerSet.srcs[next], { srcs: _viewerSet.srcs, index: next });
+}
+
+// "2 of 3" between its two arrows, for a set of more than one.
+function _viewerStepper() {
+  var bar = document.createElement('div');
+  bar.className = 'image-viewer-steps';
+  var arrow = function (step, label, glyph) {
+    var b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'image-viewer-step';
+    b.setAttribute('aria-label', label);
+    b.title = label;
+    b.textContent = glyph;
+    b.disabled = viewerStepIndex(_viewerSet.index, _viewerSet.srcs.length, step) < 0;
+    b.addEventListener('click', function () { stepLightbox(step); });
+    return b;
+  };
+  var count = document.createElement('span');
+  count.className = 'image-viewer-count';
+  count.textContent = (_viewerSet.index + 1) + ' of ' + _viewerSet.srcs.length;
+  bar.appendChild(arrow(-1, 'Previous picture (Left arrow)', '\u2039'));
+  bar.appendChild(count);
+  bar.appendChild(arrow(1, 'Next picture (Right arrow)', '\u203a'));
+  return bar;
+}
+
+// `set` ({ srcs, index }) names the pictures to step through; without it the
+// picture opens alone.
+function openLightbox(src, set) {
+  _viewerSet = set && Array.isArray(set.srcs) && set.srcs.length > 1 ? { srcs: set.srcs, index: set.index } : { srcs: [src], index: 0 };
   var lb = document.getElementById('img-preview-overlay');
   if (!lb) {
     lb = document.createElement('div');
@@ -68,23 +110,45 @@ function openLightbox(src) {
   img.src = src;
   lb.appendChild(img);
   lb.appendChild(close);
+  if (_viewerSet.srcs.length > 1) lb.appendChild(_viewerStepper());
   lb.style.display = 'flex';
   _sizeViewerImage();
 }
 
 window.addEventListener('resize', _sizeViewerImage);
 
+// Left and right step through the set while the viewer is open.
+document.addEventListener('keydown', function (e) {
+  if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
+  var lb = document.getElementById('img-preview-overlay');
+  if (!lb || lb.style.display !== 'flex' || _viewerSet.srcs.length < 2) return;
+  e.preventDefault();
+  stepLightbox(e.key === 'ArrowLeft' ? -1 : 1);
+});
+
 // The pictures a message shows: what the user sent, what a reply embeds, what a
-// tool made, and the picture of a card (a product, a place; chat-cards.js). One
-// inside a link keeps the link's own click.
-var CHAT_PICTURE = '.msg-attachments img, .inline-chat-img, .tool-media-preview img, .chat-card-image img';
+// tool made, what the agent looked at (chat-tool-cards.js), and the picture
+// of a card (a product, a place; chat-cards.js). One inside a link keeps the
+// link's own click.
+var CHAT_PICTURE = '.msg-attachments img, .inline-chat-img, .tool-media-preview img, .shown-pictures img, .chat-card-image img';
 function chatPictureFrom(target) {
   var img = target && target.closest ? target.closest(CHAT_PICTURE) : null;
   return img && !img.closest('a') ? img : null;
 }
 
+// The pictures the viewer steps through from `img`: every one the same reply
+// looked at (chat-tool-cards.js draws them), in order. Null for any other picture.
+function shownPictureSet(img) {
+  if (!img || !img.closest || !img.closest('.shown-pictures')) return null;
+  var reply = img.closest('.msg-body') || img.closest('.msg') || img.closest('.shown-pictures');
+  var all = Array.prototype.slice.call(reply.querySelectorAll('.shown-pictures img'));
+  return { srcs: all.map(function (el) { return el.currentSrc || el.src; }), index: Math.max(0, all.indexOf(img)) };
+}
+
 document.addEventListener('click', function (e) {
   if (e.defaultPrevented || e.button) return;
   var img = chatPictureFrom(e.target);
-  if (img) openLightbox(img.currentSrc || img.src);
+  if (!img) return;
+  // A picture the agent looked at opens with the reply's others to step through.
+  openLightbox(img.currentSrc || img.src, shownPictureSet(img) || undefined);
 });

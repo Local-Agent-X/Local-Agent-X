@@ -42,6 +42,9 @@ export interface OwnerQuote {
    * Delhi". Never when their words were a question the text ends with a full stop.
    */
   textFound?: string;
+  /** All the user said around a quote found in their newest message, on record as
+   *  theirs (saidAround). Absent when they were asking. Read through promotion-gate.ts saidAgainst only. */
+  saidNow?: string;
 }
 
 /** Whether the user's record bears a quote out: it is in the message they typed or said
@@ -202,6 +205,29 @@ export function quotedWords(typed: { pieces: readonly string[]; messages: readon
     for (const text of readings(quote)) if (isQuote(text) && lines.has(comparable(text))) return text;
     return undefined;
   };
+}
+
+/**
+ * The whole sentences of `pieces` that `words` stand in, with the line ending in a colon
+ * they come under: a quote may be cut out of "don't …" or a list of what they do not
+ * want. Every place it stands, so one that denies it is not missed. Undefined when it is
+ * in none, or where they ask.
+ */
+export function saidAround(pieces: readonly string[], words: string): string | undefined {
+  const sentencesOf = (text: string) => [...new Intl.Segmenter(undefined, { granularity: "sentence" }).segment(text)].map(({ segment }) => segment);
+  const wanted = comparable(words);
+  if (wanted === "" || words.length > MAX_QUOTE) return undefined;
+  const long = sentencesOf(words).length;
+  const all = pieces.map(sentencesOf);
+  for (const width of new Set([1, long, long + 1])) {
+    const around = all.flatMap((sentences) => sentences.flatMap((_sentence, i) => {
+      const text = sentences.slice(i, i + width).join("");
+      if (!standsIn(comparable(text), wanted)) return [];
+      return [`${sentences.slice(0, i).findLast((before) => /[:\uFF1A]\s*$/.test(before)) ?? ""}${text}`];
+    }));
+    if (around.length > 0) return around.some(asks) ? undefined : around.join("\n").trim();
+  }
+  return undefined;
 }
 
 /** Where `text` can be cut between two words. Only a dictionary says where a word ends

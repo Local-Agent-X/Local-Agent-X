@@ -24,6 +24,7 @@ import { getLaxDir } from "../lax-data-dir.js";
 import { safeReadTextFile } from "./utils.js";
 import { writeMemorySafely } from "./write-safely.js";
 import { dedupeProfileMarkdown } from "./personality.js";
+import { ownersRuleOver } from "./profile-sources.js";
 import { withProfileWrite } from "./profile-write-queue.js";
 import { stripHtmlComments } from "../sanitize.js";
 import { createLogger } from "../logger.js";
@@ -143,7 +144,7 @@ export async function updateProjectBrief(
     if (!/^#\s+/m.test(combined) && opts.title) {
       combined = `# ${opts.title.trim()}\n\n${combined}`;
     }
-    const merged = dedupeProfileMarkdown(combined);
+    const merged = dedupeProfileMarkdown(combined, ownersRuleOver({ target: path, before: current, promotion: opts.promotion }));
 
     const dir = dirname(path);
     if (!existsSync(dir)) mkdirSync(dir, { recursive: true });

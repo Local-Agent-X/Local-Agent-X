@@ -11,13 +11,20 @@
  * happened in, and what that chat had read from outside (an email, a site).
  * memory_changes reads it back.
  *
+ * A rule ("- Greet Peter in Spanish") is noted when it is a prohibition, or when
+ * the user's own words set it against one: that note is what lets it stand over
+ * the prohibition in every later pass (ownersRuleOver).
+ *
  * Kept beside the profiles as `.profile-sources.jsonl`, a dot-file: the index
  * and sync skip it, and it never reaches a prompt by itself.
  */
 import { appendFileSync, existsSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { externalSourcesOf } from "../data-lineage/external.js";
-import type { MemoryPromotionContext } from "./promotion-gate.js";
+import { hasNegation } from "./contradiction-sweep.js";
+import type { RuleOverrules } from "./personality.js";
+import { ruleBulletOf } from "./profile-text.js";
+import { saidAgainst, type MemoryPromotionContext } from "./promotion-gate.js";
 
 export const PROFILE_SOURCES_FILE = ".profile-sources.jsonl";
 
@@ -29,6 +36,9 @@ export interface ProfileSource {
   file: string;
   field: string;
   value: string;
+  /** For a rule: the prohibition the user said the opposite of, and whether it left the file. */
+  over?: string;
+  retired?: boolean;
   /** The writer: "tool" (the agent in a chat), "eot" (after a turn), "sync", ... */
   writer: string;
   /** The writer's own name for itself (promotion source), when it gave one. */
@@ -57,6 +67,44 @@ export function newProfileFields(before: string, after: string): Array<{ field: 
   return [...scalars(after)].filter(([k]) => !had.has(k)).map(([k, field]) => ({ field, value: k.split("\u0000")[1] }));
 }
 
+const RULE = "rule";
+const rulesIn = (md: string): Set<string> => new Set(md.split("\n").flatMap((line) => ruleBulletOf(line) ?? []));
+
+/** Whether the user's newest message, which this save quotes, says a rule of the save against a prohibition already there. */
+function saidOver(before: string, promotion: MemoryPromotionContext | undefined): RuleOverrules {
+  const [had, saved] = [rulesIn(before), rulesIn(promotion?.evidenceContent ?? "")];
+  return (rule, prohibition) => saved.has(rule) && had.has(prohibition) && saidAgainst(promotion, rule, prohibition);
+}
+
+/**
+ * Which rules of `target` stand over which prohibitions because the user said so: in the
+ * message this save quotes, or, for two lines the file already holds, in the one on
+ * record. A prohibition saved again, or noted later than the rule, is not overruled.
+ */
+export function ownersRuleOver(args: { target: string; before: string; promotion?: MemoryPromotionContext }): RuleOverrules {
+  const now = saidOver(args.before, args.promotion);
+  const [had, saved] = [rulesIn(args.before), rulesIn(args.promotion?.evidenceContent ?? "")];
+  let notes: ProfileSource[] | undefined;
+  return (rule, prohibition) => {
+    if (now(rule, prohibition)) return true;
+    if (!had.has(rule) || !had.has(prohibition) || (saved.has(prohibition) && !saved.has(rule))) return false;
+    // A record that cannot be read says nothing, so the prohibition stays.
+    try { notes ??= recordsNewestFirst(dirname(args.target)).filter((r) => r.field === RULE && r.file === basename(args.target)); } catch { notes = []; }
+    const newest = notes.find((r) => r.value === prohibition || (r.value === rule && r.over === prohibition));
+    return newest?.over === prohibition;
+  };
+}
+
+function newRules(before: string, after: string, promotion: MemoryPromotionContext | undefined): Array<Pick<ProfileSource, "field" | "value" | "over" | "retired">> {
+  const [had, has] = [rulesIn(before), rulesIn(after)];
+  const over = saidOver(before, promotion);
+  return [...has].flatMap((value) => [
+    ...(hasNegation(value) && !had.has(value) ? [{ field: RULE, value }] : []),
+    ...[...had].filter((prohibition) => over(value, prohibition))
+      .map((prohibition) => ({ field: RULE, value, over: prohibition, retired: !has.has(prohibition) })),
+  ]);
+}
+
 /** Note where the fields a profile write sets came from. Never throws: a
  *  record it cannot keep never stops the write. */
 export function noteProfileSources(args: {
@@ -66,13 +114,14 @@ export function noteProfileSources(args: {
   if (args.writer === "personality") return;
   try {
     const fields = newProfileFields(args.before, args.after).filter((f) => !/^\(.*\)$/.test(f.value));
-    if (fields.length === 0) return;
     const p = args.promotion;
+    const noted = [...fields, ...newRules(args.before, args.after, p)];
+    if (noted.length === 0) return;
     const sessionId = p?.sessionId;
     const readFrom = sessionId ? externalSourcesOf(sessionId) : [];
     const at = args.now ?? Date.now();
-    const lines = fields.map(({ field, value }) => JSON.stringify({
-      at, file: basename(args.target), field, value, writer: args.writer,
+    const lines = noted.map((line) => JSON.stringify({
+      at, file: basename(args.target), ...line, writer: args.writer,
       ...(p?.source ? { via: p.source } : {}), ...(p?.origin ? { origin: p.origin } : {}),
       ...(sessionId ? { sessionId } : {}), ...(readFrom.length ? { readFrom } : {}),
     } satisfies ProfileSource));
@@ -87,21 +136,20 @@ export function noteProfileSources(args: {
   }
 }
 
-/** Records whose field or value holds `query`, newest first. */
-export function profileSourcesMatching(memDir: string, query: string, limit = 10): ProfileSource[] {
+function recordsNewestFirst(memDir: string): ProfileSource[] {
   const log = join(memDir, PROFILE_SOURCES_FILE);
   if (!existsSync(log)) return [];
+  return readFileSync(log, "utf-8").split("\n").reverse().flatMap((line) => {
+    if (!line.trim()) return [];
+    try { return [JSON.parse(line) as ProfileSource]; } catch { return []; /* a torn line from a crash mid-append */ }
+  });
+}
+
+/** Records whose field, value or retired rule holds `query`, newest first. */
+export function profileSourcesMatching(memDir: string, query: string, limit = 10): ProfileSource[] {
   const q = query.trim().toLowerCase();
-  const out: ProfileSource[] = [];
-  for (const line of readFileSync(log, "utf-8").split("\n").reverse()) {
-    if (!line.trim()) continue;
-    try {
-      const r = JSON.parse(line) as ProfileSource;
-      if (!q || r.field.toLowerCase().includes(q) || r.value.toLowerCase().includes(q)) out.push(r);
-    } catch { continue; /* a torn line from a crash mid-append */ }
-    if (out.length >= limit) break;
-  }
-  return out;
+  return recordsNewestFirst(memDir)
+    .filter((r) => !q || [r.field, r.value, r.over ?? ""].some((text) => text?.toLowerCase().includes(q))).slice(0, limit);
 }
 
 const WRITERS: Record<string, string> = {
@@ -117,5 +165,6 @@ export function describeProfileSource(r: ProfileSource, date: (ms: number) => st
   const chat = r.sessionId ? ` (chat ${r.sessionId})` : "";
   const read = r.readFrom?.length ? `; that chat had read ${r.readFrom.join(", ")} before it` : "";
   const origin = r.origin ? `; judged as ${r.origin.replace(/_/g, " ")}` : "";
-  return `${r.file} "${r.field}: ${r.value.slice(0, 120)}" set on ${date(r.at)}: ${how}${chat}${read}${origin}`;
+  const over = r.over ? `; the user said it against "${r.over.slice(0, 120)}", which ${r.retired ? "was retired" : "was kept beside it"}` : "";
+  return `${r.file} "${r.field}: ${r.value.slice(0, 120)}" set on ${date(r.at)}: ${how}${chat}${read}${origin}${over}`;
 }

@@ -13,7 +13,8 @@ import type { ServerEvent } from "../types.js";
 import { MemoryIndex } from "./index.js";
 import { createFactsTools } from "./tools/facts.js";
 import { createImportedMemoryContext, createInternalMemoryContext, describePromotionForHuman, joinFactsForPromotion } from "./promotion-gate.js";
-import { describeMemoryPromotionRequest, rememberRequestOf, supportedBy } from "./promotion-gate.js";
+import { describeMemoryPromotionRequest, rememberRequestOf } from "./promotion-gate.js";
+import { supportedBy } from "./span-support.js";
 
 // The approval stamp and the remember tool read a call the same way; if they
 // ever differ, the tool refuses a save the user approved.

@@ -32,6 +32,7 @@ import { resolveProviderContext } from "../providers/resolve-provider-context.js
 import { PERSONALITY_FILES } from "./personality.js";
 import { dedupeProfileMarkdownConfirmed, compactProfileIfOverCap } from "./personality-confirmed.js";
 import { writeMemorySafely, appendProfileOverflow, MemoryWriteBlocked, MAX_PROFILE_CHARS } from "./write-safely.js";
+import { ownersRuleOver } from "./profile-sources.js";
 import { withProfileWrite } from "./profile-write-queue.js";
 import { PROMOTION_SOURCE, unattendedPromotionBlocker, mintCleanSelfPromotion } from "./end-of-turn-promotion.js";
 import type { MemoryIndex } from "./index-core.js";
@@ -293,7 +294,9 @@ export async function applyWrite(d: WriteDecisionPayload, ctx: EndOfTurnContext)
     // persisting. Mirrors the funnel in memory_update_profile so both write
     // paths land on the same canonical shape.
     if (filename === "USER.md" || filename === "IDENTITY.md" || filename === "HEART.md") {
-      updated = await dedupeProfileMarkdownConfirmed(updated);
+      // The classifier's text is its own, so it overrules nothing; what the user
+      // already set against an older rule stands.
+      updated = await dedupeProfileMarkdownConfirmed(updated, undefined, ownersRuleOver({ target: filePath, before: existing }));
     }
 
     // Char-limit: structural dedupe above already ran and wasn't enough. Try

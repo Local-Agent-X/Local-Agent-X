@@ -12,11 +12,12 @@ import {
 } from "./write-safely.js";
 import { compactProfileIfOverCap } from "./personality-confirmed.js";
 import { stripHarnessScaffolding } from "../sanitize.js";
-import { createUserEvidenceCapability, mintedOrigin, supportedBy, TAINTED_SOURCE_SUFFIX, type MemoryPromotionClaims, type MemoryPromotionContext } from "./promotion-gate.js";
+import { createUserEvidenceCapability, mintedOrigin, TAINTED_SOURCE_SUFFIX, type MemoryPromotionClaims, type MemoryPromotionContext } from "./promotion-gate.js";
 import { TAINTED_FACT_SOURCE_PREFIX, userStatementSource } from "./fact-provenance-label.js";
 import { externalContentVerdict } from "../data-lineage/external.js";
 import { outsidePastes, wordsIn } from "../session/typed-parts.js";
 import { quoteMatcher, type OwnerQuote } from "./owner-quote.js";
+import { supportedBy } from "./span-support.js";
 import { newConductRule, typedRulesIn } from "./conduct-rule.js";
 import { normalizeFactLine } from "./fact-split.js";
 import { quotesToKeep } from "./stored-user-quote.js";

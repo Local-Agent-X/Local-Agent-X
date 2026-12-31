@@ -10,7 +10,7 @@
  * routine. The owner's call: clean it for every user, not only this one.
  *
  * A rule the user asked for stays: one whose words a message of theirs backs
- * (supportedBy, the promotion gate's test), or a fact whose record says the
+ * (span-support.ts supportedBy), or a fact whose record says the
  * user told the agent so (isUserReported). Everything else in the text stays
  * too; only the rule's clauses go.
  *
@@ -40,7 +40,7 @@ import { join, relative } from "node:path";
 import { conductRuleIn, withoutConductRules } from "./conduct-rule.js";
 import { senderInMetadata } from "./message-sender.js";
 import { userWordsOf } from "./retrieval-format.js";
-import { supportedBy } from "./promotion-gate.js";
+import { supportedBy } from "./span-support.js";
 import { isUserReported } from "./fact-provenance-label.js";
 import { invalidateFact } from "./index-facts-invalidate.js";
 import { withFactActor } from "./fact-events.js";

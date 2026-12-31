@@ -8,7 +8,7 @@
  */
 import { conductRuleIn, typedRulesIn } from "../memory/conduct-rule.js";
 import { normalizeFactLine } from "../memory/fact-split.js";
-import { isQuote, quotedWords, quoteMatcher, sameWords, sameWordsInOtherMarks, type OwnerQuote } from "../memory/owner-quote.js";
+import { isQuote, quotedWords, quoteMatcher, saidAround, sameWords, sameWordsInOtherMarks, type OwnerQuote } from "../memory/owner-quote.js";
 import { describeMemoryPromotionRequest, rememberRequestOf, type MemoryPromotionRequest } from "../memory/promotion-gate.js";
 import { quotesToKeep } from "../memory/stored-user-quote.js";
 import { turnWasHeard } from "../session/turn-starter.js";
@@ -43,9 +43,12 @@ export function memoryPromotionRequestOf(ctx: ToolCallContext): MemoryPromotionR
   const typed = ownerTypedSpans(ctx);
   const [inTurn, inChat] = [quotedWords(typed.turn), quotedWords(typed.chat)];
   const onRecord = typed.onRecord === typed.chat ? inChat : quotedWords(typed.onRecord);
+  const turnOnRecord = typed.turn.pieces.filter((piece) => typed.onRecord.pieces.includes(piece));
+  const saidNow = (words: string | undefined) => (words === undefined ? undefined : saidAround(turnOnRecord, words));
   const quotes = given.map(({ fact, quote }): OwnerQuote => ({
     fact, quote, found: inTurn(quote) ? "turn" : inChat(quote) ? "earlier" : "no", ...(onRecord(quote) ? { onRecord: true as const } : {}),
     ...(!sameWords(quote, fact) && sameWordsInOtherMarks(quote, fact) && (inTurn(fact) ?? onRecord(fact)) !== undefined ? { textFound: fact } : {}),
+    ...(saidNow(inTurn(quote)) === undefined ? {} : { saidNow: saidNow(inTurn(quote)) }),
   }));
   const typedRules = holdsRule ? { typedRules: typedRulesIn(request.content, quoteMatcher([...typed.turn.pieces, ...typed.onRecord.pieces])) } : {};
   if (given.length === 0) return { ...request, ...typedRules };

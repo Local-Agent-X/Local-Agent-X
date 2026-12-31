@@ -13,13 +13,18 @@
  *   verdict null  → delete as before (LLM unavailable/timeout/disabled —
  *                   fail-open to the regex verdict, the prior behavior)
  *
+ * A prohibition the user has since said the opposite of (`overrules`) is the
+ * losing bullet of its pair. With no verdict it goes only when the newer rule
+ * is its exact opposite; otherwise both are kept and the caller says so.
+ *
  * `confirm` is an injectable default param (house pattern, see
  * correction-learning.recordCorrectionMaybe) so tests pin verdicts without
  * the network. A confirmer throw counts as null.
  */
 
-import { findProfileBulletPairs, applyProfileDrops } from "./personality.js";
-import { dedupeProfileLines } from "./profile-text.js";
+import { findProfileBulletPairs, applyProfileDrops, type RuleOverrules } from "./personality.js";
+import { hasNegation, isExactOpposite } from "./contradiction-sweep.js";
+import { dedupeProfileLines, ruleBulletOf } from "./profile-text.js";
 import { confirmContradictionPair } from "../classifiers/contradiction-confirm.js";
 import { classifyJson } from "../classifiers/classify-with-llm.js";
 import { createLogger } from "../logger.js";
@@ -32,10 +37,26 @@ export type ConfirmPairFn = (args: { keepText: string; dropText: string }) => Pr
 export async function dedupeProfileMarkdownConfirmed(
   content: string,
   confirm: ConfirmPairFn = confirmContradictionPair,
+  overrules?: RuleOverrules,
 ): Promise<string> {
-  if (!content || !content.trim()) return content;
+  return (await settleProfile(content, overrules, confirm)).content;
+}
+
+/** A rule and a prohibition that contradict, and what became of them: the rule was not
+ *  kept, the prohibition was retired, or both stand. */
+export interface SettledRule { rule: string; prohibition: string; outcome: "held" | "retired" | "both" }
+
+/** dedupeProfileMarkdownConfirmed, with what it decided between rules, for a caller that tells somebody. */
+export async function settleProfile(
+  content: string,
+  overrules?: RuleOverrules,
+  confirm: ConfirmPairFn = confirmContradictionPair,
+): Promise<{ content: string; settled: SettledRule[] }> {
+  if (!content || !content.trim()) return { content, settled: [] };
   const lines = dedupeProfileLines(content);
-  const pairs = findProfileBulletPairs(lines);
+  const pairs = findProfileBulletPairs(lines, overrules);
+  const bullet = (at: number) => ruleBulletOf(lines[at]) ?? "";
+  const settled: SettledRule[] = [];
 
   const verdicts = await Promise.all(
     pairs.map((p) =>
@@ -43,14 +64,37 @@ export async function dedupeProfileMarkdownConfirmed(
     ),
   );
   const confirmed = pairs.filter((p, i) => {
-    if (verdicts[i] !== false) return true;
+    if (p.overruled) {
+      const pair = { rule: bullet(p.keep), prohibition: bullet(p.drop) };
+      const retired = verdicts[i] === true || (verdicts[i] === null && isExactOpposite(pair.rule, pair.prohibition));
+      settled.push({ ...pair, outcome: retired ? "retired" : "both" });
+      return retired;
+    }
+    if (verdicts[i] !== false) {
+      const pair = { rule: bullet(p.drop), prohibition: bullet(p.keep) };
+      if (hasNegation(pair.prohibition) && !hasNegation(pair.rule)) settled.push({ ...pair, outcome: "held" });
+      return true;
+    }
     logger.info(
       `[contradiction] profile: LLM vetoed drop of "${lines[p.drop].trim().slice(0, 80)}" ` +
       `(regex paired it with "${lines[p.keep].trim().slice(0, 80)}", overlap=${p.overlap.toFixed(2)}) — kept both`,
     );
     return false;
   });
-  return applyProfileDrops(lines, confirmed).join("\n") + "\n";
+  return { content: applyProfileDrops(lines, confirmed).join("\n") + "\n", settled };
+}
+
+/** What the agent is told of the rules in `written`, the text it saved, that met a
+ *  prohibition: one not kept, or left beside it, is the user's to decide. */
+export function settledRulesNote(settled: readonly SettledRule[], written: string): string {
+  const own = new Set(written.split("\n").map(ruleBulletOf));
+  return settled.filter(({ rule }) => own.has(rule)).map(({ rule, prohibition, outcome }) => {
+    if (outcome === "retired") return `\nRetired "${prohibition}": the user has now said the opposite.`;
+    const what = outcome === "held"
+      ? `NOT kept: "${rule}". The file says "${prohibition}", and nothing shows the user saying the opposite in their newest message.`
+      : `Both kept: "${rule}" and "${prohibition}" may contradict.`;
+    return `\n${what} Ask the user which one stands.`;
+  }).join("");
 }
 
 /**

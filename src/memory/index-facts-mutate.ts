@@ -5,13 +5,13 @@ import { escapeLike, parseFactLine, rowToFact, slugify } from "./utils.js";
 import { retain, invalidateFact, sameTextBacked, sourceToStore } from "./index-facts.js";
 import { backgroundMayEnd } from "./index-facts-invalidate.js";
 import { isUserReported } from "./fact-provenance-label.js";
-import { findContradictions } from "./contradiction-sweep.js";
+import { findContradictions, isExactOpposite } from "./contradiction-sweep.js";
 import { findRepeatOf } from "./fact-repeats.js";
 import { copiesOfText, copiesToReplace, endCorrected, mayTakePlaceOf, replaceCopies } from "./fact-corrections.js";
 import { deriveEntitySlugs, loadKnownEntitySlugs } from "./entity-derive.js";
 
 import { createLogger } from "../logger.js";
-import { assertMemoryPromotionAllowed, type MemoryPromotionContext } from "./promotion-gate.js";
+import { assertMemoryPromotionAllowed, saidAgainst, type MemoryPromotionContext } from "./promotion-gate.js";
 const contradictionLogger = createLogger("memory.contradiction");
 
 // Hot-score for prompt injection. Confidence × exponential decay on age.
@@ -111,6 +111,7 @@ export function rememberFact(
     assertMemoryPromotionAllowed(bullet, opts?.promotion?.target ?? "memory:retain", opts?.promotion);
     const gained = same?.gain?.();
     reinforceFacts(db, [said.id]);
+    autoInvalidateContradicting(db, said, opts?.by ?? "agent", opts?.promotion, true);
     return { ok: true, fact: gained ?? said, alreadySaved: true, ...(gained ? { gained: true } : {}) };
   }
   if (copies.length > 0) bullet = formatBullet(trimmed, opts?.kind ?? copies[0].kind, Math.max(confidence, copies[0].confidence));
@@ -122,7 +123,7 @@ export function rememberFact(
     return { ok: false, error: "fact already exists or failed to insert" };
   }
   const ended = opts?.by === "background" ? [] : endCorrected(db, hasFts, newFact, { by: "agent" });
-  if (newFact.id !== undefined) autoInvalidateContradicting(db, newFact, opts?.by ?? "agent");
+  if (newFact.id !== undefined) autoInvalidateContradicting(db, newFact, opts?.by ?? "agent", opts?.promotion);
   const tagged = newFact as RetainedFact & { indexFailed?: boolean; indexError?: string };
   return {
     ok: true,
@@ -145,6 +146,10 @@ function autoInvalidateContradicting(
   db: InstanceType<typeof Database>,
   newFact: RetainedFact,
   by: "agent" | "background",
+  /** The save's standing: the user's own words in it may retire an older prohibition. */
+  promotion: MemoryPromotionContext | undefined,
+  /** The fact was here already: only a prohibition the user now overrules is ended. */
+  onlyOverruled = false,
 ): void {
   const newId = newFact.id!;
   const candidates = findCandidatesForContradictionCheck(db, newFact);
@@ -156,10 +161,12 @@ function autoInvalidateContradicting(
   // "eats fish", the user's correction of "never eats fish", because between
   // those two the negation wins. subjectHint resolves implicit subjects
   // ("works at Google" with the entity held out of content).
-  const added = { text: newFact.content, payload: newId, subjectHint: newFact.entities[0] };
+  // Nobody vets a pair here, so only a prohibition's exact opposite retires it.
+  const overrules = (rule: string) => isExactOpposite(newFact.content, rule) && saidAgainst(promotion, newFact.content, rule);
+  const added = { text: newFact.content, payload: newId, subjectHint: newFact.entities[0], overrules };
   const pairs = candidates.flatMap(c => findContradictions([{ text: c.content, payload: c.id!, subjectHint: c.entities[0] }, added]));
   for (const p of pairs) {
-    if (p.drop === newId) continue; // never invalidate the fact we just inserted
+    if (p.drop === newId || (onlyOverruled && !p.overruled)) continue; // never invalidate the fact we just inserted
     // A heuristic, not a decision: word overlap plus a negation word anywhere.
     // It may end a fact the user told the agent only between two preference
     // rules ("always greet in Spanish" → "no Spanish greetings"), where the

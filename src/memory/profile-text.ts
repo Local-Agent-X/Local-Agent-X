@@ -19,6 +19,12 @@ export function userNameIn(memoryDir: string): string {
   return establishedName(profileText(safeReadTextFile(join(memoryDir, "USER.md")) ?? ""));
 }
 
+/** The text of a "- rule" line of a profile; undefined for any other line, a "- Field: value" one included. */
+export function ruleBulletOf(line: string): string | undefined {
+  const text = /^\s*-\s+(.+?)\s*$/.exec(line)?.[1];
+  return text === undefined || /^[^:]{1,40}:/.test(text) ? undefined : text;
+}
+
 interface Block {
   rawHeadingLine: string;
   scalarOrder: string[];

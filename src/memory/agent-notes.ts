@@ -25,6 +25,7 @@ import { getLaxDir } from "../lax-data-dir.js";
 import { safeReadTextFile } from "./utils.js";
 import { writeMemorySafely } from "./write-safely.js";
 import { dedupeProfileMarkdown } from "./personality.js";
+import { ownersRuleOver } from "./profile-sources.js";
 import { withProfileWrite } from "./profile-write-queue.js";
 import { checkMemoryTaint, stripHtmlComments } from "../sanitize.js";
 import { createInternalMemoryContext, type MemoryPromotionContext } from "./promotion-gate.js";
@@ -106,7 +107,7 @@ export async function addAgentNote(agentId: string, change: string, opts: { titl
     let combined = current ? `${current}\n\n${addition}` : addition;
     // A top-level heading, so `##` sections group and replace under it.
     if (!/^#\s+/m.test(combined)) combined = `# ${opts.title.trim()}'s notes\n\n${combined}`;
-    const merged = dedupeProfileMarkdown(combined);
+    const merged = dedupeProfileMarkdown(combined, ownersRuleOver({ target: path, before: current, promotion: opts.promotion }));
     write(path, merged, opts.promotion ?? createInternalMemoryContext(addition, AGENT_NOTES_TARGET, opts.source ?? "app:agent-notes"));
     return merged;
   });

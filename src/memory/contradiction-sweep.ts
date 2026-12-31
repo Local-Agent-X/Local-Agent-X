@@ -21,7 +21,12 @@
  *      a negation/retraction marker, the other doesn't) → contradiction.
  *   4. Resolution: prefer the negation. Corrections to durable rules are
  *      overwhelmingly phrased as "stop X" / "don't X" / "no longer X",
- *      so the negation is almost always the more recent state.
+ *      so the negation is almost always the more recent state. It also keeps
+ *      a line a model inferred from overturning a prohibition.
+ *   5. The exception: the user's own newer words. An item's `overrules` says,
+ *      from the record of who said what, that the user has since said the
+ *      opposite of a prohibition; then the prohibition is the one dropped.
+ *      Without that record the negation is kept.
  *
  * Exclusive-slot rule (same polarity):
  *   "X works at Google" then "X works at Microsoft" — no negation anywhere,
@@ -41,7 +46,7 @@
  * shared content token after stopword strip).
  */
 
-import { tokenizeStrict } from "./text-utils.js";
+import { splitWords, tokenizeStrict } from "./text-utils.js";
 import { extractRelationTriples } from "./relation-patterns.js";
 import { slugify } from "./utils.js";
 
@@ -56,8 +61,8 @@ const NEGATION_PATTERNS: RegExp[] = [
   /\bno\s+(\w+)/i,           // "no Spanish", "no dark mode"
   /\bnot\b/i,                // "do not", "is not"
   /\bnever\b/i,              // "never use X"
-  /\bdon'?t\b/i,             // "don't", "dont"
-  /\bdoesn'?t\b/i,
+  /\bdon['\u2019]?t\b/i,     // "don't", "dont"
+  /\bdoesn['\u2019]?t\b/i,
   /\bstop\b/i,
   /\bcease\b/i,
   /\bavoid\b/i,
@@ -67,6 +72,27 @@ const NEGATION_PATTERNS: RegExp[] = [
 
 export function hasNegation(text: string): boolean {
   return NEGATION_PATTERNS.some(p => p.test(text));
+}
+
+/** Words that may deny what a sentence of the user's names, beside hasNegation's.
+ *  Read only to leave a prohibition standing, so one too many costs a repeat. */
+const MAY_DENY = /n['\u2019]t\b|\b(?:cannot|cant|wont|shouldnt|wouldnt|didnt|isnt|nor|neither|none|nobody|nothing|without|hates?|dislikes?|quit|refuse|instead of|rather than|unless|except)\b/i;
+
+/** Whether nothing in `said`, the user's own sentence, may deny what it names. */
+export function deniesNothing(said: string): boolean {
+  return !hasNegation(said) && !MAY_DENY.test(said);
+}
+
+const POLARITY_WORDS = /\b(?:do not|don['\u2019]?t|does not|doesn['\u2019]?t|no longer|never|not|no|always)\b/gi;
+
+/** `text` without the words that only say do or don't. */
+export const withoutPolarity = (text: string): string => text.replace(POLARITY_WORDS, " ");
+
+/** Whether `rule` is `prohibition` without its "never": the same words in the same
+ *  order. What stands in for a second opinion where nobody can give one. */
+export function isExactOpposite(rule: string, prohibition: string): boolean {
+  const words = (text: string) => splitWords(withoutPolarity(text)).join(" ");
+  return hasNegation(prohibition) && !hasNegation(rule) && words(rule) !== "" && words(rule) === words(prohibition);
 }
 
 export function asymmetricOverlap(a: Set<string>, b: Set<string>): number {
@@ -80,6 +106,16 @@ export interface ContradictionPair<T> {
   keep: T;
   drop: T;
   overlap: number;
+  /** `drop` is a prohibition the user has since said the opposite of. */
+  overruled?: true;
+}
+
+export interface SweepItem<T> {
+  text: string;
+  payload: T;
+  subjectHint?: string;
+  /** Whether the user is on record as saying this after, and against, `prohibition`. */
+  overrules?: (prohibition: string) => boolean;
 }
 
 // Predicates whose object is a single-occupancy slot: a person has one
@@ -118,21 +154,27 @@ function slotsConflict(a: Map<string, string>, b: Map<string, string>): boolean 
  * (drop a markdown line, invalidate a fact id, etc).
  *
  * ITEMS MUST BE ORDERED OLDEST → NEWEST: polarity pairs keep the negation
- * side regardless of order, but exclusive-slot pairs keep the higher index
+ * side regardless of order unless the other item overrules it, but exclusive-slot pairs keep the higher index
  * (the newer statement). Each item appears in at most one returned pair
  * (greedy: first contradiction wins, then the dropped side is removed from
  * further consideration so it can't cascade).
  */
 export function findContradictions<T>(
-  items: ReadonlyArray<{ text: string; payload: T; subjectHint?: string }>,
+  items: ReadonlyArray<SweepItem<T>>,
 ): ContradictionPair<T>[] {
   const tokenized = items.map(it => ({
     text: it.text,
     payload: it.payload,
+    overrules: it.overrules,
     tokens: tokenizeStrict(it.text),
     negation: hasNegation(it.text),
     slots: exclusiveSlots(it.text, it.subjectHint),
   }));
+
+  // One that would still lose to another prohibition overrules none, or both
+  // it and the one it overruled would go.
+  const overrulesAll = (item: (typeof tokenized)[number]) => !!item.overrules && tokenized.every(other =>
+    !other.negation || asymmetricOverlap(item.tokens, other.tokens) < OVERLAP_THRESHOLD || item.overrules!(other.text));
 
   const dropped = new Set<number>();
   const pairs: ContradictionPair<T>[] = [];
@@ -160,13 +202,15 @@ export function findContradictions<T>(
       const overlap = asymmetricOverlap(a.tokens, b.tokens);
       if (overlap < OVERLAP_THRESHOLD) continue;
       // Polarity differs and content overlaps — contradiction. Prefer
-      // the negation side; that's the correction.
-      const keepIdx = a.negation ? i : j;
-      const dropIdx = a.negation ? j : i;
+      // the negation side, unless the user has since said the opposite.
+      const overruled = overrulesAll(a.negation ? b : a);
+      const keepIdx = a.negation !== overruled ? i : j;
+      const dropIdx = keepIdx === i ? j : i;
       pairs.push({
         keep: tokenized[keepIdx].payload,
         drop: tokenized[dropIdx].payload,
         overlap,
+        ...(overruled ? { overruled } : {}),
       });
       dropped.add(dropIdx);
       if (dropIdx === i) break; // outer item dropped; advance i

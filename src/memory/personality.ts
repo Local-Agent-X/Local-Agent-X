@@ -10,9 +10,9 @@ import { join } from "node:path";
 import { safeReadTextFile } from "./utils.js";
 import { writeMemorySafely } from "./write-safely.js";
 import { createInternalMemoryContext } from "./promotion-gate.js";
-import { findContradictions, type ContradictionPair } from "./contradiction-sweep.js";
+import { findContradictions, isExactOpposite, type ContradictionPair } from "./contradiction-sweep.js";
 import { stripHtmlComments } from "../sanitize.js";
-import { dedupeProfileLines, profileText } from "./profile-text.js";
+import { dedupeProfileLines, profileText, ruleBulletOf } from "./profile-text.js";
 import { nameLineIndex } from "./profile-name.js";
 
 import { createLogger } from "../logger.js";
@@ -157,7 +157,7 @@ export async function readPersonalityFile(
 // (so a corrected name overwrites the old one, but a later empty value
 // doesn't wipe a real earlier one), and `##` subsections latest-wins.
 // Insertion order is preserved by the first occurrence of each heading.
-export function dedupeProfileMarkdown(content: string): string {
+export function dedupeProfileMarkdown(content: string, overrules?: RuleOverrules): string {
   if (!content || !content.trim()) return content;
   const out = dedupeProfileLines(content);
   // Cross-section contradiction sweep. The block-level dedupe merges
@@ -169,26 +169,29 @@ export function dedupeProfileMarkdown(content: string): string {
   // sweep walks every `- bullet` across all sections, flags pairs that
   // overlap heavily AND differ in polarity, and strips the affirmative
   // side. Negation wins because corrections to durable rules are
-  // overwhelmingly phrased as retractions of an earlier instruction.
+  // overwhelmingly phrased as retractions of an earlier instruction, unless
+  // `overrules` says the user has since said the opposite (contradiction-sweep.ts).
   //
   // This sync entry applies every flagged pair (regex-only floor). The
   // durable profile-save funnels use dedupeProfileMarkdownConfirmed
   // (personality-confirmed.ts), which LLM-vets each pair before deleting.
-  const finalLines = applyProfileDrops(out, findProfileBulletPairs(out));
+  // Nobody vets a pair here, so only a prohibition's exact opposite retires it.
+  const exactly: RuleOverrules = (rule, prohibition) => isExactOpposite(rule, prohibition) && !!overrules?.(rule, prohibition);
+  const finalLines = applyProfileDrops(out, findProfileBulletPairs(out, exactly));
   return finalLines.join("\n") + "\n";
 }
+
+/** Whether the user is on record as saying `rule` after, and against, `prohibition` (profile-sources.ts ownersRuleOver). */
+export type RuleOverrules = (rule: string, prohibition: string) => boolean;
 
 /** Flag contradicting prose-bullet pairs across the deduped lines. Payloads
  *  are line indices. Scalar "- Field: value" bullets are exempt — those are
  *  handled by latest-wins above; the sweep is for instructions/rules. */
-export function findProfileBulletPairs(lines: string[]): ContradictionPair<number>[] {
-  const bullets: Array<{ text: string; payload: number }> = [];
-  for (let i = 0; i < lines.length; i++) {
-    const m = lines[i].match(/^\s*-\s+(.+?)\s*$/);
-    if (!m) continue;
-    if (/^[^:]{1,40}:/.test(m[1])) continue;
-    bullets.push({ text: m[1], payload: i });
-  }
+export function findProfileBulletPairs(lines: string[], overrules?: RuleOverrules): ContradictionPair<number>[] {
+  const bullets = lines.flatMap((line, payload) => {
+    const text = ruleBulletOf(line);
+    return text === undefined ? [] : [{ text, payload, overrules: (prohibition: string) => !!overrules?.(text, prohibition) }];
+  });
   if (bullets.length < 2) return [];
   return findContradictions(bullets);
 }

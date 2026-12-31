@@ -61,7 +61,7 @@ export interface OneFactResult {
   oldFactId?: number;
   /** The facts this one corrected and ended (fact-corrections.ts), beside `oldFactId`. */
   ended?: RetainedFact[];
-  /** What else the user said that a correction denies, and that stays. */
+  /** What else the user said that this denies, and that stays: they are to be asked. */
   stays?: RetainedFact[];
   indexFailed?: boolean;
   indexError?: string;
@@ -114,6 +114,7 @@ export function rememberFact(
   const { replace: copies, kept, against, proof }: SaidAgain = opts?.by === "background" ? { replace: [] }
     : copiesToReplace(db, hasFts, { ...statement, kind: opts?.kind ?? "observation", at: Date.now(), sourceMessageId: opts?.sourceMessageId }, repeated, ownerSays);
   const said = repeated ?? kept;
+  const stays: RetainedFact[] = [];
   if (said?.id !== undefined && copies.length === 0) {
     // The save was asked for and answered: its capability is checked and spent
     // here exactly as retain() would, so a replay is refused the same way.
@@ -124,8 +125,8 @@ export function rememberFact(
     noteSaidAgain(db, said, saidAt);
     if (kept) noteRefused(db, kept.id!, against!.map((other) => other.id!));
     const fact = gained ?? said;
-    const ended = opts?.by === "background" ? [] : endCorrected(db, hasFts, fact, { by: "agent", ownerSays, sourceMessageId: opts?.sourceMessageId });
-    return { ok: true, fact, alreadySaved: true, ended, ...(gained ? { gained: true } : {}) };
+    const ended = opts?.by === "background" ? [] : endCorrected(db, hasFts, fact, { by: "agent", ownerSays, sourceMessageId: opts?.sourceMessageId, stays });
+    return { ok: true, fact, alreadySaved: true, ended, stays, ...(gained ? { gained: true } : {}) };
   }
   if (copies.length > 0) bullet = formatBullet(trimmed, kindOfReplacing(copies, opts?.kind ?? copies[0].kind), confidenceOfReplacing(copies, confidence));
   const insert = () => retain(db, hasFts, bullet, sourceFile, 0, opts?.promotion)[0] as RetainedFact | undefined;
@@ -135,7 +136,7 @@ export function rememberFact(
   if (!newFact) {
     return { ok: false, error: "fact already exists or failed to insert" };
   }
-  const ended = opts?.by === "background" ? [] : endCorrected(db, hasFts, newFact, { by: "agent", ownerSays, sourceMessageId: opts?.sourceMessageId });
+  const ended = opts?.by === "background" ? [] : endCorrected(db, hasFts, newFact, { by: "agent", ownerSays, sourceMessageId: opts?.sourceMessageId, stays });
   if (newFact.id !== undefined) autoInvalidateContradicting(db, newFact, opts?.by ?? "agent", ownerSays, opts?.sourceMessageId);
   const tagged = newFact as RetainedFact & { indexFailed?: boolean; indexError?: string };
   return {
@@ -143,6 +144,7 @@ export function rememberFact(
     fact: newFact,
     newFactId: newFact.id,
     ended,
+    stays,
     indexFailed: tagged.indexFailed,
     indexError: tagged.indexError,
   };

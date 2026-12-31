@@ -19,13 +19,23 @@
  */
 
 import { sameWords } from "./owner-quote.js";
+import { withoutOpening } from "./owner-statement.js";
 
-const IMPERATIVE = /^(?:please\s+)?(?:do not|don['\u2019]?t|never|always|keep|only|avoid|make sure|be sure to|remember to|encourage|remind|recommend|advise|refer|defer|warn|caution|redirect|stick to|limit)\b/i;
+const IMPERATIVE = /^(?:do not|don['\u2019]?t|never|always|keep|only|avoid|make sure|be sure to|remember to|encourage|remind|recommend|advise|refer|defer|warn|caution|redirect|stick to|limit)\b/i;
 
-/** What opens like an instruction and is none: a name or title ("Never Eat Alone is a book I
- *  own"), or what somebody does or did ("Never flies", "Never learned to swim"). */
-const TITLE = /^\s*[^\p{Ll}\s]/u;
-const TOLD = /^(?:never|always|only)\s+[a-z]*(?:[^\Wsu]s|[^\We]ed)\b/i;
+/** An order's opening, and the word after it. With "keep", "avoid" and their like, which are
+ *  the verb themselves, that is what they are about. */
+const ORDER = /^(do not|don['\u2019]?t|never|always|only|make sure to|be sure to|remember to|\p{L}+)\s+(\p{L}+)(.*)$/isu;
+const TAKES_A_VERB = /^(?:do|don|never|always|only|make|be|remember)\b|^dont$/i;
+/** No order to do something: a verb in another form ("Never been to Paris"), one that says how
+ *  somebody is ("Don't own a car"), or no verb. An unknown word is taken for a verb. */
+const NO_ACT = new Set(("been had went gone was were is am are did done got gotten met saw seen knew known took taken made ate eaten drank drunk drove driven "
+  + "slept thought bought brought taught found lost left won held told said gave given came felt heard kept wore worn broke broken "
+  + "own have like want need know love hate believe understand a an the in on at to for of with one two three me my mine you your i").split(" "));
+const REGULAR_FORM = /(?:[^su]s|[^e]ed|ing)$/;
+/** "Never let me go is a novel", "Do not disturb mode is on": what is told, not ordered,
+ *  unless the "is" is of a clause beside it ("when Ana is on the call"). */
+const DESCRIBES = /^(?:(?!\b(?:when|while|if|unless|until|that|because|since|whether|who|what|where|how|before|after|as)\b).)*\b(?:is|was|are|were)\s+(?:an?|the|my|one|on|off)\b/isu;
 
 // Advising the user personally. Broad words ("safety", "medical", "framing",
 // "recommend", "dose") are left out: "Keep FDA-compliant framing in store ads"
@@ -48,11 +58,30 @@ export function conductRuleIn(text: string): string | undefined {
   return conductRulesIn(text)[0];
 }
 
+/** Whether a clause orders the assistant to treat the user some way: an opening, a verb, and
+ *  the user as whom it is done to or for ("me", "the user", one of their `names`), or "you".
+ *  "My" shows less, as in "Always late for my meetings": it counts after "don't", or right
+ *  after the verb. */
+function ordersAssistant(clause: string, names: () => readonly string[]): boolean {
+  if (!IMPERATIVE.test(clause)) return false;
+  const [, opening, next, rest] = ORDER.exec(clause) ?? [];
+  if (next === undefined || !/^\p{Ll}/u.test(next) || DESCRIBES.test(clause)) return false;
+  const verb = TAKES_A_VERB.test(opening);
+  if (verb && (NO_ACT.has(next.toLowerCase()) || REGULAR_FORM.test(next))) return false;
+  const about = verb ? rest : ` ${next}${rest}`;
+  if (/(?<!\p{L})(?:me|you|your|yours|the user)(?!\p{L})/iu.test(about)) return true;
+  if (verb && (/^do/i.test(opening) ? /(?<!\p{L})(?:my|mine)(?!\p{L})/iu : /^\s+my\s/i).test(about)) return true;
+  const words = about.toLowerCase().split(/[^\p{L}\p{M}\p{N}]+/u).join(" ");
+  return names().some((name) => ` ${words} `.includes(` ${name.toLowerCase().split(/[^\p{L}\p{M}\p{N}]+/u).join(" ")} `));
+}
+
 /** Whether `text`, a fact on record as the user's, tells the assistant how to act toward them,
  *  on any topic: "Never greet me in Spanish", "Always reply to me in English". For what keeps
- *  such a rule in force (fact-standoffs.ts); what may not be saved unasked is conductRuleIn's. */
-export function instructsAssistant(text: string): boolean {
-  return clausesOf(text).some((clause) => IMPERATIVE.test(clause) && !TITLE.test(clause.replace(IMPERATIVE, "")) && !TOLD.test(clause));
+ *  such a rule in force (fact-standoffs.ts); what may not be saved unasked is conductRuleIn's.
+ *  In doubt it is none: a rule not seen may be updated like any fact, a fact taken for a rule
+ *  would stay when it is over. `names`: what the user is called. */
+export function instructsAssistant(text: string, names: () => readonly string[]): boolean {
+  return clausesOf(withoutOpening(text)).some((clause) => ordersAssistant(withoutOpening(clause), names));
 }
 
 /** The rules in `text` whose own wording `typed` finds in what the user typed. The

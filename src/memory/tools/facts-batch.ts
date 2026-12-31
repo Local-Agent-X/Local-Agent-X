@@ -23,6 +23,8 @@ export interface BatchFactResult {
   detail: string;
   /** already: what the save added to that fact (addedTo). */
   added?: string;
+  /** saved / already: what the save says of the fact that stands. */
+  result?: Pick<ReturnType<MemoryIndex["rememberFact"]>, "fact" | "stays">;
 }
 
 /** What a save that found its fact already there says it added to it. */
@@ -58,12 +60,12 @@ export async function saveFactsBatch(
       }
       const f = result.fact!;
       if (result.alreadySaved) {
-        return { fact, status: "already" as const, added: addedTo(result), detail: `#${f.id}: ${displayContent(f).slice(0, 80)}` };
+        return { fact, status: "already" as const, result, added: addedTo(result), detail: `#${f.id}: ${displayContent(f).slice(0, 80)}` };
       }
       const indexNote = result.indexFailed
         ? ` (keyword index failed: ${result.indexError ?? "facts_fts insert error"})`
         : "";
-      return { fact, status: "saved" as const, detail: `#${f.id}: ${displayContent(f).slice(0, 80)}${indexNote}` };
+      return { fact, status: "saved" as const, result, detail: `#${f.id}: ${displayContent(f).slice(0, 80)}${indexNote}` };
     } catch (e) {
       if (e instanceof MemoryWriteBlocked) {
         return { fact, status: "blocked" as const, detail: e.reason };

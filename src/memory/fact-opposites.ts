@@ -22,6 +22,7 @@
  */
 import { hasNegation, withoutPolarity } from "./contradiction-sweep.js";
 import { slugify } from "./utils.js";
+import { withoutOpening } from "./owner-statement.js";
 import { sameTextKey } from "./index-facts-invalidate.js";
 
 /** Each contraction as the word it negates. */
@@ -80,21 +81,24 @@ export function areOpposites(a: Said, b: Said): boolean {
  *  about a name ("Never Google people") is missed for it, to the safe side. "No" is not here:
  *  "No Doubt", "no 7" and "no one" are no rules, so "No saludar a Peter" has no opposite. */
 const PROHIBITS = /^(?:[Nn]ever|[Nn]unca|[Dd]o not|[Dd]on't|[Dd]ont) (?=\p{Ll})/u;
+/** What makes a rule of the rest and changes nothing in it, before a lower-case word as above. */
+const ALWAYS = /^[Aa]lways (?=\p{Ll})/u;
 /** Letters, digits, spaces and plain sentence marks. A sign ("❌", "≠", "~~"), a question
  *  mark, a bracket, or a mark that is written over any letter (struck out) says more. */
 const PLAIN = /^(?:[\p{L}\p{Nd} .,!':;-]|(?!\p{Script=Inherited})\p{M})+$/u;
 
 /** Whether `rule` is `prohibition` with its opening "never" or "do not" taken away and
  *  nothing else: the same words and marks in the same order, but for letter case, spacing
- *  and what ends the sentence. A rule that holds a word of denial or "always" is none,
- *  whatever the prohibition says. A negation further in is areOpposites' to judge, by
+ *  and what ends the sentence, for what opens either and adds nothing ("please", "from now
+ *  on", owner-statement.ts withoutOpening), and for the "always" a rule opens with. A rule
+ *  that holds a word of denial or another "always" is none, whatever the prohibition says. A negation further in is areOpposites' to judge, by
  *  whose it is. fact-corrections.ts and promotion-gate.ts ask it, and both want proof
  *  besides that the user says the rule. A name written small, or one the words run into
  *  ("Do not disturb mode is on"), is still read as a prohibition: the user would have to
  *  say the rest of it alone, word for word. */
 export function isExactOpposite(rule: string, prohibition: string): boolean {
   const [said, forbidden] = [rule, prohibition].map((text) => text.normalize("NFC").replace(/[\u2018\u2019]/g, "'")
-    .trim().replace(/[ \t\u00a0]+/g, " ").replace(/(?:\.|!+)$/, ""));
+    .trim().replace(/[ \t\u00a0]+/g, " ").replace(/(?:\.|!+)$/, "")).map((text, i) => (i === 0 ? withoutOpening(text).replace(ALWAYS, "") : withoutOpening(text)));
   const words = said.toLowerCase();
   return PLAIN.test(said) && PLAIN.test(forbidden) && PROHIBITS.test(forbidden) && forbidden.replace(PROHIBITS, "").toLowerCase() === words
     && !hasNegation(words) && withoutPolarity(words) === words && !words.split(" ").some((word) => word === "nunca" || CONTRACTIONS.has(word));

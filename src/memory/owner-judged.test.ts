@@ -74,6 +74,7 @@ let seq = 0;
 const open = (at: string): Memory => {
   const opened = new MemoryIndex(at, { minScore: -1 });
   mkdirSync(opened.getMemoryDir(), { recursive: true });
+  writeFileSync(join(opened.getMemoryDir(), "USER.md"), "# About Me\n\n- Name: Peter\n", "utf-8");
   return opened;
 };
 beforeEach(() => {
@@ -1080,6 +1081,75 @@ describe("a rule of the user's for the agent, or what they are being asked about
     expect(current()).toEqual(["User can't swim", "User can swim"]);
     await overAll();
     expect(current()).toEqual(["User can swim"]);
+  });
+
+  it.each([
+    ["Please never use emojis with me", "Use emojis with me"], ["Never use emojis with me", "Please use emojis with me"], ["Never use emojis with me", "Always use emojis with me"],
+    ["Don\u2019t use emojis with me", "Always use emojis with me"], ["Don\u2019t use emojis with me", "Please use emojis with me"], ["Always use emojis with me", "Please never use emojis with me"],
+  ])("a rule is ended by its opposite, however politely either is put: %s, %s", async (rule, opposite) => {
+    for (const kind of ["opinion", "observation"]) {
+      const save = (content: string) => call("remember", { content, quote: content, kind, provenance: "user_statement" }, [said(content)]);
+      await save(rule);
+      await later();
+      expect(await save(opposite)).not.toContain("Ask the user");
+      expect(current()).toEqual([opposite]);
+      memory.forgetFact("emojis");
+    }
+  });
+
+  describe("a tool save that leaves the user's statement and its contrary standing says to ask", () => {
+    const [RULE, AGAINST] = ["Never use emojis with me", "Please use emojis with me"];
+    const LOOSE = "my son says please use emojis with me";
+    const asks = (told: string) => { expect(told).toContain("Ask the user which one stands."); expect(current()).toHaveLength(2); };
+    beforeEach(() => { reply = says({ mood: "denied" }, ""); });
+
+    it.each(["opinion", "observation", "world", "experience"])("saved as %s, and once more", async (kind) => {
+      const save = (content: string, message: string) => call("remember", { content, quote: content, kind, provenance: "user_statement" }, [said(message)]);
+      await save(RULE, RULE);
+      await later();
+      asks(await save(AGAINST, LOOSE.replace("please", "Please")));
+      await later();
+      asks(await save(AGAINST, LOOSE.replace("please", "Please")));
+    });
+
+    it("both from one message, in one call or two", async () => {
+      const both = [said(`${RULE}. No wait. ${AGAINST}`)];
+      const run = async (args: Record<string, unknown>) =>
+        (await (createFactsTools(memory).find((t) => t.name === "remember")!.execute as (a: Record<string, unknown>) => Promise<{ content: string }>)(args)).content;
+      asks(await run(await approved("remember", { facts: [RULE, AGAINST], quotes: [RULE, AGAINST], provenance: "user_statement" }, both)));
+      memory.forgetFact(RULE);
+      memory.forgetFact(AGAINST);
+      const one = await approved("remember", { content: RULE, quote: RULE, provenance: "user_statement" }, both);
+      const two = await approved("remember", { content: AGAINST, quote: AGAINST, provenance: "user_statement" }, both);
+      two._userMessageId = one._userMessageId;
+      expect(await run(one)).not.toContain("Ask the user");
+      asks(await run(two));
+      const again = await approved("remember", { content: AGAINST, quote: AGAINST, provenance: "user_statement" }, both);
+      again._userMessageId = one._userMessageId;
+      const told = await run(again);
+      expect(told).toContain("Already saved");
+      asks(told);
+    });
+
+    it("through update_fact", async () => {
+      await plain(RULE, RULE, RULE);
+      await plain("Use a warm tone", "Use a warm tone", "Use a warm tone");
+      asks(await update(AGAINST, LOOSE, "use emojis with me", "warm tone"));
+    });
+
+    it("as the agent's own reading", async () => {
+      await plain(RULE, RULE, RULE);
+      asks(await call("remember", { content: AGAINST, provenance: "inference" }, [said("hm")]));
+    });
+
+    it("and where the keyword index failed", async () => {
+      await plain(RULE, RULE, RULE);
+      const args = await approved("remember", { content: AGAINST, quote: "use emojis with me", provenance: "user_statement" }, [said(LOOSE)]);
+      const save = memory.rememberFact.bind(memory);
+      vi.spyOn(memory, "rememberFact").mockImplementation((...given) => ({ ...save(...given), indexFailed: true }));
+      const tool = createFactsTools(memory).find((t) => t.name === "remember")!;
+      asks((await (tool.execute as (a: Record<string, unknown>) => Promise<{ content: string }>)(args)).content);
+    });
   });
 
   describe("other words for one of a pair they are asked about", () => {

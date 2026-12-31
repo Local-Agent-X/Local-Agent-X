@@ -18,16 +18,19 @@
  * Not seen as a rule, so the resolver may end it on an unproven statement unless a pair is on
  * record: one that does not open as an order ("I'd rather you didn't ...", "Spanish greetings
  * are off limits", "No Spanish greetings", "I refuse ...", "I hate being greeted ...", "You
- * mustn't ...", "Stop ...", "Greet me in Spanish"); one before a name ("Never Google me"); any
- * in another language. Of the contracted forms only "don't" ("dont", with either apostrophe)
+ * mustn't ...", "Stop ...", "Greet me in Spanish"); one before a name ("Never Google me"); one
+ * that names neither the user nor "you" ("Always reply in English", "Avoid emojis"); any in
+ * another language. Of the contracted forms only "don't" ("dont", with either apostrophe)
  * opens an order; can't, cannot, won't, isn't, shouldn't, mustn't and didn't do not. A rule that
  * changed without a denial ("reply in English", then "in German") stays beside the new one until
  * the user corrects or forgets it.
  */
 import type Database from "better-sqlite3";
+import { dirname, join } from "node:path";
 import { instructsAssistant } from "./conduct-rule.js";
 import { findContradictions } from "./contradiction-sweep.js";
 import { areOpposites, isExactOpposite } from "./fact-opposites.js";
+import { userNameIn } from "./profile-text.js";
 import { sameTextKey } from "./index-facts-invalidate.js";
 
 type Db = InstanceType<typeof Database>;
@@ -56,6 +59,15 @@ export function inheritRefused(db: Db, id: number, copies: readonly number[]): v
   for (const other of noted) if (idsIn(other.against).some((one) => copies.includes(one))) noteRefused(db, other.id, [id]);
 }
 
+/** What the user is called in facts: the name in the USER.md beside the store, and its first word. */
+function namesOfUser(db: Db): string[] {
+  const name = db.memory ? "" : userNameIn(join(dirname(db.name), "memory"));
+  return name ? [name, name.split(/\s+/)[0]] : [];
+}
+
+/** Whether `text` is a rule for the assistant (conduct-rule.ts). */
+export const isRuleForAssistant = (db: Db, text: string): boolean => instructsAssistant(text, () => namesOfUser(db));
+
 /** The current facts `id` is undecided against, noted on either. */
 function undecidedWith(db: Db, id: number): Array<{ id: number; content: string; entities: string[] }> {
   const rows = db.prepare(`SELECT id, content, entities FROM facts WHERE valid_to IS NULL AND id <> @id AND (
@@ -70,7 +82,7 @@ const undecided = (db: Db, a: Statement, b: Statement): boolean => a.id !== unde
 
 /** Whether `old`, a statement of the user's, gives way to `newer` only on their proof or act. */
 export function needsOwnersProof(db: Db, old: Statement & { id: number }, newer: Statement | undefined): boolean {
-  return instructsAssistant(old.content) || (!!newer && undecided(db, old, newer))
+  return isRuleForAssistant(db, old.content) || (!!newer && undecided(db, old, newer))
     || undecidedWith(db, old.id).some((other) => sayOpposite(old, other));
 }
 
@@ -81,5 +93,5 @@ export function needsOwnersProof(db: Db, old: Statement & { id: number }, newer:
 export function settles(db: Db, old: Statement & { id: number }, newer: Statement): boolean {
   return sameTextKey(old.content, true) === sameTextKey(newer.content, true) || sayOpposite(old, newer)
     || findContradictions([{ text: old.content, payload: 0 }, { text: newer.content, payload: 1 }]).some(({ drop }) => drop === 0)
-    || (!instructsAssistant(old.content) && undecided(db, old, newer));
+    || (!isRuleForAssistant(db, old.content) && undecided(db, old, newer));
 }

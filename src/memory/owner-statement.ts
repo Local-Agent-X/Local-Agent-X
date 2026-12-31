@@ -62,6 +62,16 @@ const SET_OFF_BEFORE = phrases("hi", "hello", "hey", "ok", "okay", "actually", "
 const SET_OFF_AFTER = phrases("please", "thanks", "thank you", "from now on");
 const FROM_NOW_ON = phrases("from now on");
 
+const anyOf = (all: string[][]) => all.map((words) => words.join("\\s+").replace(/'/g, "['\u2018\u2019]")).join("|");
+const OPENS = new RegExp(`^(?:(?:${anyOf(SET_OFF_BEFORE)})(?:[.,]|!+)\\s+|(?:${anyOf(OPENING.filter((words) => !words.includes("always")))})\\s+)`, "i");
+
+/** `text` without the openings above that add nothing: "Please never call me Pete" is "never
+ *  call me Pete". An "always" is left: it is part of the rule. For reading a rule on record as the proof reads a message. */
+export function withoutOpening(text: string): string {
+  const left = text.replace(OPENS, "");
+  return left === text ? text : withoutOpening(left);
+}
+
 /** A mark of no one script (a strike-through, a variation selector) belongs to no word. */
 const LETTERS = String.raw`(?:[\p{L}\p{Nd}]|(?!\p{Script=Inherited})\p{M})+`;
 const WORD = String.raw`${LETTERS}(?:(?:(?<=[\p{L}\p{M}])['\u2018\u2019](?=\p{L})|(?<=\p{Nd})[.,](?=\p{Nd}))${LETTERS})*`;

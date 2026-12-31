@@ -42,16 +42,25 @@ describe("conductRuleIn", () => {
 });
 
 describe("instructsAssistant", () => {
-  it.each(["Never greet Peter in Spanish", "Don't greet Peter in Spanish", "Don\u2019t greet Peter in Spanish", "dont call him Pete", "Do not discuss politics", "Please never call him Pete", "Always reply to Peter in English", "Peter is from Texas. Always reply in English.", "Avoid emojis"])("yes: %s", (text) => {
-    expect(instructsAssistant(text)).toBe(true);
+  const instructs = (text: string) => instructsAssistant(text, () => ["Peter Quill", "Peter"]);
+
+  it.each(["Never greet Peter in Spanish", "Don't greet @Peter in Spanish", "Don\u2019t greet the user in Spanish", "dont call me Pete", "Don't call me buddy", "Always reply to me in English", "Always reply to Peter Quill in English",
+    "Please never use emojis with me", "From now on, never use emojis with me", "I want you to always reply to me in English", "Peter is from Texas. Always reply to him and to Peter in English.", "Avoid emojis with me",
+    "Never use Peter's full name", "Keep your replies short", "Always check my calendar first", "Don't joke about my weight", "Never disturb me when Ana is on the call"])("yes: %s", (text) => {
+    expect(instructs(text)).toBe(true);
   });
-  it.each(["User does not own a car", "User never flies", "Never flies", "Always takes the bus", "Never learned to swim", "Never Eat Alone is a book Peter owns", "Keeps the boat at slip 14", "User can't drive",
+
+  it.each(["Never been to Paris", "Never had surgery", "Never went to college", "Always late on Mondays", "Always hungry", "Only child", "Only two kids", "Avoid gluten", "Keep kosher at home", "Limit of two drinks a day", "Don't own a car",
+    "Never let me go is a novel I own", "Never Let Me Go is a novel I own", "Do not disturb mode is on", "Never been to my cousin's place", "Always late for my meetings", "Don't own my house", "Never learned to swim with me", "Only me and Ana know",
+    "User does not own a car", "User never flies", "Never flies", "Always takes the bus", "Never Eat Alone is a book Peter owns", "Keeps the boat at slip 14", "Peter can't drive",
     // Rules, but in no form that is known here (fact-standoffs.ts).
-    "I'd rather you didn't greet me in Spanish", "Spanish greetings are off limits", "You mustn't greet me in Spanish", "Nunca saludes a Peter"])("no: %s", (text) => {
-    expect(instructsAssistant(text)).toBe(false);
+    "I'd rather you didn't greet me in Spanish", "Spanish greetings are off limits", "You mustn't greet me in Spanish", "Nunca saludes a Peter", "Always reply in English", "Avoid emojis"])("no: %s", (text) => {
+    expect(instructs(text)).toBe(false);
   });
-  it("sees \"don't\" with either apostrophe in what may not be saved unasked too", () => {
+
+  it("leaves what may not be saved unasked as it was, but for the apostrophe of \"don't\"", () => {
     expect(conductRuleIn("Don\u2019t prescribe dosing")).toBe("Don\u2019t prescribe dosing");
+    expect(conductRuleIn("Please always warn me about caffeine")).toBeUndefined();
   });
 });
 

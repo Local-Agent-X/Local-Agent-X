@@ -37,7 +37,7 @@ import { findResolverCandidates } from "./resolver-candidates.js";
 import { invalidateFact, repeatsFact, sameTextKey, factSaidAt, lastSaidAt, mayBeTheirs, SAID_AGAIN, type InvalidationActor, type ReplacingStatement } from "./index-facts-invalidate.js";
 import { isUserReported, standsAsHigh } from "./fact-provenance-label.js";
 import { areOpposites, deniedBy } from "./fact-opposites.js";
-import { areRuleAndBan, inheritRefused, noteRefused } from "./fact-standoffs.js";
+import { areRuleAndBan, inheritRefused, isRuleForAssistant, noteRefused } from "./fact-standoffs.js";
 import { endUndone, undoneEndAt } from "./fact-events.js";
 import { wordsApart } from "./owner-clause.js";
 import { JUDGED } from "./owner-judged.js";
@@ -235,7 +235,7 @@ function oppositesOf(db: Db, hasFts: boolean, fact: RetainedFact): RetainedFact[
     const events = [fact, other].filter((one) => one.kind === "experience").length;
     // What happened once is not undone by what happened another time.
     if (events === 0 && areOpposites(fact, other)) return true;
-    return events < 2 && areRuleAndBan(fact.content, other.content);
+    return areRuleAndBan(fact.content, other.content) && (events < 2 || isRuleForAssistant(db, fact.content) || isRuleForAssistant(db, other.content));
   });
 }
 
@@ -292,7 +292,8 @@ export function endCorrected(db: Db, hasFts: boolean, fact: RetainedFact, by: En
     const hangs = ban || mayBeTheirs(old);
     const proof = hangs && endable(old) ? ownerSays?.(ban, { latest: lastSaidAt(db, old) }) : undefined;
     const ended = endable(old) && (!hangs || !!proof) && invalidateFact(db, old.id!, { ...ending, proof, reason: `superseded by #${fact.id}${proof?.judged ? JUDGED : ""}: ${why}`, replacedBy: fact.id });
-    if (!ended && mayBeTheirs(old) && !sameMessage(old)) {
+    // Two things one message says stay too, and the user is asked all the same.
+    if (!ended && mayBeTheirs(old)) {
       stays?.push(old);
       // Extraction has nobody to ask, so there the resolver settles it.
       if (ownerSays && ending.by !== "resolver") refused.push(old.id!);

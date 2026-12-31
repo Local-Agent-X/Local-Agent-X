@@ -47,6 +47,8 @@ it.each([
 
 it.each([
   ["Greet Peter in Spanish", "Never greet Peter in Spanish"], ["greet Peter in Spanish.", "Do not greet Peter in Spanish!"], ["Greet Peter in Spanish", "Don’t  greet Peter in Spanish"],
+  ["Always greet Peter in Spanish", "Never greet Peter in Spanish"], ["Please greet Peter in Spanish", "Never greet Peter in Spanish"], ["Greet Peter in Spanish", "Please never greet Peter in Spanish"],
+  ["Please always greet Peter in Spanish", "From now on, don’t greet Peter in Spanish"], ["I'd like you to greet Peter in Spanish", "I want you to never greet Peter in Spanish"],
   ["Saludar a Peter en español", "Nunca saludar a Peter en español"], ["Étudier le soir", "never étudier le soir"],
 ])("%s is what %s forbids", (rule, prohibition) => {
   expect([isExactOpposite(rule, prohibition), isExactOpposite(prohibition, rule)]).toEqual([true, false]);
@@ -55,7 +57,7 @@ it.each([
 it.each([
   "Greet Peter in Spanish ❌", "🚫 Greet Peter in Spanish", "Greet Peter in Spanish 👎", "~~Greet Peter in Spanish~~", "≠ Greet Peter in Spanish", "Greet Peter in Spanish, no", "Greet Peter in Spanish - no",
   "Greet Peter in Spanish 🙄", "> Greet Peter in Spanish", "[ ] Greet Peter in Spanish", "Greet Peter in Spanish (!)", "No, greet Peter in Spanish", "Greet Peter in Spanish?", "Greet, Peter, in Spanish",
-  "G\u0336r\u0336eet Peter in Spanish", "Greet Peter in Spanish\u20e0", "Greet Peter\u200b in Spanish", "Always greet Peter in Spanish", "Greet Peter in Spanish...", "Never greet Peter in Spanish",
+  "G\u0336r\u0336eet Peter in Spanish", "Greet Peter in Spanish\u20e0", "Greet Peter\u200b in Spanish", "Greet Peter always in Spanish", "Always Greet Peter in Spanish", "Greet Peter in Spanish...", "Never greet Peter in Spanish",
   "Greet Peter\nin Spanish", "Nunca greet Peter in Spanish", "- Greet Peter in Spanish", "Greet Peter in Spanish x", "Stop greet Peter in Spanish",
 ])("is not exact: %s", (rule) => {
   expect(isExactOpposite(rule, "Never greet Peter in Spanish")).toBe(false);

@@ -45,6 +45,7 @@ beforeEach(() => {
   machines = ["a", "b"].map((name) => {
     const dir = join(root, name);
     mkdirSync(join(dir, "memory", "bank", "entities"), { recursive: true });
+    writeFileSync(join(dir, "memory", "USER.md"), "# About Me\n\n- Name: Peter\n", "utf-8");
     return { dir, memory: new MemoryIndex(dir, { minScore: -1 }), old: name === "b" };
   });
 });

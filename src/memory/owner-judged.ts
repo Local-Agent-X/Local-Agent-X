@@ -149,3 +149,9 @@ export function ownerJudgedNote(context: MemoryPromotionContext | undefined, out
     ...unproven.map((statement) => `\nWhat the user said before stays: the save does not quote a newest message of theirs that is "${statement}" and nothing else. ${ASK}`),
   ].join("");
 }
+
+/** `note` with the question added for each fact of a save that stands beside what else the
+ *  user said against it, where the note does not ask about that fact yet: no tool save leaves
+ *  the two standing without a word. */
+export const askOfStaying = (note: string, saved: ReadonlyArray<{ fact?: { content: string }; stays?: Parameters<typeof alsoSaidNote>[0] }>): string =>
+  note + saved.filter(({ fact }) => !note.split("\n").some((line) => line.includes(`"${fact?.content}"`) && line.includes(ASK))).map(({ stays }) => alsoSaidNote(stays)).join("");

@@ -4,7 +4,7 @@ import { displayContent } from "../utils.js";
 import { userStatementSource } from "../fact-provenance-label.js";
 import { looksLikeMultiFactBlob, splitDeclaredFacts, splitMultiFactBlob } from "../fact-split.js";
 import { addedTo, batchReport, saveFactsBatch } from "./facts-batch.js";
-import { alsoSaidNote, ownerJudgedNote } from "../owner-judged.js";
+import { askOfStaying, ownerJudgedNote } from "../owner-judged.js";
 import { confirmForget, confirmUpdate } from "./fact-confirmation.js";
 import { runMemoryGate, MemoryWriteBlocked } from "../write-safely.js";
 import {
@@ -207,7 +207,7 @@ function rememberTool(memory: MemoryIndex) {
           const opts = { kind, confidence, promotion, sourceFile: authorizedSource(provenance, promotion, sessionIdOf(args)), sourceMessageId: userMessageIdOf(args), by: actorOf(args) };
           await memory.askOwnerFirst([{ content: gated, opts }]);
           const result = memory.rememberFact(gated, opts);
-          const judged = ownerJudgedNote(promotion);
+          const judged = askOfStaying(ownerJudgedNote(promotion), [result]);
           if (!result.ok) {
             return { content: formatToolError("remember failed", result), isError: true };
           }
@@ -219,7 +219,7 @@ function rememberTool(memory: MemoryIndex) {
           if (result.indexFailed) {
             return {
               content:
-                `Fact #${f.id} saved but keyword index failed (recall may not find it): ${result.indexError ?? "facts_fts insert error"}`,
+                `Fact #${f.id} saved but keyword index failed (recall may not find it): ${result.indexError ?? "facts_fts insert error"}${judged}`,
               isError: true,
             };
           }
@@ -244,7 +244,7 @@ function rememberTool(memory: MemoryIndex) {
         });
         const report = batchReport(results, `${kind ?? "observation"}, c=${confidence}, provenance=${provenance}`);
         if (!report.isError) memory.markDirty();
-        return { content: report.content + ownerJudgedNote(promotion), isError: report.isError };
+        return { content: report.content + askOfStaying(ownerJudgedNote(promotion), results.map(({ result }) => result ?? {})), isError: report.isError };
       } catch (e) {
         if (e instanceof MemoryWriteBlocked) {
           return { content: `BLOCKED: ${e.reason}`, isError: true };
@@ -337,7 +337,7 @@ export function createFactsTools(memory: MemoryIndex) {
           }
           memory.markDirty();
           return {
-            content: `Updated fact #${result.oldFactId} → #${result.newFactId}: ${displayContent(result.fact!).slice(0, 80)}${ownerJudgedNote(promotion, "replaced")}${alsoSaidNote(result.stays)}`,
+            content: `Updated fact #${result.oldFactId} → #${result.newFactId}: ${displayContent(result.fact!).slice(0, 80)}${askOfStaying(ownerJudgedNote(promotion, "replaced"), [result])}`,
           };
         } catch (e) {
           if (e instanceof MemoryWriteBlocked) {

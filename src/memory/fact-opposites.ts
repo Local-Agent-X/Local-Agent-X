@@ -1,19 +1,28 @@
 /**
  * Whether two statements cannot both be so, decided from their words alone: the
- * same words in the same order but for one negation, or but for the number a
- * one-value slot holds ("lives at 12 Oak Street" / "lives at 14 Oak Street").
- * fact-corrections.ts ends the older of two such facts, so the answer is yes
- * only when nothing else differs. Shared words with a negation somewhere
+ * same words in the same order but for one negation, and that negation is the main
+ * clause's. fact-corrections.ts ends the older of two such facts, so the answer is
+ * yes only when that is certain. Shared words with a negation somewhere
  * (contradiction-sweep.ts) are a likeness, not an answer.
  *
- * It needs a list of negations, and the list is English and short. Everything
- * it does not know ("hardly", "without", "used to", another language, two
- * negations, a reworded correction) is no opposite here: both facts stay, and
- * the resolver judges them. The past is left out on purpose: "did not call" and
- * "was not at home" are about one time, and so is the fact that says the reverse.
+ * Whose negation it is, is read from its place: "can't", "does not" or "never"
+ * directly after the statement's subject, which is known because it is a name the
+ * fact is filed under, or "User" or "The agent". Anywhere else it may be about
+ * something the statement only mentions: "has a friend who can't swim" and "has a
+ * friend who can swim" are two friends, "Don't Stop" is a song.
+ *
+ * Everything else is no opposite here, both facts stay, and the resolver judges
+ * them: "no" and "no longer" ("has no car"), another number ("lives at 12" / "at
+ * 14", which may be two jobs, engines or hours), a rule with no subject ("Do not
+ * greet Peter"), a subject that is no name on file ("User's son"), two negations,
+ * other negations ("hardly", "without") and other languages (the list is English
+ * and short), a reworded correction. The past is left out on purpose: "did not
+ * call" and "was not at home" are about one time, and so is the fact that says the
+ * reverse.
  */
-import { EXCLUSIVE_PREDICATES, hasNegation, withoutPolarity } from "./contradiction-sweep.js";
+import { hasNegation, withoutPolarity } from "./contradiction-sweep.js";
 import { splitWords } from "./text-utils.js";
+import { slugify } from "./utils.js";
 import { sameTextKey } from "./index-facts-invalidate.js";
 
 /** Each contraction as the word it negates. */
@@ -35,47 +44,36 @@ function thirdPerson(verb: string): string[] {
   return [`${verb}s`, `${verb}es`, ...(verb.endsWith("y") ? [`${verb.slice(0, -1)}ies`] : [])];
 }
 
-/** The statement with the negation at `at` taken out, in each way it may be worded. */
-function withoutNegation(words: string[], at: number): string[][] {
-  const [before, word, next] = [words.slice(0, at), words[at], words[at + 1]];
-  const after = words.slice(at + 1);
-  if (next === undefined) return [];
-  if (word === "never") return [[...before, ...after], [...before, "always", ...after]];
-  if (word === "no" && next === "longer") return [[...before, ...after.slice(1)]];
-  const last = before.at(-1) ?? "";
-  if (word === "no") {
-    return ["is", "has", "have"].includes(last) ? [[], ["a"], ["an"]].map((article) => [...before, ...article, ...after]) : [];
-  }
-  const verb = word === "not" ? (NEGATED_BY_NOT.has(last) ? last : undefined) : CONTRACTIONS.get(word);
-  if (!verb) return [];
-  const start = word === "not" ? before.slice(0, -1) : before;
-  const plain = [...start, verb, ...after];
-  if (verb === "do") return [plain, [...start, ...after]];
-  if (verb === "does") return [plain, ...thirdPerson(next).map((form) => [...start, form, ...after.slice(1)])];
-  return [plain];
+/** A statement, and the names it is filed under. */
+interface Said { content: string; entities: string[] }
+
+/** Whether `words`, all that stands before the negation, are the statement's subject. */
+function isSubject(words: string[], entities: string[]): boolean {
+  const name = words.join(" ");
+  return /^(?:the )?(?:user|agent)$/.test(name) || (name !== "" && entities.some((entity) => slugify(entity) === slugify(name)));
 }
 
-/** What `text` denies, as the texts that would say it; none when it denies nothing
- *  known here, or more than one thing. */
-export function deniedBy(text: string): string[] {
-  const words = sameTextKey(text, true).split(" ").filter((word) => word !== "anymore");
+/** What `said` denies, as the texts that would say it; none when it denies nothing
+ *  known here, more than one thing, or something its subject is not the subject of. */
+export function deniedBy(said: Said): string[] {
+  const words = sameTextKey(said.content, true).split(" ").filter((word) => word !== "anymore");
   const negations = words.flatMap((word, i) => (["not", "never", "no"].includes(word) || CONTRACTIONS.has(word) ? [i] : []));
-  return negations.length === 1 ? withoutNegation(words, negations[0]).map((said) => said.join(" ")) : [];
+  if (negations.length !== 1) return [];
+  const [at] = negations;
+  const [word, next] = [words[at], words[at + 1]];
+  const verb = word === "not" && NEGATED_BY_NOT.has(words[at - 1]) ? words[at - 1] : CONTRACTIONS.get(word);
+  const subject = words.slice(0, word === "not" ? at - 1 : at);
+  if (next === undefined || (!verb && word !== "never") || !isSubject(subject, said.entities)) return [];
+  const after = words.slice(at + 1);
+  const without = word === "never" ? [after, ["always", ...after]]
+    : verb === "do" ? [[verb, ...after], after]
+      : verb === "does" ? [[verb, ...after], ...thirdPerson(next).map((form) => [form, ...after.slice(1)])]
+        : [[verb!, ...after]];
+  return without.map((rest) => [...subject, ...rest].join(" "));
 }
 
-/** The texts differ in one number, and it is what a verb of one value ("lives at") holds. */
-function otherNumberInSlot(a: string, b: string): boolean {
-  const [left, right] = [a, b].map((text) => sameTextKey(text, true).split(" "));
-  if (left.length !== right.length) return false;
-  const differ = left.flatMap((word, i) => (word === right[i] ? [] : [i]));
-  if (differ.length !== 1) return false;
-  const at = differ[0];
-  return /^\d+$/.test(left[at]) && /^\d+$/.test(right[at])
-    && ["at", "in", "on"].includes(left[at - 1]) && EXCLUSIVE_PREDICATES.has(left[at - 2]);
-}
-
-export function areOpposites(a: string, b: string): boolean {
-  return deniedBy(a).includes(sameTextKey(b, true)) || deniedBy(b).includes(sameTextKey(a, true)) || otherNumberInSlot(a, b);
+export function areOpposites(a: Said, b: Said): boolean {
+  return deniedBy(a).includes(sameTextKey(b.content, true)) || deniedBy(b).includes(sameTextKey(a.content, true));
 }
 
 /** Whether `rule` is `prohibition` without its "never": the same words in the same

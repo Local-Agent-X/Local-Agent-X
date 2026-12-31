@@ -3,7 +3,7 @@ import { createLogger } from "../logger.js";
 import { isUserReported, standsAsHigh } from "./fact-provenance-label.js";
 import { contentWords, splitWords, tokenizeStrict } from "./text-utils.js";
 import { namesSameSubject } from "./same-subject.js";
-import { withFactActor } from "./fact-events.js";
+import { endUndone, withFactActor } from "./fact-events.js";
 import { conductRuleIn } from "./conduct-rule.js";
 
 const logger = createLogger("memory.index-facts");
@@ -16,8 +16,7 @@ const logger = createLogger("memory.index-facts");
  *  the harness wrote, so it is not the user's say-so. "user": the user, in
  *  their own controls (undo, an explicit request handled in code). "repeat":
  *  the repeat sweep ending a statement an older current fact already says
- *  (fact-repeats.ts), or the older of the two when the user said it again after
- *  something else; `replacedBy` names the one that stays. "conduct-rule": the
+ *  (fact-repeats.ts); `replacedBy` names that older fact. "conduct-rule": the
  *  sweep taking out a model-written rule for how to treat the user
  *  (conduct-rule-sweep.ts); `replacedBy`, when there is one, is the same fact
  *  without the rule. */
@@ -84,9 +83,8 @@ export function backgroundMayEnd(db: InstanceType<typeof Database>, id: number):
 
 /**
  * Whether fact `id` may be ended as a repeat of fact `keptId`: the kept fact is
- * current, a different fact, says everything `id` says (repeatsFact), and stands
- * at least as high (standsAsHigh). It is the older one, unless it is the user
- * saying it again. Nothing is lost: the kept fact
+ * current, older, a different fact, says everything `id` says (repeatsFact),
+ * and stands at least as high (standsAsHigh). Nothing is lost: the kept fact
  * says it, and the ended one stays as history naming it.
  */
 export function repeatMayEnd(db: InstanceType<typeof Database>, id: number, keptId: number | undefined): boolean {
@@ -95,8 +93,7 @@ export function repeatMayEnd(db: InstanceType<typeof Database>, id: number, kept
   type Row = { content: string; provenance: string | null; source_file: string; timestamp: number; valid_to: number | null };
   const ended = read.get(id) as Row | undefined;
   const kept = read.get(keptId) as Row | undefined;
-  if (!ended || !kept || kept.valid_to !== null) return false;
-  if (kept.timestamp > ended.timestamp && !isUserReported({ provenance: kept.provenance, sourceFile: kept.source_file })) return false;
+  if (!ended || !kept || kept.valid_to !== null || kept.timestamp > ended.timestamp) return false;
   return repeatsFact(ended.content, kept)
     && standsAsHigh({ provenance: kept.provenance, sourceFile: kept.source_file }, { provenance: ended.provenance, sourceFile: ended.source_file });
 }
@@ -138,6 +135,11 @@ export function invalidateFact(
   id: number,
   opts: { by: InvalidationActor; reason?: string; replacedBy?: number; at?: Date; replacing?: ReplacingStatement }
 ): boolean {
+  // An undo is the user's decision. A new one of theirs ("agent", in a turn) may change it.
+  if (opts.by !== "agent" && opts.by !== "user" && endUndone(db, id, opts.by === "conduct-rule" ? undefined : opts.replacedBy)) {
+    logger.info(`[memory] the user undid an end of fact #${id}, so it stays: ${opts.reason ?? ""}`);
+    return false;
+  }
   if (opts.by === "resolver" && (!opts.replacing || !resolverMayEnd(db, id, opts.replacing))) {
     logger.info(`[memory] resolver may not end fact #${id}: ${opts.reason ?? ""}`);
     return false;
@@ -154,11 +156,13 @@ export function invalidateFact(
     logger.info(`[memory] a background job may not end what the user said (#${id}): ${opts.reason ?? ""}`);
     return false;
   }
+  // last_updated always grows: sync takes the later change, and this clock may be
+  // behind the one of the machine that made the last (facts-sync.ts).
   const at = (opts.at || new Date()).getTime();
   return withFactActor(db, opts.by, () => db
     .prepare(
       `UPDATE facts
-       SET valid_to = ?, invalidated_by = ?, invalidation_reason = ?, last_updated = ?
+       SET valid_to = ?, invalidated_by = ?, invalidation_reason = ?, last_updated = MAX(?, last_updated + 1)
        WHERE id = ? AND valid_to IS NULL`
     )
     .run(at, opts.replacedBy ?? null, opts.reason ?? null, at, id).changes > 0, { unlessSet: true });

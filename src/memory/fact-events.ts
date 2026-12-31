@@ -178,6 +178,21 @@ export function listFactEvents(db: Db, opts: { limit?: number; ops?: FactEventOp
   return (db.prepare(sql).all(...args, Math.min(opts.limit ?? 50, 500)) as Array<Record<string, unknown>>).map(toEvent);
 }
 
+/**
+ * Whether the user undid an end of fact `id`, and so wants it kept: no sweep and no
+ * rule in code may end it again. `by`, the fact it would be ended for, may when it was
+ * saved after that undo, being newer than what the user decided. Read from the order
+ * of the log, not from clocks.
+ */
+export function endUndone(db: Db, id: number, by?: number): boolean {
+  const { undo } = db.prepare("SELECT MAX(undone_by) AS undo FROM fact_events WHERE fact_id = ? AND op = 'end'").get(id) as { undo: number | null };
+  if (undo === null) return false;
+  if (by === undefined) return true;
+  const saved = db.prepare("SELECT MIN(e.id) AS id FROM facts f LEFT JOIN fact_events e ON e.fact_id = f.id AND e.op = 'create' WHERE f.id = ? GROUP BY f.id").get(by) as { id: number | null } | undefined;
+  // No such row: the one about to be written.
+  return saved !== undefined && (saved.id === null || saved.id < undo);
+}
+
 /** A fact's identity across machines, as sync matches it (facts-sync.ts). */
 export function factIdentity(f: { kind: string; content: string; entities: string }): string {
   return createHash("sha256").update(`${f.kind}\x00${f.content}\x00${f.entities}`).digest("hex");

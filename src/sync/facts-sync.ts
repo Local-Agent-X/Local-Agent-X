@@ -22,6 +22,12 @@ import { createLogger } from "../logger.js";
 // (kind, content, entities) WHERE valid_to IS NULL index. If two machines
 // independently created the "same" fact, the later one is silently skipped
 // — no data loss, one canonical version wins by insert order.
+//
+// Whether a fact stands is taken from the line changed last (last_updated). Two
+// limits: a recall also moves last_updated, so a fact recalled here after another
+// machine ended it stays current here and comes back there; and the time a fact was
+// said is each machine's own clock, so with clocks apart both of two opposites may
+// stay, in the wrong order. Neither loses a fact.
 
 const logger = createLogger("sync.facts");
 const FACTS_FILENAME = "facts.jsonl";
@@ -115,6 +121,13 @@ export function exportFactsForSync(dataDir: string, syncDir: string): { exported
     const byId = new Map<number, FactRow>();
     for (const f of facts) byId.set(f.id, f);
 
+    // A current fact is later than every ended one with its identity here, whatever the
+    // clocks say: an import merges into the current one. A clock behind the machine that
+    // ended it would else say the user's repeat came first, and that machine drop it.
+    const endedAt = new Map<string, number>();
+    for (const f of facts) if (f.valid_to !== null) endedAt.set(identityKey(f), Math.max(f.last_updated, endedAt.get(identityKey(f)) ?? 0));
+    const changedAt = (f: FactRow) => (f.valid_to === null ? Math.max(f.last_updated, (endedAt.get(identityKey(f)) ?? 0) + 1) : f.last_updated);
+
     const lines: string[] = [];
     for (const f of facts) {
       let invalidatedByKey: ExportedFact["invalidated_by_key"] = null;
@@ -134,7 +147,7 @@ export function exportFactsForSync(dataDir: string, syncDir: string): { exported
         source_file: f.source_file,
         source_line: f.source_line,
         timestamp: f.timestamp,
-        last_updated: f.last_updated,
+        last_updated: changedAt(f),
         valid_from: f.valid_from,
         valid_to: f.valid_to,
         invalidation_reason: f.invalidation_reason,

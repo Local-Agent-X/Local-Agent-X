@@ -43,7 +43,7 @@ import { userWordsOf } from "./retrieval-format.js";
 import { supportedBy } from "./span-support.js";
 import { isUserReported } from "./fact-provenance-label.js";
 import { invalidateFact } from "./index-facts-invalidate.js";
-import { withFactActor } from "./fact-events.js";
+import { endUndone, withFactActor } from "./fact-events.js";
 import { linkFact } from "./fact-links.js";
 import { contentWords, splitWords } from "./text-utils.js";
 import { rowToFact } from "./utils.js";
@@ -182,6 +182,7 @@ export function sweepConductRuleFacts(db: InstanceType<typeof Database>, hasFts:
   for (const row of live) {
     if (conductRuleIn(row.content) === undefined) continue;
     if (isUserReported({ provenance: row.provenance, sourceFile: row.source_file })) continue;
+    if (endUndone(db, row.id)) continue;
     const cleaned = withoutConductRules(row.content, (rule) =>
       userAskedFor(db, hasFts, rule) || (row.timestamp <= before && askedForBefore(db, hasFts, rule)));
     if (cleaned.removed.length === 0) continue;

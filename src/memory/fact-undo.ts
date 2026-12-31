@@ -7,8 +7,13 @@
  *   names it so the user can decide about it.
  * - delete: the row comes back as it was, with its keyword and topic links.
  * - change: the changed fields go back to what they were.
- * - create: the fact is ended (not deleted).
+ * - create: the fact is ended (not deleted), and every fact that ended in its
+ *   favour is current again.
  * - reopen: the fact is ended again.
+ *
+ * An undone end stays undone: no sweep ends the fact again for what was already
+ * saved (fact-events.ts endUndone). That is known on this machine only, since the log
+ * does not sync.
  */
 import type Database from "better-sqlite3";
 import { relinkFact } from "./fact-links.js";
@@ -38,7 +43,7 @@ function relink(db: Db, hasFts: boolean, id: number, content: string, entities: 
 
 function end(db: Db, id: number, reason: string): boolean {
   const now = Date.now();
-  return db.prepare("UPDATE facts SET valid_to = ?, invalidated_by = NULL, invalidation_reason = ?, last_updated = ? WHERE id = ? AND valid_to IS NULL")
+  return db.prepare("UPDATE facts SET valid_to = ?, invalidated_by = NULL, invalidation_reason = ?, last_updated = MAX(?, last_updated + 1) WHERE id = ? AND valid_to IS NULL")
     .run(now, reason, now, id).changes > 0;
 }
 
@@ -48,7 +53,7 @@ function reopen(db: Db, ev: FactEvent): UndoResult {
   if (!current) return fail(`memory #${ev.factId} no longer exists`);
   if (current.valid_to == null) return fail(`memory #${ev.factId} is already current`);
   try {
-    db.prepare("UPDATE facts SET valid_to = NULL, invalidated_by = NULL, invalidation_reason = NULL, last_updated = ? WHERE id = ?")
+    db.prepare("UPDATE facts SET valid_to = NULL, invalidated_by = NULL, invalidation_reason = NULL, last_updated = MAX(?, last_updated + 1) WHERE id = ?")
       .run(Date.now(), ev.factId);
   } catch (e) {
     if ((e as Error).message.includes("UNIQUE")) return fail(`an identical memory is already current, so #${ev.factId} was left as it is`);
@@ -59,6 +64,34 @@ function reopen(db: Db, ev: FactEvent): UndoResult {
     : undefined;
   const replaced = by && by.valid_to == null ? ` Memory #${by.id} ("${by.content.slice(0, 120)}"), which had replaced it, is still current too.` : "";
   return { ok: true, factId: ev.factId, message: `Memory #${ev.factId} is current again: "${current.content.slice(0, 160)}".${replaced}`, entities: entitiesOf(ev.before) };
+}
+
+/** Mark a change undone by the latest change of its fact, the one the undo just made. */
+function markUndone(db: Db, eventId: number, factId: number): void {
+  db.prepare("UPDATE fact_events SET undone_by = (SELECT MAX(id) FROM fact_events WHERE fact_id = ?) WHERE id = ?").run(factId, eventId);
+}
+
+/** The facts that ended in favour of `id`, current again. The newest of several copies
+ *  comes back; an older one that says the same stays history. */
+function reopenEndedFor(db: Db, id: number): UndoResult[] {
+  const ended = db.prepare("SELECT id FROM facts WHERE invalidated_by = ? AND valid_to IS NOT NULL ORDER BY id DESC").all(id) as Array<{ id: number }>;
+  return ended.flatMap(({ id: factId }) => {
+    const last = db.prepare("SELECT MAX(id) AS id FROM fact_events WHERE fact_id = ? AND op = 'end'").get(factId) as { id: number | null };
+    const ev = last.id === null ? null : getFactEvent(db, last.id);
+    const result = ev ? reopen(db, ev) : fail(`no record of how memory #${factId} ended`);
+    if (ev && result.ok) markUndone(db, ev.id, factId);
+    return result.ok ? [result] : [];
+  });
+}
+
+function undoCreate(db: Db, ev: FactEvent): UndoResult {
+  if (!end(db, ev.factId, `undid change #${ev.id} (${ev.op})`)) return fail(`memory #${ev.factId} is not current`);
+  const back = ev.op === "create" ? reopenEndedFor(db, ev.factId) : [];
+  return {
+    ok: true, factId: ev.factId,
+    message: [`Memory #${ev.factId} is no longer current (kept as history).`, ...back.map((r) => r.message)].join(" "),
+    entities: [...new Set([...entitiesOf(ev.after), ...back.flatMap((r) => r.entities)])],
+  };
 }
 
 function restoreDeleted(db: Db, hasFts: boolean, ev: FactEvent): UndoResult {
@@ -96,16 +129,8 @@ export function undoFactEvent(db: Db, hasFts: boolean, eventId: number, actor: s
     if (ev.op === "end") result = reopen(db, ev);
     else if (ev.op === "delete") result = restoreDeleted(db, hasFts, ev);
     else if (ev.op === "change") result = revertChange(db, hasFts, ev);
-    else {
-      const ended = end(db, ev.factId, `undid change #${ev.id} (${ev.op})`);
-      result = ended
-        ? { ok: true, factId: ev.factId, message: `Memory #${ev.factId} is no longer current (kept as history).`, entities: entitiesOf(ev.after) }
-        : fail(`memory #${ev.factId} is not current`);
-    }
-    if (result.ok) {
-      const latest = db.prepare("SELECT MAX(id) AS id FROM fact_events WHERE fact_id = ?").get(ev.factId) as { id: number };
-      db.prepare("UPDATE fact_events SET undone_by = ? WHERE id = ?").run(latest.id, ev.id);
-    }
+    else result = undoCreate(db, ev);
+    if (result.ok) markUndone(db, ev.id, ev.factId);
     return result;
   });
 }

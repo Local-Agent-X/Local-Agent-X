@@ -123,7 +123,7 @@ export abstract class MemoryFactsBase {
     const result = withFactActor(this.db, opts?.by ?? "agent", () => FactsMutate.rememberFact(this.db, this.hasFts, content, opts), { unlessSet: true });
     // A fact that was already saved keeps the message it came from, and its page did not change.
     if (result.fact && !result.alreadySaved) this.recordSourceMessage(result.fact, opts?.sourceMessageId);
-    if (result.fact && (!result.alreadySaved || result.gained)) this.refreshEntityPages([result.fact, ...(result.ended ?? [])]);
+    if (result.fact && (!result.alreadySaved || result.gained || result.ended?.length)) this.refreshEntityPages([result.fact, ...(result.ended ?? [])]);
     return result;
   }
 
@@ -133,7 +133,7 @@ export abstract class MemoryFactsBase {
     opts?: { kind?: FactKind; confidence?: number; sourceFile?: string; promotion?: MemoryPromotionContext; sourceMessageId?: string; by?: "agent" | "background" }
   ): FactsMutate.OneFactResult {
     const result = withFactActor(this.db, opts?.by ?? "agent", () => FactsMutate.updateFact(this.db, this.hasFts, query, newContent, opts), { unlessSet: true });
-    if (result.fact) this.recordSourceMessage(result.fact, opts?.sourceMessageId);
+    if (result.fact && !result.alreadySaved) this.recordSourceMessage(result.fact, opts?.sourceMessageId);
     if (result.fact) this.refreshEntityPages([result.fact, ...this.factsById([result.oldFactId]), ...(result.ended ?? [])]);
     return result;
   }

@@ -1,20 +1,39 @@
 import { expect, it } from "vitest";
 import { areOpposites } from "./fact-opposites.js";
 
+/** Filed under Peter, as every fact that names him is. */
+const both = (a: string, b: string, entities = ["peter"]) => [areOpposites({ content: a, entities }, { content: b, entities }), areOpposites({ content: b, entities }, { content: a, entities })];
+
 it.each([
   ["User can swim", "User can't swim"], ["User can swim", "The user CAN’T  swim."], ["User can swim", "User cannot swim"], ["User can swim", "User can not swim"],
   ["User smokes", "User doesn't smoke"], ["User smokes", "User does not smoke anymore"], ["User watches football", "User doesn't watch football"], ["User studies law", "User doesn't study law"],
-  ["User has a car", "User doesn't have a car"], ["User has a car", "User has no car"], ["User has allergies", "User has no allergies"],
-  ["User is married", "User isn't married"], ["User is married", "User is no longer married"], ["User plays the piano", "User no longer plays the piano"],
-  ["Peter eats fish at work", "Peter never eats fish at work"], ["Always greet Peter in Spanish", "Never greet Peter in Spanish"],
-  ["Greet Peter in Spanish", "Do not greet Peter in Spanish"], ["Greet Peter in Spanish", "Don't greet Peter in Spanish"],
-  ["User lives at 12 Oak Street", "User lives at 14 Oak Street"], ["User lives at 12", "User lives at 14"],
+  ["User has a car", "User doesn't have a car"], ["User is married", "User isn't married"], ["User is married", "User is not married"],
+  ["Peter eats fish at work", "Peter never eats fish at work"], ["Peter always eats fish at work", "Peter never eats fish at work"], ["The agent greets in Spanish", "The agent never greets in Spanish"],
 ])("%s | %s", (a, b) => {
-  expect([areOpposites(a, b), areOpposites(b, a)]).toEqual([true, true]);
+  expect(both(a, b)).toEqual([true, true]);
+});
+
+it("knows a subject of several words by the name on file", () => {
+  expect(both("Ana Maria can swim", "Ana Maria can't swim", ["ana-maria"])).toEqual([true, true]);
+  expect(both("Ana Maria can swim", "Ana Maria can't swim", ["ana"])).toEqual([false, false]);
+  expect(both("Peter can swim", "Peter can't swim", [])).toEqual([false, false]);
+});
+
+// The negation is about something the statement only mentions, or nothing says whose it is.
+it.each([
+  ["Peter has a friend who can swim", "Peter has a friend who can't swim"], ["Peter has a cousin who drinks", "Peter has a cousin who doesn't drink"],
+  ["User has a son who is married", "User has a son who is not married"], ["User has a car that runs", "User has a car that doesn't run"],
+  ["User has clients who always pay on time", "User has clients who never pay on time"], ["User likes the song Stop", "User likes the song Don't Stop"],
+  ["Always on Sunday", "Never on Sunday"], ["User's son can swim", "User's son can't swim"], ["Greet Peter in Spanish", "Do not greet Peter in Spanish"],
+  ["Greet Peter in Spanish", "Never greet Peter in Spanish"], ["Peter and Ana are married", "Peter and Ana aren't married"],
+])("not the main clause's: %s | %s", (a, b) => {
+  expect(both(a, b)).toEqual([false, false]);
 });
 
 // Anything else may leave both true, or is not known here: no opposite.
 it.each([
+  ["User works on 911 engines", "User works on 944 engines"], ["User works on 737 jets", "User works on 777 jets"], ["User works at 9 on Mondays", "User works at 10 on Mondays"],
+  ["User lives at 12 Oak Street", "User lives at 14 Oak Street"], ["User has a car", "User has no car"], ["User is married", "User is no longer married"],
   ["User can swim", "User can swim"], ["User can swim", "User can't swim in the sea"], ["User can swim", "User can't dive"],
   ["User never eats fish", "User doesn't eat fish"], ["User eats fish", "User doesn't always eat fish"], ["User can't not swim", "User can't swim"],
   ["Odalys is Sam's cousin", "Odalys texted Sam and never explained"], ["User likes tea", "User likes coffee"],
@@ -23,5 +42,5 @@ it.each([
   ["User lives at 12 Oak Street", "User lives at 14 Elm Street"], ["User lives in Austin", "User lives in Texas"], ["User smokes", "User doesn't smoke?"],
   ["Der Nutzer raucht", "Der Nutzer raucht nicht"], ["Peter come pescado", "Peter no come pescado"],
 ])("not %s | %s", (a, b) => {
-  expect([areOpposites(a, b), areOpposites(b, a)]).toEqual([false, false]);
+  expect(both(a, b)).toEqual([false, false]);
 });

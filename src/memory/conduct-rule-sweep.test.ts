@@ -90,6 +90,16 @@ describe("sweepConductRuleFacts", () => {
     expect(fact(old.invalidated_by!).valid_to).toBeNull();
   });
 
+  it("leaves a fact whose cleaning the user undid, and writes no copy of it", () => {
+    const id = stored(VIAL, "assistant");
+    sweepConductRuleFacts(db(), hasFts());
+    memory.undoMemoryChange(memory.memoryChanges({ factId: id, ops: ["end"] })[0].id, "user:undo");
+    const rows = () => db().prepare("SELECT COUNT(*) FROM facts").pluck().get();
+    const before = rows();
+    expect(sweepConductRuleFacts(db(), hasFts()).ended).toEqual([]);
+    expect([fact(id).valid_to, rows()]).toEqual([null, before]);
+  });
+
   it("cleans a legacy fact with no recorded origin", () => {
     const id = stored(VIAL, null);
     sweepConductRuleFacts(db(), hasFts());

@@ -9,10 +9,15 @@
  * never entered the window in the first place. Fix widened the candidate
  * pool so the rerank has meaningful selection.
  */
-import { describe, it, expect, beforeEach, afterEach } from "vitest";
+import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { mkdtempSync, rmSync, mkdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+
+/** Whether the message a save answers says exactly the fact. */
+let ownerSays = false;
+vi.mock("./promotion-gate.js", async (original) => ({ ...(await original<typeof import("./promotion-gate.js")>()), ownerSaysExactly: () => ownerSays }));
+
 import { MemoryIndex } from "../memory/index.js";
 import { authorizeTestFactMutations } from "./test-promotion.test-helper.js";
 
@@ -310,9 +315,10 @@ describe("the contradiction pass does not end a fact the user told the agent on 
     expect(isLive(cousin)).toBe(true);
   });
 
-  it("a newer preference rule from the user still replaces the older one", () => {
+  it.each([[true, false], [false, true]])("a newer preference rule replaces the older one only when the user says it themselves (%s)", (says, live) => {
     const old = userSaid("always greet in Spanish @alex", "opinion");
-    userSaid("no Spanish greetings @alex", "opinion");
-    expect(isLive(old)).toBe(false);
+    ownerSays = says;
+    try { userSaid("no Spanish greetings @alex", "opinion"); } finally { ownerSays = false; }
+    expect(isLive(old)).toBe(live);
   });
 });

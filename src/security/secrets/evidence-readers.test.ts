@@ -101,6 +101,7 @@ const MASKS: Record<string, readonly string[]> = {
   "src/mcp-serve/watch-names.ts": ["redactCredentials", "redactKnownSecrets"],
   "src/memory/curate-classifier.ts": ["redactKnownSecrets"],
   "src/memory/end-of-turn-write.ts": ["redactKnownSecrets"],
+  "src/memory/owner-judged.ts": ["redactKnownSecrets"],
   "src/memory/tools/search/search-past-sessions.ts": ["withholdSecretValues"],
   "src/memory/utils.ts": ["redact"],
   "src/memory/write-safely.ts": ["redact", "redactKnownSecrets"],

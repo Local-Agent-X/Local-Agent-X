@@ -28,6 +28,7 @@ import { statSync } from "node:fs";
 import { devNull } from "node:os";
 import { resolve } from "node:path";
 
+import { gitPlaceElsewhere } from "./agency/git-common-dir.js";
 import { isToolchainEnv, pickChildEnv } from "./desktop-contract/child-env-policy.js";
 import { killOrphansOfSync } from "./process-tree-kill.js";
 
@@ -141,6 +142,13 @@ export function gitExecutable(): string {
   return resolvedGit;
 }
 
+/** Every runner's first step: git is not started in a repository whose own files
+ *  point it at another computer (gitPlaceElsewhere). The caller hears it as git failing. */
+export function refuseGitElsewhere(args: readonly string[], cwd: string): void {
+  const place = gitPlaceElsewhere(cwd, args.includes("worktree"));
+  if (place !== null) throw new Error(`git was not run in ${cwd}: its repository points to ${place}, which is not on this computer`);
+}
+
 /**
  * The one synchronous git runner: execFileSync on {@link gitExecutable}, and
  * when the call's timeout or maxBuffer cuts it off, nothing git started is
@@ -149,6 +157,7 @@ export function gitExecutable(): string {
  * Runs on {@link gitChildEnv} unless the caller brings an environment.
  */
 export function execGitSync(args: string[], options: ExecFileSyncOptionsWithStringEncoding): string {
+  refuseGitElsewhere(args, String(options.cwd ?? process.cwd()));
   const startedAt = Date.now();
   try {
     return execFileSync(gitExecutable(), args, { ...options, env: options.env ?? gitChildEnv() });
@@ -167,6 +176,7 @@ export function execGitSync(args: string[], options: ExecFileSyncOptionsWithStri
 export function execGit(args: string[], options: { cwd: string; timeout?: number; maxBuffer?: number }): Promise<string> {
   const startedAt = Date.now();
   return new Promise((resolveRun, rejectRun) => {
+    refuseGitElsewhere(args, options.cwd);
     const child = execFile(gitExecutable(), args, {
       cwd: options.cwd, encoding: "utf-8", windowsHide: true, env: gitChildEnv(),
       timeout: options.timeout ?? 60_000, maxBuffer: options.maxBuffer ?? 10 * 1024 * 1024,

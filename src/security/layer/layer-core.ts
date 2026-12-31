@@ -16,6 +16,7 @@ import { getSandboxStatus } from "../../sandbox/index.js";
 import { evaluateWebFetch, validateUrlWithDns } from "./network-policy.js";
 import { evaluateBrowser as evaluateBrowserAction } from "./browser-egress-eval.js";
 import { TOOL_PATH_ARGS, declaredPaths, destinationSpecsOf, hasCapability, ioClassOf, pathSpecsForCall, type IoClass, type PathArgSpec } from "../../tool-registry.js";
+import { filesNamedInSql } from "../../tools/sql-statement-files.js";
 import { sessionWorkRootOf } from "../../workspace/paths.js";
 import { evaluateByIoClass as evaluateIoClassPolicy } from "./io-class-policy.js";
 import { configuredLocalServicePorts, loadLocalServicePorts, liveLocalServicePorts, loadFileAccessMode, loadInlineEvalPolicy, manualRuntimeHostPorts } from "./security-config.js";
@@ -219,6 +220,16 @@ export class SecurityLayer {
     const elsewhere = otherComputerRefusal(toolName, args, this.workspace, ctx.sessionId);
     if (elsewhere) return elsewhere;
 
+    // A file a SQL statement has the database open is judged as the write tool's would be.
+    if (ioClassOf(toolName) === "database" && typeof args.query === "string") {
+      const opens = filesNamedInSql(args.query);
+      if ("refused" in opens) return { allowed: false, reason: `Blocked: ${opens.refused}`, userHint: USER_HINTS.policy };
+      for (const path of opens.files) {
+        const decision = this.evaluate({ ...ctx, toolName: "write", args: { path } });
+        if (!decision.allowed) return decision;
+      }
+    }
+
     // A worker run (delegated agent or scheduled job) modifying repo SOURCE (or
     // running an uncontained shell) must be worktree-isolated; user-content
     // writes and doubly-contained shells pass through. Full rationale lives in
@@ -319,7 +330,7 @@ export class SecurityLayer {
   /** The file gate's answer for one path as `sessionId`'s own file tools get it,
    *  for a route that acts on a path a tool call of that session named. */
   evaluateFilePath(action: PathArgSpec["action"], path: string, sessionId?: string): SecurityDecision {
-    if (namesAnotherComputer(path, this.workspace, sessionId)) return { allowed: false, reason: `Blocked: ${notOnThisComputer(path)}`, userHint: USER_HINTS.fileSystem };
+    if (namesAnotherComputer(path, this.workspace, sessionId)) return { allowed: false, reason: `Blocked: ${notOnThisComputer(path)}`, userHint: USER_HINTS.otherComputer };
     return evaluateFileAccess(this.workspace, this.fileAccessMode, (rp, sid) => this.isInAllowedPaths(rp, sid), action, path, sessionId);
   }
 

@@ -21,6 +21,7 @@ import { existsSync, statSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import ts from "typescript";
 import { TS_FAMILY_EXT_RE } from "./types.js";
+import { projectDisk, type ProjectDisk } from "./project-disk.js";
 import { isSolutionTsconfig, referencePaths } from "./tsconfig-layout.js";
 
 const MAX_PROJECTS = 4;
@@ -63,6 +64,7 @@ export class TsProject {
   readonly root: string;
   readonly service: ts.LanguageService;
   private readonly options: ts.CompilerOptions;
+  private readonly disk: ProjectDisk;
   private readonly fileNames: Set<string>;
   /** The files the project's own config names, as it was read. */
   private readonly configFiles: ReadonlySet<string>;
@@ -72,6 +74,7 @@ export class TsProject {
   constructor(root: string, options: ts.CompilerOptions, fileNames: string[]) {
     this.root = root;
     this.options = options;
+    this.disk = projectDisk(root);
     this.fileNames = new Set(fileNames.map((f) => resolve(f)));
     this.configFiles = new Set([...this.fileNames].map(normCase));
     this.service = ts.createLanguageService(this.createHost(), ts.createDocumentRegistry());
@@ -86,13 +89,8 @@ export class TsProject {
       getScriptSnapshot: (file) => this.snapshotFor(resolve(file)) ?? undefined,
       getCurrentDirectory: () => this.root,
       getDefaultLibFileName: (opts) => ts.getDefaultLibFilePath(opts),
-      fileExists: ts.sys.fileExists,
-      readFile: ts.sys.readFile,
-      readDirectory: ts.sys.readDirectory,
-      directoryExists: ts.sys.directoryExists,
-      getDirectories: ts.sys.getDirectories,
-      realpath: ts.sys.realpath,
-      useCaseSensitiveFileNames: () => ts.sys.useCaseSensitiveFileNames,
+      ...this.disk,
+      useCaseSensitiveFileNames: () => this.disk.useCaseSensitiveFileNames,
     };
   }
 
@@ -103,7 +101,7 @@ export class TsProject {
       this.files.set(file, entry);
     }
     if (entry.snapshot !== null) return entry.snapshot;
-    const text = ts.sys.readFile(file);
+    const text = this.disk.readFile(file);
     if (text === undefined) return null;
     entry.snapshot = ts.ScriptSnapshot.fromString(text);
     entry.mtimeMs = mtimeOf(file);
@@ -200,13 +198,14 @@ interface ReadConfig {
 function readConfig(configPath: string, cache?: ConfigCache): ReadConfig | null {
   const key = normCase(configPath);
   if (cache?.has(key)) return cache.get(key)!;
-  const read = ts.readConfigFile(configPath, ts.sys.readFile);
+  const disk = projectDisk(dirname(configPath));
+  const read = ts.readConfigFile(configPath, disk.readFile);
   let parsed: { options: ts.CompilerOptions; files: Set<string> } | null = null;
   const out: ReadConfig | null = read.config === undefined ? null : {
     config: read.config,
     parsed: () => {
       if (parsed !== null) return parsed;
-      const p = ts.parseJsonConfigFileContent(read.config, ts.sys, dirname(configPath));
+      const p = ts.parseJsonConfigFileContent(read.config, disk, dirname(configPath));
       return (parsed = { options: p.options, files: new Set(p.fileNames.map(normCase)) });
     },
   };
@@ -233,6 +232,7 @@ function owningTsconfig(file: string, cache?: ConfigCache): string | null {
   if (nearest === null) return null;
   const target = normCase(file);
   const seen = new Set<string>();
+  const disk = projectDisk(dirname(nearest));
   const visit = (configPath: string): string | null => {
     const key = normCase(configPath);
     if (seen.has(key)) return null;
@@ -244,8 +244,8 @@ function owningTsconfig(file: string, cache?: ConfigCache): string | null {
     }
     for (const ref of referencePaths(read.config)) {
       const abs = resolve(dirname(configPath), ref);
-      const refConfig = existsSync(abs) && statSync(abs).isDirectory() ? join(abs, "tsconfig.json") : abs;
-      const owner = existsSync(refConfig) ? visit(refConfig) : null;
+      const refConfig = disk.directoryExists(abs) ? join(abs, "tsconfig.json") : abs;
+      const owner = disk.fileExists(refConfig) ? visit(refConfig) : null;
       if (owner !== null) return owner;
     }
     return null;
@@ -255,11 +255,12 @@ function owningTsconfig(file: string, cache?: ConfigCache): string | null {
 
 function createProject(configPath: string | null, fallbackDir: string): TsProject {
   if (configPath === null) return new TsProject(resolve(fallbackDir), DEFAULT_OPTIONS, []);
-  const read = ts.readConfigFile(configPath, ts.sys.readFile);
   const rootDir = dirname(configPath);
+  const disk = projectDisk(rootDir);
+  const read = ts.readConfigFile(configPath, disk.readFile);
   // A malformed tsconfig degrades to the default options over its directory —
   // queries still answer; they just lose the project's custom settings.
-  const parsed = ts.parseJsonConfigFileContent(read.config ?? {}, ts.sys, rootDir);
+  const parsed = ts.parseJsonConfigFileContent(read.config ?? {}, disk, rootDir);
   return new TsProject(rootDir, parsed.options, parsed.fileNames);
 }
 

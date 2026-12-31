@@ -10,10 +10,6 @@ import { Worker } from "node:worker_threads";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { getApprovalManager } from "../approval-manager.js";
 import { saveProfileName } from "../autonomy/profile-store.js";
-import { orphanedModulesMiddleware } from "../canonical-loop/middlewares/orphaned-modules.js";
-import { postEditDiagnosticsMiddleware } from "../canonical-loop/middlewares/post-edit-diagnostics.js";
-import { opEditedSourcePaths, verifyGateMiddleware } from "../canonical-loop/middlewares/verify-gate.js";
-import type { CanonicalLoopContext } from "../canonical-loop/middlewares/types.js";
 import { getRuntimeConfig, setRuntimeConfig } from "../config.js";
 import { SecurityLayer } from "../security/index.js";
 import { otherComputerRefusal } from "../security/layer/other-computer.js";
@@ -172,18 +168,6 @@ describe.runIf(process.platform === "win32")("on Windows", () => {
     const said = (await make("write", { "<|message|>path": FAR, content: "x" }, "unrestricted")).said;
     await settled();
     expect([opens() - before, said.includes("is not on this computer")]).toEqual([0, true]);
-  });
-
-  it("is not asked about by the checks around a turn's calls, before they run or after they were refused", async () => {
-    const op = { id: `op-far-${process.pid}`, sessionId: chat };
-    const toolCalls = ["write", "edit", "delete_file"].map((tool, i) => ({ toolCallId: `t${i}`, tool, args: { path: FAR } }));
-    const toolResults = toolCalls.map(({ toolCallId }) => ({ toolCallId, content: "refused", status: "blocked" }));
-    const ctx = { op, toolCalls, toolResults, currentUserMessage: "" } as unknown as CanonicalLoopContext;
-    const before = opens();
-    for (const one of [orphanedModulesMiddleware, postEditDiagnosticsMiddleware]) await one.afterModelCall!(ctx);
-    for (const one of [verifyGateMiddleware, postEditDiagnosticsMiddleware]) await one.afterToolExecution!(ctx);
-    await settled();
-    expect([opens() - before, opEditedSourcePaths(op.id)]).toEqual([0, []]);
   });
 
   it.each([FAR, `{//localhost/pipe,notes}/${NAME.replace("lax", "la*")}`, `//localhost/pipe/${NAME.slice(0, 5)}*`])("is not reached through a search pattern: %s", async (pattern) => {

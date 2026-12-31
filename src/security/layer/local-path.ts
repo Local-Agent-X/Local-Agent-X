@@ -13,11 +13,22 @@
  * folder, a local file, an agent's helper script or watched folder) asks it
  * directly. A leaf: node:path only.
  */
-import { isAbsolute, resolve } from "node:path";
+import { isAbsolute, parse, resolve } from "node:path";
 
 /** Whether `path`, in whichever spelling, is a full path on this computer. */
 export function isLocalPath(path: string): boolean {
   if (path.includes("\x00") || !isAbsolute(path)) return false;
   if (process.platform !== "win32") return true;
   return !/^[\\/]{2}/.test(path) && /^[a-z]:\\/i.test(resolve(path));
+}
+
+const rootOf = (path: string): string => parse(resolve(path)).root.toLowerCase();
+
+/** Whether a full path names a computer that is neither this one nor the one a
+ *  folder of `homes` is on (what the owner already works from). Asks the disk nothing. */
+export function onOtherComputerThan(homes: readonly (string | undefined)[], path: string): boolean {
+  if (isLocalPath(path)) return false;
+  // `\\?\` and `\\.\` are one root for every server and device: never the owner's.
+  if (/^[\\/]{2}[?.]/.test(path)) return true;
+  return !homes.some((home) => home !== undefined && rootOf(home) === rootOf(path));
 }

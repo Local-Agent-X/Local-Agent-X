@@ -14,6 +14,8 @@ import { isAbsolute, join } from "node:path";
 import { adbShell, installApk, launchInstalledApp, listAvds, listDevices, startEmulator } from "../../android/index.js";
 import { getSandboxStatus } from "../../sandbox/index.js";
 import { evaluateShellCommand } from "../../security/layer/index.js";
+import { onOtherComputerThan } from "../../security/layer/local-path.js";
+import { notOnThisComputer } from "../../security/layer/other-computer.js";
 import { runCaged } from "../../tools/caged-spawn.js";
 import { LaunchRefused } from "./app-launcher.js";
 import type { AndroidLaunchSpec, DeviceBaseline, ProjectLaunchSpec } from "./types.js";
@@ -61,6 +63,7 @@ export async function prepareAndroidTarget(
   if (!spec) throw new Error("not an Android launch spec");
   if (spec.build) await deps.build(projectDir, spec.build, launch.readyTimeoutMs, signal);
   const apk = isAbsolute(spec.apk) ? spec.apk : join(projectDir, spec.apk);
+  if (onOtherComputerThan([projectDir], apk)) throw new Error(notOnThisComputer(spec.apk));
   if (!existsSync(apk)) throw new Error(`there is no APK at ${spec.apk}${spec.build ? ` after \`${spec.build}\` ran` : ""}`);
   const release = await takeDeviceTurn();
   try {

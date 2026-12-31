@@ -15,6 +15,7 @@
  */
 import { existsSync, readFileSync, writeFileSync, mkdirSync } from "node:fs";
 import { resolve, dirname } from "node:path";
+import { onOtherComputerThan } from "../security/layer/local-path.js";
 import type { DetectedFramework } from "./framework-detect.js";
 
 /** App-relative path of the run-target marker (sits beside .lax/scaffold.json). */
@@ -71,5 +72,5 @@ export function staticBuildDistDir(appDir: string): string | null {
 	const m = readRunTargetManifest(appDir);
 	if (!m) return null;
 	const dist = resolve(appDir, m.distDir);
-	return existsSync(dist) ? dist : null;
+	return !onOtherComputerThan([appDir], dist) && existsSync(dist) ? dist : null;
 }

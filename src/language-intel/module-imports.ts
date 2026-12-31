@@ -10,8 +10,9 @@
 // rather than guessing: a package, a bundler-only alias, a computed path. The
 // caller decides what an unresolved import means for its question.
 
-import { resolve } from "node:path";
+import { dirname, resolve } from "node:path";
 import ts from "typescript";
+import { projectDisk } from "./project-disk.js";
 import { compilerOptionsFor, type ConfigCache } from "./ts-project.js";
 import { TS_FAMILY_EXT_RE } from "./types.js";
 
@@ -54,8 +55,9 @@ export function createImportResolver(): ImportResolver {
       const abs = resolve(file);
       const options = compilerOptionsFor(abs, configs);
       const cache = cacheFor(options);
+      const disk = projectDisk(dirname(abs));
       return ts.preProcessFile(text, true, true).importedFiles.map(({ fileName }) => {
-        const hit = ts.resolveModuleName(fileName, abs, options, ts.sys, cache).resolvedModule;
+        const hit = ts.resolveModuleName(fileName, abs, options, disk, cache).resolvedModule;
         const project = hit !== undefined && !hit.isExternalLibraryImport && !/[\\/]node_modules[\\/]/.test(hit.resolvedFileName);
         return { specifier: fileName, resolved: project ? resolve(hit.resolvedFileName) : null };
       });

@@ -18,7 +18,7 @@
 
 import { existsSync, readFileSync, writeFileSync, mkdirSync, statSync } from "node:fs";
 import { join, isAbsolute } from "node:path";
-import { composeGitArgs, HARNESS_COMMIT_IDENTITY, isNoGitIdentity } from "../git-safety.js";
+import { composeGitArgs, HARNESS_COMMIT_IDENTITY, isNoGitIdentity, refuseGitElsewhere } from "../git-safety.js";
 import { awaitSandboxProof, getSandboxMode } from "../sandbox/index.js";
 import { runCaged, type CagedRunOptions, type CagedRunOutcome } from "../tools/caged-spawn.js";
 import { gitArgv } from "../tools/program-argv.js";
@@ -82,6 +82,7 @@ async function gitRun(args: string[], opts: GitRunOptions): Promise<GitRunResult
   const argv = composeGitArgs([...AGENT_REPO_HARDENING, ...(winCage ? ANY_REPO_OWNER : []), ...args]);
   let outcome: CagedRunOutcome;
   try {
+    refuseGitElsewhere(argv, opts.cwd);
     // A timeout kills the whole tree: a git left running would hold
     // .git/index.lock and wedge every later op.
     outcome = await runCaged(gitArgv(argv), { cwd: opts.cwd, timeoutMs: opts.timeoutMs ?? 30_000, ...(opts.env ? { env: opts.env } : {}), ...(opts.onOutput ? { onOutput: opts.onOutput } : {}) });

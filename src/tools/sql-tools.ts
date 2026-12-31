@@ -2,6 +2,7 @@ import Database from "better-sqlite3";
 import type { ToolDefinition, ToolResult } from "../types.js";
 import { wrapExternalContent } from "../sanitize.js";
 import { resolveAgentPath, sessionIdOf } from "../workspace/paths.js";
+import { statementFiles } from "./sql-statement-files.js";
 
 // Exported so the SecurityLayer gates the EXACT path these tools open
 // (io-class-policy.ts). The canonical resolver the file tools use: a
@@ -75,6 +76,10 @@ const sqlQuery: ToolDefinition = {
     try {
       db = new Database(dbPath, { readonly });
       await loadVecExtension(db);
+
+      // The security layer judged the files the statement names; one it could not read is refused.
+      const opens = statementFiles(db, query);
+      if ("refused" in opens) return { content: `Error: ${opens.refused}`, isError: true };
 
       const stmt = db.prepare(query);
       if (stmt.reader) {
@@ -186,6 +191,8 @@ const sqlExplain: ToolDefinition = {
     try {
       db = new Database(dbPath, { readonly: true });
       await loadVecExtension(db);
+      const opens = statementFiles(db, query);
+      if ("refused" in opens) return { content: `Error: ${opens.refused}`, isError: true };
       const plan = db.prepare(`EXPLAIN QUERY PLAN ${query}`).all() as Record<string, unknown>[];
       return {
         content: wrapExternalContent(toMarkdownTable(plan), "sql_explain", {

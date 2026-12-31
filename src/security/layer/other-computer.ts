@@ -10,27 +10,25 @@
  * drive is this computer's, and so is the share the workspace or the session's own
  * folder is on: the owner put it there and every call reads it.
  *
+ * What a call's content or a project's file names, and something then follows, is
+ * judged where it is read out: a SQL statement's files (sql-statement-files.ts), what
+ * git is pointed at (git-common-dir.ts), what the compiler looks for (project-disk.ts).
+ *
  * Not known here: a link on this computer that leads to a share (its spelling is
  * local), and a path inside a shell command's text (shell-path-guard.ts).
  */
-import { parse, resolve } from "node:path";
 import type { SecurityDecision } from "../../types.js";
 import { USER_HINTS } from "../../types.js";
 import { workspaceRoot } from "../../config.js";
 import { callPaths, pathSpecsForCall, placeArgsOf } from "../../tool-registry.js";
 import type { PathArgSpec } from "../../tool-policy/tool-policies.types.js";
 import { resolveAgentPathFrom, sessionWorkRootOf } from "../../workspace/paths.js";
-import { isLocalPath } from "./local-path.js";
-
-const rootOf = (path: string): string => parse(resolve(path)).root.toLowerCase();
+import { onOtherComputerThan } from "./local-path.js";
 
 /** Whether a resolved path names a computer that is neither this one nor the one
  *  the workspace or the session's folder is on. Asks the disk nothing. */
 export function onAnotherComputer(path: string, workspace: string, sessionId: string | undefined): boolean {
-  if (isLocalPath(path)) return false;
-  // `\\?\` and `\\.\` are one root for every server and device: never the owner's.
-  if (/^[\\/]{2}[?.]/.test(path)) return true;
-  return ![workspace, sessionWorkRootOf(sessionId)].some((own) => own !== undefined && rootOf(own) === rootOf(path));
+  return onOtherComputerThan([workspace, sessionWorkRootOf(sessionId)], path);
 }
 
 export const notOnThisComputer = (named: string): string => `${named} is not on this computer. Copy it here, or give a path on a mapped drive.`;
@@ -60,7 +58,7 @@ function placesNamed(args: Record<string, unknown>, { arg, each }: Pick<PathArgS
 export function otherComputerRefusal(toolName: string, args: Record<string, unknown>, workspace: string, sessionId: string | undefined): SecurityDecision | null {
   for (const spec of [...pathSpecsForCall(toolName, args), ...placeArgsOf(toolName)]) {
     const far = placesNamed(args, spec).find((raw) => namesAnotherComputer(raw, workspace, sessionId));
-    if (far !== undefined) return { allowed: false, reason: `Blocked: ${notOnThisComputer(far)}`, userHint: USER_HINTS.fileSystem };
+    if (far !== undefined) return { allowed: false, reason: `Blocked: ${notOnThisComputer(far)}`, userHint: USER_HINTS.otherComputer };
   }
   return null;
 }

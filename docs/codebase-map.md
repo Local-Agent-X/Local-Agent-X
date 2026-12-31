@@ -13,17 +13,17 @@ code lines (comments and blank lines are free; tiers, not raw counts, so trivial
 *Oversized*: non-test files over 350 code lines and functions (`file#function`) over 100 of
 their own — the source-hygiene caps; each is held at its size in `.code-size-ratchet`.
 
-**Totals:** 86 top-level dirs · 86 live · 0 with no live importer · 2954 non-test source files · 13 oversized · 364 nearing the size cap.
+**Totals:** 86 top-level dirs · 86 live · 0 with no live importer · 2957 non-test source files · 13 oversized · 364 nearing the size cap.
 
 ## Live directories (by how wired-in they are)
 
 | Directory | Importers | Files | Size | Oversized |
 |---|--:|--:|:--:|--:|
 | `src/ops/` | 273 | 41 | XL |  |
-| `src/security/` | 264 | 98 | XL | 2 |
+| `src/security/` | 268 | 98 | XL | 2 |
 | `src/session/` | 240 | 32 | L |  |
-| `src/tools/` | 234 | 340 | XL | 3 |
-| `src/tool-execution/` | 178 | 138 | XL | 1 |
+| `src/tools/` | 235 | 341 | XL | 3 |
+| `src/tool-execution/` | 178 | 139 | XL | 1 |
 | `src/canonical-loop/` | 135 | 381 | XL |  |
 | `src/providers/` | 127 | 33 | L |  |
 | `src/util/` | 124 | 7 | S |  |
@@ -31,7 +31,7 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 | `src/workspace/` | 113 | 4 | M |  |
 | `src/data-lineage/` | 84 | 18 | L |  |
 | `src/browser/` | 82 | 143 | XL | 1 |
-| `src/agency/` | 75 | 67 | XL |  |
+| `src/agency/` | 76 | 67 | XL |  |
 | `src/chat-ws/` | 75 | 30 | L |  |
 | `src/broker-transport/` | 64 | 60 | XL | 1 |
 | `src/local-runtimes/` | 62 | 39 | XL |  |
@@ -85,7 +85,7 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 | `src/rooms/` | 7 | 4 | M |  |
 | `src/telegram-bridge/` | 7 | 6 | M |  |
 | `src/types/` | 7 | 3 | S |  |
-| `src/language-intel/` | 6 | 8 | M |  |
+| `src/language-intel/` | 6 | 9 | M |  |
 | `src/llm-dispatch/` | 6 | 7 | M |  |
 | `src/webrtc/` | 6 | 1 | S |  |
 | `src/mcp-serve/` | 5 | 29 | L |  |
@@ -576,6 +576,7 @@ job. Comments are free: never cut them to fit.
 - `src/routes/memory.ts#handleMemoryRoutes` — 70+ own code lines (cap 100)
 - `src/routes/sessions.ts#handleSessionRoutes` — 70+ own code lines (cap 100)
 - `src/screen-capture.ts#captureScreen` — 70+ own code lines (cap 100)
+- `src/security/layer/layer-core.ts#SecurityLayer.evaluate` — 70+ own code lines (cap 100)
 - `src/security/layer/network-dns.ts#resolveAndPinHost` — 70+ own code lines (cap 100)
 - `src/security/layer/shell-nested-commands.ts#splitNestedCommands` — 70+ own code lines (cap 100)
 - `src/server/api-request-router.ts#routeApiRequest` — 70+ own code lines (cap 100)
@@ -648,7 +649,6 @@ job. Comments are free: never cut them to fit.
 - `src/routes/settings/plugins.ts#handlePluginsRoutes` — 60+ own code lines (cap 100)
 - `src/routes/settings/preferences.ts#handleSidebarPinRoutes` — 60+ own code lines (cap 100)
 - `src/sandbox/docker-execution-runtime.ts#DockerCliExecutionRuntime.create` — 60+ own code lines (cap 100)
-- `src/security/layer/layer-core.ts#SecurityLayer.evaluate` — 60+ own code lines (cap 100)
 - `src/security/secrets/secret-scanner.ts#scanForSecrets` — 60+ own code lines (cap 100)
 - `src/server/bridge-media-forward.ts#forwardBridgeMedia` — 60+ own code lines (cap 100)
 - `src/sync/pull-files/pull-memory.ts#pullMemoryDir` — 60+ own code lines (cap 100)

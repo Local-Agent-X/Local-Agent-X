@@ -93,6 +93,9 @@ export const USER_HINTS = {
   /** Path traversal, workspace boundary, file-access-mode restrictions. */
   fileSystem:
     "I can't access that file path — try a path inside the project or your usual user folders, or broaden file access in Settings.",
+  /** A path on another computer: refused in every file-access mode. */
+  otherComputer:
+    "That path is on another computer, and I don't open those from here, whatever the file access setting. Copy the file to this computer, or connect the folder as a drive letter and give me that path.",
   /** Sensitive credential files AND protected platform/engine sources. */
   secrets:
     "I can't touch credential files or platform internals — give me a different path, or you'll need to edit that file yourself.",

@@ -23,6 +23,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, isAbsolute, join, relative, resolve } from "node:path";
+import { onOtherComputerThan } from "./local-path.js";
 import { onDiskPath } from "./on-disk-name.js";
 import { userContentDirs } from "./file-access.js";
 import { pathIsWithin } from "./path-within.js";
@@ -102,6 +103,7 @@ export function gitConfigIncludes(userHome: string = homedir()): string[] {
       const target = p.startsWith("~/") ? join(userHome, p.slice(2)) : isAbsolute(p) ? p : resolve(dirname(file), p);
       if (found.has(target)) continue;
       found.add(target);
+      if (onOtherComputerThan([userHome], target)) continue;
       visit(target, depth + 1);
     }
   };

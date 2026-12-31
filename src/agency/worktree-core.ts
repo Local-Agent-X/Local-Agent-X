@@ -9,7 +9,7 @@ import { join, resolve } from "node:path";
 import { homedir, tmpdir } from "node:os";
 
 import { createLogger } from "../logger.js";
-import { composeGitArgs, execGitSync, gitChildEnv, gitExecutable, HARNESS_COMMIT_IDENTITY, isNoGitIdentity } from "../git-safety.js";
+import { composeGitArgs, execGitSync, gitChildEnv, gitExecutable, HARNESS_COMMIT_IDENTITY, isNoGitIdentity, refuseGitElsewhere } from "../git-safety.js";
 import { killProcessTree } from "../process-tree-kill.js";
 
 export const logger = createLogger("agency.worktree");
@@ -245,6 +245,7 @@ export async function commitPendingWork(agentId: string, cwd: string): Promise<v
 export function gitAsync(args: string[] | string, cwd: string): Promise<string> {
   const argv = toArgv(args);
   return new Promise((resolveGit, rejectGit) => {
+    refuseGitElsewhere(argv, cwd);
     const child = spawn(gitExecutable(), composeGitArgs(argv), {
       cwd,
       windowsHide: true,

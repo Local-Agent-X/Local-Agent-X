@@ -26,6 +26,7 @@
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { dirname, isAbsolute, join, resolve } from "node:path";
 
+import { onOtherComputerThan } from "../security/layer/local-path.js";
 import { checkoutIsInUse, gitAsync, logger, worktreeRemoveArgs } from "./worktree-core.js";
 import { unlinkAllShallowReparsePoints } from "./worktree-junctions.js";
 import { removeWorktreeFolder } from "./worktree-leftovers.js";
@@ -44,7 +45,8 @@ function gitdirOf(wtPath: string): string | null {
     const line = readFileSync(dotGit, "utf-8").trim();
     if (!line.startsWith("gitdir:")) return null;
     const target = line.slice("gitdir:".length).trim();
-    return isAbsolute(target) ? target : resolve(wtPath, target);
+    const record = isAbsolute(target) ? target : resolve(wtPath, target);
+    return onOtherComputerThan([wtPath], record) ? null : record;
   } catch { return null; }
 }
 

@@ -97,17 +97,21 @@ const PLAIN = /^(?:[\p{L}\p{Nd} .,!':;-]|(?!\p{Script=Inherited})\p{M})+$/u;
  *  and what ends the sentence, for what opens either and adds nothing ("please", "from now
  *  on", owner-statement.ts withoutOpening), and for the "always" a rule opens with, or the
  *  leave it gives ("you can use emojis again", owner-clause.ts withoutLeave). "Avoid" forbids
- *  to use a thing. A rule that holds a word of denial or another "always" is none, whatever
+ *  to use a thing, and "don't avoid" or "don't always" denies a rule that opens so. A rule that holds a word of denial or another "always" is none, whatever
  *  the prohibition says. A negation further in is areOpposites' to judge, by
  *  whose it is. fact-corrections.ts and promotion-gate.ts ask it, and both want proof
  *  besides that the user says the rule. A name written small, or one the words run into
  *  ("Do not disturb mode is on"), is still read as a prohibition: the user would have to
  *  say the rest of it alone, word for word. */
 export function isExactOpposite(rule: string, prohibition: string): boolean {
-  const [said, forbidden] = [rule, prohibition].map((text) => text.normalize("NFC").replace(/[\u2018\u2019]/g, "'")
-    .trim().replace(/[ \t\u00a0]+/g, " ").replace(/(?:\.|!+)$/, "")).map((text, i) => (i === 0 ? withoutOpening(text).replace(ALWAYS, "") : withoutOpening(text)));
+  const [said, forbidden] = [rule, prohibition].map((text) => withoutOpening(text.normalize("NFC").replace(/[\u2018\u2019]/g, "'")
+    .trim().replace(/[ \t\u00a0]+/g, " ").replace(/(?:\.|!+)$/, "")));
   if (!PLAIN.test(said) || !PLAIN.test(forbidden)) return false;
-  const is = PROHIBITS.test(forbidden) ? forbidden.replace(PROHIBITS, "") : AVOIDS.test(forbidden) ? forbidden.replace(AVOIDS, "use ") : undefined;
-  return [said, withoutLeave(said)].map((text) => text.toLowerCase()).some((words) => is?.toLowerCase() === words
-    && !hasNegation(words) && withoutPolarity(words) === words && !words.split(" ").some((word) => word === "nunca" || CONTRACTIONS.has(word)));
+  const is = (PROHIBITS.test(forbidden) ? forbidden.replace(PROHIBITS, "") : AVOIDS.test(forbidden) ? forbidden.replace(AVOIDS, "use ") : undefined)?.toLowerCase();
+  const denies = (words: string) => hasNegation(words) || withoutPolarity(words) !== words || words.split(" ").some((word) => word === "nunca" || CONTRACTIONS.has(word));
+  const plain = said.replace(ALWAYS, "");
+  // "Don't avoid emojis", "Don't always reply in English": the whole rule is denied, its opening too.
+  const rest = [ALWAYS, AVOIDS].find((opens) => opens.test(said));
+  return [plain, withoutLeave(plain)].map((text) => text.toLowerCase()).some((words) => is === words && !denies(words))
+    || (!!rest && PROHIBITS.test(forbidden) && is === said.toLowerCase() && !denies(said.replace(rest, "").toLowerCase()));
 }

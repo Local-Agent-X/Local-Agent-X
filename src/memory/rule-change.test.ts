@@ -15,7 +15,8 @@ it.each([
   expect([saysOtherLanguage(a, b), saysOtherLanguage(b, a)]).toEqual([false, false]);
 });
 
-it.each([["Use metric units", "Use imperial units", true], ["Keep answers short", "Please keep answers formal", true], ["Reply in English", "Reply in bullets", true],
+it.each([["Use metric units", "Use imperial units", true], ["Keep answers short", "Please keep answers formal", true], ["Reply in bullets", "Reply in prose", true],
+  ["Reply in English", "Reply in bullets", false], ["Reply in English", "Reply in detail", false], ["Reply in English", "Reply in German", false], ["Always reply in kind", "Reply in Klingon", false],
   ["Use emojis", "Use tables", false], ["Avoid long answers", "Avoid short answers", false], ["Never use long words", "Never use rude words", false], ["Use metric units", "Quote metric units", false],
   ["Use metric units", "Use metric units", false], ["Use metric units", "Use metric units always", false],
 ])("a rule may be changed where one word of it is: %s, %s: %s", (a, b, may) => {

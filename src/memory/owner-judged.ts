@@ -151,11 +151,17 @@ export function ownerJudgedNote(context: MemoryPromotionContext | undefined, out
 }
 
 type Shown = { id?: number; content: string };
-type Saved = { fact?: Shown; stays?: readonly Shown[]; ended?: readonly Shown[] };
+type Saved = { fact?: Shown; stays?: ReadonlyArray<Shown & { mayHold?: boolean }>; ended?: readonly Shown[] };
+
+const changedNote = ({ id, content }: Shown): string =>
+  `\nThe user also said "${content}" (#${id}). This is the same but for one word, so it may take its place or be one more rule. Both stay, also when either is said again. ${ASK} If only one does, \`forget\` the other.`;
 
 /** `note` with what a save did to the other statements it met: which it took the place of,
  *  and the question for each that stands beside it though the user said it, where the note
  *  does not ask about that fact yet. No tool save leaves two such without a word. */
 export const withOutcome = (note: string, saved: readonly Saved[]): string => note
   + saved.flatMap(({ fact, ended = [] }) => ended.map(({ id, content }) => `\n"${fact?.content}" replaces "${content}" (#${id}), which is history now.`)).join("")
-  + saved.filter(({ fact }) => !note.split("\n").some((line) => line.includes(`"${fact?.content}"`) && line.includes(ASK))).map(({ stays }) => alsoSaidNote(stays)).join("");
+  + saved.map(({ fact, stays = [] }) => {
+    const isAsked = note.split("\n").some((line) => line.includes(`"${fact?.content}"`) && line.includes(ASK));
+    return stays.filter(({ mayHold }) => mayHold).map(changedNote).join("") + (isAsked ? "" : alsoSaidNote(stays.filter(({ mayHold }) => !mayHold)));
+  }).join("");

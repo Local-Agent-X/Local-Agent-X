@@ -1166,15 +1166,136 @@ describe("a rule of the user's for the agent, or what they are being asked about
       expect(current()).toEqual([rule, against]);
     });
 
-    it("changed in one word, both stay and the user is asked; their answer ends the other", async () => {
-      await exact("Use metric units");
+    // One word tells no change from one more rule, so what is said again answers nothing.
+    it.each([["Keep answers short", "Keep answers formal"], ["Use metric units", "Use imperial units"], ["Use metric units", "Use short units"], ["Never quote me", "Never quote Ana"], ["Always greet me warmly", "Always greet me briefly"]])(
+      "changed in one word, no repeat ends the other: %s, %s", async (first, second) => {
+        const one = first.startsWith("Never");
+        await exact(first);
+        for (const [n, said_] of [second, second, first, second].entries()) {
+          await later();
+          const told = await exact(said_);
+          if (!one) expect(told, String(n)).toMatch(/Both stay, also when either is said again\. Ask the user which one stands\. If only one does, `forget` the other\./);
+          for (let run = 0; run < 2; run++) await overAll();
+          expect(current().sort()).toEqual([first, second].sort());
+        }
+        if (one) return;
+        await later();
+        await exact(`Don't ${first[0].toLowerCase()}${first.slice(1)}`);
+        expect(current()).toEqual([second, `Don't ${first[0].toLowerCase()}${first.slice(1)}`]);
+      });
+
+    it("and of a loosely saved one of the two neither", async () => {
+      await exact("Keep answers short");
       await later();
-      expect(await exact("Use imperial units")).toContain("Ask the user which one stands.");
+      expect(await plain("Keep answers formal", "keep answers formal", "my boss says keep answers formal")).toContain("Ask the user");
+      await later();
+      await exact("Keep answers short");
       for (let run = 0; run < 2; run++) await overAll();
-      expect(current()).toEqual(["Use metric units", "Use imperial units"]);
+      expect(current().sort()).toEqual(["Keep answers formal", "Keep answers short"]);
+    });
+
+    it.each(["Reply in detail", "Reply in kind"])("another thing said of replies is no change of their language: %s", async (rule) => {
+      await exact("Reply in English");
+      for (let run = 0; run < 2; run++) {
+        await later();
+        expect(await exact(rule)).not.toContain("Ask the user");
+      }
+      expect(current()).toEqual(["Reply in English", rule]);
+    });
+
+    it.each([["Avoid emojis", "Don't avoid emojis"], ["Keep answers short", "Don't keep answers short"], ["Always reply in English", "Don't always reply in English"]])("is ended by its denial: %s, %s", async (rule, denial) => {
+      await exact(rule);
       await later();
-      expect(await exact("Use metric units")).toContain('"Use imperial units"');
-      expect(current()).toEqual(["Use metric units"]);
+      expect(await plain(denial, denial.toLowerCase(), `my son says ${denial.toLowerCase()}`)).toContain("Ask the user which one stands.");
+      await later();
+      expect(await exact(denial)).toContain(`"${denial}" replaces "${rule}"`);
+      expect(current()).toEqual([denial]);
+    });
+
+    // Typed whole, these may be about the user or for the agent: nothing in them tells.
+    it.each([
+      ["Use a Mac", "User uses Windows now", "I use Windows now"], ["Use Android", "User uses an iPhone now", "I use an iPhone now"], ["Use insulin twice a day", "User stopped insulin", "I stopped insulin"],
+      ["Always use the stairs", "User uses the elevator now", "I use the elevator now"], ["Avoid dairy", "User eats dairy again", "I eat dairy again"], ["Avoid gluten", "User eats gluten again", "I eat gluten again"],
+      ["Avoid the highway", "User takes the highway now", "I take the highway now"], ["Limit coffee to one cup", "User drinks three cups of coffee", "I drink three cups of coffee"],
+      ["Reply to emails in the morning", "User replies to emails at night", "I reply to emails at night"], ["Answer phones at work", "User stopped answering phones", "I stopped answering phones"],
+      ["Address is 5 Oak Street", "User lives at 9 Elm Street", "I live at 9 Elm Street"], ["Be careful with peanuts", "User eats peanuts again", "I eat peanuts again"], ["Never use credit cards", "User uses credit cards now", "I use credit cards now"],
+      ["Use Duolingo every night", "User quit Duolingo", "I quit Duolingo"], ["Keep answers short", "Give long answers", "Give long answers"], ["Use metric units", "Imperial units are better", "Imperial units are better"],
+    ])("gives way to what the user types later, by the sweep and the background pass, and to nothing else: %s, %s", async (typed, newer, message) => {
+      const { whyKept } = await import("./index-facts-invalidate.js");
+      type Full = Row & { timestamp: number; provenance: string; source_file: string; proven_at: number | null; entities: string };
+      const mayEnd = () => {
+        const [old, now] = [rows()[0], rows().at(-1)!] as Full[];
+        // Which subject a statement is on is the resolver's other rule (same-subject.ts).
+        return whyKept(memory["db"], old.id, { by: "resolver", replacedBy: now.id, replacing: { provenance: now.provenance, sourceFile: now.source_file, occurredAt: null, savedAt: now.timestamp, provenAt: now.proven_at, content: newer, entities: JSON.parse(old.entities) as string[], userNames: ["Peter"] } }) === undefined;
+      };
+      await exact(typed, "observation");
+      await later();
+      await plain(newer, message, `my son says ${message}`);
+      expect(mayEnd()).toBe(typed.startsWith("Address"));
+      memory.forgetFact(newer);
+      await later();
+      expect(await plain(newer, message, message)).not.toContain("Ask the user");
+      expect(mayEnd()).toBe(true);
+    });
+
+    it.each([["Avoid dairy", "User eats dairy again", "I eat dairy again"], ["Use insulin twice a day", "User stopped insulin", "I stopped insulin"], ["Use metric units", "Use imperial units", "Use imperial units"], ["Keep answers short", "Give long answers", "Give long answers"],
+      ["Reply in English", "Reply in German", "Reply in German"], ["Always reply in English", "Reply in any language", "Reply in any language"]])("the background pass replaces it: %s, %s", async (typed, newer, message) => {
+      await exact(typed);
+      await extract(newer, message, message, typed);
+      expect(current()).toEqual([newer]);
+    });
+
+    it("but one more rule in the same words, which no model called a change, it leaves", async () => {
+      await exact("Keep answers short");
+      await extract("Keep answers formal", "Keep answers formal", "Keep answers formal", "none");
+      expect(current()).toEqual(["Keep answers short", "Keep answers formal"]);
+      expect(JSON.stringify(rows())).not.toMatch(/"refused_against":"/);
+    });
+
+    it("while they are asked about its opposite, what else they type ends neither", async () => {
+      await exact("Avoid emojis");
+      await later();
+      expect(await plain("Use emojis", "use emojis", "my son says use emojis")).toContain("Ask the user");
+      await later();
+      await plain("User loves emojis", "I love emojis", "I love emojis");
+      for (let run = 0; run < 2; run++) await overAll();
+      expect(current()).toContain("Avoid emojis");
+    });
+
+    it("one that names the user still waits for its opposite", async () => {
+      await exact("Never use emojis with me");
+      await later();
+      await plain("User loves emojis now", "I love emojis now", "I love emojis now");
+      for (let run = 0; run < 2; run++) await overAll();
+      expect(current()).toEqual(["Never use emojis with me", "User loves emojis now"]);
+    });
+
+    // Every contrary code can see, by every way a tool saves: one stands, or the agent is told to ask.
+    it.each([["Avoid emojis", "Use emojis"], ["Avoid emojis", "Don't avoid emojis"], ["Never use emojis", "You can use emojis again"], ["Keep answers short", "Don't keep answers short"], ["Reply in English", "Reply in German"],
+      ["Use metric units", "Use imperial units"], ["Never greet me in Spanish", "Greet me in Spanish"], ["User can't swim", "User can swim"]])("no tool save leaves %s and %s without a word", async (rule, against) => {
+      const words = (fact: string) => fact.replace(/^User /, "I ");
+      const loose = `my son says ${words(against)}`;
+      const ways: Array<[string, () => Promise<string>]> = ["opinion", "observation", "world"].flatMap((kind): Array<[string, () => Promise<string>]> => [
+        [`${kind}, typed`, () => call("remember", { content: against, quote: words(against), kind, provenance: "user_statement" }, [said(words(against))])],
+        [`${kind}, loose`, () => call("remember", { content: against, quote: words(against), kind, provenance: "user_statement" }, [said(loose)])],
+        [`${kind}, inferred`, () => call("remember", { content: against, kind, provenance: "inference" }, [said("hm")])],
+      ]);
+      ways.push(["batch", () => call("remember", { facts: [against, "User has a boat"], quotes: [words(against), ""], provenance: "user_statement" }, [said(loose)])]);
+      ways.push(["update_fact", async () => {
+        await plain("User has a kite", "I have a kite", "I have a kite");
+        return update(against, loose, words(against), "a kite");
+      }]);
+      for (const [way, save] of ways) {
+        memory["db"].exec("DELETE FROM facts");
+        memory.rebuildFtsIndex();
+        await plain(rule, words(rule), words(rule));
+        for (let again_ = 0; again_ < (way === "update_fact" ? 1 : 2); again_++) {
+          await later();
+          const told = await save();
+          if (current().includes(rule) && current().includes(against)) expect(told, way).toContain("Ask the user which one stands.");
+          expect(told.includes("may take its place or be one more rule"), way).toBe(against === "Use imperial units");
+        }
+      }
     });
   });
 

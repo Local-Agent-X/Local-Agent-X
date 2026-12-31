@@ -43,7 +43,7 @@ const IN_CHAT = "reply|respond|answer|greet|address|write|use|say|mention|includ
 /** Such a rule: after an opening, or by itself, where fewer verbs can be no answer or errand
  *  of the user's. "Keep" is one of an answer's shape only: "Keep kosher at home". */
 const CHAT_ORDER = new RegExp(String.raw`^(?:(?:do not|don['\u2019]?t|never|always|only|make sure to|be sure to|remember to) (?:${IN_CHAT})|reply|respond|answer|greet|address|use|be(?! (?:at|in|on|to|by|home|there|a|an|the) )`
-  + String.raw`|avoid|stick to|limit|keep (?:the |all )?(?:answers|replies|responses|messages|explanations|summaries|it|things)) (?!of )\p{L}`, "iu");
+  + String.raw`|avoid|stick to|limit|keep (?:the |all )?(?:answers|replies|responses|messages|explanations|summaries|it|things)) (?!(?:of|is) )\p{L}`, "iu");
 
 // Advising the user personally. Broad words ("safety", "medical", "framing",
 // "recommend", "dose") are left out: "Keep FDA-compliant framing in store ads"

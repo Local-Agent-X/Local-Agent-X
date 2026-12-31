@@ -67,7 +67,7 @@ describe("instructsAssistant", () => {
 
   // Said word for word too, as an answer: what they say of themselves with the "I" left out.
   it.each(["Never been to Paris", "Never had surgery", "Never went to college", "Always late on Mondays", "Always hungry", "Only child", "Only two kids", "Keep kosher at home", "Limit of two drinks a day", "Don't own a car", "Don't smoke",
-    "Never eat meat", "Always take the bus", "Never let me go is a novel I own", "Do not disturb mode is on", "Be at the gym by six", "User avoids gluten", "Peter always replies in English", "Speak Spanish and French",
+    "Never eat meat", "Always take the bus", "Never let me go is a novel I own", "Do not disturb mode is on", "Be at the gym by six", "User avoids gluten", "Peter always replies in English", "Speak Spanish and French", "Address is 5 Oak Street",
     // Orders that are not known as such, to the safe side.
     "No emojis", "Stop using emojis", "Write in British English", "Call my mother on Sundays"])("nor so, no: %s", (text) => {
     expect(typed(text)).toBe(false);

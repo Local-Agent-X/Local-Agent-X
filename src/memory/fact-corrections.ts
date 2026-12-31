@@ -240,11 +240,10 @@ function oppositesOf(db: Db, hasFts: boolean, fact: RetainedFact): RetainedFact[
   });
 }
 
-/** The rules for the agent that `fact`, another one, changes or may change (rule-change.ts). */
-function changedRulesOf(db: Db, hasFts: boolean, fact: RetainedFact): RetainedFact[] {
+/** The rules for the agent that `fact`, another one, changes by `is` (rule-change.ts). */
+function changedRulesOf(db: Db, hasFts: boolean, fact: RetainedFact, is: (a: string, b: string) => boolean): RetainedFact[] {
   const near = findResolverCandidates(db, hasFts, fact.content, fact.entities, POOL, { excludeId: fact.id });
-  return factsById(db, near.map((c) => c.id)).filter((other) => isRuleForAssistant(db, other)
-    && (saysOtherLanguage(fact.content, other.content) || mayBeChangedRule(fact.content, other.content)));
+  return factsById(db, near.map((c) => c.id)).filter((other) => isRuleForAssistant(db, other) && is(fact.content, other.content));
 }
 
 /** `correction` says all of `statement` and more, so it may only have added to it. */
@@ -273,6 +272,9 @@ function correctionsOf(db: Db, hasFts: boolean, fact: RetainedFact): RetainedFac
   return current.filter((c) => !repeatsFact(c.content, fact) && !onlyAdds(c.content, fact.content));
 }
 
+/** One that stays though `fact` goes against it. `mayHold`: both may well hold (mayBeChangedRule). */
+export type StayingFact = RetainedFact & { mayHold?: boolean };
+
 export interface EndCorrectedBy {
   by: InvalidationActor;
   replacing?: ReplacingStatement;
@@ -281,7 +283,7 @@ export interface EndCorrectedBy {
   /** The message `fact` is saved from, where its row does not say yet. */
   sourceMessageId?: string;
   /** Takes the user's own statements that `fact` denies and that stay. */
-  stays?: RetainedFact[];
+  stays?: StayingFact[];
 }
 
 /** End every current fact `fact` corrects; the facts ended. A resolver's end is also
@@ -310,9 +312,13 @@ export function endCorrected(db: Db, hasFts: boolean, fact: RetainedFact, by: En
   }).map((old) => old.id!));
   const ended = [
     ...end(oppositesOf(db, hasFts, fact), "the opposite was said"),
-    ...end(changedRulesOf(db, hasFts, fact), "the rule was changed"),
+    ...end(changedRulesOf(db, hasFts, fact, saysOtherLanguage), "the rule was changed"),
     ...end(correctionsOf(db, hasFts, fact), "what it had corrected was said again"),
   ];
-  noteRefused(db, fact.id!, refused);
+  // Whether it changed at all is a guess, which ends nothing: the user is asked, or with
+  // nobody there to ask it is the resolver's to judge.
+  const maybe = ownerSays && ending.by !== "resolver" ? changedRulesOf(db, hasFts, fact, mayBeChangedRule).filter(mayBeTheirs) : [];
+  stays?.push(...maybe.map((old) => ({ ...old, mayHold: true })));
+  noteRefused(db, fact.id!, [...refused, ...maybe.map((old) => old.id!)]);
   return ended;
 }

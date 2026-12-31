@@ -30,7 +30,8 @@ const SUBJECTS: Statement[][] = [
 ];
 /** Those whose value may be replaced by a later save that proves nothing. */
 const PLAIN = new Set([0, 2]);
-/** Rules for the agent, which the user types: nothing on their topic but an answer ends one. */
+/** Rules for the agent, which the user types: nothing said loosely ends one, and of one that opens
+ *  with "Never" and names the user nothing but an answer. Any other gives way to what they type later. */
 const RULES = 3;
 /** On the topic of each rule, and no answer to it. */
 const ASIDES: Statement[] = [["Peter loves Spanish music", "I love Spanish music"], ["Peter collects emojis", "I collect emojis"], ["Peter studies German in English", "I study German in English"]];
@@ -161,6 +162,8 @@ it.each(process.env.OWNER_FUZZ_SEEDS ? Array.from({ length: Number(process.env.O
       const [aside, words] = ASIDES[next(ASIDES.length)];
       did(`aside: ${words}`);
       await save(of, "remember", { content: aside }, words);
+      const on = subjectOf(aside);
+      if (!last.get(on)?.startsWith("Never")) since.set(on, [aside, ...SUBJECTS[on].map(([one]) => one)]);
     } else if (kind < 30) {
       did(`exact: ${exact}`);
       await save(of, "remember", { content: fact }, exact);

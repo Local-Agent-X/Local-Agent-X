@@ -6,6 +6,7 @@ import { namesSameSubject } from "./same-subject.js";
 import { endUndone, undoneEndAt, withFactActor } from "./fact-events.js";
 import { conductRuleIn } from "./conduct-rule.js";
 import { inheritRefused, needsOwnersProof, settles } from "./fact-standoffs.js";
+import { saysOtherLanguage } from "./rule-change.js";
 import type { ProvenNow } from "./owner-proof.js";
 
 const logger = createLogger("memory.index-facts");
@@ -94,13 +95,14 @@ const provenOnRecord = (statement: Pick<ReplacingStatement, "provenance" | "sour
  *   user's proof besides, whoever ends it, is ownersWordOn's.
  * - Same subject: the statement names everything the fact is filed under
  *   (same-subject.ts). Live 2026-11-05: a "semaglutide" restatement ended the
- *   user's reta dose record.
+ *   user's reta dose record. Of a rule for the language of replies that is what
+ *   they are in, and another language is the change.
  */
 export function resolverMayEnd(db: InstanceType<typeof Database>, id: number, replacing: ReplacingStatement): boolean {
   const row = storedFact(db, id);
   if (!row) return true;
   if (factSaidAt(db, row) > (replacing.occurredAt ?? replacing.savedAt)) return false;
-  if (!namesSameSubject(asStatement(row), replacing, replacing.userNames)) return false;
+  if (!namesSameSubject(asStatement(row), replacing, replacing.userNames) && !saysOtherLanguage(row.content, replacing.content)) return false;
   return !mayBeTheirs(row) && row.provenance === "assistant" || isUserReported(replacing);
 }
 
@@ -209,7 +211,7 @@ function ownersWordOn(db: InstanceType<typeof Database>, old: StoredFact, end: F
   const newer = stored ? asStatement(stored) : end.replacing;
   const waits = needsOwnersProof(db, asStatement(old), newer);
   // A copy that takes a fact's place is not saved yet when that ends (fact-corrections.ts replaceCopies).
-  if (saidSince(db, old, provenAt) && (!waits || !newer || settles(db, asStatement(old), newer, end.proof !== undefined))) return provenAt;
+  if (saidSince(db, old, provenAt) && (!waits || !newer || settles(db, asStatement(old), newer))) return provenAt;
   if (end.by !== "resolver" || !newer || waits) return undefined;
   return Math.max(end.replacing?.savedAt ?? 0, lastSaidAt(db, old));
 }

@@ -8,7 +8,7 @@ import { endUndone } from "./fact-events.js";
 import { isUserReported } from "./fact-provenance-label.js";
 import { findContradictions } from "./contradiction-sweep.js";
 import { findRepeatOf } from "./fact-repeats.js";
-import { confidenceOfReplacing, copiesOfText, copiesToReplace, endCorrected, inheritEntities, kindOfReplacing, mayTakePlaceOf, noteSaidAgain, replaceCopies, type OwnerSays, type SaidAgain } from "./fact-corrections.js";
+import { confidenceOfReplacing, copiesOfText, copiesToReplace, endCorrected, inheritEntities, kindOfReplacing, mayTakePlaceOf, noteSaidAgain, replaceCopies, type OwnerSays, type SaidAgain, type StayingFact } from "./fact-corrections.js";
 import { deriveEntitySlugs, loadKnownEntitySlugs } from "./entity-derive.js";
 
 import { createLogger } from "../logger.js";
@@ -62,7 +62,7 @@ export interface OneFactResult {
   /** The facts this one corrected and ended (fact-corrections.ts), beside `oldFactId`. */
   ended?: RetainedFact[];
   /** What else the user said that this denies, and that stays: they are to be asked. */
-  stays?: RetainedFact[];
+  stays?: StayingFact[];
   indexFailed?: boolean;
   indexError?: string;
 }
@@ -114,7 +114,7 @@ export function rememberFact(
   const { replace: copies, kept, against, proof }: SaidAgain = opts?.by === "background" ? { replace: [] }
     : copiesToReplace(db, hasFts, { ...statement, kind: opts?.kind ?? "observation", at: Date.now(), sourceMessageId: opts?.sourceMessageId }, repeated, ownerSays);
   const said = repeated ?? kept;
-  const stays: RetainedFact[] = [];
+  const stays: StayingFact[] = [];
   if (said?.id !== undefined && copies.length === 0) {
     // The save was asked for and answered: its capability is checked and spent
     // here exactly as retain() would, so a replay is refused the same way.
@@ -316,7 +316,7 @@ export function updateFact(
     replacedBy: newFact.id,
     correction: true,
   });
-  const stays: RetainedFact[] = [];
+  const stays: StayingFact[] = [];
   const ended = by === "background" ? [] : endCorrected(db, hasFts, newFact, { by, ownerSays, sourceMessageId: opts?.sourceMessageId, stays });
   return { ok: true, fact: newFact, ...(theirs ? { alreadySaved: true } : {}), newFactId: newFact.id, oldFactId: oldFact.id, ended, stays };
 }

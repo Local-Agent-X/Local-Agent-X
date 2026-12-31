@@ -11,10 +11,17 @@
  *   message (facts.proven_at, which sync and what takes its place carry). Of a model's
  *   wording it is a fact without its subject. A machine that does not know proven_at treats
  *   it as a plain fact, and its end of one is taken back here (sync/facts-sync.ts).
+ *   Typed whole, "Avoid dairy" and "Always use the stairs" may as well be about the user, and
+ *   nothing in them tells. So one that names nobody waits only for the user: whatever they
+ *   are proven to have typed since may end it, when the resolver says it does. Accepted: where
+ *   that is wrong about something typed on another topic, the rule is lost.
  * - A tool save could not prove which of two stands, kept both and had the user asked. The
  *   pair is on the newer fact (facts.refused_against, ids), and on what takes the place of
  *   either (inheritRefused). It waits for one of the two to be said, and while they are
  *   opposites nothing else said in passing ends either: that may be one of them in other words.
+ *   A rule that may only have been changed (rule-change.ts mayBeChangedRule) is a pair too, but
+ *   a guess: one of the two said again may mean that both hold, so it ends neither. The user
+ *   forgets one, or says its opposite.
  *
  * What the user denies of themselves ("does not own a car") is a fact like any other. Extraction
  * has nobody to ask and records no pair, so there the resolver settles two opposites.
@@ -25,7 +32,7 @@
  * mustn't ...", "Stop ...", "Greet me in Spanish"); one before a name ("Never Google me"); one
  * that names nobody and was not typed as a whole message, or is on no list there of what an
  * agent does in a chat ("Write in British English", "No emojis", "Stop using emojis"); any in
- * another language. The other way, "Always use the stairs" typed as an answer is taken for one. Of the contracted forms only "don't" ("dont", with either apostrophe)
+ * another language. Of the contracted forms only "don't" ("dont", with either apostrophe)
  * opens an order; can't, cannot, won't, isn't, shouldn't, mustn't and didn't do not. A rule that
  * changed without a denial gives way where that is certain (rule-change.ts: "reply in English",
  * then "in German"), is asked about where it may have, and else stays beside the new one until
@@ -72,6 +79,7 @@ function namesOfUser(db: Db): string[] {
   return name ? [name, name.split(/\s+/)[0]] : [];
 }
 
+const namesUserOrAgent = (db: Db, said: Pick<Statement, "content">): boolean => instructsAssistant(said.content, () => namesOfUser(db));
 /** Whether a statement of the user's is a rule for the assistant (conduct-rule.ts). */
 export const isRuleForAssistant = (db: Db, said: Pick<Statement, "content" | "provenAt">): boolean => instructsAssistant(said.content, () => namesOfUser(db), said.provenAt != null);
 
@@ -87,20 +95,24 @@ const sayOpposite = (a: Statement, b: Statement): boolean => areRuleAndBan(a.con
 const undecided = (db: Db, a: Statement, b: Statement): boolean => a.id !== undefined && b.id !== undefined
   && (refusedAgainst(db, a.id).includes(b.id) || refusedAgainst(db, b.id).includes(a.id));
 
+/** Whether the user is asked about `old` and its opposite. */
+const askedOfOpposite = (db: Db, old: Statement & { id: number }): boolean => undecidedWith(db, old.id).some((other) => sayOpposite(old, other));
+
 /** Whether `old`, a statement of the user's, gives way to `newer` only on their proof or act. */
 export function needsOwnersProof(db: Db, old: Statement & { id: number }, newer: Statement | undefined): boolean {
-  return isRuleForAssistant(db, old) || (!!newer && undecided(db, old, newer))
-    || undecidedWith(db, old.id).some((other) => sayOpposite(old, other));
+  return isRuleForAssistant(db, old) || (!!newer && undecided(db, old, newer)) || askedOfOpposite(db, old);
 }
 
 /** Whether `newer`, proven to be the user's, settles `old`, which waits for that: it says the
  *  same or the opposite, is what a save ends such a statement for (index-facts-mutate.ts
  *  autoInvalidateContradicting; that never ends a prohibition), or is the other of the two
- *  they were asked about: where the older is a rule, only one it may be a change of, and that
- *  said after they were asked (`answered`: by the save at hand). Anything else they said is about something else, whoever judges it. */
-export function settles(db: Db, old: Statement & { id: number }, newer: Statement, answered: boolean): boolean {
-  return sameTextKey(old.content, true) === sameTextKey(newer.content, true) || sayOpposite(old, newer)
-    || saysOtherLanguage(old.content, newer.content)
-    || findContradictions([{ text: old.content, payload: 0 }, { text: newer.content, payload: 1 }]).some(({ drop }) => drop === 0)
-    || (undecided(db, old, newer) && (!isRuleForAssistant(db, old) || (answered && mayBeChangedRule(old.content, newer.content))));
+ *  they were asked about, where neither is a rule the other may only add to. Anything else
+ *  they said is about something else, whoever judges it; but for a rule that names nobody that
+ *  judgement is enough, unless they are being asked. */
+export function settles(db: Db, old: Statement & { id: number }, newer: Statement): boolean {
+  if (sameTextKey(old.content, true) === sameTextKey(newer.content, true) || sayOpposite(old, newer) || saysOtherLanguage(old.content, newer.content)
+    || findContradictions([{ text: old.content, payload: 0 }, { text: newer.content, payload: 1 }]).some(({ drop }) => drop === 0)) return true;
+  const rule = isRuleForAssistant(db, old);
+  if (undecided(db, old, newer)) return !rule && !(isRuleForAssistant(db, newer) && mayBeChangedRule(old.content, newer.content));
+  return rule && !namesUserOrAgent(db, old) && !askedOfOpposite(db, old);
 }

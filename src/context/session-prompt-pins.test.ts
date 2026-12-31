@@ -4,7 +4,6 @@
 // local model with a 630k window (2026-12-31).
 import { beforeEach, describe, expect, it } from "vitest";
 import type { ToolDefinition } from "../types.js";
-import { pinMemoryContext } from "../canonical-loop/chat-runner/local-memory-pin.js";
 import { sessionDeferredManifest } from "../tools/deferred-manifest-pin.js";
 import {
   _dropSessionPromptPinsFromMemoryForTests as restart, _resetSessionPromptPinsForTests, forgetSessionPromptPins,
@@ -75,13 +74,6 @@ describe("every part of the head a chat holds is the same after a restart", () =
     expect(sessionDeferredManifest("chat-1", catalog, catalog.slice(0, 2))).toBe(first);
   });
 
-  it("the memory context keeps the head it was built with, and tells each new line once", () => {
-    expect(pinMemoryContext("chat-1", "- likes tea").head).toBe("- likes tea");
-    restart();
-    const next = pinMemoryContext("chat-1", "- likes tea\n- has a dog");
-    expect(next.head).toBe("- likes tea");
-    expect(next.changes).toContain("- has a dog");
-    restart();
-    expect(pinMemoryContext("chat-1", "- likes tea\n- has a dog")).toEqual({ head: "- likes tea", changes: "" });
-  });
+  // The memory context's pin is held the same way; its restart case is with
+  // its own tests (canonical-loop/chat-runner/local-memory-pin.test.ts).
 });

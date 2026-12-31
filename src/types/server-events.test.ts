@@ -31,6 +31,7 @@ const ALL_SERVER_EVENT_TYPES: Record<ServerEvent["type"], true> = {
   error: true,
   secret_request: true,
   secrets_request: true,
+  sign_in_request: true,
   approval_requested: true,
   approval_timeout: true,
   delete_notice: true,

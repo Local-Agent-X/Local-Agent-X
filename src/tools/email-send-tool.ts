@@ -246,7 +246,7 @@ export const emailSend: ToolDefinition = {
           ...(err.clearable ? { clearable: err.clearable } : {}),
         });
       }
-      return { content: `Failed to send email: ${describeMailLoginError(cfg.host, err)}`, isError: true };
+      return { content: `Failed to send email: ${describeMailLoginError(cfg.host, err, !!cfg.signIn)}`, isError: true };
     }
   },
 };

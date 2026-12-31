@@ -129,7 +129,9 @@ export const TOOL_POLICIES_ORCHESTRATION: Record<string, ToolPolicyRow> = {
   // one handed a vault secret, and any server added from the catalog.
   // Reads names and states only (integrations/connection-options.ts): no
   // credential value, and nothing is connected by it.
-  connection_options: { io: "internal", risk: "safe", capabilities: [], tags: [], liveState: "fresh", blurb: { say: "connect my Gmail", does: "Look up every way to connect a service, what each needs and whether it is ready." }, rules: [{ id: "allow-connection-options", decision: "allow", reason: "Read which services can be connected and how", priority: 50 }] },
+  connection_options: { io: "internal", risk: "safe", capabilities: [], tags: [], liveState: "fresh", companions: ["request_sign_in"], blurb: { say: "connect my Gmail", does: "Look up every way to connect a service, what each needs and whether it is ready." }, rules: [{ id: "allow-connection-options", decision: "allow", reason: "Read which services can be connected and how", priority: 50 }] },
+  // Shows a button only the user can press; repeating it is how a missed card comes back.
+  request_sign_in: { io: "internal", risk: "safe", capabilities: [], tags: [], liveState: "fresh", changesApp: { what: "the accounts it is signed in to" }, rules: [{ id: "allow-request-sign-in", decision: "allow", reason: "Show the user a service's sign-in button", priority: 50 }] },
   mcp_add_server: { writesFiles: true, io: "internal", risk: "shell", capabilities: [], tags: [], changesApp: { what: "the servers it connects to" }, companions: ["connection_options"], rules: [{ id: "allow-mcp-add-server", decision: "allow", reason: "Add + connect an external MCP server", priority: 50 }] },
 
   // ── Protocols ──

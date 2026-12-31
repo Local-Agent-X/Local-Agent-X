@@ -86,7 +86,7 @@ export interface ProcessRelayBrowserAck {
 // build when the two drift apart.
 export const SESSION_EVENT_TYPES = new Set<string>([
   "stream", "reasoning", "tool_start", "tool_progress", "tool_end", "usage",
-  "done", "stopped", "error", "secret_request", "secrets_request",
+  "done", "stopped", "error", "secret_request", "secrets_request", "sign_in_request",
   "approval_requested", "approval_timeout", "approval_resolved", "delete_notice", "file_changes", "review_notice", "code_handoff", "mockup_edit_request", "learning_notice", "context_status",
   "visual", "bg_op_queued", "bg_op_queue_reordered", "bg_op_started",
   "bg_op_progress", "bg_op_completed", "bg_op_nudge", "reply_note", "av_blocked_warning",

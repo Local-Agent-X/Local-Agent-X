@@ -9,7 +9,7 @@
 import type { RouteHandler } from "../../server-context.js";
 import { jsonResponse, safeErrorMessage, safeParseBody } from "../../server-utils.js";
 import {
-  DEFAULT_MAILBOX, getImapConfig, getSmtpConfig, listMailboxes, mailboxPasswordName, newMailboxId, removeMailbox, saveMailbox,
+  DEFAULT_MAILBOX, getImapConfig, getSmtpConfig, listMailboxes, mailboxPasswordName, mailboxSignIn, newMailboxId, removeMailbox, saveMailbox, SIGNS_IN,
 } from "../../tools/email-config.js";
 import { testSmtpMailbox } from "./integrations.js";
 
@@ -77,6 +77,7 @@ export const handleMailboxRoutes: RouteHandler = async (method, url, req, res, c
       json(400, { error: "The first mailbox's settings are changed on the Email card; here it can only be renamed" });
       return true;
     }
+    if (mailboxSignIn(id) && (body.smtpPassword || body.imapPassword)) { json(400, { error: SIGNS_IN }); return true; }
     // The user typed each password next to its host: that is the approval
     // for the password to go there (the vault's destination ladder).
     for (const [kind, password] of [["SMTP", body.smtpPassword], ["IMAP", body.imapPassword]] as const) {

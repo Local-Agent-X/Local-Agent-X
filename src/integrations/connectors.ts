@@ -11,7 +11,8 @@ import { toolsTagged } from "../tool-registry.js";
 import { registrableDomain } from "../browser/registrable-domain.js";
 import { DEFAULT_MAILBOX, listMailboxes, mailboxPasswordSecretNames, type Mailbox } from "../tools/email-config.js";
 import { activeIntegrationRegistry } from "./registry.js";
-import { agentSecretNames } from "./auth.js";
+import { asAccount } from "./accounts.js";
+import { accountName, agentSecretNames } from "./auth.js";
 import { baseUrlOf } from "./site.js";
 import { integrationConnectorId, mailboxConnectorId, mcpConnectorId, normalizeTransport, transportTools, type IntegrationConfig } from "./types.js";
 
@@ -87,6 +88,17 @@ function integrationConnector(integration: IntegrationConfig): Connector {
   };
 }
 
+/** An integration's connectors: one, or one for each account signed in to it. */
+function connectorsOf(integration: IntegrationConfig): Connector[] {
+  const accounts = activeIntegrationRegistry()?.accounts(integration) ?? [];
+  if (accounts.length === 0 || (accounts.length === 1 && accounts[0].key === "")) return [integrationConnector(integration)];
+  return accounts.map((account) => ({
+    ...integrationConnector(asAccount(integration, account)),
+    id: integrationConnectorId(integration.id, account.key),
+    name: `${integration.name} · ${accountName(account)}`,
+  }));
+}
+
 const EMAIL_INTEGRATION = "email";
 
 function defaultMailbox(): Mailbox | undefined {
@@ -136,7 +148,7 @@ function mailboxConnector(integrations: readonly IntegrationConfig[]): Integrati
  *  integration registry, and for a server that is configured but not connected. */
 export function connectedConnectors(): Connector[] {
   const installed = activeIntegrationRegistry()?.connected() ?? [];
-  const base = installed.map(integrationConnector);
+  const base = installed.flatMap(connectorsOf);
   const synthesized = mailboxConnector(installed).map(integrationConnector);
   // The first mailbox is the Email connector itself (`integration:email`, the
   // switch agents already have); each further one is its own. When only

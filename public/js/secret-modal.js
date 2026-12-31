@@ -155,12 +155,23 @@
     });
   }
 
+  // A sign-in's button (sign-in-card.js) is asked for on a card of its own:
+  // it has nothing to save, and shares this card's place and queue.
+  function _cardOf(entries) {
+    return entries[0].signIn ? [entries[0]] : entries.filter(e => !e.signIn);
+  }
+
+  function showSignInRequest(signIn, sessionId) {
+    showMultiSecretModal([{ name: 'sign-in:' + signIn.id, signIn }], sessionId);
+  }
+
   function _show(secrets, sessionId) {
     if (!secrets || secrets.length === 0) return;
     _cardSession = sessionId || null;
     _pendingNames = secrets.map(s => s.name);
     const overlay = _ensureOverlay();
-    _renderModalBody(overlay, secrets);
+    if (secrets[0].signIn) window.renderSignInCard(overlay, secrets[0].signIn, async (text) => { _afterClose(); await _tellAgent(text); });
+    else _renderModalBody(overlay, secrets);
     overlay.classList.add('visible');
     _startGuard();
     _scrollIntoView();
@@ -292,10 +303,10 @@
     _pendingNames = [];
     _cardSession = null;
     if (_queue.length > 0) {
-      // The next card is one chat's batch; other chats' requests stay queued.
+      // The next card is one chat's batch (or one sign-in); other chats' requests stay queued.
       const session = _queue[0]._session;
-      const next = _queue.filter(q => q._session === session);
-      const rest = _queue.filter(q => q._session !== session);
+      const next = _cardOf(_queue.filter(q => q._session === session));
+      const rest = _queue.filter(q => !next.includes(q));
       _queue.length = 0;
       _queue.push(...rest);
       setTimeout(() => _show(next, session), 200);
@@ -305,6 +316,7 @@
   window.tellAgent = _tellAgent; // also the mockup editor's Save and send (mockup-editor.js)
   window.showSecretModal = showSecretModal;
   window.showMultiSecretModal = showMultiSecretModal;
+  window.showSignInRequest = showSignInRequest;
   window.submitSecret = submitSecret;
   window.cancelSecret = cancelSecret;
 })();

@@ -150,9 +150,9 @@ describe("every HTTP built-in", () => {
     const short = (s: string) => s.replace("https://www.googleapis.com/auth/", "");
     expect(auth.scopes.map(short)).toEqual(["openid", "email", "gmail.readonly", "gmail.send", "calendar.readonly", "drive.readonly"]);
     expect(Object.fromEntries((auth.options ?? []).map((o) => [o.id, o.scopes.map(short)]))).toEqual({
-      "calendar-write": ["calendar.events"], "drive-write": ["drive.file"], "gmail-organize": ["gmail.modify"],
+      mailbox: ["https://mail.google.com/"], "calendar-write": ["calendar.events"], "drive-write": ["drive.file"], "gmail-organize": ["gmail.modify"],
     });
-    expect(auth.authorizeParams).toMatchObject({ access_type: "offline", prompt: "consent" });
+    expect(auth.authorizeParams).toMatchObject({ access_type: "offline", prompt: "select_account consent" });
   });
 
   it("asks Microsoft for the same defaults as Google, with a refresh token and no secret", () => {

@@ -160,6 +160,8 @@ export type ServerEvent =
   // its own work (src/providers/model-provider-keys.ts).
   | { type: "secret_request"; name: string; service?: string; reason: string; url?: string; modelProvider?: string }
   | { type: "secrets_request"; secrets: Array<{ name: string; service?: string; reason: string; url?: string; modelProvider?: string }> }
+  // A service's sign-in button for the user to press (integrations/sign-in-offer.ts).
+  | { type: "sign_in_request"; id: string; name: string; reason: string; options: Array<{ id: string; label: string; checked: boolean }>; accounts: string[] }
   // `expiresAt` (optional, additive) is the ABSOLUTE epoch-ms instant this ask
   // auto-DENIES at — requestedAt + APPROVAL_TIMEOUT_MS, the same value the
   // manager arms its timeout on, so a rendered clock and the actual denial

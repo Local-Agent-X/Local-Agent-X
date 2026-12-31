@@ -35,12 +35,15 @@ export function isEncryptionMissing(error: unknown): boolean {
 
 /** What to check when `host` refused the login, or offered no encryption to
  *  make it over, as text to put after the error; "" for any other error. */
-export function mailLoginHelp(host: string, error: unknown): string {
+export function mailLoginHelp(host: string, error: unknown, signedIn = false): string {
   if (isEncryptionMissing(error)) {
     return ` ${host} did not offer an encrypted connection (STARTTLS) on this port, so the password was not sent. ` +
       "Use the provider's TLS port (465 for sending, 993 for reading). If this server normally offers encryption here, something on this network may be removing it: try another network.";
   }
   if (!isLoginRefused(error)) return "";
+  if (signedIn) {
+    return ` ${host} refused the account's sign-in. Sign in to that account again in Settings → Tools & Integrations and leave its mail access ticked; for a work account, an admin may have IMAP turned off.`;
+  }
   if (GMAIL_HOST.test(host.trim())) {
     return " Gmail refused the login. Check these three things: " +
       "(1) the password is a 16-letter app password, not your regular Google password; " +
@@ -67,8 +70,8 @@ function serverText(error: unknown): string {
 }
 
 /** The error's text with what to check after it, for a tool result or Settings. */
-export function describeMailLoginError(host: string, error: unknown): string {
-  return serverText(error) + mailLoginHelp(host, error);
+export function describeMailLoginError(host: string, error: unknown, signedIn = false): string {
+  return serverText(error) + mailLoginHelp(host, error, signedIn);
 }
 
 /** Whether `error` is Node's for a certificate made out to another name, with
@@ -94,12 +97,12 @@ const quotesServer = new WeakSet<object>();
 
 /** Rewords the error a connection failed with: a refused login, or a server
  *  with no encryption, says what to check, whoever reads it. */
-export function explainConnectFailure(host: string, error: unknown): void {
+export function explainConnectFailure(host: string, error: unknown, signedIn = false): void {
   if (!(error instanceof Error)) return;
   if (quotesCertificateNames(error)) quotesServer.add(error);
   if (!isLoginRefused(error) && !isEncryptionMissing(error)) return;
   if (serverAnswer(error)) quotesServer.add(error);
-  error.message = describeMailLoginError(host, error);
+  error.message = describeMailLoginError(host, error, signedIn);
 }
 
 /** What a mail tool's failed result carries beside `error`'s message: that

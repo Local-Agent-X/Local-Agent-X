@@ -70,7 +70,9 @@ export function transportTools(transport: IntegrationTransport): string[] {
 
 /** An integration's id as a connector: what a personal agent's switch names
  *  (connectors.ts). An MCP server is `mcp:<name>`. */
-export const integrationConnectorId = (integrationId: string): string => `integration:${integrationId}`;
+/** `account`: a further signed-in account's key (accounts.ts), a connector of
+ *  its own, so signing in to one never hands it to an agent given another. */
+export const integrationConnectorId = (integrationId: string, account = ""): string => `integration:${integrationId}${account ? `:${account}` : ""}`;
 export const mcpConnectorId = (serverName: string): string => `mcp:${serverName}`;
 /** A mailbox's connector: the first mailbox is the Email connector itself
  *  (`integration:email`); each further one is `integration:email:<id>`. */
@@ -136,6 +138,16 @@ export interface OAuthSignIn {
   accessToken: string;
   scopes: string[];
   options?: OAuthScopeOption[];
+  /** Several accounts can be signed in side by side (integrations/accounts.ts).
+   *  Only for a service whose token answer says who signed in (an ID token). */
+  manyAccounts?: true;
+  /** The service's mail servers take this sign-in in place of a password, once
+   *  `option` is granted: the account is then one of the user's mailboxes
+   *  (tools/email-config.ts). Its token goes to these hosts and no other. */
+  mail?: { option: string; smtp: { host: string; port: number }; imap: { host: string; port: number } };
+  /** What to do when the service blocks a sign-in through the user's own app
+   *  on a page of its own, which never comes back here to say so. */
+  ownAppHelp?: string;
   authorizeParams?: Record<string, string>;
   /** false: the service takes no PKCE (Facebook's plain flow, Instagram,
    *  eBay), so none is sent; its code is useless without the app's secret. */
@@ -302,6 +314,8 @@ export interface IntegrationConfig extends IntegrationDeclaration {
    *  they granted, recorded at sign-in. */
   oauthAccount?: string;
   oauthOptions?: string[];
+  /** The accounts signed in beside that first one (accounts.ts). */
+  moreAccounts?: Array<{ key: string; account?: string; options: string[] }>;
 }
 
 /**

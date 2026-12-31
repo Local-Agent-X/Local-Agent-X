@@ -149,3 +149,55 @@ describe("the secret card", () => {
     expect(workspaceCss).toContain("#messages > .chat-inline-card.visible{display:block!important}");
   });
 });
+
+// A service's sign-in button (sign-in-card.js) shares the card's place, chat
+// and queue; the user presses it, and how it went is their message.
+describe("the sign-in card", () => {
+  const files = ["secret-modal.js", "sign-in-card.js", "settings-signin.js"].map((name) => readFileSync(join(process.cwd(), "public", "js", name), "utf-8"));
+
+  function signInSetup(started: Record<string, unknown>) {
+    const window = new Window({ url: "http://127.0.0.1" });
+    window.document.body.innerHTML = '<div id="messages"></div><textarea id="msg-input"></textarea>';
+    const input = window.document.getElementById("msg-input") as unknown as { value: string };
+    const sent: string[] = [];
+    const runtime = window as unknown as Record<string, unknown>;
+    runtime.apiPost = vi.fn(async () => started);
+    runtime.apiJson = vi.fn(async () => ({ status: "done", account: "shop@example.com" }));
+    runtime.open = vi.fn();
+    runtime.setTimeout = (fn: () => void) => { queueMicrotask(fn); return 0; };
+    runtime.sendMessage = vi.fn(async () => { sent.push(input.value); input.value = ""; });
+    for (const file of files) window.eval(file);
+    window.eval(`showSignInRequest({ id: "google-workspace", name: "Google", reason: "Read the <b>shop's</b> mail", accounts: ["home@example.com"],
+      options: [{ id: "mailbox", label: "Use its Gmail", checked: false }, { id: "calendar-write", label: "Add events", checked: true }] }, null)`);
+    return { window, doc: window.document, sent, runtime };
+  }
+
+  it("starts the sign-in only when pressed, with what is ticked, and tells the agent who signed in", async () => {
+    const { doc, sent, runtime } = signInSetup({ authUrl: "https://accounts.google.com/x", note: "If Google says Access blocked: add a tester." });
+    expect(runtime.apiPost).not.toHaveBeenCalled();
+    expect(doc.querySelector("#secret-modal b")).toBeNull();
+    expect(doc.getElementById("secret-modal")!.textContent).toContain("Signed in now: home@example.com");
+    (doc.querySelector("[data-card-go]") as unknown as HTMLElement).click();
+    await vi.waitFor(() => expect(sent).toEqual(["I signed in to Google as shop@example.com. Go ahead."]));
+    expect(runtime.apiPost).toHaveBeenCalledWith("/api/integrations/signin", { id: "google-workspace", options: ["calendar-write"] });
+    expect(runtime.open).toHaveBeenCalledWith("https://accounts.google.com/x", "_blank", "noopener");
+    expect(doc.getElementById("secret-modal")).toBeNull();
+  });
+
+  it("keeps the card with the reason when it could not start, and Cancel tells the agent", async () => {
+    const { doc, sent } = signInSetup({ error: "LAX's own Google app isn't set up yet." });
+    (doc.querySelector("[data-card-go]") as unknown as HTMLElement).click();
+    await vi.waitFor(() => expect(doc.querySelector("[data-card-result]")!.textContent).toContain("isn't set up yet"));
+    (doc.querySelector("[data-card-cancel]") as unknown as HTMLElement).click();
+    await vi.waitFor(() => expect(sent).toEqual(["I cancelled the sign-in to Google."]));
+  });
+
+  it("waits its turn behind an open secret card, on a card of its own", async () => {
+    const { window, doc } = signInSetup({});
+    window.eval('showMultiSecretModal([{ name: "A_KEY", reason: "a" }], null)');
+    expect(doc.querySelectorAll(".secret-input-field")).toHaveLength(0);
+    (doc.querySelector("[data-card-cancel]") as unknown as HTMLElement).click();
+    await vi.waitFor(() => expect(doc.querySelectorAll(".secret-input-field")).toHaveLength(1));
+    expect(doc.querySelector("[data-card-go]")).toBeNull();
+  });
+});

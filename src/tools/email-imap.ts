@@ -44,7 +44,8 @@ export {
 // the compiled type, and must not reach into imapflow for it.
 export type { SearchObject } from "imapflow";
 
-export interface ImapCredentials { host: string; port: number; user: string; pass: string }
+export type { MailLoginConfig as ImapCredentials } from "./email-config.js";
+import type { MailLoginConfig as ImapCredentials } from "./email-config.js";
 
 /** One message as the list verbs report it. `uid` is the handle every mutating
  *  verb needs, so it is not optional — without it a caller can list mail and

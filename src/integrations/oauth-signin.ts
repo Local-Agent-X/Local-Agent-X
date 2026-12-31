@@ -23,6 +23,8 @@ import { randomBytes } from "node:crypto";
 import { generatePkce } from "../auth/pkce.js";
 import { startLoopbackCallback, type CallbackResponse, type LoopbackCallback } from "../auth/loopback-callback.js";
 import { canonicalFetch } from "../tools/web-egress.js";
+import { accountAuth, accountKeyFor } from "./accounts.js";
+import { syncSignInMailbox } from "../tools/email-config.js";
 import { keepAppToken, signInDigest, type AppTokenVault } from "./app-tokens.js";
 import { keepMetaSignIn, revokeFacebook } from "./meta-sign-in.js";
 import { clientAuth, oauthClientFor, type OAuthClient } from "./oauth-clients.js";
@@ -40,7 +42,8 @@ export interface SignInStatus {
 
 /** What a sign-in writes besides the vault. */
 export interface SignInRecord {
-  setOAuthGrant(id: string, account: string | undefined, options: string[]): void;
+  /** `key`: a further account's (accounts.ts); absent for the first. */
+  setOAuthGrant(id: string, account: string | undefined, options: string[], key?: string): void;
   markInstalled(id: string, installed: boolean): boolean;
 }
 
@@ -90,7 +93,10 @@ async function accountFromApi(config: IntegrationConfig, auth: OAuth, accessToke
 
 /** A scope as services echo it back: Microsoft may answer
  *  "https://graph.microsoft.com/Mail.Read" for "Mail.Read", in any case. */
-const scopeKey = (scope: string): string => scope.slice(scope.lastIndexOf("/") + 1).toLowerCase();
+const scopeKey = (scope: string): string => {
+  const named = scope.replace(/\/+$/, ""); // Google's mail scope is an address: "https://mail.google.com/"
+  return named.slice(named.lastIndexOf("/") + 1).toLowerCase();
+};
 
 /** The scopes a token answer grants, as scopeKey spells them. An answer
  *  without `scope` grants what was asked for. Microsoft documents its list
@@ -174,6 +180,7 @@ async function tradeCode(trade: Trade, code: string, redirectUri: string): Promi
   }, { approved: app.approved, ...(app.basic ? { basic: app.basic } : {}), ...(auth.tokenMethod ? { method: auth.tokenMethod } : {}) });
   if (!got.ok) throw new Error(`${config.name} refused the sign-in (${got.said || got.error || `HTTP ${got.status}`}).`);
   let account: string | undefined;
+  let key = "";
   let granted: unknown = got.answer.scope;
   if (auth.lasting) {
     const kept = await keepMetaSignIn(config, auth, client, got.accessToken, got.answer.permissions);
@@ -189,12 +196,17 @@ async function tradeCode(trade: Trade, code: string, redirectUri: string): Promi
     if (typeof refresh !== "string" || !refresh) {
       throw new Error(`${config.name} didn't give LAX a lasting sign-in. Remove Local Agent X from your account's connected apps, then sign in again.`);
     }
-    vault.set(auth.refreshToken, refresh, config.name);
-    // Made through the app the sign-in started with, which may have been changed in Secrets since.
-    keepAppToken(auth.accessToken, got.accessToken, lifetimeMs(got.answer), config.name, vault, signInDigest(auth, refresh, client));
+    // Who it is decides whose tokens these replace, or that they are a further account's.
     account = emailOf(got.answer.id_token) ?? await accountFromApi(config, auth, got.accessToken);
+    key = accountKeyFor(config, account, (name) => Boolean(vault.get(name)));
+    const own = accountAuth(auth, key);
+    vault.set(own.refreshToken, refresh, config.name);
+    // Made through the app the sign-in started with, which may have been changed in Secrets since.
+    keepAppToken(own.accessToken, got.accessToken, lifetimeMs(got.answer), config.name, vault, signInDigest(own, refresh, client));
   }
-  trade.record.setOAuthGrant(config.id, account, grantedOptions(auth, trade.optionIds, granted, trade.scopes));
+  const options = grantedOptions(auth, trade.optionIds, granted, trade.scopes);
+  trade.record.setOAuthGrant(config.id, account, options, ...(key ? [key] : []));
+  if (auth.mail) syncSignInMailbox(accountAuth(auth, key).accessToken, account && options.includes(auth.mail.option) ? { address: account, ...auth.mail } : null);
   trade.record.markInstalled(config.id, true);
   return { account };
 }
@@ -202,7 +214,8 @@ async function tradeCode(trade: Trade, code: string, redirectUri: string): Promi
 /**
  * Start signing in to a built-in sign-in integration, with the optional
  * access the user picked (`optionIds`). Returns the URL to open in the
- * user's browser, or why it cannot start. A sign-in already waiting for this
+ * user's browser (with what to do if the service blocks the user's own app),
+ * or why it cannot start. A sign-in already waiting for this
  * integration is abandoned.
  */
 export async function startSignIn(
@@ -210,7 +223,7 @@ export async function startSignIn(
   optionIds: readonly string[],
   vault: AppTokenVault,
   record: SignInRecord,
-): Promise<{ authUrl: string } | { error: string }> {
+): Promise<{ authUrl: string; note?: string } | { error: string }> {
   const auth = config.builtin && config.auth?.type === "oauth" ? config.auth : null;
   if (!auth) return { error: `${config.name} has no sign-in.` };
   const options = auth.options ?? [];
@@ -264,7 +277,10 @@ export async function startSignIn(
     ({ account }) => { entry.status = { status: "done", ...(account ? { account } : {}) }; },
     (error: Error) => { entry.status = { status: "failed", error: failureText(config, error) }; },
   );
-  return { authUrl: authorizeUrl(auth, client.clientId, sentRedirect, scopes, state, pkce?.challenge ?? null) };
+  return {
+    authUrl: authorizeUrl(auth, client.clientId, sentRedirect, scopes, state, pkce?.challenge ?? null),
+    ...(client.own && auth.ownAppHelp ? { note: auth.ownAppHelp } : {}),
+  };
 }
 
 /** Where the latest sign-in to an integration stands; null when none ran. */

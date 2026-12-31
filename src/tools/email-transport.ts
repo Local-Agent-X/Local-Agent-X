@@ -13,8 +13,7 @@
 import type { Transporter } from "nodemailer";
 import type { ImapFlowOptions } from "imapflow";
 import { canonicalizeHost, isLoopbackAddress, isLoopbackHost } from "../security/layer/ip-classification.js";
-
-export interface MailServerLogin { host: string; port: number; user: string; pass: string }
+import type { MailLoginConfig as MailServerLogin } from "./email-config.js";
 
 const SMTPS_PORT = 465;
 /** IMAP in the clear until STARTTLS; every other IMAP port is TLS from the first byte. */
@@ -23,6 +22,16 @@ const IMAP_STARTTLS_PORT = 143;
 function onThisMachine(host: string): boolean {
   const canonical = canonicalizeHost(host.trim());
   return isLoopbackHost(canonical) || isLoopbackAddress(canonical);
+}
+
+/** The access token a mailbox that signs in logs in with, current at this
+ *  connection; undefined for one with a password. */
+export async function loginToken(login: MailServerLogin): Promise<string | undefined> {
+  if (!login.signIn) return undefined;
+  const [{ mailLoginToken }, { getSecretsStoreSingleton }] = await Promise.all([import("../integrations/app-tokens.js"), import("../secrets.js")]);
+  const vault = getSecretsStoreSingleton();
+  if (!vault) throw new Error("The vault is not open, so this mailbox cannot sign in.");
+  return mailLoginToken(login.signIn, login.host, vault);
 }
 
 export function smtpOptions(login: MailServerLogin) {
@@ -38,8 +47,10 @@ export function smtpOptions(login: MailServerLogin) {
  *  for a caller with someone watching. */
 export async function openSmtp(login: MailServerLogin, timeoutMs?: number): Promise<Transporter> {
   const { createTransport } = await import("nodemailer"); // loaded on first use, not at server start
+  const accessToken = await loginToken(login);
   return createTransport({
     ...smtpOptions(login),
+    ...(accessToken ? { auth: { type: "OAuth2" as const, user: login.user, accessToken } } : {}),
     ...(timeoutMs ? { connectionTimeout: timeoutMs, greetingTimeout: timeoutMs, socketTimeout: timeoutMs } : {}),
   });
 }

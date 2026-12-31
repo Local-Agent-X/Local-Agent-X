@@ -24,9 +24,11 @@ export const googleWorkspaceIntegration: IntegrationDeclaration = {
     "",
     "To sign in through your own Google app instead (a Workspace admin, or before LAX's app is verified by Google):",
     "1. In console.cloud.google.com create a project, and enable the Gmail API, Google Calendar API and Google Drive API",
-    "2. Under Google Auth Platform, set up the consent screen. With Google Workspace choose Internal; otherwise choose External, then Publish the app (left in Testing, Google signs you out every 7 days)",
+    "2. Under Google Auth Platform, set up the consent screen. With Google Workspace choose Internal; otherwise choose External, then press Publish app. Left in Testing, Google blocks every address you have not added under Audience, Test users, and signs you out every 7 days",
     "3. Under Clients, create a client of type Desktop app and copy its Client ID and Client secret",
     "4. Open Use your own Google app below, paste both, then Sign in with Google",
+    "",
+    "Several Google accounts can be signed in side by side: sign in again and choose another one. They all go through the same app.",
   ].join("\n"),
   baseUrl: "https://www.googleapis.com",
   moneyWrites: "none",
@@ -57,13 +59,20 @@ export const googleWorkspaceIntegration: IntegrationDeclaration = {
     accessToken: "GOOGLE_ACCESS_TOKEN",
     scopes: ["openid", "email", `${G}gmail.readonly`, `${G}gmail.send`, `${G}calendar.readonly`, `${G}drive.readonly`],
     options: [
+      // IMAP and SMTP take a Google sign-in only with Google's whole-mailbox scope.
+      { id: "mailbox", label: "Use its Gmail in the email tools and mail watching (Google calls this full access to your mail)", scopes: ["https://mail.google.com/"] },
       { id: "calendar-write", label: "Add and change calendar events", scopes: [`${G}calendar.events`] },
       { id: "drive-write", label: "Create files in Drive, and change the ones it created", scopes: [`${G}drive.file`] },
       { id: "gmail-organize", label: "Organize mail: labels, archive, mark read", scopes: [`${G}gmail.modify`] },
     ],
     // A refresh token comes only with offline access, and Google hands one
     // out again only when the consent screen is shown.
-    authorizeParams: { access_type: "offline", prompt: "consent", include_granted_scopes: "true" },
+    // select_account: with one Google account in the browser, it would
+    // otherwise go straight on with that one, and a second could never be added.
+    authorizeParams: { access_type: "offline", prompt: "select_account consent", include_granted_scopes: "true" },
+    manyAccounts: true,
+    mail: { option: "mailbox", smtp: { host: "smtp.gmail.com", port: 465 }, imap: { host: "imap.gmail.com", port: 993 } },
+    ownAppHelp: "If Google says Access blocked: your app is in Testing. At console.cloud.google.com/auth/audience add this address under Test users, or press Publish app, then sign in again.",
   },
   check: { path: "/gmail/v1/users/me/profile" },
   enabled: true,

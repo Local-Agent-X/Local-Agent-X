@@ -87,11 +87,42 @@ export function emailPasswordSecretNames(): string[] {
   return [...new Set([DEFAULT_MAILBOX, ...Object.keys(storedMailboxes())].flatMap(mailboxPasswordSecretNames))];
 }
 
-/** The vault names one mailbox reads its passwords under. */
+/** The vault names one mailbox reads its passwords under: none for one that
+ *  signs in instead, whose token is never handed out with the mailbox. */
 export function mailboxPasswordSecretNames(mailboxId: string): string[] {
+  if (mailboxSignIn(mailboxId)) return [];
   return mailboxId === DEFAULT_MAILBOX
     ? [resolvePasswordSecretName("SMTP"), resolvePasswordSecretName("IMAP")]
     : [extraPasswordName(mailboxId, "SMTP"), extraPasswordName(mailboxId, "IMAP")];
+}
+
+/** The sign-in an extra mailbox logs in with in place of a password: the vault
+ *  name its access token is kept under (integrations/accounts.ts). Only
+ *  syncSignInMailbox writes it. */
+export function mailboxSignIn(mailboxId: string): string | undefined {
+  return mailboxId === DEFAULT_MAILBOX ? undefined : storedMailboxes()[mailboxId]?.SIGN_IN || undefined;
+}
+
+/**
+ * Keep the mailbox of a signed-in account in step with its sign-in: there
+ * while the account may use the mail servers (`mail`), gone when it may not or
+ * is signed out (null). An address that is already a mailbox, by an app
+ * password, stays as the user set it up and is not listed twice.
+ */
+export function syncSignInMailbox(signIn: string, mail: { address: string; smtp: { host: string; port: number }; imap: { host: string; port: number } } | null): void {
+  const all = storedMailboxes();
+  const address = mail?.address.toLowerCase();
+  const kept = Object.entries(all).filter(([, stored]) => stored.SIGN_IN !== signIn || stored.SMTP_USER?.toLowerCase() === address);
+  if (kept.length < Object.keys(all).length) writeMailboxes(Object.fromEntries(kept));
+  if (!mail || !address || listMailboxes().some((mailbox) => mailbox.addresses.includes(address))) return;
+  writeMailboxes({
+    ...storedMailboxes(),
+    [newMailboxId(address.split("@")[0])]: {
+      label: mail.address, SIGN_IN: signIn,
+      SMTP_HOST: mail.smtp.host, SMTP_PORT: String(mail.smtp.port), SMTP_USER: mail.address, SMTP_FROM: mail.address,
+      IMAP_HOST: mail.imap.host, IMAP_PORT: String(mail.imap.port), IMAP_USER: mail.address,
+    },
+  });
 }
 
 /** One mailbox's value for a key. The default mailbox reads as it always has
@@ -280,6 +311,9 @@ function writeMailboxes(next: Record<string, Record<string, string>>): void {
   writeFileSync(p, JSON.stringify(file, null, 2), { encoding: "utf-8", mode: 0o600 });
 }
 
+/** Why a signed-in mailbox takes no server settings or password. */
+export const SIGNS_IN = "This mailbox signs in with its account and has no password or servers to set; it can only be renamed here";
+
 /** Save a mailbox's name and non-secret settings. The default mailbox keeps
  *  its settings where they always were (writeEmailCredentials); an extra one
  *  is merged into its own entry. Passwords are not taken here: the caller
@@ -296,6 +330,7 @@ export function saveMailbox(mailboxId: string, label: string, values: Record<str
   if (!MAILBOX_ID.test(mailboxId)) return { error: `"${mailboxId}" is not a mailbox id` };
   const unknown = Object.keys(values).filter((key) => !EMAIL_CONFIG_KEYS.has(key));
   if (unknown.length > 0) return { error: `Email configuration has no field named ${unknown.join(", ")}` };
+  if (mailboxSignIn(mailboxId) && Object.keys(values).length > 0) return { error: SIGNS_IN };
   const all = storedMailboxes();
   all[mailboxId] = { ...all[mailboxId], ...values, ...(name ? { label: name } : {}) };
   writeMailboxes(all);
@@ -322,6 +357,7 @@ export function writeMailboxSetup(mailboxId: string, label: string, patch: Recor
   const all = storedMailboxes();
   const kept = { ...all[mailboxId] };
   for (const key of remove) delete kept[key];
+  delete kept.SIGN_IN; // it logs in with a password from here on
   all[mailboxId] = { ...kept, ...patch, ...(name ? { label: name } : {}) };
   writeMailboxes(all);
 }
@@ -381,6 +417,10 @@ export function getSmtpFrom(mailboxId: string = DEFAULT_MAILBOX): string | undef
   return mailboxValue(mailboxId, "SMTP_FROM");
 }
 
+/** What a mail server login is made with: a password, or, with `signIn` (and
+ *  no password), that sign-in's access token, fetched at each connection. */
+export interface MailLoginConfig { host: string; port: number; user: string; pass: string; signIn?: string }
+
 /** Where a mailbox's missing settings are put right, for the error text. */
 function setupHint(mailboxId: string): string {
   return mailboxId === DEFAULT_MAILBOX
@@ -388,16 +428,17 @@ function setupHint(mailboxId: string): string {
     : `Mailbox "${mailboxId}" is missing settings; fix it in Settings → Tools & Integrations → Mailboxes`;
 }
 
-export function getSmtpConfig(mailboxId: string = DEFAULT_MAILBOX): { host: string; port: number; user: string; pass: string; from: string } | string {
+export function getSmtpConfig(mailboxId: string = DEFAULT_MAILBOX): (MailLoginConfig & { from: string }) | string {
   const host = mailboxValue(mailboxId, "SMTP_HOST");
   const user = mailboxValue(mailboxId, "SMTP_USER");
-  const pass = mailboxValue(mailboxId, "SMTP_PASS");
+  const signIn = mailboxSignIn(mailboxId);
+  const pass = signIn ? "" : mailboxValue(mailboxId, "SMTP_PASS");
   const from = mailboxValue(mailboxId, "SMTP_FROM");
-  if (!host || !user || !pass || !from) {
-    const missing = [!host && "SMTP_HOST", !user && "SMTP_USER", !pass && "SMTP_PASS", !from && "SMTP_FROM"].filter(Boolean);
+  if (!host || !user || (!signIn && !pass) || !from) {
+    const missing = [!host && "SMTP_HOST", !user && "SMTP_USER", !signIn && !pass && "SMTP_PASS", !from && "SMTP_FROM"].filter(Boolean);
     return `Email not configured. ${setupHint(mailboxId)}: ${missing.join(", ")}`;
   }
-  return { host, port: Number(mailboxValue(mailboxId, "SMTP_PORT")) || 587, user, pass, from };
+  return { host, port: Number(mailboxValue(mailboxId, "SMTP_PORT")) || 587, user, pass: pass ?? "", from, ...(signIn ? { signIn } : {}) };
 }
 
 /** Can some mailbox send? What the send tool's availability asks. */
@@ -438,19 +479,21 @@ export function imapConfigured(mailboxId?: string): boolean {
 
 /** A mailbox's reading settings, and the vault entry its password is under,
  *  before the vault is asked whether that password may go to the host. */
-export interface ImapSettings { host: string; port: number; user: string; pass: string; secretName: string }
+export interface ImapSettings extends MailLoginConfig { secretName: string }
 
 export function getImapSettings(mailboxId: string = DEFAULT_MAILBOX): ImapSettings | string {
   const host = mailboxValue(mailboxId, "IMAP_HOST");
   const user = mailboxValue(mailboxId, "IMAP_USER");
-  const pass = mailboxValue(mailboxId, "IMAP_PASS");
-  if (!host || !user || !pass) {
-    const missing = [!host && "IMAP_HOST", !user && "IMAP_USER", !pass && "IMAP_PASS"].filter(Boolean);
+  const signIn = mailboxSignIn(mailboxId);
+  const pass = signIn ? "" : mailboxValue(mailboxId, "IMAP_PASS");
+  if (!host || !user || (!signIn && !pass)) {
+    const missing = [!host && "IMAP_HOST", !user && "IMAP_USER", !signIn && !pass && "IMAP_PASS"].filter(Boolean);
     return `Email reading not configured. ${setupHint(mailboxId)}: ${missing.join(", ")}`;
   }
   const port = Number(mailboxValue(mailboxId, "IMAP_PORT")) || 993;
+  if (signIn) return { host, port, user, pass: "", signIn, secretName: signIn };
   const secretName = mailboxId === DEFAULT_MAILBOX ? resolvePasswordSecretName("IMAP") : extraPasswordName(mailboxId, "IMAP");
-  return { host, port, user, pass, secretName };
+  return { host, port, user, pass: pass ?? "", secretName };
 }
 
 /** The reading config for work with no call to ask from (a background job, a
@@ -458,9 +501,11 @@ export function getImapSettings(mailboxId: string = DEFAULT_MAILBOX): ImapSettin
  *  the vault's destination ladder (ADR 0005) runs here too, with no session:
  *  only a kept approval lets it through. A tool call goes through imapForCall,
  *  which asks. */
-export function getImapConfig(mailboxId: string = DEFAULT_MAILBOX): { host: string; port: number; user: string; pass: string } | string {
+export function getImapConfig(mailboxId: string = DEFAULT_MAILBOX): MailLoginConfig | string {
   const settings = getImapSettings(mailboxId);
   if (typeof settings === "string") return settings;
+  // A sign-in goes only to the hosts its service declares (mailLoginToken).
+  if (settings.signIn) return { host: settings.host, port: settings.port, user: settings.user, pass: "", signIn: settings.signIn };
   const { host, port, user, pass, secretName } = settings;
   const store = getSecretsStoreSingleton();
   if (store?.has(secretName) && store.destinationDecision(secretName, `imap://${host}:${port}`) === "ask") {

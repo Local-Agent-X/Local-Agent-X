@@ -5,12 +5,13 @@ import { IntegrationRegistry, type IntegrationConfig } from "../../integrations/
 import { normalizeTransport, type IntegrationTransport } from "../../integrations/types.js";
 import { checkConnection } from "../../integrations/connection-check.js";
 import { keptSecretName } from "../../integrations/auth.js";
+import { accountsOf, asAccount, type SignInAccount } from "../../integrations/accounts.js";
 import { baseUrlOf, siteUrl } from "../../integrations/site.js";
 import { forgetAppToken } from "../../integrations/app-tokens.js";
 import { laxOAuthClient } from "../../integrations/oauth-clients.js";
 import { revokeSignIn } from "../../integrations/oauth-signin.js";
 import { getMessagingChannelDefinition, messagingChannelIds } from "../../session/channel-registry.js";
-import { DEFAULT_MAILBOX, SENDING_KEYS, emailSettingsForForm, getImapConfig, getSmtpConfig, imapConfigured, ownsEmailConfig, removeEmailJsonKeys, writeEmailCredentials } from "../../tools/email-config.js";
+import { DEFAULT_MAILBOX, SENDING_KEYS, emailSettingsForForm, getImapConfig, getSmtpConfig, imapConfigured, ownsEmailConfig, removeEmailJsonKeys, syncSignInMailbox, writeEmailCredentials } from "../../tools/email-config.js";
 import { describeMailLoginError } from "../../tools/email-login-help.js";
 import { openSmtp } from "../../tools/email-transport.js";
 import { isSecretRequirement } from "../../credentials/requirements.js";
@@ -77,7 +78,7 @@ export async function testSmtpMailbox(
     await (await openSmtp(cfg, 10000)).verify();
     return { ok: true, transport, status: "SMTP", statusText: `authenticated as ${cfg.user} at ${cfg.host}:${cfg.port}` };
   } catch (e) {
-    return { ok: false, transport, error: `SMTP ${cfg.host}:${cfg.port} — ${describeMailLoginError(cfg.host, e)}` };
+    return { ok: false, transport, error: `SMTP ${cfg.host}:${cfg.port} — ${describeMailLoginError(cfg.host, e, !!cfg.signIn)}` };
   }
 }
 
@@ -222,6 +223,44 @@ function installIntegration(ctx: ServerContext, role: Role, body: InstallBody): 
   return { status: 200, data: { ok: true, id: body.id, secretName: config.secretName } };
 }
 
+const signedInAccounts = (ctx: ServerContext, config: IntegrationConfig): SignInAccount[] => accountsOf(config, (name) => Boolean(ctx.secretsStore.get(name)));
+
+/** Sign one account out: revoked at the service first, then its tokens, what
+ *  is recorded of it and its mailbox are forgotten. */
+async function signOutAccount(ctx: ServerContext, config: IntegrationConfig, account: SignInAccount): Promise<void> {
+  await revokeSignIn(asAccount(config, account), ctx.secretsStore);
+  ctx.secretsStore.delete(account.auth.refreshToken);
+  ctx.secretsStore.delete(account.auth.accessToken);
+  forgetAppToken(account.auth.accessToken);
+  ctx.integrations.forgetOAuthGrant(config.id, account.key);
+  if (!account.auth.mail) return;
+  syncSignInMailbox(account.auth.accessToken, null);
+  ctx.broadcastAll({ type: "settings_changed", settings: { mailboxes: true } });
+}
+
+/** Test an HTTP integration's credential with the read it declares, through the
+ *  SSRF-pinned egress chokepoint (integrations/connection-check.ts). Each
+ *  signed-in account is tested; the first that fails is the answer. */
+async function testHttpIntegration(ctx: ServerContext, config: IntegrationConfig): Promise<{ status: number; data: unknown }> {
+  const accounts = signedInAccounts(ctx, config);
+  if (accounts.length > 0) {
+    let result = await checkConnection(asAccount(config, accounts[0]), ctx.secretsStore);
+    for (const account of accounts.slice(1)) {
+      if (!result.ok) break;
+      result = await checkConnection(asAccount(config, account), ctx.secretsStore);
+    }
+    return { status: 200, data: result };
+  }
+  // Nobody is signed in: the credential is what it sends without a sign-in.
+  const signIn = config.builtin && config.auth?.type === "oauth" ? config.auth : null;
+  const ready = (!signIn || signIn.withoutSignIn) && Boolean(ctx.secretsStore.get(config.secretName));
+  if (!ready) {
+    return { status: 400, data: { error: !signIn ? `No credentials found. Save your ${config.secretName} first.`
+      : signIn.withoutSignIn ? `Sign in to ${config.name}, or save your ${config.secretName} first.` : `Not signed in to ${config.name} yet.` } };
+  }
+  return { status: 200, data: await checkConnection(config, ctx.secretsStore) };
+}
+
 /** What an integration's id may be. It names the integration in URLs and in the
  *  Settings page, and whoever adds one (the agent included) chooses it. */
 const INTEGRATION_ID = /^[a-zA-Z0-9_-]{1,64}$/;
@@ -237,7 +276,8 @@ export const handleIntegrationsRoutes: RouteHandler = async (method, url, req, r
       ...c,
       laxAppReady: laxOAuthClient(c.auth) !== null,
       ownAppSaved: ctx.secretsStore.has(c.auth.clientId),
-      signedIn: ctx.secretsStore.has(c.auth.refreshToken),
+      signedIn: signedInAccounts(ctx, c).length > 0,
+      accounts: signedInAccounts(ctx, c).map(({ key, account, options }) => ({ key, account, options })),
     } : c))); return true;
   }
   if (method === "GET" && url.pathname === "/api/integrations/schema") {
@@ -258,10 +298,21 @@ export const handleIntegrationsRoutes: RouteHandler = async (method, url, req, r
     json(out.status, out.data); return true;
   }
   if (method === "POST" && url.pathname === "/api/integrations/uninstall") {
-    const body = await safeParseBody(req) as { id: string } | null;
+    const body = await safeParseBody(req) as { id: string; account?: unknown } | null;
     if (!body) { json(400, { error: "Invalid JSON" }); return true; }
     const config = ctx.integrations.get(body.id);
     if (!config) { json(404, { error: "Integration not found" }); return true; }
+    // One of several signed-in accounts: the others stay connected.
+    if (typeof body.account === "string") {
+      const accounts = signedInAccounts(ctx, config);
+      const leaving = accounts.find((account) => account.key === body.account);
+      if (!leaving) { json(404, { error: "No such account is signed in" }); return true; }
+      if (accounts.length > 1) {
+        await signOutAccount(ctx, config, leaving);
+        json(200, { ok: true, id: body.id });
+        return true;
+      }
+    }
     // The PRIMARY credential only. Deleting the whole declared list was tried
     // and withdrawn: bounding it to "what this install wrote" recorded the
     // owner in the vault entry's free-text `service` label, which is forgeable
@@ -286,9 +337,8 @@ export const handleIntegrationsRoutes: RouteHandler = async (method, url, req, r
     // A sign-in is revoked at the service first, then forgotten; the user's
     // own app (its client ID and secret) stays for the next sign-in.
     if (config.builtin && config.auth?.type === "oauth") {
-      await revokeSignIn(config, ctx.secretsStore);
-      ctx.secretsStore.delete(config.auth.refreshToken);
-      ctx.integrations.setOAuthGrant(config.id, undefined, []);
+      for (const account of signedInAccounts(ctx, config)) await signOutAccount(ctx, config, account);
+      ctx.integrations.forgetOAuthGrant(config.id, "");
     }
     if (kept) { ctx.secretsStore.delete(kept); forgetAppToken(kept); }
     ctx.integrations.markInstalled(body.id, false);
@@ -333,19 +383,8 @@ export const handleIntegrationsRoutes: RouteHandler = async (method, url, req, r
       const { status, body: result } = await testNonHttpTransport(config, transport);
       json(status, result); return true;
     }
-    // A sign-in integration's credential is the sign-in, or before one, what
-    // it sends without one.
-    const signIn = config.builtin && config.auth?.type === "oauth" ? config.auth : null;
-    const stored = (name: string): boolean => Boolean(ctx.secretsStore.get(name));
-    const ready = signIn && stored(signIn.refreshToken) ? true : (!signIn || signIn.withoutSignIn) ? stored(config.secretName) : false;
-    if (!ready) {
-      json(400, { error: !signIn ? `No credentials found. Save your ${config.secretName} first.`
-        : signIn.withoutSignIn ? `Sign in to ${config.name}, or save your ${config.secretName} first.` : `Not signed in to ${config.name} yet.` });
-      return true;
-    }
-    // The read the integration declares, through the SSRF-pinned egress
-    // chokepoint (integrations/connection-check.ts).
-    json(200, await checkConnection(config, ctx.secretsStore));
+    const out = await testHttpIntegration(ctx, config);
+    json(out.status, out.data);
     return true;
   }
 

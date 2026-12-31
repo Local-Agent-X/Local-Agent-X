@@ -153,7 +153,8 @@ function catConnects(app) {
     if (before?.type === 'client_credentials') lines.push('Without signing in, uses your app\'s client ID and secret: LAX trades them for a short-lived token and renews it itself.');
     if (before?.type === 'pasted') lines.push('Without signing in, uses a token you paste' + (host ? `, sent only to ${host}.` : '.'));
     const signedIn = app.signedIn ?? app.installed;
-    lines.push(signedIn ? `Signed in${app.oauthAccount ? ' as ' + app.oauthAccount : ''}. LAX keeps the sign-in and renews it itself.`
+    const who = signInAccounts(app).map(account => account.account).filter(Boolean).join(', ') || app.oauthAccount;
+    lines.push(signedIn ? `Signed in${who ? ' as ' + who : ''}. LAX keeps the sign-in and renews it itself.`
       : (before ? 'Sign in for the rest: you' : 'You') + ' sign in at the service and approve what your agent may do. LAX keeps the sign-in and renews it itself.');
   }
   else if (auth.type === 'client_credentials') lines.push('Uses your app\'s client ID and secret. LAX trades them for a short-lived token and renews it itself.');
@@ -169,7 +170,7 @@ function catCan(app) {
   const endpoints = Array.isArray(app.endpoints) ? app.endpoints : [];
   if (endpoints.length === 0) return '';
   // Needs a sign-in LAX can't do yet, or access the user didn't add at sign-in.
-  const granted = new Set(Array.isArray(app.oauthOptions) ? app.oauthOptions : []);
+  const granted = signInGranted(app);
   const signedIn = app.signedIn ?? app.installed;
   const why = e => (e.authScope === 'user' && app.authType !== 'oauth2') ? 'needs sign-in'
     : (e.authScope === 'user' && app.auth?.type === 'oauth' && !signedIn) ? 'sign in for this'

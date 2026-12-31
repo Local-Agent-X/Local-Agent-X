@@ -4,6 +4,7 @@
  * agent's connector (connectors.ts) all read. Each used to decide on its own,
  * and all three said `Authorization: Bearer`, which Discord rejects.
  */
+import { asAccount, type SignInAccount } from "./accounts.js";
 import { BUILTIN_INTEGRATIONS } from "./builtins/index.js";
 import type { IntegrationAuth, IntegrationConfig, OAuthSignIn } from "./types.js";
 
@@ -94,6 +95,20 @@ export function agentSecretNames(config: AuthSubject & Pick<IntegrationConfig, "
 export function otherHeaders(config: AuthSubject): Record<string, string> {
   const carrying = credentialHeader(config)?.header.toLowerCase();
   return Object.fromEntries(Object.entries(config.headers ?? {}).filter(([key]) => key.toLowerCase() !== carrying));
+}
+
+/** How an account is named to the agent and the user. */
+export const accountName = (account: SignInAccount): string => account.account ?? "the first account";
+
+/** The same lines for a sign-in with accounts: one is described as ever, by
+ *  name when the service gave one; of several, each has its own header. */
+export function describeAccountsForAgent(config: IntegrationConfig, accounts: readonly SignInAccount[]): string {
+  if (accounts.length === 1) return describeAuthForAgent(asAccount(config, accounts[0]));
+  const lines = accounts.map((account) => {
+    const sent = credentialHeader(asAccount(config, account));
+    return `- ${accountName(account)}: "${sent?.header}: ${sent?.value}"\n`;
+  });
+  return `Auth: ${accounts.length} accounts are signed in. Send the header of the one the user means, exactly as written (LAX keeps each current); ask when it is not clear which:\n${lines.join("")}`;
 }
 
 /** The agent's instruction lines for the integration's credentials: the

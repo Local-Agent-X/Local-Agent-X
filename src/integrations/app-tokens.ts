@@ -19,6 +19,7 @@
  */
 import { createHash } from "node:crypto";
 import { BUILTIN_INTEGRATIONS } from "./builtins/index.js";
+import { accountAuth, isAccountKey } from "./accounts.js";
 import { siteUrl } from "./site.js";
 import { renewMetaSignIn } from "./meta-sign-in.js";
 import { clientAuth, oauthClientFor, type OAuthClient } from "./oauth-clients.js";
@@ -46,6 +47,22 @@ const OWNERS = new Map<string, Owner>(
     return [];
   }),
 );
+
+/** The built-in a kept value belongs to: by its declared name, or, for a
+ *  further account of a service that takes several, by that name with the
+ *  account's key after it, once that account is signed in. */
+function ownerOf(name: string, vault: AppTokenVault): Owner | undefined {
+  const declared = OWNERS.get(name);
+  if (declared) return declared;
+  for (const { declaration, auth } of OWNERS.values()) {
+    if (auth.type !== "oauth" || !auth.manyAccounts || !name.startsWith(`${auth.accessToken}_`)) continue;
+    const key = name.slice(auth.accessToken.length + 1);
+    if (!isAccountKey(key)) continue;
+    const own = accountAuth(auth, key);
+    if (vault.get(own.refreshToken)) return { declaration, auth: own };
+  }
+  return undefined;
+}
 
 /** Renewed this long before the service says the token expires. */
 const MARGIN_MS = 60_000;
@@ -113,7 +130,7 @@ async function tokenUrlOf(declaration: IntegrationDeclaration, auth: ClientCrede
  *  leave it out only when nothing it was made from can have changed since. */
 export function keepAppToken(name: string, value: string, lifetime: number, service: string, vault: AppTokenVault, madeFrom?: string): void {
   vault.set(name, value, service);
-  const auth = OWNERS.get(name)?.auth;
+  const auth = ownerOf(name, vault)?.auth;
   const digest = madeFrom ?? (auth && auth.type !== "basic" ? digestInVault(auth, vault) : "");
   freshness.set(name, { until: Date.now() + lifetime - MARGIN_MS, madeFrom: digest });
 }
@@ -235,7 +252,7 @@ async function freshenToken(name: string, declaration: IntegrationDeclaration, a
 export async function freshenAppTokens(names: readonly string[], vault: AppTokenVault): Promise<string[]> {
   const failures: string[] = [];
   for (const name of new Set(names)) {
-    const owner = OWNERS.get(name);
+    const owner = ownerOf(name, vault);
     if (!owner) continue;
     if (owner.auth.type === "basic") {
       const failed = await encodeBasic(owner.declaration, owner.auth, vault);
@@ -246,6 +263,23 @@ export async function freshenAppTokens(names: readonly string[], vault: AppToken
     if (failed) failures.push(failed);
   }
   return failures;
+}
+
+/**
+ * The current access token of the account whose token is kept as `name`, to log
+ * in to `host` with instead of a password. Throws, in words for the user, when
+ * the account is signed out or `host` is not one its service declares: the
+ * token opens the whole mailbox, so a changed host must never receive it.
+ */
+export async function mailLoginToken(name: string, host: string, vault: AppTokenVault): Promise<string> {
+  const owner = ownerOf(name, vault);
+  if (owner?.auth.type !== "oauth" || !vault.get(owner.auth.refreshToken)) throw new Error("This mailbox's sign-in is gone: sign in to its account again in Settings → Tools & Integrations.");
+  const { mail } = owner.auth;
+  if (!mail || ![mail.smtp.host, mail.imap.host].includes(host)) throw new Error(`${owner.declaration.name}'s sign-in is not for ${host}, so nothing was sent.`);
+  const [failed] = await freshenAppTokens([name], vault);
+  const token = vault.get(name);
+  if (failed || !token) throw new Error(failed ?? `Not signed in to ${owner.declaration.name}: sign in again in Settings.`);
+  return token;
 }
 
 /** Drop what is known about a token's freshness (its integration was disconnected). */

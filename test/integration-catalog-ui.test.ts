@@ -202,7 +202,7 @@ describe("signing in to Google from its panel", () => {
     expect(doc.querySelector('#integrations-list [data-cat-app="google-workspace"] .cat-state')?.textContent).toBe("Sign in");
     window.eval("openCatalogApp('google-workspace')");
     const panel = doc.querySelector(".cat-panel")!;
-    expect([...panel.querySelectorAll("[data-signin-option]")].map((b) => (b as unknown as HTMLElement).dataset.signinOption)).toEqual(["calendar-write", "drive-write", "gmail-organize"]);
+    expect([...panel.querySelectorAll("[data-signin-option]")].map((b) => (b as unknown as HTMLElement).dataset.signinOption)).toEqual(["mailbox", "calendar-write", "drive-write", "gmail-organize"]);
     expect(panel.querySelector("details.cat-own")?.hasAttribute("open")).toBe(true);
     expect(panel.textContent).toContain("LAX's own Google app isn't set up yet");
     expect(panel.querySelector('.cat-actions [data-cat-id="google-workspace"]')?.textContent).toBe("Sign in with Google");
@@ -225,5 +225,20 @@ describe("signing in to Google from its panel", () => {
     expect(doc.getElementById("cat-result")?.textContent).toContain("Approve in the browser tab that just opened");
     // Closing the page stops the sign-in watch it started.
     await (window as unknown as { happyDOM: { close(): Promise<void> } }).happyDOM.close();
+  });
+
+  it("lists each signed-in account with its own Disconnect, and offers to add another", async () => {
+    const accounts = [{ key: "", account: "home@example.com", options: [] }, { key: "SHOP", account: "shop@example.com", options: ["mailbox"] }];
+    const { window, doc } = await setup(undefined, apps.map((a) => (a.id === "google-workspace"
+      ? { ...a, installed: true, laxAppReady: false, ownAppSaved: true, signedIn: true, oauthAccount: "home@example.com", oauthOptions: [], accounts } : a)));
+    window.eval("openCatalogApp('google-workspace')");
+    const panel = doc.querySelector(".cat-panel")!;
+    expect(panel.textContent).toContain("Signed in as home@example.com, shop@example.com.");
+    expect([...panel.querySelectorAll("[data-cat-account]")].map((b) => (b as unknown as HTMLElement).dataset.catName)).toEqual(["home@example.com", "shop@example.com"]);
+    expect(panel.querySelector('[onclick^="startCatalogSignIn"]')?.textContent).toBe("Sign in with Google");
+    const runtime = window as unknown as Record<string, unknown>;
+    runtime.confirm = () => true;
+    await window.eval("disconnectAccount('google-workspace', 'SHOP', 'shop@example.com')") as Promise<void>;
+    expect(runtime.apiPost).toHaveBeenCalledWith("/api/integrations/uninstall", { id: "google-workspace", account: "SHOP" });
   });
 });

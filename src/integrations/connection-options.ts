@@ -23,6 +23,8 @@ import { PROVIDERS, type ProviderMeta } from "../providers/registry.js";
 import { getSecretsStoreSingleton } from "../secrets.js";
 import { getMessagingBridge, getMessagingChannelDefinition, messagingChannelIds, type MessagingChannelId } from "../session/channel-registry.js";
 import { listMailboxes, ownsEmailConfig } from "../tools/email-config.js";
+import { accountsOf, type SignInAccount } from "./accounts.js";
+import { accountName } from "./auth.js";
 import { laxOAuthClient } from "./oauth-clients.js";
 import { activeIntegrationRegistry } from "./registry.js";
 import type { IntegrationConfig, OAuthSignIn } from "./types.js";
@@ -44,6 +46,9 @@ export interface ConnectionRoute {
   steps?: string;
 }
 
+/** Only the user can start a sign-in; the agent can put the button in front of them. */
+const CHAT_BUTTON = "request_sign_in shows it here in the chat";
+
 type HasSecret = (name: string) => boolean;
 
 const INTEGRATIONS_TAB = "Settings → Tools & Integrations";
@@ -55,18 +60,36 @@ function savedAs(names: readonly string[]): string {
   return `Saved from the chat (request_secrets), ${names.length > 1 ? "they count" : "it counts"} only under exactly ${names.join(" and ")}. Already in the vault under another name? The user renames it in Settings → Secrets; nothing is typed again.`;
 }
 
+/** Accounts whose mail the email tools and mail watching cannot use yet, and
+ *  what the user ticks for it. */
+function mailLeftOut(auth: OAuthSignIn, accounts: readonly SignInAccount[]): string {
+  const { mail } = auth;
+  const without = mail ? accounts.filter((account) => !account.options.includes(mail.option)) : [];
+  if (without.length === 0) return "";
+  const box = auth.options?.find((option) => option.id === mail?.option)?.label;
+  return ` Not in the email tools or mail watching: ${without.map(accountName).join(", ")}. For that the user signs in to it again with "${box}" ticked.`;
+}
+
+/** What the user is told if the service blocks their own app, and how many
+ *  accounts the sign-in holds. */
+function signInNotes(auth: OAuthSignIn, ownApp: boolean): string {
+  const holds = auth.manyAccounts ? "It holds several accounts side by side." : "It holds one account at a time.";
+  return ownApp && auth.ownAppHelp ? `${holds} ${auth.ownAppHelp}` : holds;
+}
+
 function signInRoute(integration: IntegrationConfig, auth: OAuthSignIn, connected: boolean, has: HasSecret): Pick<ConnectionRoute, "state" | "status"> {
-  const oneAccount = "It holds one account at a time.";
-  if (has(auth.refreshToken)) {
-    return { state: "connected", status: `Signed in${integration.oauthAccount ? ` as ${integration.oauthAccount}` : ""}. ${oneAccount} Signing in to another replaces it.` };
-  }
+  const accounts = accountsOf(integration, has);
   const ownApp = has(auth.clientId) && (!auth.clientSecret || has(auth.clientSecret));
+  if (accounts.length > 0) {
+    const who = accounts.flatMap((account) => (account.account ? [account.account] : [])).join(", ");
+    return { state: "connected", status: `Signed in${who ? ` as ${who}` : ""}. ${signInNotes(auth, ownApp)} ${auth.manyAccounts ? `Signing in to another adds it: ${CHAT_BUTTON}.` : "Signing in to another replaces it."}${mailLeftOut(auth, accounts)}` };
+  }
   if (ownApp || laxOAuthClient(auth)) {
-    return { state: "ready", status: `Nobody is signed in${connected ? " (the part that needs no sign-in works)" : ""}. The user presses the sign-in button${ownApp ? ", through their own app" : ""}. ${oneAccount}` };
+    return { state: "ready", status: `Nobody is signed in${connected ? " (the part that needs no sign-in works)" : ""}. The user presses the sign-in button${ownApp ? ", through their own app" : ""}: ${CHAT_BUTTON}. ${signInNotes(auth, ownApp)}` };
   }
   return {
     state: "blocked",
-    status: `The sign-in button cannot work yet: this copy of LAX has no app of its own registered with the service, so the user must first make their own (the steps for using your own app, below). ${savedAs([auth.clientId, ...(auth.clientSecret ? [auth.clientSecret] : [])])} Then the user presses the sign-in button there: only they can start it. ${oneAccount}`,
+    status: `The sign-in button cannot work yet: this copy of LAX has no app of its own registered with the service, so the user must first make their own (the steps for using your own app, below). ${savedAs([auth.clientId, ...(auth.clientSecret ? [auth.clientSecret] : [])])} Then the user presses the sign-in button: ${CHAT_BUTTON}. ${signInNotes(auth, true)}`,
   };
 }
 

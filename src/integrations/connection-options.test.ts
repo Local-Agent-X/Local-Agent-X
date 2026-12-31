@@ -86,7 +86,9 @@ describe("connection_options", () => {
     vault.set("GOOGLE_REFRESH_TOKEN", "held-value-of-the-token");
     const google = named(await connectionRoutes(), "Google");
     expect(google.state).toBe("connected");
-    expect(google.status).toContain("one account at a time");
+    expect(google.status).toContain("several accounts side by side");
+    // Any other sign-in still holds one, and says so.
+    expect(named(await connectionRoutes(), "X").status).toContain("one account at a time");
     expect(describeConnectionOptions("Google", await connectionRoutes())).not.toContain("held-value-of-the-token");
   });
 

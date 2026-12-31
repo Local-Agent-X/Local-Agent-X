@@ -76,7 +76,7 @@ describe("signing in to Google", () => {
       ["openid", "email", "gmail.readonly", "gmail.send", "calendar.readonly", "drive.readonly", "calendar.events"]);
     expect(url.searchParams.get("code_challenge_method")).toBe("S256");
     expect(url.searchParams.get("access_type")).toBe("offline");
-    expect(url.searchParams.get("prompt")).toBe("consent");
+    expect(url.searchParams.get("prompt")).toBe("select_account consent");
 
     // What the browser does once the user approves.
     const page = await fetch(`${redirectUri}?code=the-code&state=${url.searchParams.get("state")}`);

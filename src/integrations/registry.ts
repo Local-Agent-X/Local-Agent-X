@@ -5,8 +5,9 @@ import { missingSecretCredentials } from "../credentials/requirements.js";
 import type { IntegrationConfig, IntegrationDeclaration, IntegrationEndpoint } from "./types.js";
 import { canAuthTypeReach, integrationConnectorId, mailboxConnectorId, normalizeTransport, transportTools, type IntegrationTransport } from "./types.js";
 import { listMailboxes } from "../tools/email-config.js";
+import { accountsOf, savedAccounts, withAccount, type SignInAccount } from "./accounts.js";
 import { BUILTIN_INTEGRATIONS } from "./builtins/index.js";
-import { describeAuthForAgent, otherHeaders, signInSetupNames } from "./auth.js";
+import { accountName, describeAccountsForAgent, describeAuthForAgent, otherHeaders, signInSetupNames } from "./auth.js";
 import { baseUrlOf, siteValueFits } from "./site.js";
 import { evaluateEgressForUrl } from "../security/layer/index.js";
 import { isLocalOnlyMode } from "../local-only-policy.js";
@@ -227,6 +228,7 @@ export class IntegrationRegistry {
               const declared = (existing.auth.options ?? []).map((o) => o.id);
               if (typeof s.oauthAccount === "string") existing.oauthAccount = s.oauthAccount;
               if (Array.isArray(s.oauthOptions)) existing.oauthOptions = s.oauthOptions.filter((o): o is string => typeof o === "string" && declared.includes(o));
+              if (existing.auth.manyAccounts) existing.moreAccounts = savedAccounts(s.moreAccounts, declared);
             }
           } else {
             this.integrations.set(s.id, withDerivedSecretName({ ...s, credentials: credentialsFrom(s) ?? [] }));
@@ -269,11 +271,23 @@ export class IntegrationRegistry {
    *  store). Null when saved, else why not: the declared pattern is what
    *  keeps the credential on the service's own domain. */
   /** Record a sign-in: who signed in and the optional access they granted. */
-  setOAuthGrant(id: string, account: string | undefined, options: string[]): void {
+  setOAuthGrant(id: string, account: string | undefined, options: string[], key = ""): void {
     const config = this.integrations.get(id);
     if (!config) return;
-    config.oauthAccount = account;
-    config.oauthOptions = options;
+    if (!key) {
+      config.oauthAccount = account;
+      config.oauthOptions = options;
+    }
+    if (config.moreAccounts || key) config.moreAccounts = withAccount(config.moreAccounts, { key, account, options });
+    this.save();
+  }
+
+  /** Forget who signed in under `key` (that account was disconnected). */
+  forgetOAuthGrant(id: string, key: string): void {
+    const config = this.integrations.get(id);
+    if (!config) return;
+    if (key) config.moreAccounts = config.moreAccounts?.filter((entry) => entry.key !== key);
+    else { config.oauthAccount = undefined; config.oauthOptions = []; }
     this.save();
   }
 
@@ -360,13 +374,14 @@ export class IntegrationRegistry {
       .filter(i => i.installed && i.enabled)
       .map(integration => {
         const signIn = integration.auth?.type === "oauth" ? integration.auth : null;
-        const signedIn = signIn !== null && this.secrets.has(signIn.refreshToken);
+        const accounts = this.accounts(integration);
+        const signedIn = accounts.length > 0;
         // A sign-in integration's own endpoints wait for the sign-in (it may
         // send something else before one), and one that needs optional access
         // is offered only once granted.
         const endpoints = integration.endpoints.filter(ep => canAuthTypeReach(integration.authType, ep) &&
           (!signIn || signedIn || (ep.authScope ?? "app") === "app") &&
-          (!ep.scopeOption || (integration.oauthOptions ?? []).includes(ep.scopeOption)));
+          (!ep.scopeOption || accounts.some((account) => account.options.includes(ep.scopeOption!))));
         // Ready once signed in, or, for one that works without a sign-in,
         // once what it sends then is in the vault.
         const credentialsReady = missingSecretCredentials(integration.credentials, this.secrets).length === 0;
@@ -376,6 +391,11 @@ export class IntegrationRegistry {
       .filter(({ integration, endpoints, ready }) =>
         (integration.endpoints.length === 0 || endpoints.length > 0) && ready && baseUrlOf(integration) !== null)
       .map(({ integration, endpoints }) => ({ integration, endpoints }));
+  }
+
+  /** The accounts signed in to a sign-in integration (accounts.ts). */
+  accounts(integration: IntegrationConfig): SignInAccount[] {
+    return accountsOf(integration, (name) => this.secrets.has(name));
   }
 
   /** The integrations that are connected: installed, enabled, and with their
@@ -397,9 +417,11 @@ export class IntegrationRegistry {
     // Email is one integration with a connector per mailbox: an agent with any
     // of its mailboxes switched on is told about it, and about those mailboxes.
     const mailboxes = listMailboxes().filter((mailbox) => !opts.onlyConnectors || opts.onlyConnectors.has(mailboxConnectorId(mailbox.id)));
+    const accountsShown = (integration: IntegrationConfig): SignInAccount[] => this.accounts(integration)
+      .filter((account) => !opts.onlyConnectors || opts.onlyConnectors.has(integrationConnectorId(integration.id, account.key)));
     const switchedOn = (id: string): boolean => !opts.onlyConnectors || opts.onlyConnectors.has(integrationConnectorId(id)) || (id === "email" && mailboxes.length > 0);
     const installed = this.advertisable()
-      .filter(({ integration }) => switchedOn(integration.id))
+      .filter(({ integration }) => (this.accounts(integration).length > 0 ? accountsShown(integration).length > 0 : switchedOn(integration.id)))
       .map(entry => ({ ...entry, transport: normalizeTransport(entry.integration.transport) }))
       .filter(({ transport }) => !opts.reachableWith || carriedBy(transport).some((tool) => opts.reachableWith!.has(tool)));
     if (installed.length === 0) return "";
@@ -440,12 +462,16 @@ export class IntegrationRegistry {
         continue;
       }
       ctx += `Base URL: ${baseUrlOf(i)}\n`;
-      ctx += describeAuthForAgent(i);
+      const accounts = accountsShown(i);
+      ctx += accounts.length === 0 ? describeAuthForAgent(i) : describeAccountsForAgent(i, accounts);
       const extra = otherHeaders(i);
       if (Object.keys(extra).length > 0) ctx += `Extra headers: ${JSON.stringify(extra)}\n`;
       ctx += `Endpoints:\n`;
       for (const ep of endpoints) {
-        ctx += `- ${ep.method} ${ep.path} — ${ep.description}\n`;
+        const allowed = accounts.filter((account) => !ep.scopeOption || account.options.includes(ep.scopeOption));
+        if (accounts.length > 0 && allowed.length === 0) continue;
+        const only = allowed.length < accounts.length ? ` (only ${allowed.map(accountName).join(", ")})` : "";
+        ctx += `- ${ep.method} ${ep.path} — ${ep.description}${only}\n`;
       }
       ctx += "\n";
     }

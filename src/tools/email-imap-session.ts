@@ -36,7 +36,7 @@ import {
 } from "./email-body-render.js";
 import { htmlToText } from "../app-renderer/sanitize.js";
 import { explainConnectFailure } from "./email-login-help.js";
-import { imapOptions } from "./email-transport.js";
+import { imapOptions, loginToken } from "./email-transport.js";
 // TYPE-ONLY, and it has to stay that way: email-imap.ts imports this module for
 // real, so a value import back would close a runtime cycle. `import type` is
 // erased, so there is no cycle to reason about at all.
@@ -75,7 +75,8 @@ export class MailboxOpenError extends Error {
 // (server/boot-static-imports.test.ts).
 async function newClient(cfg: ImapCredentials): Promise<ImapFlow> {
   const { ImapFlow: Client } = await import("imapflow");
-  return new Client({ ...imapOptions(cfg), logger: false });
+  const accessToken = await loginToken(cfg);
+  return new Client({ ...imapOptions(cfg), ...(accessToken ? { auth: { user: cfg.user, accessToken } } : {}), logger: false });
 }
 
 /** Close a client exactly once, however the operation ended. `logout` is the
@@ -398,7 +399,7 @@ export async function withSession<T>(cfg: ImapCredentials, fn: (session: ImapSes
       await client.connect();
     } catch (err) {
       client.close();
-      explainConnectFailure(cfg.host, err);
+      explainConnectFailure(cfg.host, err, !!cfg.signIn);
       throw err;
     }
     return client;

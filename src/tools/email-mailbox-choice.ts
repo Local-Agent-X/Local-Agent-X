@@ -14,7 +14,7 @@ import { gateSecretDestinations } from "../secret-destination-gate.js";
 import type { ToolResult } from "../types.js";
 import { boundAgentMailboxes, boundAgentSecretRefusal } from "../session/agent-binding.js";
 import { sessionIdOf } from "../tool-execution/internal-args.js";
-import { findMailbox, getImapConfig, getImapSettings, getSmtpConfig, listMailboxes, mailboxPasswordSecretNames, DEFAULT_MAILBOX } from "./email-config.js";
+import { findMailbox, getImapConfig, getImapSettings, getSmtpConfig, listMailboxes, mailboxPasswordSecretNames, DEFAULT_MAILBOX, type MailLoginConfig } from "./email-config.js";
 
 /** The schema entry every mail tool takes, so they all describe it alike. */
 export const MAILBOX_PARAMETER = {
@@ -64,13 +64,14 @@ function mailboxForCall(toolName: string, args: Record<string, unknown>, kind: 0
   const choice = chooseMailbox(sessionId, toolName, args.mailbox);
   if ("error" in choice) return choice;
   const password = mailboxPasswordSecretNames(choice.id)[kind];
+  if (!password) return choice; // it signs in: the mailbox's own switch, checked above, is the whole permission
   const appHeld = appHeldSecretRefusal(password);
   if (appHeld) return { error: `That mailbox's password entry cannot be used: ${appHeld}` };
   const refused = boundAgentSecretRefusal(password, sessionId);
   return refused ? { error: `This agent may not use that mailbox: ${refused}` } : choice;
 }
 
-export type ImapConfig = { host: string; port: number; user: string; pass: string };
+export type ImapConfig = MailLoginConfig;
 
 /** The reading config of the mailbox this call uses, or why there is none: a
  *  string when the mailbox is not set up, the vault gate's own result when its
@@ -85,6 +86,7 @@ export async function imapForCall(toolName: string, args: Record<string, unknown
   const settings = getImapSettings(choice.id);
   if (typeof settings === "string") return settings;
   const { secretName, ...config } = settings;
+  if (config.signIn) return config; // goes only to its service's own mail hosts (mailLoginToken)
   const store = getSecretsStoreSingleton();
   if (!store?.has(secretName)) return config; // a password from the environment or the file, not the vault
   const destination = `imap://${config.host}:${config.port}`;

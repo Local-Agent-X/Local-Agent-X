@@ -27,6 +27,7 @@ import { structuralSearchTool } from "./structural-search-tool.js";
 import { reviewChangesTool } from "./review-changes.js";
 import { connectorCreateTool } from "./connector-tools.js";
 import { connectionOptionsTool } from "./connection-options-tool.js";
+import { requestSignInTool } from "./sign-in-request-tool.js";
 import { appServeBackendTool } from "./dev-server-tools.js";
 import { webSearchTool } from "./web-search-tool.js";
 import { imageSearchTool } from "./image-search-tool.js";
@@ -80,7 +81,7 @@ export const allTools: ToolDefinition[] = applyPrompts([
   viewImageTool, sendVideoTool, sendImageTool, showCardTool, sendFileTool, screenCaptureTool, listMonitorsTool, cameraCaptureTool, ocrTool, computerTool,
   transcribeMediaTool, readVideoFramesTool,
   buildAppTool, appCheckTool, appRebuildTool,
-  youtubeAnalyzeTool, createPageTool, extractSiteAssetsTool, connectorCreateTool, connectionOptionsTool, appServeBackendTool,
+  youtubeAnalyzeTool, createPageTool, extractSiteAssetsTool, connectorCreateTool, connectionOptionsTool, requestSignInTool, appServeBackendTool,
   ...processTools,
   ...spreadsheetTools, ...documentTools, ...presentationTools, ...pdfTools, ...chartTools, brandTool, skinTool, ...previewTools,
   ...emailTools, ...calendarTools, ...telegramTools, ...whatsappTools, ...botChannelSendTools, ...clipboardTools, ...sqlTools,

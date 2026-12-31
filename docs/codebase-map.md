@@ -13,7 +13,7 @@ code lines (comments and blank lines are free; tiers, not raw counts, so trivial
 *Oversized*: non-test files over 350 code lines and functions (`file#function`) over 100 of
 their own — the source-hygiene caps; each is held at its size in `.code-size-ratchet`.
 
-**Totals:** 86 top-level dirs · 86 live · 0 with no live importer · 2943 non-test source files · 13 oversized · 365 nearing the size cap.
+**Totals:** 86 top-level dirs · 86 live · 0 with no live importer · 2946 non-test source files · 13 oversized · 367 nearing the size cap.
 
 ## Live directories (by how wired-in they are)
 
@@ -22,8 +22,8 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 | `src/ops/` | 273 | 41 | XL |  |
 | `src/security/` | 260 | 98 | XL | 2 |
 | `src/session/` | 240 | 32 | L |  |
-| `src/tools/` | 234 | 339 | XL | 3 |
-| `src/tool-execution/` | 176 | 138 | XL | 1 |
+| `src/tools/` | 234 | 340 | XL | 3 |
+| `src/tool-execution/` | 177 | 138 | XL | 1 |
 | `src/canonical-loop/` | 132 | 379 | XL |  |
 | `src/providers/` | 126 | 33 | L |  |
 | `src/util/` | 124 | 7 | S |  |
@@ -51,10 +51,10 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 | `src/net/` | 34 | 15 | L |  |
 | `src/protocols/` | 32 | 54 | XL |  |
 | `src/classifiers/` | 31 | 19 | L |  |
+| `src/integrations/` | 27 | 38 | L |  |
 | `src/persistence/` | 27 | 4 | M |  |
 | `src/voice/` | 27 | 90 | XL |  |
 | `src/sandbox/` | 26 | 19 | L |  |
-| `src/integrations/` | 25 | 36 | L |  |
 | `src/cron/` | 24 | 16 | L |  |
 | `src/agent-loop/` | 23 | 2 | S |  |
 | `src/self-edit/` | 20 | 22 | L | 1 |
@@ -389,12 +389,14 @@ job. Comments are free: never cut them to fit.
 - `src/canonical-loop/index.ts` — 280+ code lines (cap 350)
 - `src/canonical-loop/process-relay-journal.ts` — 280+ code lines (cap 350)
 - `src/canonical-loop/runtime-failover.ts` — 280+ code lines (cap 350)
+- `src/integrations/registry.ts` — 280+ code lines (cap 350)
 - `src/memory/auto-extract.ts` — 280+ code lines (cap 350)
 - `src/protocols/builder.ts` — 280+ code lines (cap 350)
 - `src/screen-stream/session.ts` — 280+ code lines (cap 350)
 - `src/test-suite.ts` — 280+ code lines (cap 350)
 - `src/tool-execution/pre-dispatch.ts` — 280+ code lines (cap 350)
 - `src/tools/build-app-spawn.ts` — 280+ code lines (cap 350)
+- `src/tools/email-config.ts` — 280+ code lines (cap 350)
 - `src/tools/http-egress-guard.ts` — 280+ code lines (cap 350)
 - `src/tools/pdf-tools.ts` — 280+ code lines (cap 350)
 - `src/tools/process-tools-defs.ts` — 280+ code lines (cap 350)

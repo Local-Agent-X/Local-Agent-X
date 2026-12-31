@@ -12,7 +12,8 @@
  * the resolver judges them. The past is left out on purpose: "did not call" and
  * "was not at home" are about one time, and so is the fact that says the reverse.
  */
-import { EXCLUSIVE_PREDICATES } from "./contradiction-sweep.js";
+import { EXCLUSIVE_PREDICATES, hasNegation, withoutPolarity } from "./contradiction-sweep.js";
+import { splitWords } from "./text-utils.js";
 import { sameTextKey } from "./index-facts-invalidate.js";
 
 /** Each contraction as the word it negates. */
@@ -75,4 +76,14 @@ function otherNumberInSlot(a: string, b: string): boolean {
 
 export function areOpposites(a: string, b: string): boolean {
   return deniedBy(a).includes(sameTextKey(b, true)) || deniedBy(b).includes(sameTextKey(a, true)) || otherNumberInSlot(a, b);
+}
+
+/** Whether `rule` is `prohibition` without its "never": the same words in the same
+ *  order. What stands in for a second opinion where nobody can give one. It reads
+ *  every negation the never-rule reads (hasNegation), other languages' too, where
+ *  areOpposites knows English only: it is asked of a rule against a prohibition,
+ *  never to end a fact on its own. */
+export function isExactOpposite(rule: string, prohibition: string): boolean {
+  const words = (text: string) => splitWords(withoutPolarity(text)).join(" ");
+  return hasNegation(prohibition) && !hasNegation(rule) && words(rule) !== "" && words(rule) === words(prohibition);
 }

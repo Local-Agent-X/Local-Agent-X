@@ -46,7 +46,7 @@
  * shared content token after stopword strip).
  */
 
-import { splitWords, tokenizeStrict } from "./text-utils.js";
+import { tokenizeStrict } from "./text-utils.js";
 import { extractRelationTriples } from "./relation-patterns.js";
 import { slugify } from "./utils.js";
 
@@ -87,13 +87,6 @@ const POLARITY_WORDS = /\b(?:do not|don['\u2019]?t|does not|doesn['\u2019]?t|no 
 
 /** `text` without the words that only say do or don't. */
 export const withoutPolarity = (text: string): string => text.replace(POLARITY_WORDS, " ");
-
-/** Whether `rule` is `prohibition` without its "never": the same words in the same
- *  order. What stands in for a second opinion where nobody can give one. */
-export function isExactOpposite(rule: string, prohibition: string): boolean {
-  const words = (text: string) => splitWords(withoutPolarity(text)).join(" ");
-  return hasNegation(prohibition) && !hasNegation(rule) && words(rule) !== "" && words(rule) === words(prohibition);
-}
 
 export function asymmetricOverlap(a: Set<string>, b: Set<string>): number {
   if (a.size === 0 || b.size === 0) return 0;

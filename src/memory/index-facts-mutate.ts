@@ -5,7 +5,8 @@ import { escapeLike, parseFactLine, rowToFact, slugify } from "./utils.js";
 import { retain, invalidateFact, sameTextBacked, sourceToStore } from "./index-facts.js";
 import { backgroundMayEnd } from "./index-facts-invalidate.js";
 import { isUserReported } from "./fact-provenance-label.js";
-import { findContradictions, isExactOpposite } from "./contradiction-sweep.js";
+import { findContradictions } from "./contradiction-sweep.js";
+import { isExactOpposite } from "./fact-opposites.js";
 import { findRepeatOf } from "./fact-repeats.js";
 import { copiesOfText, copiesToReplace, endCorrected, mayTakePlaceOf, replaceCopies } from "./fact-corrections.js";
 import { deriveEntitySlugs, loadKnownEntitySlugs } from "./entity-derive.js";
@@ -122,7 +123,7 @@ export function rememberFact(
   if (!newFact) {
     return { ok: false, error: "fact already exists or failed to insert" };
   }
-  const ended = opts?.by === "background" ? [] : endCorrected(db, hasFts, newFact, { by: "agent" });
+  const ended = opts?.by === "background" ? [] : endCorrected(db, hasFts, newFact, { by: "agent", overrules: (rule) => saidAgainst(opts?.promotion, newFact.content, rule) });
   if (newFact.id !== undefined) autoInvalidateContradicting(db, newFact, opts?.by ?? "agent", opts?.promotion);
   const tagged = newFact as RetainedFact & { indexFailed?: boolean; indexError?: string };
   return {

@@ -24,6 +24,7 @@ import { findResolverCandidates } from "./resolver-candidates.js";
 import { invalidateFact, repeatsFact, sameTextKey, type InvalidationActor, type ReplacingStatement } from "./index-facts-invalidate.js";
 import { isUserReported, standsAsHigh } from "./fact-provenance-label.js";
 import { areOpposites, deniedBy } from "./fact-opposites.js";
+import { hasNegation } from "./contradiction-sweep.js";
 
 type Db = InstanceType<typeof Database>;
 type Origin = { sourceFile: string; provenance?: string | null };
@@ -158,12 +159,24 @@ function correctionsOf(db: Db, hasFts: boolean, fact: RetainedFact): RetainedFac
   return current.filter((c) => !repeatsFact(c.content, fact) && !onlyAdds(c.content, fact.content));
 }
 
+export interface EndCorrectedBy {
+  by: InvalidationActor;
+  replacing?: ReplacingStatement;
+  /** Whether the user is on record as saying `fact` against this prohibition. Absent: not known, so it stands. */
+  overrules?: (prohibition: string) => boolean;
+}
+
 /** End every current fact the just-saved `fact` corrects; the facts ended. A resolver's
  *  end is also checked against when the statement was made (resolverMayEnd). */
-export function endCorrected(db: Db, hasFts: boolean, fact: RetainedFact, by: { by: InvalidationActor; replacing?: ReplacingStatement }): RetainedFact[] {
-  const end = (facts: RetainedFact[], why: string) => factsById(db, facts.filter((old) => mayTakePlaceOf(fact, old)
+export function endCorrected(db: Db, hasFts: boolean, fact: RetainedFact, by: EndCorrectedBy): RetainedFact[] {
+  const { overrules, ...ending } = by;
+  // A prohibition among the rules outlasts its opposite unless the user is on
+  // record as saying that opposite (promotion-gate.ts saidAgainst): a save that
+  // only quotes them, out of a question or a denial, retires none.
+  const stands = (old: RetainedFact) => isRule(old.kind) && hasNegation(old.content) && !hasNegation(fact.content) && !overrules?.(old.content);
+  const end = (facts: RetainedFact[], why: string) => factsById(db, facts.filter((old) => !stands(old) && mayTakePlaceOf(fact, old)
     && saidAt(old) <= saidAt(fact)
-    && invalidateFact(db, old.id!, { ...by, reason: `superseded by #${fact.id}: ${why}`, replacedBy: fact.id })).map((old) => old.id!));
+    && invalidateFact(db, old.id!, { ...ending, reason: `superseded by #${fact.id}: ${why}`, replacedBy: fact.id })).map((old) => old.id!));
   return [
     ...end(oppositesOf(db, hasFts, fact), "the opposite was said"),
     ...end(correctionsOf(db, hasFts, fact), "what it had corrected was said again"),

@@ -23,7 +23,8 @@
  */
 
 import { findProfileBulletPairs, applyProfileDrops, type RuleOverrules } from "./personality.js";
-import { hasNegation, isExactOpposite } from "./contradiction-sweep.js";
+import { hasNegation } from "./contradiction-sweep.js";
+import { isExactOpposite } from "./fact-opposites.js";
 import { dedupeProfileLines, ruleBulletOf } from "./profile-text.js";
 import { confirmContradictionPair } from "../classifiers/contradiction-confirm.js";
 import { classifyJson } from "../classifiers/classify-with-llm.js";

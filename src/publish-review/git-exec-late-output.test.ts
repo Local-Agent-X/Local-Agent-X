@@ -13,7 +13,8 @@ class FakeChild extends EventEmitter {
   kill = vi.fn();
 }
 
-vi.mock("node:child_process", () => ({
+vi.mock("node:child_process", async (original) => ({
+  ...await original<typeof import("node:child_process")>(),
   spawn: () => {
     const child = new FakeChild();
     children.push(child);

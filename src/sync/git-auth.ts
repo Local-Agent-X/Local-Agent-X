@@ -3,7 +3,6 @@
 // git child through the ENV — read by an inline credential helper. That keeps it
 // off disk AND out of argv (visible in any process listing), unlike the old
 // approach of baking it into the remote URL.
-import { devNull } from "node:os";
 
 /** The variable a git child reads its token from; the pre-publish push dry
  *  run hands the GitHub integration's token over the same way. */
@@ -15,13 +14,10 @@ export const TOKEN_ENV = "GIT_SYNC_TOKEN";
 // token value.
 export const TOKEN_HELPER = `!f() { echo username=x-access-token; echo "password=$${TOKEN_ENV}"; }; f`;
 
-/** Overrides on every sync git child. Sync needs no hook, no fsmonitor daemon
- *  and no ext:: transport, and each of them runs a program that config written
- *  by anything else on the machine could name. No hook can exist under the
- *  null device. */
-export const SYNC_GIT_HARDENING = [
-  "-c", `core.hooksPath=${devNull}`, "-c", "core.fsmonitor=false", "-c", "protocol.ext.allow=never",
-];
+/** Overrides on every sync git child, over the app's own (git-safety.ts: no hook,
+ *  no fsmonitor daemon). Sync needs no ext:: transport, which runs a program that
+ *  config written by anything else on the machine could name. */
+export const SYNC_GIT_HARDENING = ["-c", "protocol.ext.allow=never"];
 
 /** `scheme://host[:port]` of an http(s) repository URL: the only URL the
  *  token is offered to. */

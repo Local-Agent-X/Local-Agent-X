@@ -2,6 +2,7 @@ import Database from "better-sqlite3";
 import type { ToolDefinition, ToolResult } from "../types.js";
 import { wrapExternalContent } from "../sanitize.js";
 import { resolveAgentPath, sessionIdOf } from "../workspace/paths.js";
+import { journalElsewhere } from "./sql-journal.js";
 import { statementFiles } from "./sql-statement-files.js";
 
 // Exported so the SecurityLayer gates the EXACT path these tools open
@@ -47,6 +48,17 @@ function isReadQuery(query: string): boolean {
   return /^\s*(?:SELECT|WITH)\b/i.test(query);
 }
 
+/** The tool's connection, unless opening one would send the engine to another computer. */
+function openDatabase(file: string, readonly: boolean): Database.Database {
+  refuseJournalElsewhere(file);
+  return new Database(file, { readonly });
+}
+
+function refuseJournalElsewhere(file: string): void {
+  const why = journalElsewhere(file);
+  if (why !== null) throw new Error(`${file} was not opened: ${why}`);
+}
+
 /* ── sql_query ────────────────────────────────────────────────── */
 
 const sqlQuery: ToolDefinition = {
@@ -74,12 +86,13 @@ const sqlQuery: ToolDefinition = {
 
     let db: ReturnType<typeof Database> | undefined;
     try {
-      db = new Database(dbPath, { readonly });
+      db = openDatabase(dbPath, readonly);
       await loadVecExtension(db);
 
       // The security layer judged the files the statement names; one it could not read is refused.
       const opens = statementFiles(db, query);
       if ("refused" in opens) return { content: `Error: ${opens.refused}`, isError: true };
+      opens.files.forEach(refuseJournalElsewhere);
 
       const stmt = db.prepare(query);
       if (stmt.reader) {
@@ -125,7 +138,7 @@ const sqlSchema: ToolDefinition = {
 
     let db: ReturnType<typeof Database> | undefined;
     try {
-      db = new Database(dbPath, { readonly: true });
+      db = openDatabase(dbPath, true);
       await loadVecExtension(db);
 
       if (table) {
@@ -189,7 +202,7 @@ const sqlExplain: ToolDefinition = {
 
     let db: ReturnType<typeof Database> | undefined;
     try {
-      db = new Database(dbPath, { readonly: true });
+      db = openDatabase(dbPath, true);
       await loadVecExtension(db);
       const opens = statementFiles(db, query);
       if ("refused" in opens) return { content: `Error: ${opens.refused}`, isError: true };

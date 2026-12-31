@@ -3,10 +3,11 @@
  * user has approved anything, so the invocation is hardened against a repo that
  * would execute code on a read: no fsmonitor daemon, no ext:: transport, no
  * external diff or textconv driver (callers pass --no-ext-diff/--no-textconv),
- * no hooks (the push dry run passes --no-verify and points core.hooksPath at
- * the null device), no credential prompt that
+ * no hooks, no credential prompt that
  * could hang the gate, no optional index lock that could collide with the
- * agent's own git, and a hard timeout. git itself is started by full path:
+ * agent's own git, and a hard timeout. The flags every git of the app's gets, its
+ * environment and the check that the repository points nowhere else are gitLaunch's
+ * (git-safety.ts); the hash, the cap and the timeout are this runner's. git itself is started by full path:
  * the cwd is the agent's repository, which Windows would search for a bare
  * "git" before the PATH.
  *
@@ -15,6 +16,7 @@
  */
 import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
+import { gitEnvConfig, gitLaunch } from "../git-safety.js";
 import { gitArgv, type ProgramArgv } from "../tools/program-argv.js";
 
 export interface GitResult {
@@ -30,7 +32,7 @@ export interface GitResult {
   timedOut?: boolean;
 }
 
-const HARDENING = ["-c", "core.fsmonitor=false", "-c", "protocol.ext.allow=never", "--no-pager"];
+const HARDENING = ["-c", "protocol.ext.allow=never", "--no-pager"];
 
 /** Local git commands; the push dry run talks to the remote and gets longer. */
 export const GIT_LOCAL_TIMEOUT_MS = 15_000;
@@ -44,12 +46,10 @@ export function runGit(
   opts: { timeoutMs?: number; keepBytes?: number; input?: string; env?: Record<string, string> } = {},
 ): Promise<GitResult> {
   const keep = opts.keepBytes ?? DEFAULT_KEEP_BYTES;
-  let argv: ProgramArgv;
-  try {
-    argv = gitArgv([...HARDENING, ...args]);
-  } catch (e) {
-    return Promise.resolve({ code: null, stdout: "", stderr: (e as Error).message, sha256: createHash("sha256").digest("hex"), truncated: false, missing: true });
-  }
+  const notRun = (e: unknown): GitResult => ({ code: null, stdout: "", stderr: (e as Error).message, sha256: createHash("sha256").digest("hex"), truncated: false });
+  let launch: ReturnType<typeof gitLaunch>, argv: ProgramArgv;
+  try { launch = gitLaunch([...HARDENING, ...args], cwd); } catch (e) { return Promise.resolve(notRun(e)); }
+  try { argv = gitArgv(launch.args); } catch (e) { return Promise.resolve({ ...notRun(e), missing: true }); }
   return new Promise((resolve) => {
     const hash = createHash("sha256");
     const out: Buffer[] = [];
@@ -69,7 +69,9 @@ export function runGit(
       windowsHide: true,
       stdio: [opts.input === undefined ? "ignore" : "pipe", "pipe", "pipe"],
       env: {
-        ...process.env,
+        ...launch.env,
+        // A rule there can send the push elsewhere, and the review has to see it.
+        ...gitEnvConfig(),
         // Before the hardening, so a caller's variables cannot undo it.
         ...opts.env,
         GIT_TERMINAL_PROMPT: "0",

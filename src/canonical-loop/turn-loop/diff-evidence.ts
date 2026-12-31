@@ -13,7 +13,9 @@
  */
 import { readFileSync } from "node:fs";
 import { basename, dirname } from "node:path";
+import { gitLaunch } from "../../git-safety.js";
 import { runCaged } from "../../tools/caged-spawn.js";
+import { gitArgv, type ProgramArgv } from "../../tools/program-argv.js";
 import { createLogger } from "../../logger.js";
 
 const logger = createLogger("canonical-loop.diff-evidence");
@@ -21,11 +23,17 @@ const logger = createLogger("canonical-loop.diff-evidence");
 /**
  * git in the agent's repository, under the shell cage like any command the
  * agent runs there, with every path and pattern its own argv entry so none is
- * ever shell syntax. Starts no fsmonitor hook from the repository's config.
+ * ever shell syntax. The cage and its environment are this runner's own; the
+ * flags and the check before it are gitLaunch's (git-safety.ts).
  * Stdout on a clean exit, null otherwise.
  */
 export async function cagedGit(args: string[], cwd: string, timeoutMs: number, signal?: AbortSignal): Promise<string | null> {
-  const r = await runCaged({ file: "git", args: ["-c", "core.fsmonitor=false", ...args] }, { cwd, timeoutMs, signal });
+  let argv: ProgramArgv;
+  try { argv = gitArgv(gitLaunch(args, cwd).args); } catch (e) {
+    logger.warn(`[diff-evidence] git ${args[0]} not run: ${(e as Error).message}`);
+    return null;
+  }
+  const r = await runCaged(argv, { cwd, timeoutMs, signal });
   if (r.kind === "exit" && r.code === 0) return r.stdout;
   // `git grep` exits 1 for "no match", which is an answer, not a failure. Any
   // other failure is said once in the log: an audit that silently read

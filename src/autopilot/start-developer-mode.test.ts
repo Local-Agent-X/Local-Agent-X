@@ -16,6 +16,7 @@ const { createNamedWorktree, runAutopilotLoop } = vi.hoisted(() => ({
 vi.mock("../agency/worktree.js", () => ({ createNamedWorktree }));
 vi.mock("./lock.js", () => ({
   acquireLock: vi.fn(() => null),
+  autopilotRepoRoot: vi.fn(() => process.cwd()),
   registerExitCleanup: vi.fn(),
   releaseLock: vi.fn(),
   readLock: vi.fn(() => null),

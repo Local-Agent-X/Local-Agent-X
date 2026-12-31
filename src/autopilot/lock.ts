@@ -7,9 +7,9 @@
  */
 
 import { existsSync, readFileSync, writeFileSync, unlinkSync, mkdirSync } from "node:fs";
-import { execSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { join } from "node:path";
+import { composeGitArgs, execGitSync } from "../git-safety.js";
 import { getLaxDir } from "../lax-data-dir.js";
 import type { AutopilotLockFile } from "./types.js";
 import { currentProcessIncarnation, processAlive } from "../persistence/process-incarnation.js";
@@ -19,14 +19,17 @@ const logger = createLogger("autopilot.lock");
 
 const lockDir = (): string => join(getLaxDir(), "autopilot");
 
-function getRepoHash(): string {
+/** The root of the repository this process runs from, or its folder when that is in none. */
+export function autopilotRepoRoot(): string {
   try {
-    const root = execSync("git rev-parse --show-toplevel", { encoding: "utf-8", timeout: 5_000, windowsHide: true }).trim();
-    return createHash("sha1").update(root).digest("hex").slice(0, 12);
+    return execGitSync(composeGitArgs("rev-parse --show-toplevel"), { cwd: process.cwd(), encoding: "utf-8", timeout: 5_000, windowsHide: true, stdio: "pipe" }).trim();
   } catch {
-    // Fallback: hash cwd if not in a git repo.
-    return createHash("sha1").update(process.cwd()).digest("hex").slice(0, 12);
+    return process.cwd();
   }
+}
+
+function getRepoHash(): string {
+  return createHash("sha1").update(autopilotRepoRoot()).digest("hex").slice(0, 12);
 }
 
 function getLockPath(): string {

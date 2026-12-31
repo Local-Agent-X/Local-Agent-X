@@ -28,7 +28,7 @@ import { statSync } from "node:fs";
 import { devNull } from "node:os";
 import { resolve } from "node:path";
 
-import { gitPlaceElsewhere } from "./agency/git-common-dir.js";
+import { gitElsewhere } from "./agency/git-elsewhere.js";
 import { isToolchainEnv, pickChildEnv } from "./desktop-contract/child-env-policy.js";
 import { killOrphansOfSync } from "./process-tree-kill.js";
 
@@ -72,6 +72,13 @@ const GIT_ENV_CONFIG = /^GIT_CONFIG_(?:PARAMETERS|COUNT|KEY_|VALUE_)/;
 export function gitChildEnv(base: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv {
   return pickChildEnv(base, (name) =>
     isToolchainEnv(name) || GIT_REACH_ENV.has(name) || (name.startsWith("GIT_") && !GIT_ENV_CONFIG.test(name)));
+}
+
+/** The config the server's environment hands git, which {@link gitChildEnv} leaves out:
+ *  for the publish review alone, whose git has to answer as the agent's own push would. */
+export function gitEnvConfig(): NodeJS.ProcessEnv {
+  // Not pickChildEnv: it takes GIT_CONFIG_KEY_0 for a credential, and git stops at a rule without its key.
+  return Object.fromEntries(Object.entries(process.env).filter(([name]) => GIT_ENV_CONFIG.test(name)));
 }
 
 /**
@@ -143,10 +150,20 @@ export function gitExecutable(): string {
 }
 
 /** Every runner's first step: git is not started in a repository whose own files
- *  point it at another computer (gitPlaceElsewhere). The caller hears it as git failing. */
+ *  point it at another computer, or cannot be read (gitElsewhere). The caller hears it as git failing. */
 export function refuseGitElsewhere(args: readonly string[], cwd: string): void {
-  const place = gitPlaceElsewhere(cwd, args.includes("worktree"));
-  if (place !== null) throw new Error(`git was not run in ${cwd}: its repository points to ${place}, which is not on this computer`);
+  const why = gitElsewhere(cwd, args);
+  if (why !== null) throw new Error(`git was not run in ${cwd}: ${why}`);
+}
+
+/**
+ * What a runner of its own spawns (one that hashes or streams the output, or runs git
+ * in the cage), for {@link gitExecutable} or the git it finds itself: the composed
+ * argv and the reduced environment, once {@link refuseGitElsewhere} has passed.
+ */
+export function gitLaunch(args: string[], cwd: string): { args: string[]; env: NodeJS.ProcessEnv } {
+  refuseGitElsewhere(args, cwd);
+  return { args: composeGitArgs(args), env: gitChildEnv() };
 }
 
 /**
@@ -172,13 +189,14 @@ export function execGitSync(args: string[], options: ExecFileSyncOptionsWithStri
  * {@link execGitSync} without holding the event loop: git runs while the server
  * keeps answering. Takes the full argv (pass it through {@link composeGitArgs});
  * resolves with stdout, rejects with git's stderr attached on a non-zero exit.
+ * `env` is laid over {@link gitChildEnv}.
  */
-export function execGit(args: string[], options: { cwd: string; timeout?: number; maxBuffer?: number }): Promise<string> {
+export function execGit(args: string[], options: { cwd: string; timeout?: number; maxBuffer?: number; env?: Record<string, string> }): Promise<string> {
   const startedAt = Date.now();
   return new Promise((resolveRun, rejectRun) => {
     refuseGitElsewhere(args, options.cwd);
     const child = execFile(gitExecutable(), args, {
-      cwd: options.cwd, encoding: "utf-8", windowsHide: true, env: gitChildEnv(),
+      cwd: options.cwd, encoding: "utf-8", windowsHide: true, env: { ...gitChildEnv(), ...options.env },
       timeout: options.timeout ?? 60_000, maxBuffer: options.maxBuffer ?? 10 * 1024 * 1024,
     }, (err, stdout, stderr) => {
       if (!err) { resolveRun(stdout); return; }

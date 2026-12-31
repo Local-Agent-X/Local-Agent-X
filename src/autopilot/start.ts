@@ -17,7 +17,7 @@ import { join } from "node:path";
 import { createNamedWorktree } from "../agency/worktree.js";
 import { randomId } from "../util/ids.js";
 import { writeOperationRecord } from "../ops/operation-record-file.js";
-import { acquireLock, registerExitCleanup } from "./lock.js";
+import { acquireLock, autopilotRepoRoot, registerExitCleanup } from "./lock.js";
 import { runAutopilotLoop } from "./loop.js";
 import type { AutopilotConfig, StartAutopilotRequest } from "./types.js";
 import { autopilotRecord, type Operation } from "./operation-types.js";
@@ -136,16 +136,6 @@ function newOpId(): string {
   return randomId("op_ap");
 }
 
-/** Look up the repo root we're running from. */
-function getRepoRoot(): string {
-  try {
-    const { execSync } = require("node:child_process");
-    return execSync("git rev-parse --show-toplevel", { encoding: "utf-8", timeout: 5_000, windowsHide: true }).trim();
-  } catch {
-    return process.cwd();
-  }
-}
-
 export async function startAutopilot(
   req: StartAutopilotRequest,
   deps: StartAutopilotDeps,
@@ -164,7 +154,7 @@ export async function startAutopilot(
   if (scope.length === 0) return { ok: false, reason: "scope is required (at least one path/glob hint)" };
 
   // Resolve config
-  const repoRoot = getRepoRoot();
+  const repoRoot = autopilotRepoRoot();
   const overrides = loadRepoConfigOverrides(repoRoot);
   const slug = slugify(topic);
   const ts = nowSlug();

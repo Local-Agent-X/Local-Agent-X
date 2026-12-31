@@ -12,7 +12,7 @@
  *
  * What a call's content or a project's file names, and something then follows, is
  * judged where it is read out: a SQL statement's files (sql-statement-files.ts), what
- * git is pointed at (git-common-dir.ts), what the compiler looks for (project-disk.ts).
+ * git is pointed at (git-elsewhere.ts), what the compiler looks for (project-disk.ts).
  *
  * Not known here: a link on this computer that leads to a share (its spelling is
  * local), and a path inside a shell command's text (shell-path-guard.ts).

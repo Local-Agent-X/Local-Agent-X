@@ -1,8 +1,9 @@
 import { execFile } from "node:child_process";
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { promisify } from "node:util";
 
+import { composeGitArgs, execGit } from "../git-safety.js";
 import { createLogger } from "../logger.js";
 import { gitCredentialArgs, gitCredentialEnv, SYNC_GIT_HARDENING } from "./git-auth.js";
 import { syncRepoRefusal } from "./sync-repo-trust.js";
@@ -91,9 +92,8 @@ export class AgentSync {
   private git = async (...args: string[]): Promise<string> => {
     const token = REMOTE_COMMANDS.has(args[0]) ? this.getToken() : undefined;
     try {
-      const { stdout } = await execFileAsync("git", [...SYNC_GIT_HARDENING, ...gitCredentialArgs(token, this.config.repoUrl), ...args], {
-        cwd: this.syncDir, timeout: GIT_TIMEOUT_MS, maxBuffer: GIT_MAX_BUFFER, windowsHide: true,
-        env: { ...process.env, ...gitCredentialEnv(token) },
+      const stdout = await execGit(composeGitArgs([...SYNC_GIT_HARDENING, ...gitCredentialArgs(token, this.config.repoUrl), ...args]), {
+        cwd: this.syncDir, timeout: GIT_TIMEOUT_MS, maxBuffer: GIT_MAX_BUFFER, env: gitCredentialEnv(token),
       });
       return stdout.trim();
     } catch (e) {
@@ -143,7 +143,9 @@ export class AgentSync {
     // Let a failed clone throw. The old silent `git init` fallback is what
     // manufactured the wedged non-repo: an empty dir is retried on the next
     // sync, but a broken one is forever.
-    await execFileAsync("git", [...SYNC_GIT_HARDENING, ...gitCredentialArgs(token, url), "clone", url, this.syncDir], { timeout: 300_000, maxBuffer: GIT_MAX_BUFFER, windowsHide: true, env: { ...process.env, ...gitCredentialEnv(token) } });
+    await execGit(composeGitArgs([...SYNC_GIT_HARDENING, ...gitCredentialArgs(token, url), "clone", url, this.syncDir]), {
+      cwd: dirname(this.syncDir), timeout: 300_000, maxBuffer: GIT_MAX_BUFFER, env: gitCredentialEnv(token),
+    });
   }
 
   // A git child killed mid-flight (e.g. a hard app exit during a heartbeat

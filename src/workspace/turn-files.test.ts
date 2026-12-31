@@ -10,12 +10,13 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { INLINE_MEDIA_TOOLS, turnFiles } from "./named-files.js";
 import { deliveredMediaOf } from "../chat-ws/reconnect-op.js";
+import { MP4_START, PLAYLIST, PNG_START } from "../tools/shared/media-samples.test-helper.js";
 
 const base = mkdtempSync(join(tmpdir(), "lax-turn-files-"));
 const workspace = join(base, "workspace");
 for (const file of ["videos/19ec8e0f-ltx_movie_test.mp4", "videos/winner.mp4", "videos/grok_1.mp4", "images/shot.png"]) {
   mkdirSync(join(workspace, file, ".."), { recursive: true });
-  writeFileSync(join(workspace, file), "x");
+  writeFileSync(join(workspace, file), file.endsWith(".mp4") ? MP4_START : PNG_START);
 }
 afterAll(() => rmSync(base, { recursive: true, force: true }));
 
@@ -43,6 +44,23 @@ describe("the files a turn shows", () => {
       { tool: "send_file", kind: "file", name: "report.pdf" },
       { tool: "send_video", kind: "video", name: "../winner.mp4" },
     ])).toEqual([]);
+  });
+
+  it("lists as a video or a picture only what is one by its bytes", () => {
+    for (const name of ["videos/list.mp4", "clips/tour.webm", "images/list.png"]) {
+      mkdirSync(join(workspace, name, ".."), { recursive: true });
+      writeFileSync(join(workspace, name), PLAYLIST);
+    }
+    expect(files("`workspace/clips/tour.webm` and `workspace/images/list.png`", [
+      { tool: "send_video", kind: "video", name: "list.mp4" },
+      { tool: "send_image", kind: "image", name: "list.png" },
+    ])).toEqual([
+      { path: "/files/clips/tour.webm", name: "tour.webm", kind: "file" },
+      { path: "/files/images/list.png", name: "list.png", kind: "file" },
+    ]);
+    const outside = join(base, "outside.mp4");
+    writeFileSync(outside, PLAYLIST);
+    expect(turnFiles(`\`${outside}\``, [], { workspace, reachesOutside: () => true })[0]?.kind).toBe("file");
   });
 
   it("skips exactly the tools the desktop chat previews itself", () => {

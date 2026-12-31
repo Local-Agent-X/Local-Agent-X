@@ -7,7 +7,7 @@
  * for the model.
  */
 
-import { closeSync, existsSync, fstatSync, mkdirSync, writeFileSync } from "node:fs";
+import { closeSync, existsSync, fstatSync, mkdirSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { basename, dirname, join } from "node:path";
 import type { ToolDefinition, ToolResult } from "../types.js";
@@ -15,6 +15,7 @@ import { createLogger } from "../logger.js";
 import { workspacePath } from "../config.js";
 import { openValidatedRead, readValidatedFile } from "../security/layer/index.js";
 import { stagedName } from "./file-delivery-tools.js";
+import { leaveBytesAt } from "../util/leave-bytes.js";
 import { sessionIdOf } from "../workspace/paths.js";
 import { parseMessagingSessionTarget } from "../session/channel-registry.js";
 import { resolveMediaPath } from "./shared/media-path.js";
@@ -57,7 +58,7 @@ function servedMediaCopy(canonicalPath: string, kind: MediaKind): { path: string
   const staged = stagedName(name, sha);
   const path = join(dir, staged);
   mkdirSync(dir, { recursive: true });
-  if (!existsSync(path)) writeFileSync(path, bytes);
+  leaveBytesAt(path, bytes);
   return { path, ref: `/${kind}s/${staged}` };
 }
 

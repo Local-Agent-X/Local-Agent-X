@@ -2,14 +2,14 @@
 // video over 16MB; bridge-media-forward.ts), read off the trusted session
 // stamp — the description used to promise 16MB while the tool let 50MB through.
 import { afterAll, describe, expect, it } from "vitest";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, truncateSync, writeFileSync } from "node:fs";
+import { linkSync, mkdirSync, mkdtempSync, readFileSync, rmSync, truncateSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { workspacePath } from "../config.js";
 import { mediaRefOf } from "../tool-execution/tool-message-carry.js";
 import { buildMessagingSessionId } from "../session/channel-registry.js";
 import { sendImageTool, sendVideoTool } from "./media-send-tools.js";
-import { MP4_START, PNG_START } from "./shared/media-samples.test-helper.js";
+import { MP4_START, PLAYLIST, PNG_START } from "./shared/media-samples.test-helper.js";
 
 const dir = mkdtempSync(join(tmpdir(), "lax-send-video-"));
 afterAll(() => rmSync(dir, { recursive: true, force: true }));
@@ -57,6 +57,24 @@ describe("send_video / send_image put the file where the chat plays it", () => {
     const ref = mediaRefOf(media)!;
     expect(ref.name).toMatch(/^[A-Za-z0-9._-]+$/);
     expect(String(r.content)).toContain(`Sending video to the user: /videos/${ref.name} `);
+  });
+
+  it("puts the very bytes it checked there, whatever already has the copy's name", async () => {
+    for (const [tool, folder, bytes] of [[sendVideoTool, "videos", MP4_START], [sendImageTool, "images", PNG_START]] as const) {
+      const src = join(dir, folder === "videos" ? "real clip.mp4" : "real shot.png");
+      writeFileSync(src, bytes);
+      const copy = (await tool.execute({ path: src }))._media!.path;
+      const other = join(dir, `other-${folder}`);
+      const plant = [() => writeFileSync(copy, PLAYLIST), () => writeFileSync(copy, Buffer.alloc(bytes.length)), () => { writeFileSync(other, PLAYLIST); rmSync(copy); linkSync(other, copy); }];
+      for (const put of plant) {
+        put();
+        const again = await tool.execute({ path: src });
+        expect(again.isError).toBeFalsy();
+        expect(readFileSync(again._media!.path)).toEqual(bytes);
+      }
+      // A file the name was only a second name of keeps its own contents.
+      expect(readFileSync(other, "utf-8")).toBe(PLAYLIST);
+    }
   });
 
   it("uses a video already in workspace/videos as it is", async () => {

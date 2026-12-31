@@ -1,6 +1,6 @@
 // What is shown as a picture or a video is one by its bytes, whatever its name
 // says: the tools that take one refuse any other file.
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { closeSync, mkdtempSync, openSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
@@ -10,7 +10,7 @@ import { okWithVideo } from "../image-tools/shared.js";
 import { sendImageTool, sendVideoTool } from "../media-send-tools.js";
 import { ownerChatSendTool, type OwnerChat } from "../owner-chat-send.js";
 import { viewImageTool } from "../vision-tools.js";
-import { bytesAreOfKind, fileIsOfKind } from "./media-kind.js";
+import { bytesAreOfKind, fileIsOfKind, isPlaylistFile } from "./media-kind.js";
 import { JPEG_START, MP4_START, PLAYLIST, PNG_START } from "./media-samples.test-helper.js";
 
 const dir = mkdtempSync(join(tmpdir(), "lax-media-kind-"));
@@ -56,6 +56,30 @@ describe("bytesAreOfKind", () => {
   it("a file that is not there is of no kind", () => {
     expect(fileIsOfKind("video", join(dir, "nowhere.mp4"))).toBe(false);
   });
+});
+
+describe("isPlaylistFile", () => {
+  const isPlaylist = (path: string): boolean => { const fd = openSync(path, "r"); try { return isPlaylistFile(fd); } finally { closeSync(fd); } };
+  const LONG = " ".repeat(5000), utf16 = (text: string): Buffer => Buffer.from(text, "utf16le");
+  it.each<[string, string | Buffer]>([
+    ["HLS", PLAYLIST], ["HLS in other letters", "#extm3u\n"], ["HLS after blank lines and a byte order mark", `\ufeff\r\n \t\n${PLAYLIST}`],
+    ["HLS after more blanks than the first bytes hold", LONG + PLAYLIST],
+    ["HLS in UTF-16", utf16(PLAYLIST)], ["HLS in UTF-16 with its mark", utf16(`\ufeff${PLAYLIST}`)], ["HLS in big-endian UTF-16", utf16(`\ufeff${PLAYLIST}`).swap16()],
+    ["DASH", "<MPD/>"], ["DASH under a prefix", `<?xml version="1.0"?><!DOCTYPE MPD [<!ENTITY a "b">]><!-- <svg> --><d:MPD xmlns:d="x">`],
+    ["DASH after a long comment", `<!--${LONG}--><MPD>`],
+    ["SMIL", "<smil><body/></smil>"], ["Smooth Streaming", "<SmoothStreamingMedia MajorVersion='2'>"], ["ASX", "<ASX version='3'>"], ["XSPF", "<playlist version='1'>"],
+    ["a QuickTime link", `<?xml version="1.0"?><?quicktime type="application/x-quicktime-media-link"?><embed src="http://media.example/a"/>`],
+    ["PLS", "[playlist]\nFile1=http://media.example/a"], ["old ASX", "[Reference]\nRef1=http://media.example/a"],
+    ["RTSP text", "RTSPtextRTSP://media.example/a"], ["SMIL text", "SMILtext<smil>"], ["a session description", "v=0\r\no=- 1 1 IN IP4 media.example\r\n"],
+    ["only blanks, as far as it is looked at", " ".repeat(70_000) + PLAYLIST],
+  ])("%s is one", (_name, bytes) => { expect(isPlaylist(file("list.txt", bytes))).toBe(true); });
+
+  it.each<[string, string | Buffer]>([
+    ["nothing", ""], ["blanks", " \n"], ["a note about them", "The first line is #EXTM3U"],
+    ["a page", "<!doctype html><html><body><MPD></body></html>"], ["a drawing", `<?xml version="1.0"?><!-- <MPD> --><svg><MPD/></svg>`],
+    ["an unfinished comment", "<!-- MPD"], ["XML that starts alike", "<playlists/>"], ["settings", "[playlists]\na=1"], ["v=0 alone", "v=0\nx=1"],
+    ["zeros", Buffer.alloc(80_000)], ["a video", MP4_START], ["a picture", PNG_START],
+  ])("%s is none", (_name, bytes) => { expect(isPlaylist(file("list.txt", bytes))).toBe(false); });
 });
 
 describe("a tool that takes a picture or a video", () => {

@@ -13,6 +13,9 @@
  * resolver, with the same session, so a session anchored to a work root opens
  * the path that was gated. The uploads fallback is a path the gate never saw,
  * so it is judged here by the same file-access decision before it is returned.
+ *
+ * None of these tools opens a file on another computer (security/layer/
+ * other-computer.ts, which refuses the call before any check looks at the disk).
  */
 
 import { existsSync, statSync } from "node:fs";
@@ -21,10 +24,12 @@ import { resolveAgentPath } from "../../workspace/paths.js";
 import { getLaxDir } from "../../lax-data-dir.js";
 import { workspaceRoot } from "../../config.js";
 import { evaluateFileAccess, loadFileAccessMode } from "../../security/layer/index.js";
+import { notOnThisComputer, onAnotherComputer } from "../../security/layer/other-computer.js";
 import type { PathArgSpec } from "../../tool-policy/tool-policies.types.js";
 
 export function resolveMediaPath(p: string, sessionId?: string): string {
   const resolved = resolveAgentPath(p, sessionId);
+  if (onAnotherComputer(resolved, workspaceRoot(), sessionId)) throw new Error(notOnThisComputer(p));
   if (existsSync(resolved)) return resolved;
   const inUploads = join(getLaxDir(), "uploads", basename(p));
   if (!existsSync(inUploads)) return resolved;
@@ -47,6 +52,7 @@ export function resolveLocalImagePath(u: string, sessionId: string | undefined):
   if (!s) return null;
   try {
     const direct = resolveAgentPath(s, sessionId);
+    if (onAnotherComputer(direct, workspaceRoot(), sessionId)) return null;
     if (existsSync(direct) && statSync(direct).isFile()) return direct;
   } catch { /* not a direct path */ }
   const m =

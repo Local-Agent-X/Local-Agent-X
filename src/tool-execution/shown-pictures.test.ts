@@ -64,6 +64,14 @@ describe("keeping what a result showed the model", () => {
     expect(await keepShownPictures({ content: "plain text" }, dir)).toEqual([]);
   });
 
+  it("holds the bytes the model saw, whatever already has the picture's name", async () => {
+    const [name] = await keepShownPictures({ content: "", _image: picture("seen") }, dir);
+    const seen = readFileSync(join(dir, name));
+    writeFileSync(join(dir, name), "something else");
+    expect(await keepShownPictures({ content: "", _image: picture("seen") }, dir)).toEqual([name]);
+    expect(readFileSync(join(dir, name))).toEqual(seen);
+  });
+
   it("leaves a picture out when it cannot be saved, without failing the call", async () => {
     const notAFolder = join(dir, "taken");
     writeFileSync(notAFolder, "a file where the folder should be");

@@ -13,22 +13,22 @@ code lines (comments and blank lines are free; tiers, not raw counts, so trivial
 *Oversized*: non-test files over 350 code lines and functions (`file#function`) over 100 of
 their own — the source-hygiene caps; each is held at its size in `.code-size-ratchet`.
 
-**Totals:** 86 top-level dirs · 86 live · 0 with no live importer · 2932 non-test source files · 13 oversized · 365 nearing the size cap.
+**Totals:** 86 top-level dirs · 86 live · 0 with no live importer · 2934 non-test source files · 13 oversized · 365 nearing the size cap.
 
 ## Live directories (by how wired-in they are)
 
 | Directory | Importers | Files | Size | Oversized |
 |---|--:|--:|:--:|--:|
 | `src/ops/` | 272 | 41 | XL |  |
-| `src/security/` | 260 | 97 | XL | 2 |
+| `src/security/` | 260 | 98 | XL | 2 |
 | `src/session/` | 237 | 32 | L |  |
-| `src/tools/` | 232 | 338 | XL | 3 |
+| `src/tools/` | 233 | 338 | XL | 3 |
 | `src/tool-execution/` | 176 | 138 | XL | 1 |
 | `src/canonical-loop/` | 131 | 376 | XL |  |
 | `src/providers/` | 124 | 33 | L |  |
-| `src/util/` | 118 | 6 | S |  |
+| `src/util/` | 123 | 7 | S |  |
 | `src/memory/` | 113 | 191 | XL | 1 |
-| `src/workspace/` | 112 | 4 | M |  |
+| `src/workspace/` | 113 | 4 | M |  |
 | `src/data-lineage/` | 84 | 18 | L |  |
 | `src/browser/` | 82 | 143 | XL | 1 |
 | `src/agency/` | 75 | 67 | XL |  |
@@ -584,6 +584,7 @@ job. Comments are free: never cut them to fit.
 - `src/server/background-jobs/memory-bg.ts#makeRunMemBg:returned` — 70+ own code lines (cap 100)
 - `src/server/bootstrap-tools.ts#bootstrapTools` — 70+ own code lines (cap 100)
 - `src/server/request-auth.ts#authorizeRequest` — 70+ own code lines (cap 100)
+- `src/server/workspace-app-serving.ts#serveWorkspaceApp` — 70+ own code lines (cap 100)
 - `src/threat/threat-engine.ts#ThreatEngine.evaluateToolResult` — 70+ own code lines (cap 100)
 - `src/tools/app-rebuild-tool.ts#executeAppRebuild` — 70+ own code lines (cap 100)
 - `src/tools/browser-tools/emulate.ts#emulateBesideInAppView` — 70+ own code lines (cap 100)
@@ -651,7 +652,6 @@ job. Comments are free: never cut them to fit.
 - `src/security/layer/layer-core.ts#SecurityLayer.evaluate` — 60+ own code lines (cap 100)
 - `src/security/secrets/secret-scanner.ts#scanForSecrets` — 60+ own code lines (cap 100)
 - `src/server/bridge-media-forward.ts#forwardBridgeMedia` — 60+ own code lines (cap 100)
-- `src/server/workspace-app-serving.ts#serveWorkspaceApp` — 60+ own code lines (cap 100)
 - `src/sync/pull-files/pull-memory.ts#pullMemoryDir` — 60+ own code lines (cap 100)
 - `src/tool-execution/arg-repair.ts#coerceArgs` — 60+ own code lines (cap 100)
 - `src/tool-execution/arg-repair.ts#repairJson` — 60+ own code lines (cap 100)

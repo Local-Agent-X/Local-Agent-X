@@ -30,7 +30,7 @@ import { dirname } from "node:path";
  */
 export function atomicWriteFileSync(
   filePath: string,
-  data: string,
+  data: string | Buffer,
   opts?: { mode?: number; encoding?: BufferEncoding },
   operations: AtomicWriteOperations = defaultAtomicWriteOperations,
 ): void {
@@ -45,7 +45,7 @@ export function atomicWriteFileSync(
 }
 
 export interface AtomicWriteOperations {
-  write(path: string, data: string, opts: { mode?: number; encoding: BufferEncoding }): void;
+  write(path: string, data: string | Buffer, opts: { mode?: number; encoding: BufferEncoding }): void;
   rename(source: string, destination: string): void;
   unlink(path: string): void;
   wait?(ms: number): void;

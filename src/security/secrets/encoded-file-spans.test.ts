@@ -3,7 +3,7 @@
 // the scan as 58 "High-Entropy Token" matches, each a fragment between two `/`.
 import { describe, it, expect } from "vitest";
 import { randomBytes } from "node:crypto";
-import { encodedFileSpans } from "./encoded-file-spans.js";
+import { encodedFileSpans, encodesItsWords } from "./encoded-file-spans.js";
 import { scanForSecrets } from "./secret-scanner.js";
 import { checkOutboundPayload } from "../../tools/http-egress-guard.js";
 
@@ -81,4 +81,22 @@ describe("a key is still a guess worth asking about", () => {
     const carrier = Buffer.concat([FILES.png, Buffer.from(`\naws_access_key_id=${awsKey}\n`), randomBytes(200)]).toString("base64");
     expect(scanForSecrets(`payload: ${carrier}`).clean).toBe(false);
   });
+});
+
+describe("a file whose format keeps its words encoded", () => {
+  const PDF_OBJECT = "\n1 0 obj<</Filter/ASCIIHexDecode>>stream\n596f7572> endstream endobj";
+  it.each<[string, Buffer]>([
+    ["MP3 with a tag", Buffer.from("ID3\x03\x00\x00\x00\x00\x0f\x76TIT2")], ["WAVE", Buffer.from("RIFFabcdWAVEfmt ")], ["AVI", Buffer.from("RIFFabcdAVI LIST")],
+    ["RIFF of a form not listed", Buffer.from("RIFF\x24\x00\x00\x00NEWFdata")], ["bzip2", Buffer.from("BZh91AY&SYabcd")], ["FLAC", Buffer.from("fLaC\x00\x00\x00\x22")],
+    ["Ogg", Buffer.from("OggS\x00\x02")], ["WOFF2", Buffer.from("wOF2\x00\x01\x00\x00")], ["RAR", Buffer.from("Rar!\x1a\x07\x00")], ["a cabinet", Buffer.from("MSCF\x00\x00\x00\x00")], ["lzip", Buffer.from("LZIP\x01\x0c")],
+    ["PNG", FILES.png], ["GIF", Buffer.from("GIF89aabcd")],
+    ["PDF", Buffer.from("%PDF-1.4")], ["PDF after a byte order mark and blanks", Buffer.from("\ufeff \r\n%PDF-1.4")], ["PDF some way in", Buffer.from(`a line before it\n%PDF-1.4${PDF_OBJECT}`)],
+    ["RTF", Buffer.from("{\\rtf1\\ansi}")], ["RTF after a blank line", Buffer.from("\n{\\rtf1}")], ["PostScript", Buffer.from("\x04%!PS-Adobe-3.0")],
+  ])("%s is one", (_name, file) => { expect(encodesItsWords(file)).toBe(true); });
+
+  it.each([
+    "ID3 tags hold the title of a song.", "RIFF is a container format; WAVE and AVI are two.", "BZh is how a bzip2 file starts.", "OggS, fLaC and wOF2 are signatures.",
+    "fLaC\nis four letters", "Rar! is one more", "LZIP too", "MSCF: a cabinet",
+    "# How a PDF starts\n\nThe first line is `%PDF-1.7`, and the objects follow.", "An RTF opens with {\\rtf1, PostScript with %!PS.",
+  ])("a note is none: %s", (note) => { expect(encodesItsWords(Buffer.from(note))).toBe(false); });
 });

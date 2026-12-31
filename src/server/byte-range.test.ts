@@ -3,6 +3,7 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { IncomingMessage, ServerResponse } from "node:http";
+import { MP4_START } from "../tools/shared/media-samples.test-helper.js";
 import { MAX_RANGE_BYTES, byteRangeOf, sendFileOrRange } from "./byte-range.js";
 
 const MB = 1024 * 1024;
@@ -38,7 +39,7 @@ describe("byteRangeOf", () => {
 describe("sendFileOrRange", () => {
   const dir = mkdtempSync(join(tmpdir(), "lax-byte-range-"));
   const file = join(dir, "clip.mp4");
-  writeFileSync(file, Buffer.from("0123456789"));
+  writeFileSync(file, MP4_START);
   afterAll(() => rmSync(dir, { recursive: true, force: true }));
 
   function send(range?: string): { status: number; headers: Record<string, string>; body: string } {
@@ -52,14 +53,14 @@ describe("sendFileOrRange", () => {
   }
 
   it("sends the piece asked for, with where it sits in the file", () => {
-    expect(send("bytes=2-5")).toEqual({ status: 206, headers: { "Content-Type": "video/mp4", "Accept-Ranges": "bytes", "Content-Range": "bytes 2-5/10" }, body: "2345" });
+    expect(send("bytes=4-7")).toEqual({ status: 206, headers: { "Content-Type": "video/mp4", "Accept-Ranges": "bytes", "Content-Range": "bytes 4-7/16" }, body: "ftyp" });
   });
 
   it("sends the whole file, as before, when no range is asked", () => {
-    expect(send()).toEqual({ status: 200, headers: { "Content-Type": "video/mp4", "Accept-Ranges": "bytes" }, body: "0123456789" });
+    expect(send()).toEqual({ status: 200, headers: { "Content-Type": "video/mp4", "Accept-Ranges": "bytes" }, body: MP4_START.toString() });
   });
 
   it("says a range past the end cannot be met", () => {
-    expect(send("bytes=20-")).toMatchObject({ status: 416, headers: { "Content-Range": "bytes */10" } });
+    expect(send("bytes=20-")).toMatchObject({ status: 416, headers: { "Content-Range": "bytes */16" } });
   });
 });

@@ -12,7 +12,8 @@
  * or its bytes are no text; what is found in it all the same still refuses. In
  * a file or an argument that is text, words written as codes (\uXXXX escapes,
  * HTML entities), backwards or with spaces between their letters are not found,
- * and nothing says so.
+ * and nothing says so. Nor are words in base64 that is broken into lines, or in
+ * quoted-printable that spells each letter as its code (=59=6F=75).
  */
 import { isUtf8 } from "node:buffer";
 import { createHash } from "node:crypto";

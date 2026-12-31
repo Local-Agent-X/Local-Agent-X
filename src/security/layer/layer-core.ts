@@ -23,6 +23,7 @@ import { EgressPolicyState, updateSecurityJson } from "./egress-policy-state.js"
 import { fingerprintSecurityPolicy, restoreSecurityAllowedPaths, restoreSecurityFences, snapshotSecurityRuntime, type SecurityRuntimeIdentity } from "./runtime-state.js";
 import { fenceCallRefusal, type WorktreeFence } from "./worktree-fence.js";
 import { holdoutCallRefusal } from "./holdout-seal.js";
+import { otherComputerRefusal } from "./other-computer.js";
 import { evaluateDelegatedWorktreeGate } from "./delegated-worktree-gate.js";
 import { selfPort, setSelfPort } from "./loopback-grant.js";
 
@@ -227,6 +228,10 @@ export class SecurityLayer {
       });
       if (blocked) return blocked;
     }
+
+    // Before anything below asks the disk about a path.
+    const elsewhere = otherComputerRefusal(toolName, args, this.workspace, ctx.sessionId);
+    if (elsewhere) return elsewhere;
 
     const fence = this.fenceOf(ctx.sessionId);
     const fenced = fence && fenceCallRefusal(fence, toolName, args, this.workspace, ctx.sessionId!);

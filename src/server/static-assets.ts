@@ -12,15 +12,10 @@ import { LOCAL_FILES_PREFIX, serveLocalFile } from "./local-files.js";
 import { sendFileOrRange } from "./byte-range.js";
 import { servedMediaFile } from "./served-media-path.js";
 import { isOperatorToken } from "./ws-operator-auth.js";
-import { VIDEO_EXTS } from "../tools/shared/media-formats.js";
-import { fileIsOfKind } from "../tools/shared/media-kind.js";
 
 const UPLOAD_CONTENT_TYPES: Record<string, string> = { png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg", gif: "image/gif", webp: "image/webp", svg: "image/svg+xml", bmp: "image/bmp", pdf: "application/pdf", txt: "text/plain", json: "application/json", csv: "text/csv", md: "text/markdown", rtf: "application/rtf", docx: "application/vnd.openxmlformats-officedocument.wordprocessingml.document", doc: "application/msword", xlsx: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", xls: "application/vnd.ms-excel", pptx: "application/vnd.openxmlformats-officedocument.presentationml.presentation", ppt: "application/vnd.ms-powerpoint" };
 const MEDIA_CONTENT_TYPES: Record<string, string> = { mp4: "video/mp4", webm: "video/webm", png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg", gif: "image/gif", webp: "image/webp", svg: "image/svg+xml" };
 const FILE_CONTENT_TYPES: Record<string, string> = { docx: "application/vnd.openxmlformats-officedocument.wordprocessingml.document", xlsx: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", pptx: "application/vnd.openxmlformats-officedocument.presentationml.presentation", pdf: "application/pdf", txt: "text/plain", json: "application/json", csv: "text/csv", md: "text/markdown", png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg", gif: "image/gif", webp: "image/webp", svg: "image/svg+xml", mp4: "video/mp4", webm: "video/webm", mp3: "audio/mpeg", html: "text/html", css: "text/css", js: "application/javascript" };
-/** A file a player would be given as a video that is none (media-kind.ts). A tool
- *  that shows a video checks it too; the file can be changed after that. */
-const isNoVideo = (file: string, ext: string): boolean => VIDEO_EXTS.has(ext.toLowerCase()) && !fileIsOfKind("video", file);
 const INLINEABLE_FILES = new Set(["png", "jpg", "jpeg", "gif", "webp", "svg", "pdf", "txt", "json", "csv", "md", "html", "css", "js", "mp4", "webm"]);
 
 // Workspace media can be agent-written, and an SVG is a document that runs
@@ -55,7 +50,6 @@ export function serveProtectedAssets(method: string, url: URL, req: IncomingMess
     if (!existsSync(file)) { json(404, { error: "File not found" }); return true; }
     if (url.searchParams.get("view") === "html") { void serveDocumentView(file, res); return true; }
     const ext = (filename.split(".").pop() || "").toLowerCase();
-    if (isNoVideo(file, ext)) { json(415, { error: "Not a video" }); return true; }
     const headers: Record<string, string> = { ...corsHeaders(req), "Content-Type": UPLOAD_CONTENT_TYPES[ext] || "application/octet-stream", "Cache-Control": "public, max-age=31536000, immutable", "X-Content-Type-Options": "nosniff" };
     // Documents staged by send_file download rather than render inline — same
     // inlineable-vs-attachment split /files/ applies below.
@@ -79,7 +73,6 @@ export function serveProtectedAssets(method: string, url: URL, req: IncomingMess
       if (!file) { json(403, { error: "Path traversal blocked" }); return true; }
       if (existsSync(file)) {
         const ext = file.split(".").pop() || "";
-        if (isNoVideo(file, ext)) { json(415, { error: "Not a video" }); return true; }
         const headers: Record<string, string> = { "Content-Type": MEDIA_CONTENT_TYPES[ext] || "application/octet-stream", "X-Content-Type-Options": "nosniff" };
         if (ext === "svg") headers["Content-Security-Policy"] = MEDIA_SVG_CSP;
         // A video plays in pieces as it arrives (byte-range.ts).

@@ -11,13 +11,14 @@
 // same egress capability class: policy + registry + action + local-only +
 // refutation pack (build-enforced, capability-class-gates.test.ts).
 
-import { closeSync, copyFileSync, existsSync, fstatSync, mkdirSync } from "node:fs";
+import { closeSync, existsSync, fstatSync, mkdirSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { basename, join } from "node:path";
 import type { ToolDefinition } from "../types.js";
 import { createLogger } from "../logger.js";
 import { openValidatedRead, readValidatedFile } from "../security/layer/index.js";
 import { getLaxDir } from "../lax-data-dir.js";
+import { leaveBytesAt } from "../util/leave-bytes.js";
 import { sessionIdOf } from "../workspace/paths.js";
 import { resolveMediaPath } from "./shared/media-path.js";
 import { TUNNEL_MAX_BODY_BYTES } from "../broker-transport/vendor/protocol.js";
@@ -120,7 +121,7 @@ export const sendFileTool: ToolDefinition = {
       const uploadsDir = join(getLaxDir(), "uploads");
       mkdirSync(uploadsDir, { recursive: true });
       stagedPath = join(uploadsDir, staged);
-      if (!existsSync(stagedPath)) copyFileSync(canonicalPath, stagedPath);
+      leaveBytesAt(stagedPath, bytes);
       servedRef = `/uploads/${staged}`;
     } catch (e) {
       return { content: `Failed to stage ${canonicalPath}: ${(e as Error).message}`, isError: true };

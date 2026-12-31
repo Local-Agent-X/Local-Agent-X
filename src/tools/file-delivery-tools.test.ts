@@ -83,6 +83,18 @@ describe("send_file", () => {
     expect(String(res.content)).toContain("File not found");
   });
 
+  it("stages the very bytes it checked, whatever already has the copy's name", async () => {
+    const src = join(srcDir, "bill.txt");
+    writeFileSync(src, "the real bill");
+    const first = await sendFileTool.execute({ path: src });
+    const staged = join(tmpRoot, "uploads", /\/uploads\/([\w.-]+)/.exec(String(first.content))![1]);
+    for (const planted of ["another bill", "the fake bill"]) {
+      writeFileSync(staged, planted);
+      expect((await sendFileTool.execute({ path: src })).isError).toBeFalsy();
+      expect(readFileSync(staged, "utf-8")).toBe("the real bill");
+    }
+  });
+
   it("dedupes identical content to the same staged name", async () => {
     const a = join(srcDir, "same.pdf");
     writeFileSync(a, "identical-bytes");

@@ -24,8 +24,8 @@
  * chat stays as it was; a thumbnail whose copy is gone is not drawn.
  */
 import { createHash } from "node:crypto";
-import { existsSync } from "node:fs";
-import { mkdir, readdir, stat, unlink, utimes, writeFile } from "node:fs/promises";
+import { mkdir, readdir, stat, unlink, utimes } from "node:fs/promises";
+import { leaveBytesAt } from "../util/leave-bytes.js";
 import { join } from "node:path";
 import { uploadsDir } from "../config.js";
 import { createLogger } from "../logger.js";
@@ -62,15 +62,12 @@ export async function keepShownPictures(result: ToolResult, dir: string = upload
     const name = `shown-${createHash("sha256").update(bytes).digest("hex").slice(0, 32)}.${ending}`;
     try {
       const file = join(dir, name);
-      if (existsSync(file)) {
-        // Looked at again: its days start over, so a new chat's thumbnail is
-        // never deleted for the picture having first been seen long ago.
-        const now = new Date();
-        await utimes(file, now, now);
-      } else {
-        await mkdir(dir, { recursive: true });
-        await writeFile(file, bytes);
-      }
+      await mkdir(dir, { recursive: true });
+      leaveBytesAt(file, bytes);
+      // Looked at again: its days start over, so a new chat's thumbnail is
+      // never deleted for the picture having first been seen long ago.
+      const now = new Date();
+      await utimes(file, now, now);
       names.push(name);
     } catch (e) {
       logger.warn(`[shown-pictures] could not keep ${name}: ${(e as Error).message}`);

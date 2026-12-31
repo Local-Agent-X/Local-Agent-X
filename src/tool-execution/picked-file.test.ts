@@ -52,7 +52,7 @@ const tool = (name: string): ToolDefinition => imageTools.find((one) => one.name
 /** Each tool that finds a picture itself, with calls that leave it to. */
 const LEFT_OUT: Array<[string, string, Record<string, unknown>]> = [
   ["edit_image", "image", { prompt: "make it day" }],
-  ["edit_image", "image", { prompt: "make this photo brighter", image: "shots/gone.png" }],
+  ["edit_image", "image", { prompt: "make this photo brighter", image: " " }],
   ["generate_video", "reference_images", { prompt: "animate this photo" }],
   ["generate_video", "reference_images", { prompt: "animate this photo", reference_images: [" "], first_frame: "" }],
 ];
@@ -60,6 +60,8 @@ const NAMED: Array<[string, Record<string, unknown>]> = [
   ["edit_image", { prompt: "make this photo brighter", image: "https://pics.example/a.png" }],
   ["edit_image", { prompt: "make this photo brighter", image: "data:image/png;base64,AA==" }],
   ["edit_image", { prompt: "make it day", image: "shots/gone.png" }],
+  ["edit_image", { prompt: "make this photo brighter", image: "shots/gone.png" }],
+  ["edit_image", { prompt: "make this photo brighter", image: ["shots/gone.png"] }],
   ["generate_video", { prompt: "a fox running" }],
   ["generate_video", { prompt: "animate this photo", first_frame: "shots/gone.png" }],
   ["generate_video", { prompt: "animate this photo", reference_images: ["https://pics.example/a.png"] }],

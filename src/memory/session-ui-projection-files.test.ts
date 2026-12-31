@@ -3,6 +3,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Session } from "../types.js";
+import { PNG_START } from "../tools/shared/media-samples.test-helper.js";
 
 const ws = vi.hoisted(() => ({ root: "" }));
 vi.mock("../config.js", async (importOriginal) => ({
@@ -15,7 +16,7 @@ import { projectSessionForUI } from "./session-ui-projection.js";
 const base = mkdtempSync(join(tmpdir(), "lax-projection-files-"));
 ws.root = join(base, "workspace");
 mkdirSync(join(ws.root, "black-friday-sale"), { recursive: true });
-writeFileSync(join(ws.root, "black-friday-sale", "bf-post.png"), "x");
+writeFileSync(join(ws.root, "black-friday-sale", "bf-post.png"), PNG_START);
 afterAll(() => rmSync(base, { recursive: true, force: true }));
 
 // A device reloading a chat draws the files a reply named, as the reply's live

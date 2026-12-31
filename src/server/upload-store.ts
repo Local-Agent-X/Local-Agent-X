@@ -3,8 +3,8 @@
 // stored file gets. /api/upload (a whole file, multipart) and /api/upload/parts (a big
 // file the phone sends in pieces, upload-parts.ts) both store through it.
 import { createHash } from "node:crypto";
-import { existsSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { leaveBytesAt } from "../util/leave-bytes.js";
 
 const UPLOAD_MAGIC: Record<string, Buffer[]> = {
   png: [Buffer.from([0x89, 0x50, 0x4E, 0x47])],
@@ -44,7 +44,7 @@ export function storeUpload(
   }
   const safeName = `${createHash("sha256").update(data).digest("hex")}.${ext}`;
   const destination = join(uploadsDir, safeName);
-  if (!existsSync(destination)) writeFileSync(destination, data);
+  leaveBytesAt(destination, data);
   return {
     ok: true,
     file: {

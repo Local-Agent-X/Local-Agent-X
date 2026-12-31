@@ -5,7 +5,7 @@ import { sessionIdOf } from "../../workspace/paths.js";
 import { pickedFileOf } from "../../tool-execution/internal-args.js";
 import { FormData } from "undici";
 import { canonicalFetch } from "../web-egress.js";
-import { imageMimeOf, okWithImage, resolveMediaProvider, mediaProviderLabel, withMediaNote, findRecentLocalImage, workspaceDir, PROMPT_REFS_EARLIER_IMAGE, mediaCallFailed } from "./shared.js";
+import { imageMimeOf, okWithImage, resolveMediaProvider, mediaProviderLabel, withMediaNote, findRecentLocalImage, workspaceDir, mediaCallFailed } from "./shared.js";
 import { resolveLocalImagePath } from "../shared/media-path.js";
 import { ok, err } from "../result-helpers.js";
 import { requestCodexImage } from "./codex-images.js";
@@ -182,12 +182,11 @@ async function editViaCodex(prompt: string, token: string, image: EditSource, si
   ], prompt, image, size);
 }
 
-/** The picture to edit when the call leaves it out, or names one that is not
- *  there while the prompt points at an earlier one: the most recent local
- *  image. An address is taken at its word; one that does not load is an error. */
-function pictureLeftOut(args: Record<string, unknown>, sessionId: string | undefined): { arg: string; path: string } | null {
-  const named = typeof args.image === "string" ? args.image.trim() : "";
-  if (named && (/^(https?:|data:)/i.test(named) || resolveLocalImagePath(named, sessionId) || !PROMPT_REFS_EARLIER_IMAGE.test(String(args.prompt || "")))) return null;
+/** The picture to edit when the call names none: the most recent local image. One
+ *  that is named is taken at its word and never looked for here, before the call
+ *  is judged; one that is not there is an error. */
+function pictureLeftOut(args: Record<string, unknown>): { arg: string; path: string } | null {
+  if (args.image !== undefined && args.image !== null && !(typeof args.image === "string" && args.image.trim() === "")) return null;
   const path = findRecentLocalImage();
   return path ? { arg: "image", path } : null;
 }
@@ -251,14 +250,14 @@ export const editImageTool: ToolDefinition = {
     let mask: LoadedImage | null = null;
     try {
       loaded = imageRef ? await loadImage(imageRef, sessionId) : null;
-      if (loaded && pickedFileOf(args)) loaded.source += " (the most recent image: the call named none that is here)";
+      if (loaded && pickedFileOf(args)) loaded.source += " (the most recent image: the call named none)";
       if (loaded && maskRef) mask = await loadImage(maskRef, sessionId);
     } catch (e) {
       return mediaCallFailed(e, "Could not load the image to edit");
     }
     if (!loaded) {
       return err(imageRef
-        ? `Could not load the source image: ${imageRef}`
+        ? `Could not load the source image: ${imageRef}. Leave \`image\` out to edit the most recent one.`
         : "No source image to edit. Attach a photo (or pass `image`) for edit_image to modify.");
     }
     if (maskRef && !mask) return err(`Could not load the mask image: ${maskRef}`);

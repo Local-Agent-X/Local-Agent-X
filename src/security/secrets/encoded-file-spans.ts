@@ -70,15 +70,26 @@ const MORE_ENCODED: ReadonlyArray<readonly Signature[]> = [
   [{ at: 0, bytes: [0x28, 0xb5, 0x2f, 0xfd] }],                         // zstd
   [{ at: 0, bytes: [0x1f, 0x9d] }], [ascii("Rar!")], [ascii("BZh")], [ascii("MSCF")], [ascii("LZIP")],
 ];
+/** Those of the signatures above that are letters a sentence can start with ("ID3
+ *  tags hold the title"). In a file they count with what the format goes on with:
+ *  its form for RIFF, its block mark for bzip2, else a control byte, which every
+ *  one of these has in its header and written text has none of. GIF is not here:
+ *  its header can be all letters. */
+const ALSO_WORDS = /^(?:ID3|RIFF|BZh|OggS|wOF[F2]|fLaC|Rar!|MSCF|LZIP)/;
+const GOES_ON_AS_FORMAT = /^RIFF[^]{4}(?:WAVE|AVI |WEBP|RMID|ACON|CDXA|sfbk|DLS |PAL )|^BZh[1-9]1AY&SY|[\x00-\x08\x0e-\x1f]/;
 /** Formats written in plain characters whose words need not be: escaped in an RTF,
- *  compressed in a PDF, spelled in codes in PostScript. A reader takes one that
- *  starts a little way in, as a PDF is found in its first 1,024 bytes. */
-const ENCODES_IN_TEXT = /%PDF-|\{\\rt|%!PS/;
+ *  compressed in a PDF, spelled in codes in PostScript. */
+const ENCODES_IN_TEXT = /^(?:\xef\xbb\xbf)?[\x00-\x20]*(?:%PDF-|\{\\rt|%!PS)/;
+/** A PDF is also read when it starts some way in, in the first 1,024 bytes. A note
+ *  that only names the header holds none of the objects a PDF is made of. */
+const startsPdfLater = (head: string, file: Buffer): boolean => head.includes("%PDF-") && /[\s\d]obj(?![A-Za-z0-9])/.test(file.toString("latin1"));
 
 /** Is this file, by its own first bytes, of a format that keeps its words encoded,
  *  so that reading it as text does not read them? */
 export function encodesItsWords(file: Buffer): boolean {
-  return opensWith(FILE_SIGNATURES, file) || opensWith(MORE_ENCODED, file) || ENCODES_IN_TEXT.test(file.toString("latin1", 0, 1024));
+  const head = file.toString("latin1", 0, 1024);
+  if (ENCODES_IN_TEXT.test(head) || startsPdfLater(head, file)) return true;
+  return (opensWith(FILE_SIGNATURES, file) || opensWith(MORE_ENCODED, file)) && (!ALSO_WORDS.test(head) || GOES_ON_AS_FORMAT.test(head));
 }
 
 /** [start, end) of each standard-base64 run that decodes to a known file format. */

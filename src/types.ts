@@ -92,7 +92,8 @@ export interface ToolDefinition {
    *  argument it goes in; null when it named its own or takes none. The dispatcher
    *  asks once, before any check, and writes the path into the arguments
    *  (tool-execution/resolve-tool.ts): every check, the card and the tool then
-   *  have the same file, and the tool never picks one itself. */
+   *  have the same file, and the tool never picks one itself. Nothing has judged
+   *  the call yet, so a path it does name is not looked for on disk here. */
   picksFile?: (args: Record<string, unknown>, sessionId: string | undefined) => { arg: string; path: string } | null;
 }
 

@@ -64,6 +64,7 @@ import type { ServerEvent } from "../../../types.js";
 import type { ChannelId } from "../../../channel-context.js";
 import { messageProvenance } from "../../../memory/session-message-provenance.js";
 import { recordTurnStarter, type TurnStarter } from "../../../session/turn-starter.js";
+import { MP4_START } from "../../../tools/shared/media-samples.test-helper.js";
 
 let seq = 0;
 function freshInput(opts: {
@@ -434,7 +435,7 @@ describe("runCanonicalChat — terminal vs recovered stream errors", () => {
 		const { join } = await import("node:path");
 		const { workspaceRoot } = await import("../../../config.js");
 		mkdirSync(join(workspaceRoot(), "videos"), { recursive: true });
-		writeFileSync(join(workspaceRoot(), "videos", "19ec8e0f-clip.mp4"), "x");
+		writeFileSync(join(workspaceRoot(), "videos", "19ec8e0f-clip.mp4"), MP4_START);
 		opStateByOp.set("op-sent", "succeeded");
 		runChatViaCanonical.mockImplementationOnce((opts: { onToolEvent: (ev: ServerEvent) => void }) => {
 			opts.onToolEvent({ type: "tool_end", toolName: "send_video", result: "Sending video", allowed: true, media: { kind: "video", name: "19ec8e0f-clip.mp4" } });

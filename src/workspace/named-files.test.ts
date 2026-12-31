@@ -3,6 +3,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { filesNamedInReply } from "./named-files.js";
+import { MP4_START, PNG_START } from "../tools/shared/media-samples.test-helper.js";
 
 // A workspace on disk, so "the file exists" is the real check the desktop makes.
 const base = mkdtempSync(join(tmpdir(), "lax-named-files-"));
@@ -12,9 +13,9 @@ for (const file of [
   "promo/teaser.mp4", "promo/jingle.mp3", "decks/q4 plan.pptx", "decks/q4-notes.md", "secrets/.env.json", "secrets/id_rsa.pem",
 ]) {
   mkdirSync(join(workspace, file, ".."), { recursive: true });
-  writeFileSync(join(workspace, file), "x");
+  writeFileSync(join(workspace, file), file.endsWith(".mp4") ? MP4_START : file.endsWith(".png") ? PNG_START : "x");
 }
-writeFileSync(join(base, "outside.png"), "x");
+writeFileSync(join(base, "outside.png"), PNG_START);
 afterAll(() => rmSync(base, { recursive: true, force: true }));
 
 // Outside the workspace the rule is the user's File Access setting; pinned here.

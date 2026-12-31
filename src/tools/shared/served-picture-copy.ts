@@ -18,11 +18,12 @@
  * (routes/reply-pictures.ts, only an address that came from outside).
  */
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { getRuntimeConfig } from "../../config.js";
 import { canonicalFetch } from "../web-egress.js";
-import { bytesAreOfKind } from "./media-kind.js";
+import { leaveBytesAt } from "../../util/leave-bytes.js";
+import { bytesAreOfKind, fileIsOfKind } from "./media-kind.js";
 
 const MAX_PICTURE_BYTES = 5 * 1024 * 1024;
 const PICTURE_EXT: Record<string, string> = { "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp", "image/gif": "gif" };
@@ -60,10 +61,11 @@ const copiesDir = (): string => join(servedImagesDir(), "cards");
 const copyName = (url: string): string => createHash("sha256").update(url).digest("hex").slice(0, 24);
 
 /** The served /images path of the copy already kept of the picture at `url`,
- *  or null. Reads the disk only: nothing is fetched. */
+ *  or null; a file of that name that is no picture is none. Reads the disk only:
+ *  nothing is fetched. */
 export function keptWebPicture(url: string): string | null {
   const name = copyName(url);
-  const ext = Object.values(PICTURE_EXT).find((e) => existsSync(join(copiesDir(), `${name}.${e}`)));
+  const ext = Object.values(PICTURE_EXT).find((e) => fileIsOfKind("image", join(copiesDir(), `${name}.${e}`)));
   return ext === undefined ? null : `/images/cards/${name}.${ext}`;
 }
 
@@ -84,6 +86,6 @@ async function fetchAndKeep(url: string, fetchImage: typeof canonicalFetch): Pro
   // The host's word for what it sent is not taken: the bytes say.
   if (!bytesAreOfKind("image", bytes)) throw new Error("not a picture the chat shows (its contents are something else)");
   mkdirSync(dir, { recursive: true });
-  writeFileSync(join(dir, `${name}.${ext}`), bytes);
+  leaveBytesAt(join(dir, `${name}.${ext}`), bytes);
   return `/images/cards/${name}.${ext}`;
 }

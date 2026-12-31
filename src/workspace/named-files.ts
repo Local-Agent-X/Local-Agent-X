@@ -29,6 +29,7 @@ import { workspaceRoot } from "../config.js";
 import { isSensitivePath } from "../data-lineage/index.js";
 import type { TurnFileKind, TurnFileRef } from "../broker-transport/vendor/turn-files.js";
 import { resolveAgentPathFrom } from "./paths.js";
+import { fileIsOfKind } from "../tools/shared/media-kind.js";
 import { localFileRefusal, localFilesAddress } from "../server/local-files.js";
 
 const IMAGE_EXT = /\.(?:png|jpe?g|gif|webp)$/i;
@@ -47,8 +48,11 @@ export function workspaceFilesAddress(workspace: string, absPath: string): strin
   return "/files/" + rel.split(sep).map(encodeURIComponent).join("/");
 }
 
-function kindOf(name: string): TurnFileKind {
-  return IMAGE_EXT.test(name) ? "image" : VIDEO_EXT.test(name) ? "video" : "file";
+/** What a device shows the file at `absPath` as: a picture or a video only when
+ *  its bytes are one, since the phone plays whatever it is told is a video. */
+function kindAt(absPath: string): TurnFileKind {
+  const kind = IMAGE_EXT.test(absPath) ? "image" : VIDEO_EXT.test(absPath) ? "video" : null;
+  return kind !== null && fileIsOfKind(kind, absPath) ? kind : "file";
 }
 
 /** What a written reference names on disk: an absolute path, or null when it is
@@ -104,8 +108,7 @@ export function filesNamedInReply(reply: string, opts: NamedFilesOptions = {}): 
     if (address === undefined || seen.has(address)) return;
     if (inside !== undefined && (!isFile(abs) || isSensitivePath(relative(workspace, abs)))) return;
     seen.add(address);
-    const name = basename(abs);
-    found.push({ path: address, name, kind: kindOf(name) });
+    found.push({ path: address, name: basename(abs), kind: kindAt(abs) });
   };
   for (const m of reply.matchAll(NAMED)) {
     const abs = pathOf(workspace, m[2] ?? m[3] ?? m[4] ?? m[5] ?? "");
@@ -136,7 +139,7 @@ export function turnFiles(reply: string, delivered: readonly DeliveredMedia[], o
     if (INLINE_MEDIA_TOOLS.has(d.tool) || (d.kind !== "image" && d.kind !== "video") || basename(d.name) !== d.name) continue;
     const abs = join(workspace, `${d.kind}s`, d.name);
     const address = workspaceFilesAddress(workspace, abs);
-    if (address === undefined || sent.some((f) => f.path === address) || !isFile(abs)) continue;
+    if (address === undefined || sent.some((f) => f.path === address) || !isFile(abs) || !fileIsOfKind(d.kind, abs)) continue;
     sent.push({ path: address, name: d.name, kind: d.kind });
   }
   const named = filesNamedInReply(reply, opts).filter((f) => !sent.some((s) => s.path === f.path));

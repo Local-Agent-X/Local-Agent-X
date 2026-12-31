@@ -1,5 +1,5 @@
 import { randomBytes } from "node:crypto";
-import { readFileSync } from "node:fs";
+import { closeSync, openSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { isMockupPage } from "../app-runtime/mockup-document.js";
@@ -17,6 +17,7 @@ import { DOOR_HEADER } from "../web-door/forward.js";
 import { cameThroughPhoneTunnel } from "../broker-transport/phone-tunnel-marker.js";
 import { appChatClientScript } from "./app-chat-inject.js";
 import { sendTagged } from "./tagged-response.js";
+import { sendUnplayable, unplayable } from "./byte-range.js";
 import type { LAXConfig } from "../types.js";
 import { selfPort } from "../security/layer/loopback-grant.js";
 
@@ -103,7 +104,13 @@ export function serveWorkspaceApp(
   if (ext !== "html") {
     // Asked for again on every open, and sent again only when it changed.
     headers["Cache-Control"] = "private, no-cache";
-    sendTagged(req, res, headers, readFileSync(appFile)); return true;
+    const fd = openSync(appFile, "r");
+    try {
+      const why = unplayable(fd, appFile, headers["Content-Type"], true);
+      if (why !== null) sendUnplayable(res, headers, why);
+      else sendTagged(req, res, headers, readFileSync(fd));
+    } finally { closeSync(fd); }
+    return true;
   }
 
   if (appId) { try { deps.ensureDevServerRunning(appId); } catch {} }

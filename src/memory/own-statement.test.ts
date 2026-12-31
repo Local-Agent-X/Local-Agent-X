@@ -171,9 +171,11 @@ describe("a save the model declares the user's", () => {
 
   it("cannot end what the user said in a background pass without a quote", async () => {
     const old = stored("User lives in Delhi", BEFORE, "assistant");
-    const later = { savedAt: Date.now() + 1, occurredAt: null, content: "User lives in Mumbai", entities: old.entities, userNames: [], provenance: "assistant" };
+    const later = { savedAt: Date.now() + 1, occurredAt: null, content: "User lives in Mumbai", entities: old.entities, userNames: [], provenance: "assistant", provenAt: Date.now() + 1 };
     expect(resolverMayEnd(db(), old.id!, { ...later, sourceFile: `${BEFORE}:unbacked` })).toBe(false);
     expect(resolverMayEnd(db(), old.id!, { ...later, sourceFile: BEFORE })).toBe(true);
+    // Nor with one, where nothing proves they said just this.
+    expect(resolverMayEnd(db(), old.id!, { ...later, sourceFile: BEFORE, provenAt: null })).toBe(false);
   });
 });
 
@@ -340,7 +342,8 @@ describe("a fact saved with nothing found of the user, said again with their wor
   ])("gains them where it stands: %s", async (what, bare, again, typed) => {
     await call("remember", { ...bare, kind: "opinion", confidence: 0.8, _userMessageId: "um-1" }, [said(typed)]);
     db().exec("UPDATE facts SET timestamp = 1000, evidence_for = '[\"x#L1\"]'");
-    const read = () => { const all = db().prepare("SELECT * FROM facts").all() as Array<Record<string, unknown>>; expect(all).toHaveLength(1); const { last_updated: _at, ...row } = all[0]; return row; };
+    let provenAt: unknown;
+    const read = () => { const all = db().prepare("SELECT * FROM facts").all() as Array<Record<string, unknown>>; expect(all).toHaveLength(1); const { last_updated: _at, order_proven_at, ...row } = all[0]; provenAt = order_proven_at; return row; };
     const before = read();
     const started = Date.now();
     const logged = memory.memoryChanges({}).length;
@@ -352,6 +355,7 @@ describe("a fact saved with nothing found of the user, said again with their wor
     if (what === "a name tagged") expect(timestamp).toBe(1000);
     else expect(timestamp).toBeGreaterThanOrEqual(started - 1000);
     expect(read()).toEqual({ ...before, timestamp, source_file: BEFORE, user_quote: typed });
+    expect(provenAt).toBe(what === "a name tagged" ? null : timestamp);
     // One change in the log, and one undo gives the fact as it was.
     const changes = memory.memoryChanges({});
     expect(changes).toHaveLength(logged + 1);
@@ -437,7 +441,8 @@ describe("a fact saved with nothing found of the user, said again with their wor
     const standsForThem = ["agent-tool:user-statement", BEFORE].includes(source);
     db().prepare("INSERT INTO facts (kind, content, entities, source_file, source_line, timestamp, last_updated, provenance) VALUES ('observation', 'User lives in Delhi', '[]', ?, 7, 1000, 1000, ?)").run(source, provenance);
     memory.rebuildFtsIndex();
-    const read = () => { const { last_updated: _at, ...row } = db().prepare("SELECT * FROM facts WHERE id = 1").get() as Record<string, unknown>; return row; };
+    let provenAt: unknown;
+    const read = () => { const { last_updated: _at, order_proven_at, ...row } = db().prepare("SELECT * FROM facts WHERE id = 1").get() as Record<string, unknown>; provenAt = order_proven_at; return row; };
     const before = read();
     const started = Date.now();
     expect((await call("remember", QUOTED, DELHI)).isError).toBeFalsy();
@@ -445,6 +450,7 @@ describe("a fact saved with nothing found of the user, said again with their wor
     const timestamp = read().timestamp;
     if (standsForThem) expect(timestamp).toBeGreaterThanOrEqual(started - 1000); else expect(timestamp).toBe(1000);
     expect(read()).toEqual({ ...before, timestamp });
+    expect(provenAt).toBe(standsForThem ? timestamp : null);
   });
 
   it("an ended one stays ended, and a save from a chat that read outside content gives nothing", async () => {

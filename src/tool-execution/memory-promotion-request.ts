@@ -8,6 +8,8 @@
  */
 import { join } from "node:path";
 import type { ChatCompletionMessageParam } from "openai/resources/chat/completions.js";
+import { isMidTurnMessageRow, isUserMessageRow } from "../canonical-loop/public/message-ids.js";
+import { readOpMessages } from "../canonical-loop/public/op-facts.js";
 import { getLaxDir } from "../lax-data-dir.js";
 import { conductRuleIn, typedRulesIn } from "../memory/conduct-rule.js";
 import { normalizeFactLine } from "../memory/fact-split.js";
@@ -19,7 +21,7 @@ import type { EarlierMessage } from "../classifiers/owner-now-says.js";
 import { isAppWritten, isHarnessRow } from "../harness-rows.js";
 import { sentByOf } from "../sent-by.js";
 import { outsidePastes, wordsIn } from "../session/typed-parts.js";
-import { answeredOwnerMessage, newestOwnerMessage, ownerMessageAt, turnWasHeard, typedMidTurnOf } from "../session/turn-starter.js";
+import { answeredOwnerMessage, newestOwnerMessage, ownerMessageAt, turnStarterOf, turnWasHeard, typedMidTurnOf } from "../session/turn-starter.js";
 import type { ToolCallContext } from "./context.js";
 import { ownerTypedSpans } from "./unnamed-delete-gate.js";
 
@@ -78,6 +80,22 @@ function earlierThan(rows: NonNullable<ToolCallContext["priorMessages"]>, messag
   }).slice(-EARLIER_MESSAGES);
 }
 
+/** When the user's message this call's turn answers arrived. A turn taken up again after a
+ *  restart is not among this run's: its message has the time its row was written with, as the
+ *  turn began. One typed while it ran has only the time it was read, and so none here; nor
+ *  does a message of anybody else's. */
+function arrivalOf(ctx: ToolCallContext): number | undefined {
+  const starter = turnStarterOf(ctx.sessionId);
+  if (starter && starter.who !== "owner" && typedMidTurnOf(ctx.operationId).length === 0) return undefined;
+  const number = answeredOwnerMessage(ctx.sessionId, ctx.operationId);
+  if (number > 0 || !ctx.operationId) return ownerMessageAt(number);
+  try {
+    const row = readOpMessages(ctx.operationId).findLast(({ messageId }) => isUserMessageRow(messageId) || isMidTurnMessageRow(messageId));
+    const at = row && isUserMessageRow(row.messageId) && row.sentBy?.who === "owner" ? Date.parse(row.createdAt) : NaN;
+    return Number.isNaN(at) ? undefined : at;
+  } catch { return undefined; }
+}
+
 /** The newest message, when the user wrote all of it and it is on record as theirs:
  *  one with a paste or the page's own text in it may go on in what is not. */
 function newestOf(ctx: ToolCallContext, { turn, onRecord }: ReturnType<typeof ownerTypedSpans>): Pick<MemoryPromotionRequest, "newest"> {
@@ -86,13 +104,14 @@ function newestOf(ctx: ToolCallContext, { turn, onRecord }: ReturnType<typeof ow
   if (!message || !whole || !isWholeMessage(ctx, message) || onRecord.messages.at(-1)?.text.trim() !== message) return {};
   const number = answeredOwnerMessage(ctx.sessionId, ctx.operationId);
   return { newest: {
-    message, name: userNameIn(join(getLaxDir(), "memory")), earlier: earlierThan(ctx.priorMessages ?? [], message), chat: ctx.sessionId, at: ownerMessageAt(number),
+    message, name: userNameIn(join(getLaxDir(), "memory")), earlier: earlierThan(ctx.priorMessages ?? [], message), chat: ctx.sessionId, at: arrivalOf(ctx),
     isNewest: () => newestOwnerMessage() === number,
   } };
 }
 
 export function memoryPromotionRequestOf(ctx: ToolCallContext): MemoryPromotionRequest | null {
-  const request = describeMemoryPromotionRequest(ctx.tc.name, ctx.args, ctx.sessionId || "default");
+  const described = describeMemoryPromotionRequest(ctx.tc.name, ctx.args, ctx.sessionId || "default");
+  const request = described && { ...described, arrivedAt: arrivalOf(ctx) };
   const given = request ? quotesGiven(ctx.tc.name, ctx.args, request.content) : [];
   const holdsRule = !!request && conductRuleIn(request.content) !== undefined;
   if (!request || (given.length === 0 && !holdsRule)) return request;
@@ -114,6 +133,6 @@ export function memoryPromotionRequestOf(ctx: ToolCallContext): MemoryPromotionR
 
 /** The request as its approval card carries it: what will be saved, not the quotes. */
 export function promotionCardArgs(request: MemoryPromotionRequest): Record<string, unknown> {
-  const { quotes: _quotes, keptQuotes: _kept, typedRules: _rules, newest: _newest, ...shown } = request;
+  const { quotes: _quotes, keptQuotes: _kept, typedRules: _rules, newest: _newest, arrivedAt: _arrivedAt, ...shown } = request;
   return shown;
 }

@@ -47,6 +47,17 @@ export function ownerNowSays(context: MemoryPromotionContext | undefined, statem
   return false;
 }
 
+/** The proof of a statement that ends or replaces a fact: when the message that says it
+ *  arrived, and whether a model read it so. invalidateFact takes no other. */
+export interface ProvenNow { at: number; judged: boolean }
+
+/** ownerNowSays, as the facts code hands it on. */
+export function provenNow(context: MemoryPromotionContext | undefined, statement: string, wholeRule = false, hangs: Omit<Hangs, "wholeRule"> = {}): ProvenNow | undefined {
+  const proof = ownerNowSays(context, statement, wholeRule, hangs);
+  const at = quotedMessageOf(context)?.at;
+  return proof && at !== undefined ? { at, judged: proof === "judged" } : undefined;
+}
+
 /** Whether the user themselves says `rule` against an older `prohibition`: just it, and
  *  it is the exact opposite. `prohibitedAt`: when that was last said, if known. What the model declares or infers is never read for it. */
 export function saidAgainst(context: MemoryPromotionContext | undefined, rule: string, prohibition: string, prohibitedAt?: number): OwnerProof {

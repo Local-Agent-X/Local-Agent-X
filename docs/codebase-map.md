@@ -13,7 +13,7 @@ code lines (comments and blank lines are free; tiers, not raw counts, so trivial
 *Oversized*: non-test files over 350 code lines and functions (`file#function`) over 100 of
 their own — the source-hygiene caps; each is held at its size in `.code-size-ratchet`.
 
-**Totals:** 86 top-level dirs · 86 live · 0 with no live importer · 2960 non-test source files · 13 oversized · 364 nearing the size cap.
+**Totals:** 86 top-level dirs · 86 live · 0 with no live importer · 2960 non-test source files · 13 oversized · 365 nearing the size cap.
 
 ## Live directories (by how wired-in they are)
 
@@ -24,7 +24,7 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 | `src/session/` | 240 | 32 | L |  |
 | `src/tools/` | 235 | 342 | XL | 3 |
 | `src/tool-execution/` | 178 | 139 | XL | 1 |
-| `src/canonical-loop/` | 135 | 381 | XL |  |
+| `src/canonical-loop/` | 136 | 381 | XL |  |
 | `src/providers/` | 127 | 33 | L |  |
 | `src/util/` | 124 | 7 | S |  |
 | `src/memory/` | 113 | 195 | XL | 1 |
@@ -361,6 +361,7 @@ job. Comments are free: never cut them to fit.
 - `src/routes/chat/run-chat-turn/canonical-run.ts` — 300+ code lines (cap 350)
 - `src/screen-capture.ts` — 300+ code lines (cap 350)
 - `src/settings-schema.controls.ts` — 300+ code lines (cap 350)
+- `src/sync/facts-sync.ts` — 300+ code lines (cap 350)
 - `src/tools/input-driver.ts` — 300+ code lines (cap 350)
 - `src/tools/process-session.ts` — 300+ code lines (cap 350)
 - `src/voice/voice-session/turn-runner.ts` — 300+ code lines (cap 350)
@@ -458,6 +459,7 @@ job. Comments are free: never cut them to fit.
 - `src/server/background-jobs/cron-runner.ts#cronService.onExecute:callback` — 90+ own code lines (cap 100)
 - `src/server/handler-events.ts#agentRunDriver` — 90+ own code lines (cap 100)
 - `src/server/inbound-channel-runner.ts#runInboundChannelTurn` — 90+ own code lines (cap 100)
+- `src/sync/facts-sync.ts#db.transaction:callback` — 90+ own code lines (cap 100)
 - `src/sync/push-files.ts#copyToSync` — 90+ own code lines (cap 100)
 - `src/tool-execution/require-approval.ts#settleAsks` — 90+ own code lines (cap 100)
 - `src/tool-execution/run-sandboxed.ts#runSandboxedPhase` — 90+ own code lines (cap 100)
@@ -508,7 +510,6 @@ job. Comments are free: never cut them to fit.
 - `src/self-edit/tool.ts#selfEditTool.execute` — 80+ own code lines (cap 100)
 - `src/server/bootstrap-services.ts#bootstrapServices` — 80+ own code lines (cap 100)
 - `src/server/bootstrap-services.ts#initOrRefreshEmbeddingProvider` — 80+ own code lines (cap 100)
-- `src/sync/facts-sync.ts#db.transaction:callback` — 80+ own code lines (cap 100)
 - `src/tool-execution/sensitive-read-taint.ts#applyResultTaintPolicy` — 80+ own code lines (cap 100)
 - `src/tool-execution/unnamed-delete-preauth.ts#preauthorizeUnnamedDeletes` — 80+ own code lines (cap 100)
 - `src/tools/app-tools/app-template.ts#renderStarterStyles` — 80+ own code lines (cap 100)

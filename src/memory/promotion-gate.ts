@@ -32,6 +32,8 @@ export interface MemoryPromotionClaims {
    *  the name USER.md gives them, and what was said just before it. Proves something
    *  through owner-proof.ts only. */
   newest?: NewestMessage;
+  /** When the user's message this save is made in answer to arrived. */
+  arrivedAt?: number;
   /** What this save hung on the user saying and did not prove, for the agent to be told. */
   unproven?: Set<string>;
 }
@@ -531,6 +533,9 @@ export const typedRulesOf = (context?: MemoryPromotionContext): readonly string[
 
 /** The message this save answers, for a model to judge what it says (owner-judged.ts). */
 export const newestMessageOf = (context?: MemoryPromotionContext): NewestMessage | undefined => claimsOf(context)?.newest;
+
+/** When the user's message this save answers arrived, where that is on record. */
+export const messageArrivedAt = (context?: MemoryPromotionContext): number | undefined => claimsOf(context)?.arrivedAt;
 
 /** What a save under `context`, or a fact of the same call, did not prove (owner-proof.ts). */
 export const unprovenOf = (context?: MemoryPromotionContext): Set<string> => claimsOf(context)?.unproven ?? new Set();

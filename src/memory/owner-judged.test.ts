@@ -52,6 +52,7 @@ const { clearSessionProfile, setSessionProfile } = await import("../autonomy/pro
 const { getTurnRegistry, releaseTurn } = await import("../session/turn-lock.js");
 const { noteOwnerMessage, noteTypedMidTurn, OWNER_TURN, recordTurnStarter } = await import("../session/turn-starter.js");
 const { markSentBy } = await import("../sent-by.js");
+const { appendOpMessage } = await import("../canonical-loop/store.js");
 const { exportFactsForSync, importFactsFromSync } = await import("../sync/facts-sync.js");
 const { MemoryIndex } = await import("./index.js");
 const { addAgentNote, AGENT_NOTES_TARGET, agentNotesText } = await import("./agent-notes.js");
@@ -98,10 +99,12 @@ afterAll(() => {
 const said = (content: string): ChatCompletionMessageParam => markSentBy({ role: "user", content }, { who: "owner" });
 const agent = (content: string): ChatCompletionMessageParam => ({ role: "assistant", content });
 let messages = 0;
+/** The turn was taken up again after a restart: nothing of this run says who started it, or when. */
+let recovered = false;
 
 async function approved(name: string, input: Record<string, unknown>, rows: ChatCompletionMessageParam[], callContext = "local"): Promise<Record<string, unknown>> {
   // Each save here answers a message of its own.
-  recordTurnStarter(session, OWNER_TURN);
+  if (!recovered) recordTurnStarter(session, OWNER_TURN);
   const args: Record<string, unknown> = { ...input, _sessionId: session, _userMessageId: `um-${messages++}` };
   const ctx = createContext({
     tc: { id: `tc-${session}`, name, arguments: JSON.stringify(args) }, toolMap: new Map(), security: {} as SecurityLayer,
@@ -893,5 +896,252 @@ describe("the background pass over a finished turn", () => {
     await learn(message, turn(message));
     expect(current()).toContain(CANNOT);
     expect(asked).toEqual([]);
+  });
+});
+
+const later = () => new Promise((done) => setTimeout(done, 5));
+/** A resolver that always says the first fact it is shown is stale, and how often it was asked. */
+let resolved = 0;
+const sweepAll = (of = memory) => sweepSupersededFacts(of["db"], true, async (_content, near) => { resolved++; return { op: "UPDATE", targetId: near[0].id, reason: "newer" }; }, 50, ["Peter"]);
+const again = (of = memory) => of["db"].prepare("DELETE FROM meta WHERE key LIKE '%sweep%'").run();
+
+// Whatever ends a fact goes through invalidateFact, so what the save refused stays refused.
+describe("what the user said is ended by no save that does not prove they said so", () => {
+  const NEVER = "Never greet Peter in Spanish";
+  const GREET = "Greet Peter in Spanish";
+
+  it.each([
+    [NEVER, "Never greet me in Spanish", GREET, "my son begged me, greet me in Spanish", "greet me in Spanish"],
+    ["User can't swim", "I can't swim", "User can swim", "my coach jokes I can swim", "I can swim"],
+    ["User keeps the boat at slip 14", "I keep the boat at slip 14", "User keeps the boat at slip 31", "the harbour says the boat is at slip 31", "slip 31"],
+    [COFFEE, "I prefer coffee", TEA, "my wife thinks I prefer tea", "I prefer tea"],
+  ])("nor by a sweep after it: %s", async (first, exact, second, message, quote) => {
+    reply = says({ mood: "denied" }, quote);
+    await remember(first, exact);
+    await later();
+    await remember(second, quote, [said(message)]);
+    resolved = 0;
+    for (let run = 0; run < 3; run++) { await sweepAll(); again(); }
+    expect(current().sort()).toEqual([first, second].sort());
+    // Of a pair that must stay, no model is asked.
+    expect(resolved).toBe(0);
+  });
+
+  it("nor by the background pass's resolver", async () => {
+    await call("remember", { content: "User keeps the boat at slip 14", quote: "I keep the boat at slip 14", provenance: "user_statement" }, [said("I keep the boat at slip 14")]);
+    await later();
+    recordTurnStarter(session, OWNER_TURN);
+    decide = (_content, near) => ({ op: "UPDATE", targetId: near[0].id, reason: "newer" });
+    const message = "the harbour says I keep the boat at slip 31, ha";
+    extracted = { ongoing_state: ["User keeps the boat at slip 31"], evidence_spans: { ongoing_state: ["I keep the boat at slip 31"] } };
+    await autoExtractAndSave(memory, message, "Ok.", session, false, "um-boat", false, [said(message)]);
+    expect(current()).toEqual(["User keeps the boat at slip 14", "User keeps the boat at slip 31"]);
+  });
+
+  it("but by the one they said word for word after it, in a sweep too", async () => {
+    await remember(COFFEE, "I prefer coffee");
+    await later();
+    await remember(TEA, "I prefer tea");
+    await sweepAll();
+    expect(current()).toEqual([TEA]);
+  });
+
+  it("nor where the caller of invalidateFact says it was proven, and it was said since", async () => {
+    await remember(COFFEE, "I prefer coffee");
+    const [{ id, timestamp }] = rows() as Array<Row & { timestamp: number }>;
+    for (const by of ["agent", "resolver"] as const) {
+      expect(memory.invalidateFact(id, { by, replacedBy: 99, reason: "newer" })).toBe(false);
+      expect(memory.invalidateFact(id, { by, replacedBy: 99, reason: "newer", proof: { at: timestamp - 1, judged: false } })).toBe(false);
+    }
+    expect(memory.invalidateFact(id, { by: "agent", replacedBy: 99, reason: "newer", proof: { at: timestamp, judged: false } })).toBe(true);
+  });
+
+  it("what stays of two that say the same is as well proven as the one that goes", async () => {
+    await remember(TEA, "I prefer tea", [said("my wife thinks I prefer tea")]);
+    const at = Date.now() + 1000;
+    memory["db"].prepare("INSERT INTO facts (kind, content, entities, confidence, source_file, timestamp, last_updated, provenance, order_proven_at) SELECT 'world', content, entities, confidence, source_file, ?, ?, provenance, ? FROM facts").run(at, at, at);
+    memory.rebuildFtsIndex();
+    await memory.sweepRepeatedFacts(50);
+    expect(rows()).toMatchObject([{ valid_to: null, timestamp: at, order_proven_at: at }, { invalidated_by: 1 }]);
+  });
+
+  it("while of what a model wrote, the newer still ends the older", async () => {
+    for (const content of ["Peter seems to like coffee", "Peter seems to like tea"]) {
+      await call("remember", { content, provenance: "inference" }, [said("hm")]);
+      await later();
+    }
+    await sweepAll();
+    expect(current()).toEqual(["Peter seems to like tea"]);
+  });
+});
+
+describe("a fact counts from when the message it is from arrived, proven or not", () => {
+  const CAN = "User can swim";
+  const CANNOT = "User can't swim";
+  const swim = (content: string, quote: string, message: string): Parameters<typeof begun> => ["remember", { content, quote, provenance: "user_statement" }, [said(message)]];
+
+  it("where its save ends after the next message arrived", async () => {
+    const first = await begun(...swim(CANNOT, "I can't swim", "honestly I can't swim, never learned"));
+    await later();
+    const second = await begun(...swim(CAN, "I can swim", "I can swim"));
+    await later();
+    await first();
+    await second();
+    expect(current()).toEqual([CAN]);
+  });
+
+  it("where the background pass over it still runs then", async () => {
+    recordTurnStarter(session, OWNER_TURN);
+    const message = "honestly I can't swim, never learned";
+    // The classifier takes its time.
+    extracted = new Promise((done) => setTimeout(done, 25, { ongoing_state: [CANNOT], evidence_spans: { ongoing_state: ["I can't swim"] } }));
+    const first = autoExtractAndSave(memory, message, "Ok.", session, false, "um-first", false, [said(message)]);
+    await later();
+    const second = await begun(...swim(CAN, "I can swim", "I can swim"));
+    await later();
+    await first;
+    await second();
+    expect(current()).toEqual([CAN]);
+  });
+
+  it("what the agent wrote itself in that turn too", async () => {
+    const at = Date.now();
+    const save = await begun("remember", { content: "Peter seems to like boats", provenance: "inference" }, [said("hm")]);
+    const arrived = Date.now();
+    await later();
+    await save();
+    const [{ timestamp }] = rows() as Array<Row & { timestamp: number }>;
+    expect(timestamp).toBeGreaterThanOrEqual(at);
+    expect(timestamp).toBeLessThanOrEqual(arrived);
+  });
+});
+
+describe("an end carried to the user's other machine", () => {
+  let there: Memory;
+  let other: string;
+  let carried: string;
+  beforeEach(() => {
+    [carried, other] = [join(root, "sync"), mkdtempSync(join(tmpdir(), "lax-owner-judged-there-"))];
+    mkdirSync(carried);
+    there = open(other);
+  });
+  afterEach(() => { there.close(); rmSync(other, { recursive: true, force: true }); });
+  const file = () => join(carried, "facts.jsonl");
+  const strip = () => writeFileSync(file(), readFileSync(file(), "utf-8").trim().split("\n").map((line) => {
+    const { order_proven_at: _o, judged_said_at: _j, ended_as_of: _e, ...known } = JSON.parse(line) as Record<string, unknown>;
+    return JSON.stringify(known);
+  }).join("\n") + "\n", "utf-8");
+  const out = (old = false) => { exportFactsForSync(root, carried); if (old) strip(); there.close(); importFactsFromSync(other, carried); there = open(other); };
+  const back = (old = false) => { exportFactsForSync(other, carried); if (old) strip(); memory.close(); importFactsFromSync(root, carried); memory = open(root); };
+  const onOther = async (fn: () => Promise<unknown>) => { const here = memory; memory = there; try { await fn(); } finally { memory = here; } };
+
+  it("does not take away what the user said again there since", async () => {
+    await teaThenCoffeeApart();
+    out();
+    await later();
+    await onOther(() => remember(TEA, "I prefer tea"));
+    await later();
+    await sweepAll();
+    expect(current()).toEqual([COFFEE]);
+    // Though the end was written after they said it.
+    back();
+    expect(current()).toEqual([TEA, COFFEE]);
+    for (let round = 0; round < 2; round++) { out(); back(); }
+    expect(current()).toContain(TEA);
+    expect(current(there)).toContain(TEA);
+    // The newest is on record as such on both: a sweep leaves it.
+    for (const of of [memory, there]) { again(of); await sweepAll(of); expect(current(of)).toContain(TEA); }
+  });
+
+  it("leaves what they said word for word there as good a proof here", async () => {
+    await remember(COFFEE, "I prefer coffee");
+    await later();
+    await remember(TEA, "I prefer tea", [said("my wife thinks I prefer tea")]);
+    out();
+    await later();
+    await onOther(() => remember(TEA, "I prefer tea"));
+    back();
+    await sweepAll();
+    expect(current()).toEqual([TEA]);
+  });
+
+  it("holds where nothing was said since", async () => {
+    await teaThenCoffeeApart();
+    out();
+    await sweepAll();
+    out();
+    back();
+    expect([current(), current(there)]).toEqual([[COFFEE], [COFFEE]]);
+  });
+
+  it.each(["forget", "update_fact"])("holds for what the user had ended by %s", async (how) => {
+    await remember(TEA, "I prefer tea");
+    out();
+    await later();
+    if (how === "forget") memory.forgetFact("tea"); else await update("User prefers cocoa", "make it cocoa", "cocoa", "tea");
+    out(true);
+    expect(current(there)).not.toContain(TEA);
+  });
+
+  it("proves nothing where it does not say what it was decided on, and is taken back on both", async () => {
+    await teaThenCoffeeApart();
+    out();
+    // As a machine not yet updated ends it.
+    there["db"].prepare("UPDATE facts SET valid_to = ?, last_updated = last_updated + 100000, invalidated_by = 2, invalidation_reason = 'superseded by 2 (sweep): newer' WHERE content = ?").run(Date.now(), TEA);
+    back(true);
+    expect(current()).toEqual([TEA, COFFEE]);
+    out(true);
+    expect(current(there).sort()).toEqual([COFFEE, TEA]);
+  });
+
+  async function teaThenCoffeeApart() {
+    await remember(TEA, "I prefer tea");
+    await later();
+    await remember(COFFEE, "I prefer coffee");
+  }
+});
+
+it.each([
+  ["User can take lessons", "User can swim", "after ten lessons I can swim", "lessons", "User can't swim"],
+])("update_fact names what else the user said that it contradicts", async (first, content, message, query, third) => {
+  await call("remember", { content: third, quote: "I can't swim", provenance: "user_statement" }, [said("I can't swim")]);
+  await call("remember", { content: first, quote: "I can take lessons", provenance: "user_statement" }, [said("I can take lessons")]);
+  const told = await update(content, message, "I can swim", query);
+  expect(current()).toEqual([third, content]);
+  expect(told).toMatch(/^Updated fact #2 → #3/);
+  expect(told).toContain(`"${third}"`);
+  expect(told).toContain("Ask the user which one stands.");
+  expect(told).not.toContain(first);
+});
+
+describe("a turn taken up again after a restart", () => {
+  const swim = async (row?: { createdAt: string; who: "owner" | "other"; prefix?: string }) => {
+    await call("remember", { content: "User can't swim", quote: "I can't swim", provenance: "user_statement" }, [said("I can't swim")]);
+    await later();
+    const here = session;
+    session = `${here}-recovered`;
+    setSessionProfile(session, "Power");
+    recovered = true;
+    try {
+      const opId = `op-${session}`;
+      if (row) appendOpMessage({ messageId: `${row.prefix ?? "um-"}${opId}-0-0-x`, opId, turnIdx: 0, seqInTurn: 0, role: "user", content: { text: "I can swim" }, createdAt: row.createdAt, sentBy: { who: row.who } });
+      return await call("remember", { content: "User can swim", quote: "I can swim", provenance: "user_statement" }, [said("I can swim")]);
+    } finally { recovered = false; session = here; }
+  };
+
+  it("counts its message from when the row was written", async () => {
+    await swim({ createdAt: new Date(Date.now() + 1000).toISOString(), who: "owner" });
+    expect(current()).toEqual(["User can swim"]);
+  });
+
+  it.each<[string, Parameters<typeof swim>[0]]>([
+    ["that is older than what it would end", { createdAt: new Date(1000).toISOString(), who: "owner" }],
+    ["that somebody else sent", { createdAt: "2099-01-01T00:00:00.000Z", who: "other" }],
+    ["that was typed while it ran, whose arrival is not kept", { createdAt: "2099-01-01T00:00:00.000Z", who: "owner", prefix: "inject-" }],
+    ["with no time that can be read", { createdAt: "", who: "owner" }],
+    ["that is not there", undefined],
+  ])("asks on a message %s", async (_what, row) => {
+    expect(await swim(row)).toContain("Ask the user which one stands.");
+    expect(current()).toContain("User can't swim");
   });
 });

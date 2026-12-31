@@ -4,7 +4,7 @@ import { displayContent } from "../utils.js";
 import { userStatementSource } from "../fact-provenance-label.js";
 import { looksLikeMultiFactBlob, splitDeclaredFacts, splitMultiFactBlob } from "../fact-split.js";
 import { addedTo, batchReport, saveFactsBatch } from "./facts-batch.js";
-import { ownerJudgedNote } from "../owner-judged.js";
+import { alsoSaidNote, ownerJudgedNote } from "../owner-judged.js";
 import { confirmForget, confirmUpdate } from "./fact-confirmation.js";
 import { runMemoryGate, MemoryWriteBlocked } from "../write-safely.js";
 import {
@@ -337,7 +337,7 @@ export function createFactsTools(memory: MemoryIndex) {
           }
           memory.markDirty();
           return {
-            content: `Updated fact #${result.oldFactId} → #${result.newFactId}: ${displayContent(result.fact!).slice(0, 80)}${ownerJudgedNote(promotion, "replaced")}`,
+            content: `Updated fact #${result.oldFactId} → #${result.newFactId}: ${displayContent(result.fact!).slice(0, 80)}${ownerJudgedNote(promotion, "replaced")}${alsoSaidNote(result.stays)}`,
           };
         } catch (e) {
           if (e instanceof MemoryWriteBlocked) {

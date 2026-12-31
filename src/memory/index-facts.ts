@@ -11,7 +11,7 @@ export { invalidateFact, validityStats, type InvalidationActor } from "./index-f
 
 import { createLogger } from "../logger.js";
 import { ownerSaidAt } from "./owner-proof.js";
-import { assertMemoryPromotionAllowed, hasFoundQuote, keptQuoteOf, type MemoryPromotionContext } from "./promotion-gate.js";
+import { assertMemoryPromotionAllowed, hasFoundQuote, keptQuoteOf, messageArrivedAt, type MemoryPromotionContext } from "./promotion-gate.js";
 const logger = createLogger("memory.index-facts");
 
 /** The source a save is stored with. `declared`: what the call says it is. `corrects`:
@@ -46,8 +46,8 @@ export function sameTextBacked(db: InstanceType<typeof Database>, content: strin
 /** Everything a fact gains with the user's words, in one change of its log. `saidAt`: when they
  *  said just this. */
 export function gainTheirWords(db: InstanceType<typeof Database>, id: number, from: FactSource & { provenance: string | null; quote: string | null; heard: boolean; saidAt?: number }): void {
-  db.prepare("UPDATE facts SET source_file = ?, label_source = ?, provenance = ?, user_quote = ?, user_quote_heard = ?, timestamp = MAX(timestamp, ?) WHERE id = ?")
-    .run(from.sourceFile, from.labelSource ?? null, from.provenance, from.quote, from.heard ? 1 : null, from.saidAt ?? 0, id);
+  db.prepare("UPDATE facts SET source_file = ?, label_source = ?, provenance = ?, user_quote = ?, user_quote_heard = ?, timestamp = MAX(timestamp, ?), order_proven_at = COALESCE(?, order_proven_at) WHERE id = ?")
+    .run(from.sourceFile, from.labelSource ?? null, from.provenance, from.quote, from.heard ? 1 : null, from.saidAt ?? 0, from.saidAt ?? null, id);
 }
 
 export function retain(
@@ -90,16 +90,18 @@ export function retain(
     for (const s of validEntities) knownSlugs.add(s);
 
     const now = Date.now();
-    // Word for word what the user said counts from when they said it, not from this save.
-    const saidAt = ownerSaidAt(promotion, parsed.content) ?? now;
+    // What is taken from a message counts from when that arrived, not from this save; what
+    // it says word for word is proven said then (index-facts-invalidate.ts ownersWordOn).
+    const provenAt = ownerSaidAt(promotion, parsed.content);
+    const saidAt = provenAt ?? messageArrivedAt(promotion) ?? now;
     const entitiesJson = JSON.stringify(validEntities);
 
     try {
       const result = db
         .prepare(
           `INSERT INTO facts (kind, content, entities, confidence, evidence_for, evidence_against,
-           source_file, source_line, timestamp, last_updated, provenance, occurred_at, user_quote, user_quote_heard, label_source)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+           source_file, source_line, timestamp, last_updated, provenance, occurred_at, user_quote, user_quote_heard, label_source, order_proven_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
         )
         .run(
           parsed.kind,
@@ -116,7 +118,8 @@ export function retain(
           occurredAt ?? null,
           quote?.text ?? null,
           quote?.heard ? 1 : null,
-          stored.labelSource ?? null
+          stored.labelSource ?? null,
+          provenAt ?? null
         );
 
       const factId = result.lastInsertRowid as number;
@@ -138,6 +141,7 @@ export function retain(
         provenance: promotion?.origin ?? null,
         userQuote: quote?.text ?? null,
         userQuoteHeard: quote?.heard ?? false,
+        orderProvenAt: provenAt ?? null,
       };
 
       const { indexError } = linkFact(db, hasFts, factId, parsed.content, validEntities);

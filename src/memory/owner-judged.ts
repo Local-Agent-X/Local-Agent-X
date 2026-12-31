@@ -18,7 +18,7 @@
  * An answer counts only when all of it is clear (classifiers/owner-now-says.ts) and code
  * sees the message say it too, and nothing beside it (owner-clause.ts, which says what that
  * misses). What it says of which of two things the user said last ends neither, then or
- * later (index-facts-invalidate.ts orderProvenAt). Anything else, an error, a timeout and a model that is not trusted with it
+ * later (RetainedFact.orderProvenAt). Anything else, an error, a timeout and a model that is not trusted with it
  * leave the save as it would be without this. Everything ended on it says so (JUDGED) and
  * can be undone like any other.
  *
@@ -129,6 +129,10 @@ function judgedLine(newest: NewestMessage, judging: Judging, statement: string):
     ? "was judged to go back to it, which does not say that the rest is over" : judging.answers?.get(statement)
       ? "was not judged to say it" : "whether it says it could not be judged"}. ${ASK}`;
 }
+
+/** What the agent is told of what else the user said that a correction denies. */
+export const alsoSaidNote = (stays: readonly { id?: number; content: string }[] = []): string =>
+  stays.map(({ id, content }) => `\nThe user also said "${content}" (#${id}). That contradicts this, and stays. ${ASK}`).join("");
 
 /** What the agent is told of a save that hung on the user saying something: that a model
  *  read it so, or that it was not proven and they are to be asked. "" of any other.

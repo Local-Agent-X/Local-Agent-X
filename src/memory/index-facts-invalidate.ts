@@ -3,8 +3,9 @@ import { createLogger } from "../logger.js";
 import { isUserReported, standsAsHigh } from "./fact-provenance-label.js";
 import { contentWords, splitWords, tokenizeStrict } from "./text-utils.js";
 import { namesSameSubject } from "./same-subject.js";
-import { endUndone, withFactActor } from "./fact-events.js";
+import { endUndone, undoneEndAt, withFactActor } from "./fact-events.js";
 import { conductRuleIn } from "./conduct-rule.js";
+import type { ProvenNow } from "./owner-proof.js";
 
 const logger = createLogger("memory.index-facts");
 
@@ -33,6 +34,8 @@ export interface ReplacingStatement {
   content: string;
   entities: string[];
   userNames: string[];
+  /** When the user is on record as having said it word for word (RetainedFact.orderProvenAt). */
+  provenAt?: number | null;
 }
 
 /** When a fact was said, as far as is known: its event date when it has one, else when it was
@@ -45,12 +48,21 @@ export function factSaidAt(db: InstanceType<typeof Database>, fact: { id?: numbe
   return again ? fact.timestamp : fact.occurredAt;
 }
 
-/** From when `fact` is proven to stand among the others: when it was said, or, where only a
- *  model read the user's message as saying it again (owner-judged.ts), just before the copy
- *  whose place it took was. A resolver may end nothing later for it: which of two of the
- *  user's own statements is the newest is judged, that the other is over is not. */
-export const orderProvenAt = (db: InstanceType<typeof Database>, fact: { id?: number; occurredAt?: number | null; timestamp: number; orderProvenAt?: number | null }): number =>
-  fact.orderProvenAt ?? factSaidAt(db, fact);
+/** When the user last stood by a fact: said it, saved it, or undid its end. */
+export const lastSaidAt = (db: InstanceType<typeof Database>, fact: { id?: number; occurredAt?: number | null; timestamp: number }): number =>
+  Math.max(factSaidAt(db, fact), fact.timestamp, undoneEndAt(db, fact.id!) ?? 0);
+
+/** The user gave this fact, or may have: its origin is not on record. */
+export const mayBeTheirs = (fact: { provenance?: string | null; sourceFile?: string }): boolean => fact.provenance == null || isUserReported(fact);
+
+type StoredFact = { id: number; content: string; provenance: string | null; sourceFile: string; occurredAt: number | null; timestamp: number; entities: string | null; provenAt: number | null };
+const storedFact = (db: InstanceType<typeof Database>, id: number | undefined): StoredFact | undefined => db.prepare(
+  "SELECT id, content, provenance, source_file AS sourceFile, occurred_at AS occurredAt, timestamp, entities, order_proven_at AS provenAt FROM facts WHERE id = ?",
+).get(id ?? null) as StoredFact | undefined;
+
+/** The proof on record for a statement of the user's: none for one saved without. */
+const provenOnRecord = (statement: Pick<ReplacingStatement, "provenance" | "sourceFile" | "provenAt">): number | undefined =>
+  (isUserReported(statement) ? statement.provenAt ?? undefined : undefined);
 
 /**
  * Whether a resolver (a model's off-turn judgement) may end fact `id` in
@@ -61,27 +73,29 @@ export const orderProvenAt = (db: InstanceType<typeof Database>, fact: { id?: nu
  *   late-extracted May note can never end an October one.
  * - Authority: what a model wrote on its own account (origin "assistant", not
  *   isUserReported) may be replaced by anything newer; what the user said —
- *   quoted, in the agent's words, or with no recorded origin — only by a newer
- *   statement that is itself the user's. Live 2026-10-09: background
- *   extraction saved "is the user's cousin", a 3B resolver judged it an UPDATE
- *   of the user's Merriweather story and ended it, and the agent called the
- *   story made up. That replacement was a model inference ending the user's
- *   words; a newer statement of the user's (a new vial replacing an old one,
- *   2026-11-04) is the user correcting themselves. An ended fact stays on its
- *   entity page as history, so a wrong call is visible, not lost.
+ *   quoted, in the agent's words, or with no recorded origin — only by a
+ *   statement they are proven to have made since (`provenAt`). Live 2026-10-09:
+ *   background extraction saved "is the user's cousin", a 3B resolver judged it
+ *   an UPDATE of the user's Merriweather story and ended it, and the agent called
+ *   the story made up. Until 2026-12-31 any newer statement saved as the user's
+ *   would do, and a sweep ended "Never greet me in Spanish" for "my son begged me,
+ *   greet me in Spanish", which the save itself had refused to. Of any other
+ *   origin (consolidated notes, an import): by a newer statement of the user's.
  * - Same subject: the statement names everything the fact is filed under
  *   (same-subject.ts). Live 2026-11-05: a "semaglutide" restatement ended the
  *   user's reta dose record.
  */
-export function resolverMayEnd(db: InstanceType<typeof Database>, id: number, replacing: ReplacingStatement): boolean {
-  const row = db.prepare("SELECT provenance, source_file, occurred_at, timestamp, entities FROM facts WHERE id = ?")
-    .get(id) as { provenance: string | null; source_file: string; occurred_at: number | null; timestamp: number; entities: string | null } | undefined;
+export function resolverMayEnd(db: InstanceType<typeof Database>, id: number, replacing: ReplacingStatement, proof?: ProvenNow): boolean {
+  const row = storedFact(db, id);
   if (!row) return true;
-  if (factSaidAt(db, { id, occurredAt: row.occurred_at, timestamp: row.timestamp }) > (replacing.occurredAt ?? replacing.savedAt)) return false;
+  if (factSaidAt(db, row) > (replacing.occurredAt ?? replacing.savedAt)) return false;
   if (!namesSameSubject({ entities: JSON.parse(row.entities || "[]") as string[] }, replacing, replacing.userNames)) return false;
-  const modelsOwn = row.provenance === "assistant" && !isUserReported({ provenance: row.provenance, sourceFile: row.source_file });
-  return modelsOwn || isUserReported({ provenance: replacing.provenance, sourceFile: replacing.sourceFile });
+  if (mayBeTheirs(row)) return isUserReported(replacing) && saidSince(db, row, proof?.at ?? provenOnRecord(replacing));
+  return row.provenance === "assistant" || isUserReported(replacing);
 }
+
+/** Whether what was proven said at `provenAt` was said no earlier than `old` last was. */
+const saidSince = (db: InstanceType<typeof Database>, old: StoredFact, provenAt: number | undefined): boolean => provenAt !== undefined && lastSaidAt(db, old) <= provenAt;
 
 /**
  * Whether a job no live user turn started may end fact `id`: only a fact a
@@ -133,8 +147,6 @@ export function conductRuleMayEnd(db: InstanceType<typeof Database>, id: number,
     .every((clause) => fact.content.includes(clause.trim().replace(/[.;:,]$/, "")));
 }
 
-/** Every end of a fact passes here, and the rules for who may end what are
- *  checked here, not by each caller. */
 /** How many facts are current and how many ended. Ended facts are history and
  *  never deleted by upkeep: a fact can leave the database only at the user's
  *  explicit request (memory_forget). The 30-day purge of ended facts and the
@@ -147,42 +159,91 @@ export function validityStats(
   return { valid, invalidated };
 }
 
-export function invalidateFact(
-  db: InstanceType<typeof Database>,
-  id: number,
-  opts: { by: InvalidationActor; reason?: string; replacedBy?: number; at?: Date; replacing?: ReplacingStatement }
-): boolean {
+/** An end of a fact, as its caller asks for it. */
+export interface FactEnd {
+  by: InvalidationActor;
+  reason?: string;
+  replacedBy?: number;
+  at?: Date;
+  replacing?: ReplacingStatement;
+  /** What shows that the user now says the replacing statement (owner-proof.ts provenNow). */
+  proof?: ProvenNow;
+  /** The user corrects this very fact, which runs without a proof (update_fact; owner, 2026-12-26). */
+  correction?: boolean;
+}
+
+/**
+ * As of when the user's own word on fact `old` lets it be ended as `end` asks, or
+ * undefined where it does not. What they said is ended by nothing but:
+ * - their own act on it: undo, forget (an end by the agent that names no replacement, which
+ *   an approval card guards, tools/fact-confirmation.ts) or a correction of it;
+ * - a statement they are proven to have made since: shown by the save at hand (`proof`),
+ *   or on record as said word for word (`orderProvenAt`);
+ * - another current fact that says the same, by which nothing is lost.
+ * A statement saved without proof ends nothing of theirs, whoever judges it to.
+ * The conduct-rule sweep takes nothing that is on record as theirs (conductRuleMayEnd).
+ */
+function ownersWordOn(db: InstanceType<typeof Database>, old: StoredFact, end: FactEnd, now: number): number | undefined {
+  // An act is on what is here, though a clock may put that later.
+  const act = Math.max(now, lastSaidAt(db, old));
+  if (end.by === "user" || end.by === "conduct-rule") return act;
+  if (end.by === "repeat") return lastSaidAt(db, old);
+  if (end.by === "agent" && (end.correction || end.replacedBy === undefined)) return act;
+  const stored = storedFact(db, end.replacedBy);
+  const provenAt = end.proof?.at ?? (stored && provenOnRecord(stored));
+  return saidSince(db, old, provenAt) ? provenAt : undefined;
+}
+
+/** Why fact `id` may not be ended as `end` asks; undefined when it may. */
+export function whyKept(db: InstanceType<typeof Database>, id: number, end: FactEnd): string | undefined {
+  const { by, replacedBy, replacing } = end;
   // An undo is the user's decision. A new one of theirs ("agent", in a turn) may change it.
-  if (opts.by !== "agent" && opts.by !== "user" && endUndone(db, id, opts.by === "conduct-rule" ? undefined : opts.replacedBy, opts.replacing?.savedAt)) {
-    logger.info(`[memory] the user undid an end of fact #${id}, so it stays: ${opts.reason ?? ""}`);
-    return false;
-  }
-  if (opts.by === "resolver" && (!opts.replacing || !resolverMayEnd(db, id, opts.replacing))) {
-    logger.info(`[memory] resolver may not end fact #${id}: ${opts.reason ?? ""}`);
-    return false;
-  }
-  if (opts.by === "repeat" && !repeatMayEnd(db, id, opts.replacedBy)) {
-    logger.info(`[memory] fact #${id} is not a repeat of #${opts.replacedBy}: ${opts.reason ?? ""}`);
-    return false;
-  }
-  if (opts.by === "conduct-rule" && !conductRuleMayEnd(db, id, opts.replacedBy)) {
-    logger.info(`[memory] fact #${id} is not a model-written rule to take out: ${opts.reason ?? ""}`);
-    return false;
-  }
-  if (opts.by === "background" && !backgroundMayEnd(db, id)) {
-    logger.info(`[memory] a background job may not end what the user said (#${id}): ${opts.reason ?? ""}`);
+  if (by !== "agent" && by !== "user" && endUndone(db, id, by === "conduct-rule" ? undefined : replacedBy, replacing?.savedAt)) return "the user undid an end of it";
+  if (by === "resolver" && (!replacing || !resolverMayEnd(db, id, replacing, end.proof))) return "a resolver may not end it";
+  if (by === "repeat" && !repeatMayEnd(db, id, replacedBy)) return `it is not a repeat of #${replacedBy}`;
+  if (by === "conduct-rule" && !conductRuleMayEnd(db, id, replacedBy)) return "it is not a model-written rule to take out";
+  if (by === "background" && !backgroundMayEnd(db, id)) return "a background job may not end what the user said";
+  const old = storedFact(db, id);
+  if (old && mayBeTheirs(old) && ownersWordOn(db, old, end, Date.now()) === undefined) return "the user said it, and is not proven to have said what replaces it since";
+  return undefined;
+}
+
+/** Every end of a fact by this machine passes here, and the rules for who may end what are
+ *  checked here (whyKept), not by each caller; an end from another machine, in
+ *  sync/facts-sync.ts by endedAsOf. An undo writes its own (fact-undo.ts). */
+export function invalidateFact(db: InstanceType<typeof Database>, id: number, opts: FactEnd): boolean {
+  const kept = whyKept(db, id, opts);
+  if (kept) {
+    logger.info(`[memory] fact #${id} stays, ${kept}: ${opts.reason ?? ""}`);
     return false;
   }
   // last_updated always grows: sync takes the later change, and this clock may be
   // behind the one of the machine that made the last (facts-sync.ts).
   const at = (opts.at || new Date()).getTime();
+  const old = storedFact(db, id);
+  const asOf = old && mayBeTheirs(old) ? ownersWordOn(db, old, opts, at) : undefined;
   return withFactActor(db, opts.by, () => db
     .prepare(
       `UPDATE facts
-       SET valid_to = ?, invalidated_by = ?, invalidation_reason = ?, last_updated = MAX(?, last_updated + 1)
+       SET valid_to = ?, invalidated_by = ?, invalidation_reason = ?, ended_as_of = ?, last_updated = MAX(?, last_updated + 1)
        WHERE id = ? AND valid_to IS NULL`
     )
-    .run(at, opts.replacedBy ?? null, opts.reason ?? null, at, id).changes > 0, { unlessSet: true });
+    .run(at, opts.replacedBy ?? null, opts.reason ?? null, asOf ?? null, at, id).changes > 0, { unlessSet: true });
+}
+
+/** The reasons an act of the user's own is recorded with: forget, update_fact, undo. */
+const OWN_ACT = /^(?:agent forget$|superseded by \d+: agent update_fact$|undid change #\d+ )/;
+/** The replacing fact has the ended one's text. */
+export const SAID_AGAIN = /^(?:superseded by #\d+(?: \(judged [^)]*\))?: said again$|repeats #\d+ )/;
+
+/** Up to when what the user had said was weighed when this fact of theirs was ended: they
+ *  may have said it again since, on another machine. Of an end from before that was
+ *  recorded, or from a machine that does not know of it, what its reason shows; undefined
+ *  where that shows neither an act nor a proof of theirs. */
+export function endedAsOf(end: { endedAsOf?: number | null; reason: string | null; validTo: number; timestamp: number }): number | undefined {
+  if (end.endedAsOf != null) return end.endedAsOf;
+  if (OWN_ACT.test(end.reason ?? "")) return Math.max(end.validTo, end.timestamp);
+  return SAID_AGAIN.test(end.reason ?? "") ? end.timestamp : undefined;
 }
 
 /** Words that carry the claim however short — tokenizeStrict drops both:

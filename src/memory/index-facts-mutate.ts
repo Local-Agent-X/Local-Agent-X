@@ -3,18 +3,18 @@ import type { FactKind, RetainedFact } from "./types.js";
 import { DEFAULT_MEMORY_CONFIG } from "./types.js";
 import { escapeLike, parseFactLine, rowToFact, slugify } from "./utils.js";
 import { retain, invalidateFact, sameTextBacked, sourceToStore } from "./index-facts.js";
-import { backgroundMayEnd } from "./index-facts-invalidate.js";
+import { backgroundMayEnd, lastSaidAt, mayBeTheirs } from "./index-facts-invalidate.js";
 import { endUndone } from "./fact-events.js";
 import { isUserReported } from "./fact-provenance-label.js";
 import { findContradictions } from "./contradiction-sweep.js";
 import { findRepeatOf } from "./fact-repeats.js";
-import { areRuleAndBan, confidenceOfReplacing, copiesOfText, copiesToReplace, endCorrected, inheritEntities, kindOfReplacing, lastSaidAt, mayBeTheirs, mayTakePlaceOf, noteSaidAgain, replaceCopies, type OwnerSays, type SaidAgain } from "./fact-corrections.js";
+import { areRuleAndBan, confidenceOfReplacing, copiesOfText, copiesToReplace, endCorrected, inheritEntities, kindOfReplacing, mayTakePlaceOf, noteSaidAgain, replaceCopies, type OwnerSays, type SaidAgain } from "./fact-corrections.js";
 import { deriveEntitySlugs, loadKnownEntitySlugs } from "./entity-derive.js";
 
 import { createLogger } from "../logger.js";
 import { wordsApart } from "./owner-clause.js";
 import { JUDGED } from "./owner-judged.js";
-import { ownerNowSays, ownerSaidAt } from "./owner-proof.js";
+import { ownerSaidAt, provenNow } from "./owner-proof.js";
 import { assertMemoryPromotionAllowed, type MemoryPromotionContext } from "./promotion-gate.js";
 const contradictionLogger = createLogger("memory.contradiction");
 
@@ -60,6 +60,8 @@ export interface OneFactResult {
   oldFactId?: number;
   /** The facts this one corrected and ended (fact-corrections.ts), beside `oldFactId`. */
   ended?: RetainedFact[];
+  /** What else the user said that a correction denies, and that stays. */
+  stays?: RetainedFact[];
   indexFailed?: boolean;
   indexError?: string;
 }
@@ -107,8 +109,8 @@ export function rememberFact(
   const same = sameTextBacked(db, asStored, source, opts?.promotion);
   const statement = { content: asStored, entities, provenance: opts?.promotion?.origin ?? null, sourceFile: source.sourceFile };
   const repeated = same?.fact ?? findRepeatOf(db, hasFts, statement);
-  const ownerSays: OwnerSays = (wholeRule, hangs) => ownerNowSays(opts?.promotion, asStored, wholeRule, hangs);
-  const { replace: copies, kept, judged }: SaidAgain = opts?.by === "background" ? { replace: [] }
+  const ownerSays: OwnerSays = (wholeRule, hangs) => provenNow(opts?.promotion, asStored, wholeRule, hangs);
+  const { replace: copies, kept, proof }: SaidAgain = opts?.by === "background" ? { replace: [] }
     : copiesToReplace(db, hasFts, { ...statement, kind: opts?.kind ?? "observation", at: Date.now(), sourceMessageId: opts?.sourceMessageId }, repeated, ownerSays);
   const said = repeated ?? kept;
   if (said?.id !== undefined && copies.length === 0) {
@@ -126,7 +128,7 @@ export function rememberFact(
   if (copies.length > 0) bullet = formatBullet(trimmed, kindOfReplacing(copies, opts?.kind ?? copies[0].kind), confidenceOfReplacing(copies, confidence));
   const insert = () => retain(db, hasFts, bullet, sourceFile, 0, opts?.promotion)[0] as RetainedFact | undefined;
   const newFact = copies.length > 0
-    ? replaceCopies(db, copies, { by: "agent", judged }, insert)
+    ? replaceCopies(db, copies, { by: "agent", proof }, insert)
     : insert();
   if (!newFact) {
     return { ok: false, error: "fact already exists or failed to insert" };
@@ -183,12 +185,14 @@ function autoInvalidateContradicting(
     // never explained" ended "Odalys is Sam's cousin." (overlap 0.67) in two
     // qwen3.6:27b runs at 9115bd39 — "never" read as a negation of the other.
     const dropped = candidates.find((c) => c.id === p.drop);
-    const proof = !(dropped && mayBeTheirs(dropped)) || (by !== "background" && dropped.kind === "opinion" && newFact.kind === "opinion" && ownerSays(false, { latest: lastSaidAt(db, dropped) }));
-    if (!proof) continue;
+    const theirs = dropped && mayBeTheirs(dropped);
+    const proof = theirs && by !== "background" && dropped.kind === "opinion" && newFact.kind === "opinion" ? ownerSays(false, { latest: lastSaidAt(db, dropped) }) : undefined;
+    if (theirs && !proof) continue;
     if (!invalidateFact(db, p.drop, {
       by,
-      reason: `superseded by remember #${newId}: auto-detected contradiction (overlap=${p.overlap.toFixed(2)})${proof === "judged" ? JUDGED : ""}`,
+      reason: `superseded by remember #${newId}: auto-detected contradiction (overlap=${p.overlap.toFixed(2)})${proof?.judged ? JUDGED : ""}`,
       replacedBy: newId,
+      proof,
     })) continue;
     contradictionLogger.info(
       `[contradiction] facts: invalidated #${p.drop} ("${candidates.find(c => c.id === p.drop)?.content.slice(0, 60)}") ` +
@@ -282,7 +286,7 @@ export function updateFact(
     return fact && inheritEntities(db, fact, oldFact.entities);
   };
   const content = parseFactLine(bullet.slice(2))?.content ?? trimmed;
-  const ownerSays: OwnerSays = (wholeRule, hangs) => ownerNowSays(opts?.promotion, content, wholeRule, hangs);
+  const ownerSays: OwnerSays = (wholeRule, hangs) => provenNow(opts?.promotion, content, wholeRule, hangs);
   // The corrected text may already be a fact of its own (said before the one it
   // corrects, or saved beside it): then this statement replaces that copy too, or,
   // where that is the user's and the save does not prove they say exactly this,
@@ -296,7 +300,7 @@ export function updateFact(
   const proof = own && ownerSays(false, { apart, latest: lastSaidAt(db, oldFact) });
   const theirs = proof ? undefined : own;
   if (theirs) assertMemoryPromotionAllowed(bullet, opts?.promotion?.target ?? "memory:retain", opts?.promotion);
-  const newFact = theirs ?? (copies.length > 0 && replacesAll ? replaceCopies(db, copies, { by, judged: proof === "judged" }, insert) : insert());
+  const newFact = theirs ?? (copies.length > 0 && replacesAll ? replaceCopies(db, copies, { by, proof }, insert) : insert());
   if (!newFact) {
     return { ok: false, error: "new content is duplicate of an existing fact" };
   }
@@ -304,9 +308,11 @@ export function updateFact(
     by,
     reason: `superseded by ${newFact.id}: agent update_fact`,
     replacedBy: newFact.id,
+    correction: true,
   });
-  const ended = by === "background" ? [] : endCorrected(db, hasFts, newFact, { by, ownerSays, sourceMessageId: opts?.sourceMessageId });
-  return { ok: true, fact: newFact, ...(theirs ? { alreadySaved: true } : {}), newFactId: newFact.id, oldFactId: oldFact.id, ended };
+  const stays: RetainedFact[] = [];
+  const ended = by === "background" ? [] : endCorrected(db, hasFts, newFact, { by, ownerSays, sourceMessageId: opts?.sourceMessageId, stays });
+  return { ok: true, fact: newFact, ...(theirs ? { alreadySaved: true } : {}), newFactId: newFact.id, oldFactId: oldFact.id, ended, stays };
 }
 
 export function forgetFact(

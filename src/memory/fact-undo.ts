@@ -50,8 +50,8 @@ interface Ended { by: number | null; reason: string }
 
 function end(db: Db, id: number, { by, reason }: Ended): boolean {
   const now = Date.now();
-  return db.prepare("UPDATE facts SET valid_to = ?, invalidated_by = ?, invalidation_reason = ?, last_updated = MAX(?, last_updated + 1) WHERE id = ? AND valid_to IS NULL")
-    .run(now, by, reason, now, id).changes > 0;
+  return db.prepare("UPDATE facts SET valid_to = ?, invalidated_by = ?, invalidation_reason = ?, ended_as_of = MAX(?, timestamp), last_updated = MAX(?, last_updated + 1) WHERE id = ? AND valid_to IS NULL")
+    .run(now, by, reason, now, now, id).changes > 0;
 }
 
 /** Why a fact is not current when it is its save that was undone. */
@@ -63,7 +63,7 @@ function reopen(db: Db, ev: FactEvent): UndoResult {
   if (!current) return fail(`memory #${ev.factId} no longer exists`);
   if (current.valid_to == null) return fail(`memory #${ev.factId} is already current`);
   try {
-    db.prepare("UPDATE facts SET valid_to = NULL, invalidated_by = NULL, invalidation_reason = NULL, last_updated = MAX(?, last_updated + 1) WHERE id = ?")
+    db.prepare("UPDATE facts SET valid_to = NULL, invalidated_by = NULL, invalidation_reason = NULL, ended_as_of = NULL, last_updated = MAX(?, last_updated + 1) WHERE id = ?")
       .run(Date.now(), ev.factId);
   } catch (e) {
     if ((e as Error).message.includes("UNIQUE")) return fail(`an identical memory is already current, so #${ev.factId} was left as it is`);
@@ -149,12 +149,15 @@ function restoreDeleted(db: Db, hasFts: boolean, ev: FactEvent): UndoResult {
   return { ok: true, factId: ev.factId, message: `Memory #${ev.factId} is back: "${String(ev.before.content).slice(0, 160)}".`, entities };
 }
 
+/** When a fact was last said, and proven to be. */
+const SAID = ["timestamp", "order_proven_at"];
+
 function revertChange(db: Db, hasFts: boolean, ev: FactEvent): UndoResult {
   if (!ev.before || !ev.after) return fail(`change #${ev.id} has no record of what it changed`);
   const fields = Object.keys(ev.before).filter((k) => k !== "id" && JSON.stringify(ev.before![k]) !== JSON.stringify(ev.after![k]));
-  const restored = fields.filter((f) => f !== "timestamp");
+  const restored = fields.filter((f) => !SAID.includes(f));
   if (fields.length === 0) return fail(`change #${ev.id} changed nothing`);
-  if (fields.every((f) => f === "timestamp" || f === "last_updated")) return fail(`change #${ev.id} only noted that memory #${ev.factId} was said again later; what it says did not change, so there is nothing to put back`);
+  if (fields.every((f) => SAID.includes(f) || f === "last_updated")) return fail(`change #${ev.id} only noted that memory #${ev.factId} was said again later; what it says did not change, so there is nothing to put back`);
   if (!db.prepare("SELECT 1 FROM facts WHERE id = ?").get(ev.factId)) return fail(`memory #${ev.factId} no longer exists`);
   db.prepare(`UPDATE facts SET ${restored.map((f) => `${f} = ?`).join(", ")} WHERE id = ?`).run(...restored.map((f) => ev.before![f] as never), ev.factId);
   const entities = [...new Set([...entitiesOf(ev.before), ...entitiesOf(ev.after)])];

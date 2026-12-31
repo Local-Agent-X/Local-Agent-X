@@ -337,8 +337,10 @@ export interface RetainedFact {
   sourceLine: number;
   /** WRITE time — when this fact was indexed, not when the thing happened. */
   timestamp: number;
-  /** Said again after others by a model's reading alone: when it was last proven to be said.
-   *  Nothing of the user's from after that is ended for it (orderProvenAt, schema v26). */
+  /** When the user last said it, as far as is proven: when a message arrived that is it word
+   *  for word. Null where none is on record, as for every fact in other words of theirs, a
+   *  model's and one saved before this was kept. Nothing the user said after that is ended
+   *  for this fact (index-facts-invalidate.ts ownersWordOn, schema v26). */
   orderProvenAt?: number | null;
   lastUpdated: number;
   /**

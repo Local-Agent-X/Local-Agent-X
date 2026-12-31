@@ -6,6 +6,7 @@ import { installFactEvents, isErased, quoteErased, withFactActor } from "../memo
 import { fromUntrustedSource, isUnbacked, isUserReported } from "../memory/fact-provenance-label.js";
 import { gainTheirWords } from "../memory/index-facts.js";
 import { mayTakePlaceOf } from "../memory/fact-corrections.js";
+import { endedAsOf, lastSaidAt, mayBeTheirs } from "../memory/index-facts-invalidate.js";
 import { uniqueEvidenceJson } from "../memory/index-reflect.js";
 import { createLogger } from "../logger.js";
 
@@ -23,7 +24,12 @@ import { createLogger } from "../logger.js";
 // independently created the "same" fact, the later one is silently skipped
 // — no data loss, one canonical version wins by insert order.
 //
-// Whether a fact stands is taken from the line changed last (last_updated). Two
+// Whether a fact stands is taken from the line changed last (last_updated), but for what
+// the user said: an end of that counts only where it says up to when it was decided on
+// (`ended_as_of`, memory/index-facts-invalidate.ts endedAsOf) and they have not said it
+// again since; one that does not is taken back on both machines, and one said since ends
+// neither. A machine on an older version, or a line it wrote, drops that field: only the
+// reasons that name the user's own act or a repeat then count. Two
 // limits: a recall also moves last_updated, so a fact recalled here after another
 // machine ended it stays current here and comes back there; and the time a fact was
 // said is each machine's own clock, so with clocks apart both of two opposites may
@@ -54,6 +60,7 @@ interface FactRow {
   user_quote?: string | null;
   user_quote_heard?: number | null;
   order_proven_at?: number | null;
+  ended_as_of?: number | null;
   label_source?: string | null;
 }
 
@@ -87,11 +94,12 @@ interface ExportedFact {
   user_quote_heard?: true;
   /** What a fact protected as the user's was declared as (fact-provenance-label.ts). */
   label_source?: string;
-  /** That it is the newest was only judged: when it was last proven to be said
-   *  (index-facts-invalidate.ts orderProvenAt). Absent when it was proven. */
+  /** When the user last said it, as far as is proven (RetainedFact.orderProvenAt). */
   order_proven_at?: number;
-  /** Of such a fact, when it was said (withOwnTime). */
+  /** Of one last said later than that, when it was (withOwnTime). */
   judged_said_at?: number;
+  /** Of an ended fact of the user's: endedAsOf. */
+  ended_as_of?: number;
   // `invalidated_by` is encoded as the natural identity of the
   // replacement fact, not a local row ID — IDs differ per machine. The
   // import resolves this to a local row ID in a second pass.
@@ -108,7 +116,7 @@ function entityNames(entitiesJson: string): string[] {
   }
 }
 
-/** A fact whose place among the others is only judged is written with the time it is proven
+/** A fact said again later than is proven is written with the time it is proven
  *  from as its `timestamp`, and when it was said beside that. A machine on an older version
  *  knows neither of the two fields and drops them: it then holds the fact as it stood without
  *  the judgement, so a sweep there never ends what was said since for it, and nothing of the kind
@@ -145,6 +153,8 @@ export function exportFactsForSync(dataDir: string, syncDir: string): { exported
 
     const lines: string[] = [];
     for (const f of facts) {
+      // That it was said last is a model's reading, or came apart from the proof (withOwnTime).
+      const unprovenLater = f.order_proven_at != null && f.order_proven_at < f.timestamp;
       let invalidatedByKey: ExportedFact["invalidated_by_key"] = null;
       if (f.invalidated_by !== null) {
         const target = byId.get(f.invalidated_by);
@@ -161,7 +171,7 @@ export function exportFactsForSync(dataDir: string, syncDir: string): { exported
         evidence_against: f.evidence_against,
         source_file: f.source_file,
         source_line: f.source_line,
-        timestamp: f.order_proven_at ?? f.timestamp,
+        timestamp: unprovenLater ? f.order_proven_at! : f.timestamp,
         last_updated: changedAt(f),
         valid_from: f.valid_from,
         valid_to: f.valid_to,
@@ -170,7 +180,9 @@ export function exportFactsForSync(dataDir: string, syncDir: string): { exported
         occurred_at: f.occurred_at,
         source_message_id: f.source_message_id,
         ...(f.label_source ? { label_source: f.label_source } : {}),
-        ...(f.order_proven_at != null ? { order_proven_at: f.order_proven_at, judged_said_at: f.timestamp } : {}),
+        ...(f.order_proven_at != null ? { order_proven_at: f.order_proven_at } : {}),
+        ...(unprovenLater ? { judged_said_at: f.timestamp } : {}),
+        ...(f.valid_to !== null && f.ended_as_of != null ? { ended_as_of: f.ended_as_of } : {}),
         ...(f.user_quote ? { user_quote: f.user_quote, ...(f.user_quote_heard === 1 ? { user_quote_heard: true as const } : {}) } : {}),
         invalidated_by_key: invalidatedByKey,
       };
@@ -185,19 +197,20 @@ export function exportFactsForSync(dataDir: string, syncDir: string): { exported
   }
 }
 
-interface LocalFact { id: number; timestamp: number; last_updated: number; valid_to: number | null; source_file: string; provenance: string | null }
+interface LocalFact { id: number; timestamp: number; last_updated: number; valid_to: number | null; source_file: string; provenance: string | null; occurred_at: number | null; order_proven_at: number | null; ended_as_of: number | null; invalidation_reason: string | null }
 
 /**
  * This machine's facts by identity (kind, content, entities), read once.
  * Several rows can share one identity (a fact and the copy that replaced it).
  */
 function localFactsByIdentity(db: ReturnType<typeof openDatabaseSafe>): Map<string, LocalFact[]> {
-  const rows = db.prepare("SELECT id, kind, content, entities, timestamp, last_updated, valid_to, source_file, provenance FROM facts ORDER BY id")
+  const rows = db.prepare("SELECT * FROM facts ORDER BY id")
     .all() as Array<LocalFact & { kind: string; content: string; entities: string }>;
   const byIdentity = new Map<string, LocalFact[]>();
   for (const row of rows) {
     const key = identityKey(row);
-    const fact = { id: row.id, timestamp: row.timestamp, last_updated: row.last_updated, valid_to: row.valid_to, source_file: row.source_file, provenance: row.provenance };
+    const { id, timestamp, last_updated, valid_to, source_file, provenance, occurred_at, order_proven_at, ended_as_of, invalidation_reason } = row;
+    const fact = { id, timestamp, last_updated, valid_to, source_file, provenance, occurred_at, order_proven_at, ended_as_of, invalidation_reason };
     const same = byIdentity.get(key);
     if (same) same.push(fact); else byIdentity.set(key, [fact]);
   }
@@ -233,6 +246,24 @@ function inOrderOfChange(remote: ExportedFact[]): ExportedFact[] {
 function saidLater(r: ExportedFact, here: LocalFact): boolean {
   return r.valid_to == null && r.timestamp > here.timestamp
     && mayTakePlaceOf({ sourceFile: r.source_file, provenance: r.provenance }, { sourceFile: here.source_file, provenance: here.provenance });
+}
+
+const theirs = (f: { source_file: string; provenance?: string | null }): boolean => mayBeTheirs({ sourceFile: f.source_file, provenance: f.provenance });
+const weighedUpTo = (f: { valid_to: number | null; ended_as_of?: number | null; invalidation_reason: string | null; timestamp: number }): number | undefined =>
+  (f.valid_to == null ? undefined : endedAsOf({ endedAsOf: f.ended_as_of, reason: f.invalidation_reason, validTo: f.valid_to, timestamp: f.timestamp }));
+
+/** Whether a synced line ends what the user said and is still current here with neither an
+ *  act of theirs nor a proof, or before they last said it (memory/index-facts-invalidate.ts). */
+function endsUnproven(db: ReturnType<typeof openDatabaseSafe>, r: ExportedFact, here: LocalFact): boolean {
+  if (here.valid_to !== null || r.valid_to == null || !theirs(here)) return false;
+  const upTo = weighedUpTo(r);
+  return upTo === undefined || lastSaidAt(db, { id: here.id, occurredAt: here.occurred_at, timestamp: here.timestamp }) > upTo;
+}
+
+/** Whether a synced line says that the user said again what was ended here before that. */
+function saidSinceEnded(r: ExportedFact, here: LocalFact): boolean {
+  const upTo = weighedUpTo(here);
+  return r.valid_to == null && theirs(r) && upTo !== undefined && r.timestamp > upTo;
 }
 
 /** The quotes in the synced lines, by fact and source. After a merge of two machines'
@@ -290,13 +321,14 @@ export function importFactsFromSync(dataDir: string, syncDir: string): { inserte
         `INSERT INTO facts (kind, content, entities, confidence, evidence_for, evidence_against,
                             source_file, source_line, timestamp, last_updated,
                             valid_from, valid_to, invalidation_reason,
-                            provenance, occurred_at, source_message_id, user_quote, user_quote_heard, label_source, order_proven_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+                            provenance, occurred_at, source_message_id, user_quote, user_quote_heard, label_source, order_proven_at, ended_as_of)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
       );
       const updateStmt = db.prepare(
-        `UPDATE facts SET valid_to = ?, invalidation_reason = ?, last_updated = ?
-         WHERE id = ? AND last_updated <= ?`
+        `UPDATE facts SET valid_to = ?, invalidated_by = CASE WHEN ? IS NULL THEN NULL ELSE invalidated_by END, invalidation_reason = ?, ended_as_of = ?, last_updated = ?
+         WHERE id = ?`
       );
+      const touchStmt = db.prepare("UPDATE facts SET last_updated = ? WHERE id = ?");
       // The sweeps judge which of two facts is newer by this time.
       const sayLaterStmt = db.prepare("UPDATE facts SET timestamp = ?, order_proven_at = ? WHERE id = ?");
 
@@ -317,13 +349,14 @@ export function importFactsFromSync(dataDir: string, syncDir: string): { inserte
               r.source_file, r.source_line, r.timestamp, r.last_updated,
               r.valid_from, r.valid_to, r.invalidation_reason,
               r.provenance ?? null, r.occurred_at ?? null, r.source_message_id ?? null,
-              quote?.text ?? null, quote?.heard ? 1 : null, labelSourceOf(r), r.order_proven_at ?? null
+              quote?.text ?? null, quote?.heard ? 1 : null, labelSourceOf(r), r.order_proven_at ?? null, r.valid_to == null ? null : r.ended_as_of ?? null
             );
             const newId = res.lastInsertRowid as number;
             idForKey.set(key, newId);
             // A later line with the same identity must find this row, as a
             // query would have.
-            local.set(key, [...(local.get(key) ?? []), { id: newId, timestamp: r.timestamp, last_updated: r.last_updated, valid_to: r.valid_to ?? null, source_file: r.source_file, provenance: r.provenance ?? null }]);
+            local.set(key, [...(local.get(key) ?? []), { id: newId, timestamp: r.timestamp, last_updated: r.last_updated, valid_to: r.valid_to ?? null, source_file: r.source_file, provenance: r.provenance ?? null,
+              occurred_at: r.occurred_at ?? null, order_proven_at: r.order_proven_at ?? null, ended_as_of: r.ended_as_of ?? null, invalidation_reason: r.invalidation_reason }]);
             // No trigger writes a fact's search row, mentions or relation
             // edges: without them it is invisible to search, name recall and
             // graph traversal on this machine. The same call a locally
@@ -360,17 +393,28 @@ export function importFactsFromSync(dataDir: string, syncDir: string): { inserte
         const later = saidLater(r, existing);
         const remoteNewer = r.last_updated > existing.last_updated || (later && r.last_updated === existing.last_updated);
         const validityDiffers = (existing.valid_to ?? null) !== (r.valid_to ?? null);
-        if (remoteNewer && validityDiffers) {
-          updateStmt.run(r.valid_to, r.invalidation_reason, r.last_updated, existing.id, r.last_updated);
+        const saidSince = existing.valid_to !== null && saidSinceEnded(r, existing);
+        if (remoteNewer && endsUnproven(db, r, existing)) {
+          // The change made last here, so the machine that ended it has it back.
+          existing.last_updated = r.last_updated + 1;
+          touchStmt.run(existing.last_updated, existing.id);
+          skipped++;
+        } else if ((remoteNewer && validityDiffers) || saidSince) {
           existing.valid_to = r.valid_to ?? null;
-          existing.last_updated = r.last_updated;
+          existing.last_updated = remoteNewer ? r.last_updated : existing.last_updated + 1;
+          existing.ended_as_of = existing.valid_to === null ? null : r.ended_as_of ?? null;
+          existing.invalidation_reason = r.invalidation_reason;
+          updateStmt.run(existing.valid_to, existing.valid_to, r.invalidation_reason, existing.ended_as_of, existing.last_updated, existing.id);
           updated++;
         } else {
           skipped++;
         }
-        if (later && existing.valid_to === null) {
-          sayLaterStmt.run(r.timestamp, r.order_proven_at ?? null, existing.id);
-          existing.timestamp = r.timestamp;
+        // What is proven of a statement stays so, whichever machine it was said on.
+        const provenLater = theirs(r) && (r.order_proven_at ?? 0) > (existing.order_proven_at ?? 0);
+        if ((later || provenLater) && r.valid_to == null && existing.valid_to === null) {
+          existing.timestamp = later ? r.timestamp : existing.timestamp;
+          if (provenLater) existing.order_proven_at = r.order_proven_at!;
+          sayLaterStmt.run(existing.timestamp, existing.order_proven_at, existing.id);
         }
       }
 

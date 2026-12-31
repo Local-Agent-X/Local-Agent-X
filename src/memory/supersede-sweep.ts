@@ -10,9 +10,12 @@
  * sweep, not a person, brings stored facts up to date, and an ended fact stays
  * on its entity page as history.
  *
- * Every ending goes through resolverMayEnd (never backwards; the user's words
- * only in favour of a newer statement of theirs) and records its replacement,
- * so it is history the purge keeps, never a deletion.
+ * Every ending goes through invalidateFact (never backwards; the user's words
+ * only in favour of a statement they are proven to have made since) and records
+ * its replacement, so it is history the purge keeps, never a deletion. A fact that
+ * may not be ended for the one examined is not shown to the resolver: of two
+ * statements of the user's with no proof which is the later, both stay, for the
+ * agent to ask about, and no model is paid to judge them.
  *
  * Order: facts saved since the last run first, then the backlog newest to
  * oldest, `budget` facts per run. Two watermarks in `meta` carry the place
@@ -23,10 +26,10 @@ import type { RetainedFact } from "./types.js";
 import type { ResolverDecision } from "./resolver.js";
 import { rowToFact } from "./utils.js";
 import { findResolverCandidates, type ResolverCandidateRow } from "./resolver-candidates.js";
-import { invalidateFact, factSaidAt, orderProvenAt } from "./index-facts-invalidate.js";
+import { invalidateFact, factSaidAt, whyKept } from "./index-facts-invalidate.js";
 import { withFactActor } from "./fact-events.js";
 import { findRepeatOf } from "./fact-repeats.js";
-import { endCorrected, saidAgain } from "./fact-corrections.js";
+import { endCorrected, noteSaidAgain, saidAgain } from "./fact-corrections.js";
 import { isUserReported } from "./fact-provenance-label.js";
 import { createLogger } from "../logger.js";
 
@@ -93,7 +96,7 @@ export async function sweepSupersededFacts(
     if (stillCurrent) {
       result.examined++;
       const replacing = {
-        provenance: fact.provenance ?? null, sourceFile: fact.sourceFile, occurredAt: null, savedAt: orderProvenAt(db, fact),
+        provenance: fact.provenance ?? null, sourceFile: fact.sourceFile, occurredAt: null, savedAt: factSaidAt(db, fact), provenAt: fact.orderProvenAt,
         content: fact.content, entities: fact.entities, userNames,
       };
       // What a model wrote and the user's own statement denies needs no model to say so
@@ -103,7 +106,8 @@ export async function sweepSupersededFacts(
         result.ended.push(...corrected);
         result.replacing.push(fact);
       }
-      const candidates = findResolverCandidates(db, hasFts, fact.content, fact.entities, CANDIDATES, { olderThan: fact.timestamp, excludeId: id });
+      const candidates = findResolverCandidates(db, hasFts, fact.content, fact.entities, CANDIDATES, { olderThan: fact.timestamp, excludeId: id })
+        .filter((c) => whyKept(db, c.id, { by: "resolver", replacedBy: id, replacing }) === undefined);
       if (candidates.length > 0) {
         const decision = await resolve(fact.content, candidates);
         if ((decision.op === "UPDATE" || decision.op === "DELETE") && decision.targetId !== undefined) {
@@ -170,6 +174,8 @@ export async function sweepRepeatedFacts(db: InstanceType<typeof Database>, hasF
           by: "repeat", reason: `repeats #${kept.id} (repeat sweep)`, replacedBy: kept.id,
         }));
         if (ended) {
+          // What stays was then last said, and proven to be, when its repeat was.
+          noteSaidAgain(db, kept, fact.orderProvenAt ?? undefined);
           logger.info(`[memory] fact #${id} ended as a repeat of #${kept.id}`);
           result.ended.push(rowToFact(factById.get(id) as Record<string, unknown>));
           result.kept.push(kept);

@@ -135,13 +135,11 @@ describe("request-path accessors never throw and default to today's behaviour wi
     const local = { provider: "local", tier: "medium" };
     expect(modelToolRouting("nobody:99b", local)).toBe("mission");
     expect(modelStablePrefix("nobody:99b", local)).toBe(true);
-    expect(modelNudgeInToolDescription("nobody:99b", local)).toBe(true);
     expect(modelToolMembership("nobody:99b", local)).toBe("essentials");
     expect(modelToolMembership("nobody:480b-cloud", { provider: "local", tier: "strong" })).toBe("catalog");
     for (const ctx of [{ provider: "openai" }, { provider: "codex", tier: "strong" }, {}]) {
       expect(modelToolRouting("nobody:99b", ctx)).toBe("message");
       expect(modelStablePrefix("nobody:99b", ctx)).toBe(false);
-      expect(modelNudgeInToolDescription("nobody:99b", ctx)).toBe(false);
       expect(modelToolMembership("nobody:99b", ctx)).toBe("catalog");
     }
   });

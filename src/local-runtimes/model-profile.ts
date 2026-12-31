@@ -316,9 +316,19 @@ export function modelReplaysReasoning(modelId: string): boolean {
  *  to size the prompt before the runtime has loaded the model and reported
  *  its own — the first request of a session is the one that loads it. */
 /** EXP-16: whether a nudge turn also carries the instruction in the
- *  `protocol` tool's description. Local models default to on. */
-export function modelNudgeInToolDescription(modelId: string, ctx: ModelDefaultsContext = {}): boolean {
-  return profileOrNull(modelId, "nudge falls back to the default")?.nudgeInToolDescription ?? isLocal(ctx);
+ *  `protocol` tool's description. Only a profile that measured it turns it on.
+ *
+ *  It was the default for every local model until 2026-12-31. The tool list
+ *  comes before the conversation in the prompt, so a description that differs
+ *  on the nudge turn and reverts on the next one changes the cached prefix
+ *  twice: a 630k-window model without a profile read its whole 283k-token chat
+ *  again (two minutes) on 8 of 26 follow-ups for this alone, and the same
+ *  notice already rides the row after the user's message
+ *  (canonical-loop/chat-runner/local-prompt-split.ts NOTICE_SECTION_IDS). The
+ *  small models whose profiles keep it walked past that notice, and their
+ *  whole prompt is a few seconds' read. */
+export function modelNudgeInToolDescription(modelId: string): boolean {
+  return profileOrNull(modelId, "the nudge stays out of the tool description")?.nudgeInToolDescription ?? false;
 }
 
 /** EXP-18/22: "essentials" = the tier set plus the message's picks,

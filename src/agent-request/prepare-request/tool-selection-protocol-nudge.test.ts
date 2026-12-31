@@ -23,6 +23,7 @@ const { _resetSessionToolsForTests } = await import("./session-tool-memory.js");
 const { _setToolRAGForTests } = await import("../../tools/tool-rag.js");
 const { applyAudiences } = await import("../../tools/audience-map.js");
 const { ESSENTIAL_TOOLS_ORDER } = await import("../../tools/tier-tool-set.js");
+const { PROVIDER_IDS } = await import("../../providers/provider-ids.js");
 const { resolveModelProfile, profileFileName, USER_PROFILE_SUBDIR, _resetModelProfilesForTests } = await import("../../local-runtimes/model-profile.js");
 
 const PROTOCOL_DESC = "Work with protocols — pre-built multi-step workflows the agent knows.";
@@ -110,11 +111,13 @@ describe("EXP-16: the nudge rides in the protocol tool's description when the pr
     expect(protocolOf(await turn("plaindesc:8b", SUGGESTION)).description).toBe(PROTOCOL_DESC);
   });
 
-  // The kept settings are the default for every local model (2026-09-26): an
-  // unprofiled LOCAL model gets the nudge in the description; a cloud one keeps
-  // the prompt-only nudge.
-  it("an unprofiled local model gets the nudge in the description; an unprofiled cloud model does not", async () => {
-    expect(protocolOf(await turn("granite3.3:8b", SUGGESTION)).description).toContain('protocol "vercel-deploy" matches it');
-    expect(protocolOf(await turn("granite3.3:8b", SUGGESTION, undefined, "openai")).description).toBe(PROTOCOL_DESC);
+  // The tool list is part of the cached prefix, so without a profile that
+  // measured the nudge there, no provider's model has its tools rewritten for
+  // one turn: the notice beside the message is the nudge.
+  it.each(PROVIDER_IDS)("an unprofiled %s model keeps the tool's own description on a nudge turn", async (provider) => {
+    const tools = await turn("nobody-knows:99b", SUGGESTION, undefined, provider);
+    expect(protocolOf(tools).description).toBe(PROTOCOL_DESC);
+    const plain = await turn("nobody-knows:99b", null, undefined, provider);
+    for (const t of plain) expect(tools.find((n) => n.name === t.name)?.description).toBe(t.description);
   });
 });

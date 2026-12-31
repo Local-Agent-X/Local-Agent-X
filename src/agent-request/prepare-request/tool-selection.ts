@@ -425,10 +425,12 @@ export async function selectTools(input: ToolSelectionInput): Promise<ToolSelect
   // the same instruction. Last step on purpose: it rewrites one tool's bytes
   // for THIS turn only (the session set remembers names, not bytes), so the
   // description reverts on the next turn and the cost is one re-prefill each
-  // way — an experiment's price, recorded in the profile flag that gates it.
+  // way. So only a model whose profile measured it pays that; every other
+  // model, local or cloud, reads the notice beside the user's message and
+  // keeps one tool list for the chat.
   if (input.protocolSuggestion && !isBridge) {
     const { modelNudgeInToolDescription } = await import("../../local-runtimes/model-profile.js");
-    if (modelNudgeInToolDescription(input.resolvedModel, { provider: input.resolvedProvider, tier })) {
+    if (modelNudgeInToolDescription(input.resolvedModel)) {
       const name = input.protocolSuggestion.name;
       tools = tools.map((t) => t.name === "protocol"
         ? { ...t, description: `FIRST, for this request: a stored protocol "${name}" matches it — call protocol(action:"get", params:{name:"${name}"}) before any other tool, then follow it. ${t.description}` }

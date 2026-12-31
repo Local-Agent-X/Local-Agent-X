@@ -21,6 +21,7 @@ import {
   configureDelegatedRuntime,
   delegatedOwnerSessionId,
   submitParameters,
+  submittedToolsNote,
   recentDuplicateSubmit,
   recordRecentSubmit,
   tasksNearDuplicate,
@@ -203,7 +204,7 @@ export const opSubmitAsyncTool: ToolDefinition = {
           `op ${op.id} queued (type=${op.type}, lane=${op.lane}) — ${ranSoon.reason}.\n` +
           `Will start running once a worker slot opens. ` +
           `The user will see a notification when it completes.\n` +
-          `Poll status: op_status(op_id="${op.id}")  |  block on it: op_wait(op_id="${op.id}")`,
+          `Poll status: op_status(op_id="${op.id}")  |  block on it: op_wait(op_id="${op.id}")` + submittedToolsNote(op),
       };
     }
 
@@ -212,7 +213,7 @@ export const opSubmitAsyncTool: ToolDefinition = {
         `op ${op.id} submitted (type=${op.type}, lane=${op.lane}).\n` +
         `Running in background — you can keep responding to the user. ` +
         `The user will see a notification when it completes.\n` +
-        `Inspect anytime: op_status(op_id="${op.id}")  |  block on it: op_wait(op_id="${op.id}")`,
+        `Inspect anytime: op_status(op_id="${op.id}")  |  block on it: op_wait(op_id="${op.id}")` + submittedToolsNote(op),
     };
   },
 };

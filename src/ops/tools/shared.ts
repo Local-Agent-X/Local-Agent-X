@@ -30,7 +30,8 @@ import { getRetryPolicy } from "../heartbeat.js";
 import { newOpId } from "../op-store.js";
 import { delegationFrom } from "../delegation.js";
 import { broadcastToSession, readRecentSessionMessages } from "../session-bridge.js";
-import { delegatedToolsetForOp, delegatedWorkerMayMutate, type DelegatedOpLane } from "./delegated-toolset.js";
+import { delegatedToolsetForOp, delegatedWorkerMayMutate, isDeniedForDelegatedWorker, type DelegatedBelt, type DelegatedOpLane } from "./delegated-toolset.js";
+import { namedToolsNote } from "../../agents/spawn-guard.js";
 import { resolveSubmittedWorkRoot } from "./work-root.js";
 import { clearSessionWorkRoot, resolveAgentPath, setSessionWorkRoot } from "../../workspace/paths.js";
 import { operationIdOf, sessionIdOf } from "../../tool-execution/internal-args.js";
@@ -296,6 +297,17 @@ export async function buildOpFromArgs(rawArgs: Record<string, unknown>): Promise
     ...(startedBy ? { startedBy } : {}),
     ...(Array.isArray(args.depends_on) ? { dependsOn: args.depends_on.map(String) } : {}),
   };
+}
+
+/** What the caller is told when an op's task names a tool its worker is denied
+ *  (agents/spawn-guard.ts namedToolsNote); "" when it names none. For the
+ *  submit that returns at once: one that waits (op_submit, op_submit_batch)
+ *  answers when the worker is done, too late for it. */
+export function submittedToolsNote(op: Op): string {
+  const denied = (tool: string, belt: DelegatedBelt) => isDeniedForDelegatedWorker(tool, belt);
+  const own: DelegatedBelt = { lane: op.lane as DelegatedOpLane, workRoot: op.contextPack.routing.workRoot };
+  return namedToolsNote(op.task, (tool) => !denied(tool, own), (missing) =>
+    missing.every((tool) => !denied(tool, { lane: "build", workRoot: "." })) ? "lane `build`" : null);
 }
 
 // Schema reused by both submit variants — same surface, different semantics.

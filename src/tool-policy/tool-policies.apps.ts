@@ -76,7 +76,7 @@ export const TOOL_POLICIES_APPS: Record<string, ToolPolicyRow> = {
   issue_create:   { io: "internal", risk: "workspace-write", capabilities: [], tags: ["issues"] },
   issue_list:     { io: "internal", risk: "safe", capabilities: [], tags: ["issues"], loop: { discovery: true } },
   // Wakes other agents through the canonical invoke door (spawn lineage from the session).
-  issue_update:   { io: "internal", risk: "workspace-write", capabilities: [], tags: ["issues"], reads: ["session", "operation"] },
+  issue_update:   { io: "internal", risk: "workspace-write", capabilities: [], tags: ["issues"], reads: ["session"] },
   issue_checkout: { io: "internal", risk: "workspace-write", capabilities: [], tags: ["issues"] },
   issue_release:  { io: "internal", risk: "workspace-write", capabilities: [], tags: ["issues"], publish: { nothing: "releases the agent's lock on a task-board issue; nothing leaves the machine" } },
   issue_search:   { io: "internal", risk: "safe", capabilities: [], tags: ["issues"], loop: { discovery: true } },
@@ -87,7 +87,7 @@ export const TOOL_POLICIES_APPS: Record<string, ToolPolicyRow> = {
   task_get:       { io: "internal", risk: "safe", capabilities: [], tags: ["tasks"], blurb: { does: "Get a task's details." }, liveState: "fresh", reads: ["session"] },
   task_list:      { io: "internal", risk: "safe", capabilities: [], tags: ["tasks"], blurb: { does: "List tasks." }, liveState: "fresh", reads: ["session"], loop: { discovery: true } },
   update_plan:    { io: "internal", risk: "workspace-write", capabilities: [], tags: ["tasks"], essentialRank: 31, blurb: { does: "Keep the step list the user sees under the reply." }, wholeToolGrant: true, reads: ["session"], runControl: true, stepListOnly: true, prompt: "For work with several steps, send the whole plan once (items), then advance=true alongside the call that starts each next step. One call, not one per step.", rules: [{ id: "allow-update-plan", decision: "allow", reason: "The chat's step list (session-scoped)", priority: 50 }] },
-  wrap_up:        { io: "internal", risk: "workspace-write", capabilities: [], tags: ["tasks"], essentialRank: 32, blurb: { does: "End a turn that did work with its closing answer and, when needed, one question." }, wholeToolGrant: true, reads: ["session", "operation"], runControl: true, asksUser: { arg: "ask", drawnByClient: true }, closesTurn: true, prompt: "End every turn in which you changed files, ran commands or did multi-step work with wrap_up, once (the turn ends when it succeeds). Its recap is your closing answer, shown as the reply's last paragraph: what you changed, how you checked it, what is not done or not verified. Write no other closing text; a question with buttons only when the user must decide. Skip it for a short answer or plain conversation.", rules: [{ id: "allow-wrap-up", decision: "allow", reason: "The turn's recap box (session-scoped)", priority: 50 }] },
+  wrap_up:        { io: "internal", risk: "workspace-write", capabilities: [], tags: ["tasks"], essentialRank: 32, blurb: { does: "End a turn that did work with its closing answer and, when needed, one question." }, wholeToolGrant: true, reads: ["session"], runControl: true, asksUser: { arg: "ask", drawnByClient: true }, closesTurn: true, prompt: "End every turn in which you changed files, ran commands or did multi-step work with wrap_up, once (the turn ends when it succeeds). Its recap is your closing answer, shown as the reply's last paragraph: what you changed, how you checked it, what is not done or not verified. Write no other closing text; a question with buttons only when the user must decide. Skip it for a short answer or plain conversation.", rules: [{ id: "allow-wrap-up", decision: "allow", reason: "The turn's recap box (session-scoped)", priority: 50 }] },
 
   // ── Worker-pool (op_* globs) ──
   // context_files are read into the worker's context pack before any of the
@@ -95,19 +95,19 @@ export const TOOL_POLICIES_APPS: Record<string, ToolPolicyRow> = {
   // lineage and the child's inherited bans on the calling op; op_kill with no
   // op_id kills THIS session's newest op. op_wait/op_submit block the chat
   // turn, so the MCP supervisor never sees them.
-  op_submit:         { io: "internal", risk: "workspace-write", capabilities: [], tags: ["delegation"], timeoutMs: 0, reads: ["session", "operation"], hiddenFrom: { mcp: "it is op_submit_async + op_wait in one call, so it blocks the chat turn the same way" }, pathArgs: [{ arg: "context_files", action: "read" }] },
-  op_submit_async:   { io: "internal", risk: "workspace-write", capabilities: [], tags: ["delegation", "voice-fast"], timeoutMs: 0, reads: ["session", "operation", "lastTurn"], pathArgs: [{ arg: "context_files", action: "read" }] },
-  op_submit_batch:   { io: "internal", risk: "workspace-write", capabilities: [], tags: ["delegation"], reads: ["session", "operation"], pathArgs: [{ arg: "tasks", each: "context_files", action: "read" }] },
+  op_submit:         { io: "internal", risk: "workspace-write", capabilities: [], tags: ["delegation"], timeoutMs: 0, reads: ["session"], hiddenFrom: { mcp: "it is op_submit_async + op_wait in one call, so it blocks the chat turn the same way" }, pathArgs: [{ arg: "context_files", action: "read" }] },
+  op_submit_async:   { io: "internal", risk: "workspace-write", capabilities: [], tags: ["delegation", "voice-fast"], timeoutMs: 0, reads: ["session", "lastTurn"], pathArgs: [{ arg: "context_files", action: "read" }] },
+  op_submit_batch:   { io: "internal", risk: "workspace-write", capabilities: [], tags: ["delegation"], reads: ["session"], pathArgs: [{ arg: "tasks", each: "context_files", action: "read" }] },
   // op_wait enforces its own timeout_ms and has a graceful "op keeps running,
   // call op_status" branch; a harness timeout would make that unreachable.
-  op_wait:           { io: "internal", cutShort: "wait", risk: "safe", capabilities: [], tags: [], timeoutMs: 0, liveState: "poll", reads: ["session", "operation"], loop: { discovery: true }, hiddenFrom: { mcp: "it blocks the chat turn; the supervisor lets auto-notify surface results" } },
-  op_status:         { io: "internal", risk: "safe", capabilities: [], tags: ["voice-fast"], blurb: { say: "what are my background tasks doing?", does: "Check running background workers." }, liveState: "poll", reads: ["session", "operation"], loop: { discovery: true } },
-  op_kill:           { io: "internal", risk: "destructive", capabilities: [], tags: [], blurb: { say: "cancel that background task", does: "Stop a running worker." }, liveState: "poll", reads: ["session", "operation"], undo: { irreversible: "a running operation", uncarded: "stops a run; nothing the user owns is destroyed, and the stop is usually the user's own" } },
+  op_wait:           { io: "internal", cutShort: "wait", risk: "safe", capabilities: [], tags: [], timeoutMs: 0, liveState: "poll", reads: ["session"], loop: { discovery: true }, hiddenFrom: { mcp: "it blocks the chat turn; the supervisor lets auto-notify surface results" } },
+  op_status:         { io: "internal", risk: "safe", capabilities: [], tags: ["voice-fast"], blurb: { say: "what are my background tasks doing?", does: "Check running background workers." }, liveState: "poll", reads: ["session"], loop: { discovery: true } },
+  op_kill:           { io: "internal", risk: "destructive", capabilities: [], tags: [], blurb: { say: "cancel that background task", does: "Stop a running worker." }, liveState: "poll", reads: ["session"], undo: { irreversible: "a running operation", uncarded: "stops a run; nothing the user owns is destroyed, and the stop is usually the user's own" } },
   // Work someone other than the owner started waits on, inspects, stops and
   // redirects only the ops it started itself (ops/tools/op-reach.ts), by the
   // calling session and op; its words make a worker theirs first
   // (canonical-loop/control-api-messaged-by.ts).
-  op_redirect:       { io: "internal", risk: "workspace-write", capabilities: [], tags: [], blurb: { does: "Redirect a running worker with new instructions." }, reads: ["session", "operation"] },
+  op_redirect:       { io: "internal", risk: "workspace-write", capabilities: [], tags: [], blurb: { does: "Redirect a running worker with new instructions." }, reads: ["session"] },
 
   // ── Autopilot (autopilot_* glob) ──
   autopilot_start:  { io: "internal", risk: "workspace-write", capabilities: [], tags: [], changesApp: { what: "its own source" }, blurb: { say: "autopilot: fix Local Agent X's cron edge cases", does: "Start an autonomous session that edits and builds Local Agent X's own source in a git worktree, one commit per round. Not for your own projects. Requires the developer_mode setting; turning it off stops the session." } },
@@ -133,7 +133,7 @@ export const TOOL_POLICIES_APPS: Record<string, ToolPolicyRow> = {
   // app_check loads the app the chat built in a headless browser, clicks it,
   // has it judged, and runs the project's structure check (app-check-tool.ts).
   // It writes the screenshots beside the app and may start the app's dev server.
-  app_check:             { io: "internal", risk: "workspace-write", capabilities: [], tags: ["app-build"], blurb: { does: "Check an app you built: load it, click it, judge it against the brief." }, timeoutMs: 0, reads: ["session", "operation"], category: "coding",
+  app_check:             { io: "internal", risk: "workspace-write", capabilities: [], tags: ["app-build"], blurb: { does: "Check an app you built: load it, click it, judge it against the brief." }, timeoutMs: 0, reads: ["session"], category: "coding",
     hiddenFrom: { ide: "an in-editor chat has its own live preview" },
     rules: [{ id: "allow-app-check", decision: "allow", reason: "Check a workspace app the chat built", priority: 50 }] },
   // The manifest names the upstream the connector proxy will then reach, so
@@ -186,9 +186,9 @@ export const TOOL_POLICIES_APPS: Record<string, ToolPolicyRow> = {
   // (advisor/lead-channel.ts), for as long as the build takes. Calling it lets
   // the build go on past a batch boundary, which is why it is a write.
   build_next:            { io: "internal", risk: "workspace-write", capabilities: [], tags: ["app-build", "app-build-spec"], blurb: { does: "Lead a running app build: wait for its next result or decision." }, timeoutMs: 0, liveState: "poll", reads: ["session"], rules: [{ id: "allow-build-next", decision: "allow", reason: "The build lead waits on its own build", priority: 50 }] },
-  build_plan_resume:     { io: "internal", risk: "workspace-write", capabilities: [], tags: ["app-build", "app-build-spec"], blurb: { does: "Resume a paused app build." }, reads: ["session", "operation"], startsBuild: { what: "resuming an app build in the background" }, pathArgs: [{ arg: "project_dir", action: "read" }], rules: [{ id: "allow-build-plan-resume", decision: "allow", reason: "Auto-build resume handle", priority: 50 }] },
+  build_plan_resume:     { io: "internal", risk: "workspace-write", capabilities: [], tags: ["app-build", "app-build-spec"], blurb: { does: "Resume a paused app build." }, reads: ["session"], startsBuild: { what: "resuming an app build in the background" }, pathArgs: [{ arg: "project_dir", action: "read" }], rules: [{ id: "allow-build-plan-resume", decision: "allow", reason: "Auto-build resume handle", priority: 50 }] },
   build_plan_status:     { io: "internal", risk: "safe", capabilities: [], tags: ["app-build", "app-build-spec"], blurb: { does: "Check an app build's status." }, liveState: "fresh", pathArgs: [{ arg: "project_dir", action: "read" }], rules: [{ id: "allow-build-plan-status", decision: "allow", reason: "Auto-build status read", priority: 50 }] },
-  run_build_plan:        { io: "internal", risk: "workspace-write", capabilities: [], tags: ["app-build", "app-build-spec"], blurb: { does: "Run a staged app-build plan." }, timeoutMs: 0, reads: ["session", "operation"], startsBuild: { what: "a new app build in the background" }, reach: { kind: "indirect-network", why: "its builder installs packages and fetches assets" }, pathArgs: [{ arg: "project_dir", action: "read" }], rules: [{ id: "allow-run-build-plan", decision: "allow", reason: "Auto-build loop kickoff", priority: 50 }] },
+  run_build_plan:        { io: "internal", risk: "workspace-write", capabilities: [], tags: ["app-build", "app-build-spec"], blurb: { does: "Run a staged app-build plan." }, timeoutMs: 0, reads: ["session"], startsBuild: { what: "a new app build in the background" }, reach: { kind: "indirect-network", why: "its builder installs packages and fetches assets" }, pathArgs: [{ arg: "project_dir", action: "read" }], rules: [{ id: "allow-run-build-plan", decision: "allow", reason: "Auto-build loop kickoff", priority: 50 }] },
 
   // ── UI / state / config ──
   sidebar_pin:    { io: "internal", risk: "workspace-write", capabilities: [], essentialRank: 37, tags: [], blurb: { say: "pin this to the sidebar", does: "Pin an item to the sidebar." }, wholeToolGrant: true },
@@ -207,7 +207,7 @@ export const TOOL_POLICIES_APPS: Record<string, ToolPolicyRow> = {
   // it reads taint + run state and never clears either (the click is
   // the user's, through /api/security/declassify). The trusted stamps keep it
   // from being pointed at another session's or op's state.
-  show_unblock_control: { io: "internal", risk: "safe", capabilities: [], tags: [], reads: ["session", "operation"], rules: [{ id: "allow-show-unblock-control", decision: "allow", reason: "Show the user the unblock control for this session (read-only)", priority: 50 }] },
+  show_unblock_control: { io: "internal", risk: "safe", capabilities: [], tags: [], reads: ["session"], rules: [{ id: "allow-show-unblock-control", decision: "allow", reason: "Show the user the unblock control for this session (read-only)", priority: 50 }] },
   // Reads this conversation's action ledger, never another's.
   read_my_logs:   { io: "internal", risk: "safe", capabilities: [], tags: [], reads: ["session"], rules: [{ id: "allow-read-my-logs", decision: "allow", reason: "Agent's own action history (read-only)", priority: 50 }] },
   setting:        { io: "internal", risk: "workspace-write", capabilities: [], essentialRank: 33, tags: [], changesApp: { what: "its settings" }, blurb: { say: "change the app to dark mode", does: "Change app settings — theme, model, provider, voice, and more." }, rules: [{ id: "allow-setting", decision: "allow", reason: "Agent settings flip (toggles, theme, provider — runtime state user can also change via UI)", priority: 50 }] },
@@ -220,9 +220,9 @@ export const TOOL_POLICIES_APPS: Record<string, ToolPolicyRow> = {
   // conversational confirm, and (apply_update) the sandbox build/boot/smoke gate.
   // Both are reported, once the app is back, in the chat the request came from
   // (restart-notify.ts resolveNotifyTarget).
-  restart:           { io: "internal", risk: "workspace-write", capabilities: [], tags: [], reads: ["session", "operation"], changesApp: { what: "a restart" }, rules: [{ id: "allow-restart", decision: "allow", reason: "Restart the server to pick up new code (desktop-gated, cooldown, reported on recovery)", priority: 50 }] },
+  restart:           { io: "internal", risk: "workspace-write", capabilities: [], tags: [], reads: ["session"], changesApp: { what: "a restart" }, rules: [{ id: "allow-restart", decision: "allow", reason: "Restart the server to pick up new code (desktop-gated, cooldown, reported on recovery)", priority: 50 }] },
   check_for_updates: { io: "internal", risk: "network-read", capabilities: [], tags: ["updates"], rules: [{ id: "allow-check-for-updates", decision: "allow", reason: "Check the main branch for a newer version (read-only)", priority: 50 }] },
-  apply_update:      { io: "internal", risk: "destructive", capabilities: [], tags: ["updates"], reads: ["session", "operation"], changesApp: { what: "its version" }, reach: { kind: "indirect-network", why: "downloads the update" }, undo: { irreversible: "the installed app", uncarded: "the update pipeline owns rollback" }, rules: [{ id: "allow-apply-update", decision: "allow", reason: "Download + sandbox-validate + apply a platform update, then relaunch (same gates as self_edit)", priority: 50 }] },
+  apply_update:      { io: "internal", risk: "destructive", capabilities: [], tags: ["updates"], reads: ["session"], changesApp: { what: "its version" }, reach: { kind: "indirect-network", why: "downloads the update" }, undo: { irreversible: "the installed app", uncarded: "the update pipeline owns rollback" }, rules: [{ id: "allow-apply-update", decision: "allow", reason: "Download + sandbox-validate + apply a platform update, then relaunch (same gates as self_edit)", priority: 50 }] },
 
   // ── Diagnostics / planning ──
   doctor:          { io: "internal", risk: "safe", capabilities: [], tags: [], rules: [{ id: "allow-doctor", decision: "allow", reason: "System self-diagnostics (read-only)", priority: 50 }] },
@@ -242,7 +242,7 @@ export const TOOL_POLICIES_APPS: Record<string, ToolPolicyRow> = {
   // The heap guard never refuses it: only an ok ask_user can end the turn, which
   // is the exit the guard's refusal steers the model toward.
   ask_user: {
-    io: "internal", risk: "safe", capabilities: [], tags: [], blurb: { does: "Pause and ask you a clarifying question when your request hits an unstated decision, instead of guessing." }, reads: ["operation"], runControl: true, asksUser: { arg: "question" },
+    io: "internal", risk: "safe", capabilities: [], tags: [], blurb: { does: "Pause and ask you a clarifying question when your request hits an unstated decision, instead of guessing." }, runControl: true, asksUser: { arg: "question" },
     prompt: "Calling ask_user ENDS your turn with that question as your answer — the reply comes back as the user's next message. Reserve it for a fork where guessing wastes real work or is irreversible (prod vs sandbox, which account, an unrecoverable delete). Never for confirmations you can infer, permission for work already assigned, or progress reports.",
     rules: [{ id: "allow-ask-user", decision: "allow", reason: "Ask the user a question and end the turn on it (no I/O sink)", priority: 50 }],
   },
@@ -343,5 +343,5 @@ export const TOOL_POLICIES_APPS: Record<string, ToolPolicyRow> = {
   // them). It starts verification passes and, on mismatches, a correction: worker
   // runs with their own gated tools, which is why it is a delegation and why it
   // waits minutes (timeoutMs 0, as op_submit). It writes nothing itself.
-  figures_check: { io: "internal", risk: "workspace-write", capabilities: [], tags: ["delegation"], timeoutMs: 0, reads: ["session", "operation"], pathArgs: [{ arg: "paths", action: "read" }], blurb: { say: "check the rest of the figures in that deck", does: "Fact-check a deck's or document's figures against independent sources: the rest of them, or every one." }, rules: [{ id: "allow-figures-check", decision: "allow", reason: "The figures check the user asked for", priority: 50 }] },
+  figures_check: { io: "internal", risk: "workspace-write", capabilities: [], tags: ["delegation"], timeoutMs: 0, reads: ["session"], pathArgs: [{ arg: "paths", action: "read" }], blurb: { say: "check the rest of the figures in that deck", does: "Fact-check a deck's or document's figures against independent sources: the rest of them, or every one." }, rules: [{ id: "allow-figures-check", decision: "allow", reason: "The figures check the user asked for", priority: 50 }] },
 };

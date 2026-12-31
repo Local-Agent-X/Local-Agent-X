@@ -50,6 +50,17 @@ describe("judgeFinishedRun", () => {
   });
 });
 
+describe("a run whose calls were held for the user's yes", () => {
+  it("ends as it ended, with the held calls named beside the report, whatever the report says", () => {
+    for (const report of REPORTS) {
+      const verdict = judgeFinishedRun({ shortfall: null, committedWork: true, canCommit: true, parkedCalls: ["email_send", "http_request", "email_send"] }, report);
+      expect(verdict.success).toBe(true);
+      expect(verdict.result.startsWith(`${report}\n\n[The run's record: these calls did not run`)).toBe(true);
+      expect(verdict.result).toContain("email_send (2), http_request");
+    }
+  });
+});
+
 describe("finishedRunFailure (the verdict every lane shares)", () => {
   it("names the two ways a finished run is not a success, and no other", () => {
     expect(finishedRunFailure({ shortfall: "the run was cancelled", committedWork: true }, "A full report.")).toEqual({ kind: "unfinished", why: "the run was cancelled" });

@@ -231,7 +231,6 @@ export type LiveState = "poll" | "fresh";
  *   session     — the trusted `_sessionId`; a tool with `pathArgs` gets it
  *                 whether or not it declares it, since the file-access gate
  *                 resolved its paths with that session
- *   operation   — `_operationId`, the op the call runs in
  *   userMessage — `_userMessageId`, the user message the call answers
  *   lastTurn    — `_lastUserMessage` / `_lastAssistantMessage`, the exchange
  *                 before the call, for a tool that checks its task against it
@@ -244,8 +243,13 @@ export type LiveState = "poll" | "fresh";
  * stamp is never set and the read sees nothing (session-scoped-tools.test.ts
  * scans every registered body). `project` fills a model argument and has no
  * accessor to scan: absent means the call keeps the project it names.
+ *
+ * The op a call runs in (`_operationId`) and where it came from
+ * (`_callContext`) are not here: every dispatched call gets both, because a
+ * gate a tool calls into asks whose work it is, and a tool that forgot to
+ * declare them was judged as nobody's.
  */
-export type TrustedStamp = "session" | "operation" | "userMessage" | "lastTurn" | "project" | "cwd";
+export type TrustedStamp = "session" | "userMessage" | "lastTurn" | "project" | "cwd";
 
 /**
  * How a tool whose risk tier is too coarse to call it committing by name is

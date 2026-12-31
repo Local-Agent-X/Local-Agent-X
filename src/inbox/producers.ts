@@ -78,7 +78,7 @@ export type JobOutcome ="completed" | "partial" | "failed" | "cancelled";
 
 const OUTCOME_PHRASE: Record<JobOutcome, string> = {
   completed: "finished",
-  partial: "stopped before finishing",
+  partial: "ended before it was done",
   failed: "failed",
   cancelled: "was cancelled",
 };

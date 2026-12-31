@@ -777,7 +777,7 @@ describe("session-bridge-observer — a checkpoint-stopped op is partial, not co
     expect(notification.status).toBe("partial");
     expect(notification.summary.startsWith(partialLine)).toBe(true);
     const block = formatNotificationsForSystemPrompt([notification]);
-    expect(block).toContain(`◐ Background op \`${opId}\` stopped at a checkpoint (unfinished).`);
+    expect(block).toContain(`◐ Background op \`${opId}\` ended unfinished.`);
     expect(block).toMatch(/PARTIAL — child op .* NOT finished/);
     expect(block).not.toContain(`\`${opId}\` completed`);
     expect(block).toContain("EXCEPT any ◐ entry");

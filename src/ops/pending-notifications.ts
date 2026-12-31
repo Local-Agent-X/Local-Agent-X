@@ -352,9 +352,9 @@ function formatFinishedOps(notifications: PendingNotification[]): string {
     const partial = n.status === "partial";
     const statusEmoji = n.status === "completed" ? "✓" : partial ? "◐" : n.status === "failed" ? "✗" : "⊘";
     // A partial's summary IS the PARTIAL line (checkpoint-stop.ts
-    // describeCheckpointStop) — the instruction the agent must act on, not a
+    // describeCheckpointStop, parked-calls.ts describeParkedCalls) — the instruction the agent must act on, not a
     // result to preview — so it is shown whole, never truncated.
-    const statusPhrase = partial ? "stopped at a checkpoint (unfinished)" : n.status;
+    const statusPhrase = partial ? "ended unfinished" : n.status;
     if (n.subAgent) {
       // Sub-agent completion (agency completion-queue bridge): `task` holds
       // the agent's NAME, not a user task — don't label it "Original task",
@@ -402,9 +402,9 @@ function formatFinishedOps(notifications: PendingNotification[]): string {
   return harnessNotice("BACKGROUND COMPLETIONS",
     `${notifications.length} op${notifications.length === 1 ? "" : "s"} finished while the user was idle.\n` +
     `Worker ops you (or auto-delegate) submitted earlier have finished. The work IS DONE` +
-    (anyPartial ? ` — EXCEPT any ◐ entry marked "stopped at a checkpoint (unfinished)".\n\n` : `.\n\n`) +
+    (anyPartial ? ` — EXCEPT any ◐ entry marked "ended unfinished".\n\n` : `.\n\n`) +
     (anyPartial
-      ? `**◐ UNFINISHED entries**: that op is NOT done. Its work is saved, but it stopped before finishing (the PARTIAL line says why). Tell the user plainly that it is unfinished — never present it as complete — and offer to continue it (a follow-up op_submit_async whose task names what was already done) or to leave it. The "already completed" duplicate guard does not apply to it.\n\n`
+      ? `**◐ UNFINISHED entries**: that op is NOT done. Its work is saved, but it ended before the task was done (the PARTIAL line says why). Tell the user plainly that it is unfinished — never present it as complete — and offer to continue it (a follow-up op_submit_async whose task names what was already done) or to leave it. When the line says calls are waiting for the user's approval, tell them that instead: the calls are in their inbox. The "already completed" duplicate guard does not apply to it.\n\n`
       : "") +
     `**HOW TO SURFACE — STRICT FORMAT (this is a hard contract, not a suggestion):**\n` +
     `- **One short sentence acknowledging it's done** + **one short sentence offering the next action**. That is the entire mention. Two sentences max.\n` +

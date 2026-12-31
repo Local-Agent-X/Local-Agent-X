@@ -177,7 +177,7 @@ function composeNudgeText(items: PendingNotification[]): string {
       return `Heads up — that op hit a snag (${taskPreview}). Want me to look at what went wrong?`;
     }
     if (n.status === "partial") {
-      return `Heads up — that op stopped at a checkpoint before finishing (${taskPreview}). Its work is saved. Want me to pick it back up?`;
+      return `Heads up — that op ended before it was done (${taskPreview}). Its work is saved. Want me to look at what is left?`;
     }
     return `Heads up — that op was cancelled (${taskPreview}).`;
   }

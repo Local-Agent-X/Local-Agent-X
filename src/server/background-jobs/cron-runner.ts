@@ -290,7 +290,7 @@ export function registerCronRunner(deps: CronRunnerDeps): void {
     // goes from there is cron/mission-report.ts's.
     const filed = fileMissionReport({
       jobId, jobName: cronService.get(jobId)?.name, prompt: cleanedPrompt, output,
-      shortfall: agentRunShortfall(result), committedWork: result.committedWork ?? true,
+      shortfall: agentRunShortfall(result), committedWork: result.committedWork ?? true, parkedCalls: result.parkedCalls ?? [],
       stopReason: result.stopReason || "unknown", stillRunning: programsStillRunning(sessionId),
       reportsDir: cronReportsDir, missionDir,
     });

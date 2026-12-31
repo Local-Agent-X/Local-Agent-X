@@ -60,7 +60,7 @@ const logger = createLogger("server.handler-events");
  *  committedWork defaults TRUE, so a path that did not record it is not
  *  judged as a run that changed nothing. */
 export function finishedRunResult(who: string, run: AgentTurn, agentOutput: string, kit: readonly string[]) {
-  const verdict = judgeFinishedRun({ shortfall: agentRunShortfall(run), committedWork: run.committedWork ?? true, canCommit: kit.some(toolCanCommitWork) }, agentOutput);
+  const verdict = judgeFinishedRun({ shortfall: agentRunShortfall(run), committedWork: run.committedWork ?? true, canCommit: kit.some(toolCanCommitWork), parkedCalls: run.parkedCalls }, agentOutput);
   if (!verdict.success) logger.warn(`[handler] Agent ${who} ${verdict.why}: reported as failed`);
   return { result: verdict.result, success: verdict.success, opId: run.opId };
 }

@@ -22,6 +22,7 @@ import { commandGrantOf, userWantsThisCall } from "../tool-execution/internal-ar
 import { blocked, needsUser } from "../tools/result-helpers.js";
 import { inboxStore } from "../inbox/index.js";
 import { requestSecretDestinationApprovals } from "../secret-destination-gate.js";
+import { dispatchOne } from "../tool-execution/dispatch-one.test-helper.js";
 import type { SecretsStore } from "../secrets.js";
 import type { CallContext, ToolCallContext } from "../tool-execution/context.js";
 import type { ToolDefinition } from "../types.js";
@@ -219,5 +220,36 @@ describe("a vault secret sent to a site", () => {
     saveProfileName("Power");
     const off = await requestSecretDestinationApprovals([pair], { store, sessionId: "cron-nightly-op_job_http", toolName: "http_request", call });
     expect(off.allowed).toBe(false);
+  });
+
+  // The call above is stamped by hand, which is how this went unseen: a tool
+  // whose row did not ask for its op never got one, and the owner's own
+  // background job had its saved key parked (2026-12-31). So: through the
+  // dispatcher, for each kind of tool that reaches the gate.
+  const USES: Array<[string, Record<string, unknown>]> = [
+    ["http_request", { method: "GET", url: "https://api.github.com/user" }],
+    ["browser_fill_from_secret", { name: "GITHUB_TOKEN", selector: "#pw" }],
+    ["connector_create", { name: "GitHub" }],
+    ["email_search", { query: "invoice" }],
+  ];
+  it.each(USES)("runs from the owner's background job when %s is dispatched, and not from one someone else started", async (name, args) => {
+    const store = { approveDestination: () => undefined } as unknown as SecretsStore;
+    const pair = { name: "GITHUB_TOKEN", destination: "https://api.github.com", purpose: "Send GITHUB_TOKEN" };
+    const answers: boolean[] = [];
+    const tool = {
+      name, description: name, parameters: { type: "object", properties: {} },
+      execute: async (call: Record<string, unknown>) => {
+        const out = await requestSecretDestinationApprovals([pair], { store, sessionId: "agent-bg", toolName: name, call });
+        answers.push(out.allowed);
+        return out.allowed ? { content: "sent" } : out.result;
+      },
+    } as unknown as ToolDefinition;
+    const run = (id: string, operationId: string) => dispatchOne({ id, name, args }, {
+      toolMap: new Map([[name, tool]]), security: undefined as never, sessionId: "agent-bg", operationId, callContext: "delegated", onEvent: () => {},
+    });
+    await run(`own-${name}`, op(`op_own_${name}`));
+    expect(answers).toEqual([true]);
+    await run(`peer-${name}`, op(`op_peer_${name}`, { who: "other", by: "Agent X on Office PC" }));
+    expect(answers.slice(1)).not.toContain(true);
   });
 });

@@ -30,6 +30,8 @@
  * report, and whoever reads the report reads that beside it.
  */
 
+import { parkedCallsNote } from "../canonical-loop/public/parked-calls.js";
+
 /** What the harness knows of a run that has ended. Nothing here is read from the report's wording. */
 export interface FinishedRunFacts {
   /** Why it did not finish (cancelled, failed, stopped at its step limit); null when it ended on its own. */
@@ -38,6 +40,8 @@ export interface FinishedRunFacts {
   committedWork: boolean;
   /** A tool it holds, or may load, can change something (committing-tool-check.ts toolCanCommitWork). */
   canCommit: boolean;
+  /** The tools of its calls that were held for the user's yes and never ran (AgentTurn.parkedCalls). */
+  parkedCalls?: readonly string[];
 }
 
 export interface FinishedRunVerdict {
@@ -88,7 +92,8 @@ export function judgeFinishedRun(facts: FinishedRunFacts, report: string): Finis
   const body = report ? `\n\n${report}` : "";
   if (failure?.kind === "unfinished") return { success: false, why: `did not finish: ${failure.why}`, result: `[Agent did not finish: ${failure.why}]${body}` };
   if (failure) return { success: false, why: `${failure.why} and no committed work`, result: `[Agent finished with no usable output (${failure.why}) and committed no work]${body}` };
-  return { success: true, result: facts.canCommit && !facts.committedWork ? `${report}\n\n${NOTHING_CHANGED_NOTE}` : report };
+  const notes = [parkedCallsNote(facts.parkedCalls ?? []), facts.canCommit && !facts.committedWork ? NOTHING_CHANGED_NOTE : ""].filter(Boolean);
+  return { success: true, result: [report, ...notes].join("\n\n") };
 }
 
 export interface EmptyOutputVerdict {

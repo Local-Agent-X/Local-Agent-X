@@ -73,7 +73,7 @@ vi.mock("../runtime.js", () => ({
   unregisterToolDispatcherForOp: vi.fn(),
   unregisterToolsForOp: vi.fn(),
 }));
-vi.mock("../store.js", () => ({ readOpTurns: vi.fn(() => []) }));
+vi.mock("../store.js", () => ({ readOpTurns: vi.fn(() => []), readOpMessages: vi.fn(() => []) }));
 vi.mock("../../committing-tool-check.js", () => ({ opCommittedWork: vi.fn(() => false) }));
 vi.mock("../../ops/session-bridge.js", () => ({ trackOpForSession: vi.fn() }));
 vi.mock("../control-api.js", () => ({

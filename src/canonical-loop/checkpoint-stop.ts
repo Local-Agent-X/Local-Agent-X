@@ -72,6 +72,7 @@ import { getRuntimeConfig } from "../config.js";
 import { getSessionBillableCost, getTodayBillableCost, isBillableSource } from "../cost-tracker.js";
 import { readCanonicalEvents } from "./store.js";
 import { aggregateOpUsage } from "./op-usage.js";
+import { describeParkedCalls, parkedCallsOf } from "./parked-calls.js";
 import type { Op } from "../ops/types.js";
 import type { CanonicalEvent } from "./types.js";
 
@@ -147,14 +148,18 @@ export function describeCheckpointStop(opId: string, facts: CheckpointStopFacts)
 }
 
 /** Terminal status every reporting surface renders for an op. `partial` is a
- *  `succeeded` op whose own checkpoint record says it stopped mid-work. */
+ *  `succeeded` op whose own record says it is not done: it stopped mid-work at
+ *  a checkpoint, or calls it made were held for the user's yes and never ran. */
 export type TerminalOpStatus = "completed" | "partial" | "failed" | "cancelled";
 
 export interface TerminalOpResolution {
   status: TerminalOpStatus;
-  /** The stop record when status is `partial`, else null. */
+  /** The stop record when the op stopped at a checkpoint, else null. */
   stop: CheckpointStopFacts | null;
-  /** The PARTIAL line (describeCheckpointStop) when status is `partial`, else null. */
+  /** The tools of its parked calls, one per call (parked-calls.ts), for a
+   *  `partial` op that ended on its own; empty otherwise. */
+  parked: readonly string[];
+  /** The PARTIAL line (describeCheckpointStop, describeParkedCalls) when status is `partial`, else null. */
   partialSummary: string | null;
 }
 
@@ -166,11 +171,13 @@ export interface TerminalOpResolution {
  */
 export function resolveTerminalOpStatus(opId: string, state: string): TerminalOpResolution {
   const stop = state === "succeeded" ? readCheckpointStop(opId) : null;
-  if (stop) return { status: "partial", stop, partialSummary: describeCheckpointStop(opId, stop) };
+  if (stop) return { status: "partial", stop, parked: [], partialSummary: describeCheckpointStop(opId, stop) };
+  const parked = state === "succeeded" ? parkedCallsOf(opId) : [];
+  if (parked.length > 0) return { status: "partial", stop: null, parked, partialSummary: describeParkedCalls(opId, parked) };
   const status: TerminalOpStatus = state === "succeeded" || state === "completed"
     ? "completed"
     : state === "cancelled" ? "cancelled" : "failed";
-  return { status, stop: null, partialSummary: null };
+  return { status, stop: null, parked: [], partialSummary: null };
 }
 
 export interface CheckpointStopDecision {

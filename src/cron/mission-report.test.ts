@@ -81,6 +81,18 @@ describe("fileMissionReport", () => {
   });
 });
 
+describe("a job whose calls were held for the user's yes", () => {
+  it("files its report as a success, and says above it and in the run's line what is waiting", () => {
+    const filed = fileMissionReport(mission({ output: "Sent the digest.", parkedCalls: ["email_send"] }));
+    expect(filed.status).toBe("success");
+    const report = readFileSync(filed.reportPath!, "utf-8");
+    for (const text of [report, filed.output]) {
+      expect(text).toContain("these calls did not run and were put in the user's inbox for their approval: email_send");
+      expect(text.indexOf("did not run")).toBeLessThan(text.indexOf("Sent the digest."));
+    }
+  });
+});
+
 describe("stillRunningNote", () => {
   it("is nothing when nothing was left running, and names each program when some were", () => {
     expect(stillRunningNote([])).toBe("");

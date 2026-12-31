@@ -106,7 +106,7 @@ export function recordCorrectionEvent(event: CanonicalEvent, core: boolean, sess
   releaseOpFromSession(event.opId);
   const mismatched = context?.mismatched ?? 0;
   const checked = context?.checked ?? 0;
-  const done = to === "succeeded" && resolveTerminalOpStatus(event.opId, to).status === "completed";
+  const done = to === "succeeded" && resolveTerminalOpStatus(event.opId, to).stop === null;
   if (!done) {
     logger.info(`correction ${event.opId} ended ${to} without finishing — the agent is told to correct instead`);
     surfaceRework(sessionId, event.opId, task, context?.table ?? "", mismatched, checked);

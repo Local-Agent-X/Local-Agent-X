@@ -61,7 +61,6 @@ async function registeredTools(): Promise<ToolDefinition[]> {
 // and has no accessor, so no body can be scanned for it.
 const READ_OF: Record<Exclude<TrustedStamp, "project">, RegExp> = {
   session: /\._sessionId\b|sessionIdOf\)?\(/,
-  operation: /\._operationId\b|operationIdOf\)?\(|workOfArgs\)?\(/,
   userMessage: /\._userMessageId\b|userMessageIdOf\)?\(/,
   lastTurn: /\._last(?:User|Assistant)Message\b|lastTurnOf\)?\(/,
   cwd: /\._cwd\b|cwdOf\)?\(/,
@@ -94,7 +93,6 @@ describe("every tool that reads a trusted stamp declares it on its row", () => {
     const tools = await registeredTools();
     const readersOf = (stamp: keyof typeof READ_OF) => tools.filter((tool) => reads(tool, stamp)).map((tool) => tool.name);
     expect(readersOf("session")).toEqual(expect.arrayContaining(["op_kill", "op_submit_batch", "read_my_logs", "self_edit"]));
-    expect(readersOf("operation")).toEqual(expect.arrayContaining(["ask_user", "show_unblock_control"]));
     expect(readersOf("userMessage")).toEqual(expect.arrayContaining(["remember"]));
     expect(readersOf("cwd")).toEqual(expect.arrayContaining(["bash", "process_start", "process_restart"]));
   });
@@ -112,7 +110,7 @@ describe("every tool that reads a trusted stamp declares it on its row", () => {
     const family = createProtocolFamilyTools()[0].name;
     const inner = createCoreProtocolTools().filter((tool) => tool.name.startsWith(`${family}_`));
     const innerReads = STAMPS.filter((stamp) => inner.some((tool) => reads(tool, stamp)));
-    expect(innerReads).toEqual(expect.arrayContaining(["session", "operation"]));
+    expect(innerReads).toEqual(expect.arrayContaining(["session"]));
     for (const stamp of innerReads) expect(readsStamp(family, stamp), stamp).toBe(true);
   });
 });
@@ -132,11 +130,14 @@ describe("the stamp replaces whatever the model names", () => {
     }
   });
 
-  it("a tool that reads the operation receives the calling op, never the model's", async () => {
-    for (const name of toolsWhere((row) => row.reads?.includes("operation") === true)) {
+  // Every tool, with nothing to declare: a gate the tool calls into reads it
+  // (secret-destination-gate.ts), which no scan of the tool's own body sees.
+  it("every tool receives the calling op, never the model's", async () => {
+    for (const name of toolsWhere(() => true)) {
       const args = await stampedArgs(name, SESSION, { _operationId: "forged-op" }, "op-trusted");
       expect(args._operationId, name).toBe("op-trusted");
     }
+    expect(await stampedArgs("http_request", SESSION, { _operationId: "forged-op" })).not.toHaveProperty("_operationId");
   });
 
   it("a tool that declares no session stamp is never handed one", async () => {

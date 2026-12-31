@@ -288,6 +288,9 @@ export interface AgentTurn {
    * runner. A run that ended without one is judged as having changed
    * nothing (agents/result-guard.ts). */
   committedWork?: boolean;
+  /** The tools of calls the run made that were held for the user's yes and
+   *  never ran, one per call (canonical-loop/parked-calls.ts). */
+  parkedCalls?: string[];
   /** The op the turn ran as (canonical runner), for a caller that reports on
    *  the run afterwards — what it produced, where it opens. */
   opId?: string;

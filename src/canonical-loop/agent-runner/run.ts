@@ -43,6 +43,7 @@ import { opStreamEvents } from "./op-stream-events.js";
 import { beatWhileQueued } from "./queued-beat.js";
 import { EXECUTION_OWNER_WAIT_CODE } from "../execution-owner-wait.js";
 import { readOpTurns } from "../store.js";
+import { parkedCallsOf } from "../parked-calls.js";
 import { opCommittedWork } from "../../committing-tool-check.js";
 import { editsFilesWith } from "../work-check-in.js";
 import type { CanonicalEvent, StateChangedBody } from "../types.js";
@@ -329,6 +330,7 @@ export async function runAgentViaCanonical(
       usage: { promptTokens: 0, completionTokens: 0, totalTokens: 0 },
       stopReason,
       committedWork,
+      parkedCalls: parkedCallsOf(op.id),
       opId: op.id,
     };
     if (errorMessage && stopReason === "error") {

@@ -127,11 +127,10 @@ export const opStatusTool: ToolDefinition = {
           if (body.continuing === true) {
             return `iteration checkpoints: ${iterationCheckpoints.length} saved${maxTurns ? ` (every ${maxTurns} turns)` : ""}; worker continued automatically\n`;
           }
-          return terminalResult?.status === "partial"
-            ? `${terminalResult.finalSummary}\n`
-            : `iteration checkpoint: work saved${maxTurns ? ` after ${maxTurns} turns` : ""}; ready to continue\n`;
+          return terminalResult?.status === "partial" ? "" : `iteration checkpoint: work saved${maxTurns ? ` after ${maxTurns} turns` : ""}; ready to continue\n`;
         })()
       : "";
+    const partialLine = terminalResult?.status === "partial" ? `${terminalResult.finalSummary}\n` : "";
     const turnLines = turns.slice(-Math.min(tail, 8)).map(t => {
       const tools = t.toolCallSummary.length === 0
         ? "thinking"
@@ -163,7 +162,7 @@ export const opStatusTool: ToolDefinition = {
         `task: ${op.task}\n` +
         (earlierWorker ? `not started again yet: waiting for ${earlierWorker}\n` : "") +
         (checkpoint ? `checkpoint: ${checkpoint.lastSafeBoundary.label} @ ${checkpoint.lastSafeBoundary.timestamp}\n` : "") +
-        iterationCheckpointLine +
+        partialLine + iterationCheckpointLine +
         (op.lastFailureReason ? `last failure: ${op.lastFailureReason}\n` : "") +
         (activity || "\n(no turn activity recorded yet)") +
         (finalText ? `\n\nfinal result:\n${finalText}` : ""),

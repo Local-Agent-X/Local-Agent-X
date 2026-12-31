@@ -56,8 +56,8 @@ export type WorkOf = { [K in Exclude<keyof WorkRef, "sessionId">]-?: WorkRef[K] 
 /** The work a dispatched call belongs to. */
 export const workOf = (ctx: { operationId?: string; callContext: WorkRef["callContext"] }): WorkOf => ({ operationId: ctx.operationId, callContext: ctx.callContext });
 
-/** The same, for a gate inside a tool, from its arguments' stamps: the tool's
- *  policy row must read "operation". */
+/** The same, for a gate inside a tool, from its arguments' stamps, which
+ *  every dispatched call carries. */
 export const workOfArgs = (args: Record<string, unknown>): WorkOf => ({ operationId: operationIdOf(args), callContext: callContextOf(args) });
 
 function currentProfileName(sessionId?: string): ProfileName {

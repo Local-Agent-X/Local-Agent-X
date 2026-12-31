@@ -179,7 +179,7 @@ describe("op report wake", () => {
 
   it("asks for a short report and no work the user never asked for", () => {
     const text = opReportMessage([{ opId: "o", task: "t", status: "partial" }]);
-    expect(text).toContain("stopped before finishing");
+    expect(text).toContain("ended before it was done");
     expect(text).toContain("Do not start work the user never asked for");
   });
 

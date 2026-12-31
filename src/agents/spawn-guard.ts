@@ -25,6 +25,7 @@ import { policyRowOf, TOOL_PATH_ARGS } from "../tool-registry.js";
 import { TOOL_POLICIES } from "../tool-policy/tool-policies.js";
 import type { CallContext } from "../tool-execution/context.js";
 import { shellAllowedInContext } from "../tool-execution/unattended-shell-gate.js";
+import { unavailableToolsNamed } from "../canonical-loop/public/unavailable-tool-hint.js";
 
 /** Tools that let a worker locate and modify existing artifacts in any run,
  *  read off their rows: an edit of a declared path (an `edit` path spec, or a
@@ -85,4 +86,22 @@ export function spawnMismatchMessage(
     `Or split the task: spawn "${role}" for the research half, then a capable ` +
     `agent for the edit half (include the exact file path in its task).`
   );
+}
+
+/**
+ * What the caller is told at once when its task names a tool the worker it
+ * started can neither hold nor load; "" when there is none. Three read-only
+ * workers were told to call http_request, which no reader holds, and the
+ * caller learned it from three empty reports (2026-12-31).
+ *
+ * A fact beside the answer, never a refusal: a task may name a tool because
+ * it is ABOUT it (a review of this app's own code), and nothing in the text
+ * says which. `whoCan` names what could call them, or null when nothing can.
+ */
+export function namedToolsNote(task: string, canCall: (tool: string) => boolean, whoCan: (missing: readonly string[]) => string | null): string {
+  const missing = unavailableToolsNamed(task, (name) => policyRowOf(name) !== undefined, canCall);
+  if (missing.length === 0) return "";
+  const route = whoCan(missing);
+  return `\nThis worker cannot call ${missing.join(", ")}, which its task names. If the task needs that called, stop this worker now and ` +
+    `${route ? `use ${route}` : "do that part yourself"}; do not wait for its report. If the task only talks about it, leave the worker running.`;
 }

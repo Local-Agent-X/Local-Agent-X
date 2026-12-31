@@ -44,7 +44,7 @@ import { recordCorrectionEvent, recordVerificationEvent } from "./session-bridge
 import { CORRECTION_OP_TYPE } from "./verification-correct.js";
 import { readOp } from "../ops/op-store.js";
 import { VERIFICATION_OP_TYPE } from "./verification-spend.js";
-import { resolveTerminalOpStatus, type TerminalOpStatus } from "./checkpoint-stop.js";
+import { resolveTerminalOpStatus, type TerminalOpResolution, type TerminalOpStatus } from "./checkpoint-stop.js";
 import { extractFinalAssistantText, resultUrlOfOp } from "./session-bridge-extractors.js";
 import type { ServerEvent } from "../types.js";
 import type { Op } from "../ops/types.js";
@@ -62,11 +62,22 @@ let warnedOnce = false;
  *  op that stopped at an iteration checkpoint (checkpoint-stop.ts). */
 type TerminalCardStatus = TerminalOpStatus;
 
+/** How much of the worker's own report follows the line about its parked calls. */
+const PARKED_REPORT_CHARS = 1_500;
+
+/** What a partial op is reported with: the PARTIAL line, and for one that
+ *  ended on its own with calls parked, the report it did write. */
+function partialReport(opId: string, { partialSummary, parked }: TerminalOpResolution): string | null {
+  const report = parked.length > 0 ? extractFinalAssistantText(opId, PARKED_REPORT_CHARS) : "";
+  return report ? `${partialSummary}\n\nIts report: ${report}` : partialSummary;
+}
+
 /** Spoken line for a checkpoint-stopped op. toSpokenCompletion's lead
  *  ("that background task finished") is the one claim a partial must not make,
  *  and reading the PARTIAL line aloud (op ids, tool names) is noise. */
-function toSpokenPartial(task: string): string {
+function toSpokenPartial(task: string, waitsForUser: boolean): string {
   const what = task ? ` (${task.slice(0, 60)})` : "";
+  if (waitsForUser) return `Heads up — that background task ended without everything it needed${what}. Some of its steps are waiting in your inbox for your approval.`;
   return `Heads up — that background task stopped at a checkpoint before finishing${what}. Its work is saved, but the task is not done.`;
 }
 
@@ -160,7 +171,7 @@ function reportEndedWorker(
   // completed". On completed, the final assistant text IS the result
   // the parent asked for; on failure preserve the durable failure fact
   // rather than replaying stale assistant text from before termination.
-  const persistedSummary = resolved.partialSummary
+  const persistedSummary = partialReport(event.opId, resolved)
     ?? (status === "completed"
       ? (extractFinalAssistantText(event.opId) || "task completed")
       : (op?.lastFailureReason || status));
@@ -205,7 +216,7 @@ function reportEndedWorker(
   if (core && !activityOnly) {
     const spoken = proactiveSpeakToSession(
       sessionId,
-      status === "partial" ? toSpokenPartial(task) : toSpokenCompletion(task, summary, status, op?.type),
+      status === "partial" ? toSpokenPartial(task, resolved.parked.length > 0) : toSpokenCompletion(task, summary, status, op?.type),
     );
     // A voice call already heard it; a scheduled mission reports
     // through the cron executor. Otherwise the chat's agent reports it.

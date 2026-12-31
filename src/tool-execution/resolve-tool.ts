@@ -240,7 +240,6 @@ async function injectSessionState(ctx: ToolCallContext): Promise<PhaseOutcome> {
   const reads = (stamp: TrustedStamp) => readsStamp(tc.name, stamp);
 
   if (reads("session")) args._sessionId = sessionId || "default";
-  if (reads("operation")) args._operationId = ctx.operationId;
   if (reads("userMessage") && ctx.operationId) {
     const id = latestUserMessageId(ctx.operationId);
     if (id) args._userMessageId = id;
@@ -310,6 +309,12 @@ async function injectSessionState(ctx: ToolCallContext): Promise<PhaseOutcome> {
   args._onEvent = ctx.onEvent;
   args._toolCallId = tc.id;
   args._callContext = ctx.callContext;
+  // The op beside it: together they say whose work this is, which is what a
+  // gate inside a tool asks an autonomy profile (WorkOf). Stamped only on the
+  // tools that declared it, no tool behind the vault's destination gate had
+  // it, so the owner's own background job was judged as nobody's and its
+  // saved key parked for a yes Agent in Command had given (2026-12-31).
+  if (ctx.operationId) args._operationId = ctx.operationId;
   if (fromInbox(ctx)) args._fromInbox = "true";
   return CONTINUE;
 }

@@ -60,7 +60,7 @@ const pending = new Map<string, { ops: Ended[]; timer: ReturnType<typeof setTime
 
 const STATUS_WORDS: Record<ReportedStatus, string> = {
   completed: "finished",
-  partial: "stopped before finishing (its work is saved)",
+  partial: "ended before it was done (its work is saved)",
   failed: "failed",
   cancelled: "was cancelled",
 };

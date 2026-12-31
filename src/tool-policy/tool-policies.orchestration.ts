@@ -25,12 +25,12 @@ export const TOOL_POLICIES_ORCHESTRATION: Record<string, ToolPolicyRow> = {
   // the child's inherited bans on the calling op; agent_create caps what an
   // agent may grant by the calling run's own tools. An IDE session's chat may
   // not spawn or steer workers.
-  agent_spawn:     { io: "internal", risk: "workspace-write", capabilities: [], essentialRank: 34, tags: ["delegation"], blurb: { say: "spawn an agent to research X", does: "Delegate work to a sub-agent." }, timeoutMs: 0, reads: ["session", "operation", "project"], hiddenFrom: { ide: "an in-editor chat does not spawn workers" }, rules: [{ id: "allow-agent-spawn", decision: "allow", reason: "Agent delegation", priority: 50 }] },
+  agent_spawn:     { io: "internal", risk: "workspace-write", capabilities: [], essentialRank: 34, tags: ["delegation"], blurb: { say: "spawn an agent to research X", does: "Delegate work to a sub-agent." }, timeoutMs: 0, reads: ["session", "project"], hiddenFrom: { ide: "an in-editor chat does not spawn workers" }, rules: [{ id: "allow-agent-spawn", decision: "allow", reason: "Agent delegation", priority: 50 }] },
   agent_create:    { writesFiles: true, io: "internal", risk: "workspace-write", capabilities: [], tags: [], changesApp: { what: "its agents" }, blurb: { say: "create a research agent named Scout", does: "Create a new named agent." }, timeoutMs: 0, reads: ["session", "project"] },
   // agent_redirect and agent_message read the calling session and op: words
   // from work someone else started make the run they reach theirs first
   // (agency/handler.ts takeWordsFrom).
-  agent_redirect:  { io: "internal", risk: "workspace-write", capabilities: [], tags: [], reads: ["session", "operation"] },
+  agent_redirect:  { io: "internal", risk: "workspace-write", capabilities: [], tags: [], reads: ["session"] },
   // The main chat changing a personal agent on the user's word
   // (agents/personal-change-tool.ts). `safe` here because the tool asks itself:
   // every change waits for the user's yes on its own card (alwaysAsk), or in
@@ -63,39 +63,39 @@ export const TOOL_POLICIES_ORCHESTRATION: Record<string, ToolPolicyRow> = {
   // read at its next run or chat turn as the sender's words, never the user's.
   // An urgent one starts the agent's run, under its own approval rules, as
   // ask_agent does; a run an urgent note started wakes no one in turn.
-  leave_note:      { io: "internal", risk: "safe", capabilities: [], tags: ["agent-ask"], reads: ["session", "operation"], rules: [{ id: "allow-leave-note", decision: "allow", reason: "Leaves a note for one of the user's own personal agents, which acts on it under its own approval rules", priority: 50 }] },
-  ask_agent:       { io: "internal", risk: "safe", capabilities: [], tags: ["agent-ask"], reads: ["session", "operation"], timeoutMs: 330_000, externalContent: true, rules: [{ id: "allow-ask-agent", decision: "allow", reason: "Asks another of the user's own personal agents, which works under its own approval rules", priority: 50 }] },
+  leave_note:      { io: "internal", risk: "safe", capabilities: [], tags: ["agent-ask"], reads: ["session"], rules: [{ id: "allow-leave-note", decision: "allow", reason: "Leaves a note for one of the user's own personal agents, which acts on it under its own approval rules", priority: 50 }] },
+  ask_agent:       { io: "internal", risk: "safe", capabilities: [], tags: ["agent-ask"], reads: ["session"], timeoutMs: 330_000, externalContent: true, rules: [{ id: "allow-ask-agent", decision: "allow", reason: "Asks another of the user's own personal agents, which works under its own approval rules", priority: 50 }] },
   // A room's lead (rooms/room-lead.ts), in a room's chat only (each refuses
   // any other session). room_ask runs the room's agents and helpers, each
   // under its own rules, so whatever they would send or change still waits
   // for the user; their answers are other sessions' words, fenced. Within the
   // room's daily token cap. room_add_helper only records a role in the room.
-  room_ask:        { io: "internal", risk: "safe", capabilities: [], tags: ["room"], reads: ["session", "operation"], timeoutMs: 330_000, externalContent: true, rules: [{ id: "allow-room-ask", decision: "allow", reason: "Asks the room's agents and helpers, which work under their own approval rules", priority: 50 }] },
+  room_ask:        { io: "internal", risk: "safe", capabilities: [], tags: ["room"], reads: ["session"], timeoutMs: 330_000, externalContent: true, rules: [{ id: "allow-room-ask", decision: "allow", reason: "Asks the room's agents and helpers, which work under their own approval rules", priority: 50 }] },
   room_add_helper: { writesFiles: true, io: "internal", risk: "safe", capabilities: [], tags: ["room"], changesApp: { what: "the helpers in a room" }, reads: ["session"], rules: [{ id: "allow-room-add-helper", decision: "allow", reason: "Records a role as a helper in the room; it acts only when asked, under its own rules", priority: 50 }] },
   agent_pause:     { io: "internal", risk: "workspace-write", capabilities: [], tags: [], hiddenFrom: { ide: "an in-editor chat does not steer workers" } },
   agent_resume:    { io: "internal", risk: "workspace-write", capabilities: [], tags: [], hiddenFrom: { ide: "an in-editor chat does not steer workers" } },
   agent_cancel:    { io: "internal", risk: "destructive", capabilities: [], tags: [], blurb: { does: "Cancel a spawned agent." }, hiddenFrom: { ide: "an in-editor chat does not steer workers" }, undo: { irreversible: "a spawned agent's run", uncarded: "stops a spawned agent's run; nothing the user owns is destroyed" } },
   agent_status:    { io: "internal", risk: "safe", capabilities: [], tags: [], blurb: { does: "Check a spawned agent's status." }, liveState: "poll", loop: { discovery: true }, hiddenFrom: { ide: "an in-editor chat does not steer workers" } },
   agent_output:    { io: "internal", risk: "safe", capabilities: [], tags: [], blurb: { does: "Get a spawned agent's output." }, liveState: "poll", loop: { discovery: true } },
-  agent_message:   { io: "internal", risk: "workspace-write", capabilities: [], tags: [], reads: ["session", "operation"], hiddenFrom: {
+  agent_message:   { io: "internal", risk: "workspace-write", capabilities: [], tags: [], reads: ["session"], hiddenFrom: {
     mcp: "it is the reply-to-agent primitive used inside agency, not by the user-facing supervisor",
     ide: "an in-editor chat does not steer workers",
   } },
-  agent_escalate:  { io: "internal", risk: "workspace-write", capabilities: [], tags: ["team"], reads: ["session", "operation"], runControl: true },
+  agent_escalate:  { io: "internal", risk: "workspace-write", capabilities: [], tags: ["team"], reads: ["session"], runControl: true },
   agent_list:      { io: "internal", risk: "safe", capabilities: [], essentialRank: 35, tags: [], blurb: { does: "List available agents." }, liveState: "fresh", reads: ["project"] },
   agent_team_list: { io: "internal", risk: "safe", capabilities: [], tags: ["team"], liveState: "fresh", loop: { discovery: true } },
   // Wakes another agent through the canonical invoke door; the calling RUN
   // (spawn lineage) is derived from the trusted session.
-  agent_wakeup:    { io: "internal", risk: "workspace-write", capabilities: [], tags: ["team"], reads: ["session", "operation"] },
+  agent_wakeup:    { io: "internal", risk: "workspace-write", capabilities: [], tags: ["team"], reads: ["session"] },
   // A scratch checkout of any commit (agency/scratch-checkout.ts): a worktree
   // in the app's own worktree folder, owned by the chat; it removes only that
   // chat's own, never one holding work. `git worktree add` in the shell is
   // refused and points here. Runs `npm ci` in the checkout, so it can take minutes.
-  scratch_checkout: { readOnlyActions: ["list"], io: "internal", risk: "workspace-write", capabilities: [], tags: [], reads: ["session", "operation"], timeoutMs: 0, pathArgs: [{ arg: "repo", action: "read" }, { arg: "path", action: "delete_file" }], blurb: { say: "run the tests on main in a separate checkout", does: "Make a scratch checkout of any commit or branch, and remove it when done." }, rules: [{ id: "allow-checkout", decision: "allow", reason: "Scratch checkout in the app's own worktree folder", priority: 50 }] },
+  scratch_checkout: { readOnlyActions: ["list"], io: "internal", risk: "workspace-write", capabilities: [], tags: [], reads: ["session"], timeoutMs: 0, pathArgs: [{ arg: "repo", action: "read" }, { arg: "path", action: "delete_file" }], blurb: { say: "run the tests on main in a separate checkout", does: "Make a scratch checkout of any commit or branch, and remove it when done." }, rules: [{ id: "allow-checkout", decision: "allow", reason: "Scratch checkout in the app's own worktree folder", priority: 50 }] },
   // A hand-over note (and optional claim) to the other agents working in the
   // same project (ADR 0007): it changes nothing the user owns, and whoever
   // shows it to a model frames it as another agent's words.
-  work_note:       { io: "internal", risk: "safe", capabilities: [], tags: ["team"], reads: ["session", "operation"], blurb: { say: "tell the other agents you changed the login flow", does: "Tell the other agents working in this project what you changed and why." }, rules: [{ id: "allow-work-note", decision: "allow", reason: "Hand-over note to the other agents in this project", priority: 50 }] },
+  work_note:       { io: "internal", risk: "safe", capabilities: [], tags: ["team"], reads: ["session"], blurb: { say: "tell the other agents you changed the login flow", does: "Tell the other agents working in this project what you changed and why." }, rules: [{ id: "allow-work-note", decision: "allow", reason: "Hand-over note to the other agents in this project", priority: 50 }] },
   // The project's orchestrator hands a task to a chat already working there
   // (ADR 0007 §7): the tool itself refuses a caller that is not the
   // orchestrator and a chat outside its project. Reached through tool_search:
@@ -146,7 +146,7 @@ export const TOOL_POLICIES_ORCHESTRATION: Record<string, ToolPolicyRow> = {
   // (the calling session, the op it runs in) are declared here.
   protocol: {
     readOnlyActions: ["list", "get", "search", "list_archived", "templates_list", "dry_run", "format_caption", "format_composer", "progress_get", "rollback_history", "var_get", "var_list", "var_interpolate", "stats", "curator_status", "refresh"],
-    writesFiles: { forActions: ["create", "edit", "from_template", "save_preference", "chain_create", "var_set", "install", "update"] }, io: "internal", risk: "workspace-write", capabilities: [], tags: [], reads: ["session", "operation"],
+    writesFiles: { forActions: ["create", "edit", "from_template", "save_preference", "chain_create", "var_set", "install", "update"] }, io: "internal", risk: "workspace-write", capabilities: [], tags: [], reads: ["session"],
     changesApp: { what: "the skills it has installed", forActions: ["install", "update"] },
     destructiveActions: {
       delete: "deletes a saved protocol",

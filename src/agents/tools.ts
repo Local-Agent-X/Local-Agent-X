@@ -24,11 +24,12 @@ import { AgentCatalog } from "./catalog.js";
 import { invokeAgent, awaitAgentRunning, AgentNotFoundError, callerRunIdFromSession } from "./invoke.js";
 import { allowedToolMatcher, resolveToolsForRequest } from "../tools/tool-search.js";
 import { unifiedRegistry } from "../tools/registry.js";
-import { taskNeedsArtifactEdit, canEditArtifacts, spawnMismatchMessage } from "./spawn-guard.js";
+import { taskNeedsArtifactEdit, canEditArtifacts, spawnMismatchMessage, namedToolsNote } from "./spawn-guard.js";
 import { effortFromArg, modelPinFromArg } from "./spawn-model.js";
 import { WHEN_DONE_PARAMETER, whenDoneFromArg, whenDoneLine } from "./spawn-when-done.js";
+import type { WorkerKind } from "../tools/tool-kits.js";
 import { REASONING_EFFORTS } from "../providers/reasoning-effort.js";
-import { WHEN_TO_REVIEW, WORKER_KINDS, invokeWorkerKind, isWorkerKind, workerKindDefinition, workerKindRefusal } from "./worker-kinds.js";
+import { WHEN_TO_REVIEW, WORKER_KINDS, invokeWorkerKind, isWorkerKind, kindsThatCanCall, workerKindCanCall, workerKindDefinition, workerKindRefusal } from "./worker-kinds.js";
 import { Handler } from "../agency/handler.js";
 import { describeAgentModel } from "../agency/handler-status.js";
 import { delegationFrom } from "../ops/delegation.js";
@@ -68,6 +69,14 @@ function grantableByCaller(sessionId: unknown): ((tool: string) => boolean) | un
   return (tool) => spawnable.has(tool) || own(tool) || (tool.endsWith("*") && template?.allowedTools.includes(tool) === true);
 }
 
+/** Whether the run about to start can call a tool: a worker kind's by its kit
+ *  and reach, a team agent's by the surface its allow-list resolves to. */
+function spawnedCanCall(kind: WorkerKind | undefined, allowedTools: string[]): (tool: string) => boolean {
+  if (kind) return (tool) => workerKindCanCall(kind, tool);
+  const surface = new Set(resolveToolsForRequest({ audience: "spawned-agent", templateAllowedTools: allowedTools }, unifiedRegistry.getAll()).map((t) => t.name));
+  return (tool) => surface.has(tool);
+}
+
 function parseScope(args: Record<string, unknown>): InvokeScope | undefined {
   const projectId = args.project_id ?? args.projectId;
   return projectId ? { projectId: String(projectId) } : undefined;
@@ -82,9 +91,10 @@ const AGENT_SPAWN_DESCRIPTION =
   "`when_done` decides: `wake_me` when you will act on its report (fix what it found, fit its part in, go on " +
   "with the request), and once every worker this chat started has finished the chat is woken with the reports " +
   "it has not read; `tell_user` when its report is the answer, which the user sees with no further call to you. " +
-  "For a job, pass `kind`: research (finds things out on the web and in files, with sources), code " +
-  "(changes a project in its own copy and tests it; needs work_dir), review (checks a change for what its " +
-  "tests miss; changes nothing), read-only (reads files to answer). The harness decides what each kind holds. " +
+  "For a job, pass `kind`: research (finds things out on the web and in files, with sources; reads pages, " +
+  "calls no API), code (changes a project in its own copy and tests it; needs work_dir; the one kind that can " +
+  "load http_request), review (checks a change for what its " +
+  "tests miss; changes nothing), read-only (reads files to answer; no web, no API). The harness decides what each kind holds. " +
   `${WHEN_TO_REVIEW} ` +
   "Pass `agent` instead only when the user names one of their agents or a team agent (an id like " +
   "'builtin-researcher' or 'tpl-...', or a role slug from agent_list). " +
@@ -256,7 +266,8 @@ export function createAgentTools(): ToolDefinition[] {
             `Model: ${describeAgentModel(status)}\n` +
             `Task: ${status.currentTask}\n` +
             `Status: ${status.status}\n` +
-            whenDoneLine(after.whenDone),
+            whenDoneLine(after.whenDone) +
+            namedToolsNote(task, spawnedCanCall(kind, def?.allowedTools ?? []), kindsThatCanCall),
           );
         } catch (e) {
           if (e instanceof AgentNotFoundError) return err(e.message);

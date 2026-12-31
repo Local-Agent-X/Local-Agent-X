@@ -33,7 +33,7 @@ export const TOOL_POLICIES_NETWORK: Record<string, ToolPolicyRow> = {
     // row's live browser-page destination. browser-tools/upload.ts re-runs
     // that scan beside the chooser hand-off.
     pathArgs: [{ arg: "path", action: "read", whenGiven: true }, { arg: "paths", action: "read", whenGiven: true }],
-    reads: ["session", "operation"], killSwitch: "enableBrowser", committing: "commit-button", loop: { spinProne: true }, category: "browser",
+    reads: ["session"], killSwitch: "enableBrowser", committing: "commit-button", loop: { spinProne: true }, category: "browser",
     rules: [
       { id: "flag-browser-evaluate", action: "evaluate", decision: "allow", reason: "Browser JS evaluation — autonomous by default (guarded by CSP, sensitive-page gating at the browser-tool layer, and the read-into-context blocklist — not a per-call modal). Rule kept so the supervised-mode layer can re-arm a confirm.", priority: 100 },
       // No per-action rule for `emulate`: it falls to allow-browser below

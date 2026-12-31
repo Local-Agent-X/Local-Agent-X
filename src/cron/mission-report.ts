@@ -14,6 +14,7 @@
  */
 import { appendFileSync, existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { parkedCallsNote } from "../canonical-loop/public/parked-calls.js";
 import { finishedRunFailure, type FinishedRunFailure } from "../agents/result-guard.js";
 import { createLogger } from "../logger.js";
 import type { ExecuteResult } from "./cron-service-types.js";
@@ -32,6 +33,8 @@ export interface FinishedMission {
   shortfall: string | null;
   /** One of its tool calls landed a change (AgentTurn.committedWork). */
   committedWork: boolean;
+  /** The tools of its calls that were held for the user's yes and never ran (AgentTurn.parkedCalls). */
+  parkedCalls?: readonly string[];
   stopReason: string;
   /** The commands of programs the run started that were still running when it
    *  ended (tools/process-session.ts programsStillRunning). */
@@ -81,7 +84,8 @@ export function fileMissionReport(m: FinishedMission): Pick<ExecuteResult, "outp
   }
   if (!existsSync(jobDir)) mkdirSync(jobDir, { recursive: true });
   const reportPath = join(jobDir, `${ts}.md`);
-  const reportContent = `# ${label} — ${new Date().toLocaleDateString()}${stillRunningNote(m.stillRunning)}\n\n${m.output}`;
+  const waiting = parkedCallsNote(m.parkedCalls ?? []);
+  const reportContent = `# ${label} — ${new Date().toLocaleDateString()}${stillRunningNote(m.stillRunning)}${waiting ? `\n\n> ${waiting}\n` : ""}\n\n${m.output}`;
   // A disk error is the run's failure, not a report that silently never landed.
   try {
     writeFileSync(reportPath, reportContent, "utf-8");
@@ -97,5 +101,5 @@ export function fileMissionReport(m: FinishedMission): Pick<ExecuteResult, "outp
     logger.warn(`[cron] Job ${m.jobId} copy of its report to ${m.missionDir} failed (the report at ${reportPath} is fine): ${(e as Error).message}`);
   }
   logger.info(`[cron] Report saved: ${reportPath}`);
-  return { output: redactCredentials(m.output).slice(0, 500), reportPath, status: "success" };
+  return { output: `${waiting ? `${waiting}\n\n` : ""}${redactCredentials(m.output).slice(0, 500)}`, reportPath, status: "success" };
 }

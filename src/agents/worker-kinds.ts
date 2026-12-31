@@ -12,6 +12,7 @@ import { readerWorkspace } from "../agency/agent-workspace.js";
 import type { AgentDefinition, InvokeOpts, RunRef } from "./types.js";
 import { invokeDefinition } from "./invoke.js";
 import { WORKER_KITS, type WorkerKind } from "../tools/tool-kits.js";
+import { toolsTagged } from "../tool-registry.js";
 import { SKEPTIC_BREAK_GROUNDS } from "../auto-build/chunk-review/skeptic-bar.js";
 import { isEnforcedPlanMode } from "../canonical-loop/public/plan-ledger.js";
 
@@ -125,6 +126,20 @@ export function workerKindDefinition(kind: WorkerKind): AgentDefinition {
     allowedTools: reach.length > 0 ? [...tools, "tool_search"] : [...tools],
     description: brief.description,
   };
+}
+
+/** Whether a worker of `kind` can call `tool`: its kit, its reach, or the step
+ *  list every job run is given. */
+export function workerKindCanCall(kind: WorkerKind, tool: string): boolean {
+  const { tools, reach } = WORKER_KITS[kind];
+  return tools.includes(tool) || reach.includes(tool) || toolsTagged("tasks").includes(tool) || (tool === "tool_search" && reach.length > 0);
+}
+
+/** The kinds that can call every one of `tools`, as a caller names them; null when none can. */
+export function kindsThatCanCall(tools: readonly string[]): string | null {
+  const able = WORKER_KINDS.filter((kind) => tools.every((tool) => workerKindCanCall(kind, tool)));
+  if (able.length === 0) return null;
+  return able.map((kind) => (kind === "code" ? "agent_spawn kind `code` (work_dir may be a new folder name)" : `agent_spawn kind \`${kind}\``)).join(" or ");
 }
 
 /** Why a kind cannot start with these options, or null. A code worker changes

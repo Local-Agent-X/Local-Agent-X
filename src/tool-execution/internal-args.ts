@@ -40,7 +40,8 @@ export function sessionIdOf(args: Args): string | undefined {
   return text(args._sessionId);
 }
 
-/** The operation the call belongs to (a row that `reads` "operation"). */
+/** The operation the call belongs to (stamped on every dispatched call that
+ *  runs in one). */
 export function operationIdOf(args: Args): string | undefined {
   return text(args._operationId);
 }

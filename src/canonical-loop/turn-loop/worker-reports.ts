@@ -45,7 +45,7 @@ export const WORKER_REPORT_MAX_CHARS = 6_000;
 
 const ENDED: Record<PendingNotification["status"], string> = {
   completed: "finished",
-  partial: "stopped before finishing (its work is saved)",
+  partial: "ended before it was done (its work is saved)",
   failed: "failed",
   cancelled: "was cancelled",
 };

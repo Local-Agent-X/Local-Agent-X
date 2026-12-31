@@ -4,7 +4,7 @@
 // remove their own probes (docs/proposals/harness-worker-kinds.md).
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { WORKER_KINDS, invokeWorkerKind, workerKindDefinition, workerKindRefusal } from "./worker-kinds.js";
+import { WORKER_KINDS, invokeWorkerKind, workerKindCanCall, workerKindDefinition, workerKindRefusal } from "./worker-kinds.js";
 import { SKEPTIC_BREAK_GROUNDS } from "../auto-build/chunk-review/skeptic-bar.js";
 import { WORKER_KITS } from "../tools/tool-kits.js";
 import { toolsTagged } from "../tool-registry.js";
@@ -119,6 +119,32 @@ describe("a worker kind", () => {
     expect(received!.modelOverride).toEqual({ provider: "anthropic", model: "claude-fable-5-2" });
     expect(received!.reasoningEffort).toBe("high");
     expect((await spawn({ kind: "review", task: "x", effort: "max" })).content).toMatch(/effort must be one of/);
+  });
+});
+
+describe("a task that names a tool its worker cannot call", () => {
+  beforeEach(() => { registerAgentRunDriver(async () => ({ result: "", success: true })); });
+
+  // Three read-only workers were told to call http_request (2026-12-31).
+  it("starts, and tells the caller at once which tool and which kind can", async () => {
+    const said = await spawn({ kind: "read-only", task: "List the invoices. Use http_request on the mail API and then report." });
+    expect(said.isError).toBeFalsy();
+    expect(said.content).toMatch(/cannot call http_request/);
+    expect(said.content).toMatch(/kind `code`/);
+    expect(said.content).toMatch(/only talks about it, leave the worker running/);
+  });
+
+  it("says nothing when the worker holds the tool, may load it, or none is named", async () => {
+    expect((await spawn({ kind: "research", task: "Use web_search to find the price." })).content).not.toMatch(/cannot call/);
+    expect((await spawn({ kind: "read-only", task: "Say what the request to the mail API sends." })).content).not.toMatch(/cannot call/);
+    expect(workerKindCanCall("code", "http_request")).toBe(true);
+  });
+
+  it("the tool's own description says which kinds reach an API, as the kits have it", () => {
+    const { description } = createAgentTools().find((t) => t.name === "agent_spawn")!;
+    expect(WORKER_KINDS.filter((kind) => workerKindCanCall(kind, "http_request"))).toEqual(["code"]);
+    expect(description).toMatch(/the one kind that can load http_request/);
+    expect(description).toMatch(/no web, no API/);
   });
 });
 

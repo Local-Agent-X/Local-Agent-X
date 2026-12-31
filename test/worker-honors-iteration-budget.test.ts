@@ -260,7 +260,7 @@ describe("worker honors budget.maxIterations (CL-7 regression)", () => {
       expect(pending[0]).toMatchObject({ opId: op.id, status: "partial" });
       expect(pending[0].summary.startsWith(partialLine)).toBe(true);
       const block = formatNotificationsForSystemPrompt(pending);
-      expect(block).toContain(`◐ Background op \`${op.id}\` stopped at a checkpoint (unfinished).`);
+      expect(block).toContain(`◐ Background op \`${op.id}\` ended unfinished.`);
       expect(block).not.toContain(`\`${op.id}\` completed`);
 
       // The AGENTS card events carry the same status and no link.

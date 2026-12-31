@@ -274,9 +274,11 @@ export function projectDurableOperation(op: Op, facts: DurableOperationFacts): P
     // the op stopped mid-work (checkpoint-stop.ts) — the same resolver op_wait
     // and the session observer use, so a phone rebuilding from durable state
     // sees the PARTIAL line, never "completed" with the worker's last text.
-    const { status, partialSummary } = resolveTerminalOpStatus(op.id, state);
+    // An op that ended on its own with calls parked for the user keeps its report after that line.
+    const { status, partialSummary, parked } = resolveTerminalOpStatus(op.id, state);
+    const unfinished = parked.length > 0 && facts.finalText ? `${partialSummary}\n\n${facts.finalText}` : partialSummary;
     return redactItem({ kind: "notification", opId: op.id, status,
-      summary: partialSummary ?? (facts.finalText || op.lastFailureReason || status) });
+      summary: unfinished ?? (facts.finalText || op.lastFailureReason || status) });
   }
 
   const latestTurn = facts.turns.at(-1);

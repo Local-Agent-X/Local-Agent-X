@@ -6,10 +6,12 @@
 import { describe, it, expect, vi } from "vitest";
 
 const partialOps = new Set<string>();
+const parkedOps = new Set<string>();
 vi.mock("../checkpoint-stop.js", () => ({
   resolveTerminalOpStatus: (opId: string, state: string) => ({
-    status: state === "succeeded" ? (partialOps.has(opId) ? "partial" : "completed") : state === "cancelled" ? "cancelled" : "failed",
+    status: state === "succeeded" ? (partialOps.has(opId) || parkedOps.has(opId) ? "partial" : "completed") : state === "cancelled" ? "cancelled" : "failed",
     stop: null,
+    parked: parkedOps.has(opId) ? ["http_request"] : [],
     partialSummary: null,
   }),
 }));
@@ -24,6 +26,11 @@ describe("an agent run's stop reason", () => {
   it("is max_iterations for a run that stopped at a checkpoint", () => {
     partialOps.add("op-partial");
     expect(mapStopReason("op-partial", "succeeded", undefined)).toBe("max_iterations");
+  });
+
+  it("is end_turn for a run that ended on its own with a call waiting for the user", () => {
+    parkedOps.add("op-parked");
+    expect(mapStopReason("op-parked", "succeeded", undefined)).toBe("end_turn");
   });
 
   it("is abort for a cancelled run and error for a failed one", () => {

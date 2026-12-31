@@ -33,14 +33,16 @@ export function collectMessages(
 
 /** The run's stop reason, read through resolveTerminalOpStatus: an op the
  *  worker ended at an iteration checkpoint is `succeeded` on the state
- *  machine but stopped before finishing, so it is not `end_turn`. */
+ *  machine but stopped before finishing, so it is not `end_turn`. One that
+ *  ended on its own with calls parked for the user is: the parked calls are a
+ *  fact beside its report (AgentTurn.parkedCalls), not a run cut short. */
 export function mapStopReason(
   opId: string,
   terminal: TerminalState,
   errorCode: string | undefined,
 ): AgentTurn["stopReason"] {
-  const { status } = resolveTerminalOpStatus(opId, terminal);
-  if (status === "completed") return "end_turn";
+  const { status, parked } = resolveTerminalOpStatus(opId, terminal);
+  if (status === "completed" || parked.length > 0) return "end_turn";
   if (status === "partial") return "max_iterations";
   if (status === "cancelled") return "abort";
   if (errorCode === "max_turns_exceeded") return "max_iterations";

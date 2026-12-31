@@ -23,8 +23,8 @@ import { TRANSCRIBABLE_EXTS, VIDEO_EXTS } from "./shared/media-formats.js";
  *  bytes ffmpeg opens are the bytes the file-access gate approved and a
  *  symlink swapped in afterwards (R4-19) is rejected here. `opens`: the file
  *  ffmpeg is given, a copy where the call was judged by its content. */
-function openMediaPath(args: Record<string, unknown>, allowed: ReadonlySet<string>, kind: string):
-  { canonicalPath: string; opens: string } | { error: string } {
+async function openMediaPath(args: Record<string, unknown>, allowed: ReadonlySet<string>, kind: string):
+  Promise<{ canonicalPath: string; opens: string } | { error: string }> {
   let filePath: string;
   try {
     filePath = resolveMediaPath(String(args.path || ""), sessionIdOf(args));
@@ -39,7 +39,7 @@ function openMediaPath(args: Record<string, unknown>, allowed: ReadonlySet<strin
   try {
     const { fd, canonicalPath } = openValidatedRead(filePath);
     closeSync(fd);
-    return { canonicalPath, opens: pathAsChecked(args, canonicalPath) };
+    return { canonicalPath, opens: await pathAsChecked(args, canonicalPath) };
   } catch (e) {
     return { error: `Cannot read ${filePath}: ${(e as Error).message}` };
   }
@@ -65,7 +65,7 @@ export const transcribeMediaTool: ToolDefinition = {
     required: ["path"],
   },
   async execute(args) {
-    const opened = openMediaPath(args, TRANSCRIBABLE_EXTS, "audio or video");
+    const opened = await openMediaPath(args, TRANSCRIBABLE_EXTS, "audio or video");
     if ("error" in opened) return { content: opened.error, isError: true };
 
     try {
@@ -143,7 +143,7 @@ export const readVideoFramesTool: ToolDefinition = {
     required: ["path"],
   },
   async execute(args) {
-    const opened = openMediaPath(args, VIDEO_EXTS, "video");
+    const opened = await openMediaPath(args, VIDEO_EXTS, "video");
     if ("error" in opened) return { content: opened.error, isError: true };
 
     try {

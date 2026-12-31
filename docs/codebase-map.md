@@ -13,7 +13,7 @@ code lines (comments and blank lines are free; tiers, not raw counts, so trivial
 *Oversized*: non-test files over 350 code lines and functions (`file#function`) over 100 of
 their own — the source-hygiene caps; each is held at its size in `.code-size-ratchet`.
 
-**Totals:** 87 top-level dirs · 87 live · 0 with no live importer · 2983 non-test source files · 13 oversized · 365 nearing the size cap.
+**Totals:** 87 top-level dirs · 87 live · 0 with no live importer · 2985 non-test source files · 13 oversized · 365 nearing the size cap.
 
 ## Live directories (by how wired-in they are)
 
@@ -23,10 +23,10 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 | `src/security/` | 271 | 99 | XL | 2 |
 | `src/session/` | 240 | 32 | L |  |
 | `src/tools/` | 237 | 345 | XL | 3 |
-| `src/tool-execution/` | 179 | 141 | XL | 1 |
+| `src/tool-execution/` | 179 | 142 | XL | 1 |
 | `src/canonical-loop/` | 136 | 381 | XL |  |
 | `src/providers/` | 127 | 33 | L |  |
-| `src/util/` | 125 | 7 | S |  |
+| `src/util/` | 126 | 8 | S |  |
 | `src/memory/` | 113 | 197 | XL | 1 |
 | `src/workspace/` | 113 | 4 | M |  |
 | `src/data-lineage/` | 84 | 18 | L |  |
@@ -382,6 +382,7 @@ job. Comments are free: never cut them to fit.
 - `src/providers/adapters/openai-http.ts` — 290+ code lines (cap 350)
 - `src/rbac.ts` — 290+ code lines (cap 350)
 - `src/security/secrets/credential-patterns.ts` — 290+ code lines (cap 350)
+- `src/tools/http-egress-guard.ts` — 290+ code lines (cap 350)
 - `src/tools/http-request.ts` — 290+ code lines (cap 350)
 - `src/tools/mac-accessibility.ts` — 290+ code lines (cap 350)
 - `src/anthropic-client/stream-api.ts` — 280+ code lines (cap 350)
@@ -398,7 +399,6 @@ job. Comments are free: never cut them to fit.
 - `src/tool-execution/pre-dispatch.ts` — 280+ code lines (cap 350)
 - `src/tools/build-app-spawn.ts` — 280+ code lines (cap 350)
 - `src/tools/email-config.ts` — 280+ code lines (cap 350)
-- `src/tools/http-egress-guard.ts` — 280+ code lines (cap 350)
 - `src/tools/pdf-tools.ts` — 280+ code lines (cap 350)
 - `src/tools/process-tools-defs.ts` — 280+ code lines (cap 350)
 - `src/tools/shell-sightings.ts` — 280+ code lines (cap 350)

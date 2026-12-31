@@ -5,6 +5,12 @@
  * format's walk says which through this; what it can't say, it doesn't guess: the
  * reading stops and the file is not whole.
  *
+ * Whatever a walk unpacks, decodes or puts together it gets from here, and only
+ * after it was searched as the bytes it is (`seen`): that they are pixels, a table or
+ * a name is what the file says of them. What it takes for numbers it hands back
+ * (`numbers`), and those are searched as one, as a reader of them would lay them out,
+ * and each by itself.
+ *
  * What was found before it stopped is kept all the same. A walk never calls itself
  * for a part inside a part: the part is put on the list here (`later`). What a file
  * may cost is bounded for the file as a whole, not for each part of it.
@@ -17,6 +23,17 @@ export const MEDIA_BUDGET = { unpacked: 512 * 1024, pixels: 128 * 1024 * 1024, p
 
 /** The file is not whole, or is more than this reads. */
 export class NotWholeError extends Error {}
+
+/** Searches bytes as they come. Each says what was found so far, or null. */
+export interface Seen { take(bytes: Buffer): string | null; /** What comes next is another thing. */ next(): void; end(): string | null }
+
+const LINE = Buffer.from("\n");
+
+/** Text in letters of two bytes. */
+export function wideText(bytes: Buffer, bigFirst: boolean): string {
+  const even = bytes.subarray(0, bytes.length - (bytes.length % 2));
+  return (bigFirst ? Buffer.from(even).swap16() : even).toString("utf16le");
+}
 
 export function isZeros(bytes: Buffer): boolean {
   for (let at = 0; at < bytes.length; at++) if (bytes[at] !== 0) return false;
@@ -42,8 +59,16 @@ function looksPacked(text: string): boolean {
   return mixed.reduce((sum, word) => sum + word.length, 0) > MOST_IN_LINES;
 }
 
-/** Writing where a coder puts noise. */
-const WRITING = /[\t\n\r\x20-\x7e]{32,}/g;
+/** Is there writing where a coder puts noise: 32 letters in a row, not all of a few? */
+function holdsWriting(data: Buffer): boolean {
+  for (let at = 0, from = 0; at <= data.length; at++) {
+    const byte = at < data.length ? data[at] : 0;
+    if ((byte >= 0x20 && byte < 0x7f) || byte === 9 || byte === 10 || byte === 13) continue;
+    if (at - from >= 32 && new Set(data.subarray(from, at)).size >= 12) return true;
+    from = at + 1;
+  }
+  return false;
+}
 
 export class MediaReading {
   private readonly words = new Map<string, string[]>();
@@ -53,9 +78,12 @@ export class MediaReading {
   private parts = 0;
   private unpacked = 0;
   private pixelBytes = 0;
+  private readonly said: Buffer[] = [];
+  /** What the search of the bytes found; the reading is over then. */
+  found: string | null = null;
 
   /** `until`: when the call this file belongs to must be judged (performance.now). */
-  constructor(until = Infinity) { this.until = Math.min(until, performance.now() + MEDIA_BUDGET.ms); }
+  constructor(private readonly seen: Seen, until = Infinity) { this.until = Math.min(until, performance.now() + MEDIA_BUDGET.ms); }
 
   need(holds: unknown, what: string): asserts holds {
     if (!holds) throw new NotWholeError(what);
@@ -98,33 +126,72 @@ export class MediaReading {
     this.need(!looksPacked(said), `${kind} holds packed data`);
   }
 
+  private show(bytes: Buffer): void {
+    this.found ??= this.seen.take(bytes);
+    this.need(this.found === null, "what never leaves");
+  }
+
+  /** Bytes that came out of the file's own, searched before anyone reads them. */
+  private shown(bytes: Buffer): Buffer {
+    this.show(bytes);
+    this.seen.next();
+    return bytes;
+  }
+
+  /** What the file keeps in pieces, put together. */
+  joined(pieces: readonly Buffer[]): Buffer { return pieces.length === 1 ? pieces[0] : this.shown(Buffer.concat(pieces)); }
+
+  /** What the file writes as letters: the bytes they stand for. */
+  spelled(letters: string, how: "base64" | "hex" | "latin1"): Buffer { return this.shown(Buffer.from(letters, how)); }
+
+  /** Bytes that are a number, a name or a table of the format, when `holds`. */
+  numbers(data: Buffer, holds: unknown, what: string): asserts holds {
+    this.said.push(data);
+    this.need(holds, what);
+  }
+
+  /** The search of the numbers, and the end of the search. Whether or not the reading
+   *  came to its end. */
+  finish(): void {
+    if (this.found === null && this.said.length > 0) {
+      this.found = this.seen.take(Buffer.concat(this.said));
+      this.seen.next();
+      this.found ??= this.seen.take(Buffer.concat(this.said.flatMap((one) => [one, LINE])));
+    }
+    this.found ??= this.seen.end();
+    this.need(this.found === null, "what never leaves");
+    this.inTime();
+  }
+
   /** One packed text, unpacked: nothing may stand after its end. */
   unpack(packed: Buffer): Buffer {
     const { buffer, engine } = inflateSync(packed, { maxOutputLength: MEDIA_BUDGET.unpacked - this.unpacked + 1, info: true }) as unknown as { buffer: Buffer; engine: { bytesWritten: number } };
+    this.shown(buffer);
     this.need(engine.bytesWritten === packed.length, "data after a packed text");
     return buffer;
   }
 
   /** Packed pixels, which must come to `size` bytes and end there. Unpacked a piece
-   *  at a time and thrown away. */
+   *  at a time, searched and thrown away. */
   async pixels(packed: readonly Buffer[], size: number): Promise<void> {
     this.part();
     this.pixelBytes += size;
     this.need(size > 0 && this.pixelBytes <= MEDIA_BUDGET.pixels, "more pixels than are read");
-    const inflate = createInflate(), whole = Buffer.concat(packed);
+    const inflate = createInflate({ chunkSize: 128 * 1024 }), whole = Buffer.concat(packed);
     try {
       let came = 0;
       inflate.end(whole);
-      for await (const piece of inflate) { came += (piece as Buffer).length; this.need(came <= size, "more pixels than it says"); this.inTime(); }
+      for await (const piece of inflate) { came += (piece as Buffer).length; this.show(piece as Buffer); this.need(came <= size, "more pixels than it says"); this.inTime(); }
       this.need(came === size, "fewer pixels than it says");
       this.need(inflate.bytesWritten === whole.length, "data after the pixels");
-    } finally { inflate.destroy(); }
+    } finally { inflate.destroy(); this.seen.next(); }
   }
 
-  /** What a coder made of pixels or sound: noise, so no writing stands in it. */
+  /** What a coder made of pixels or sound: noise, so no writing stands in it. That is
+   *  one more thing a genuine file is held to; the search is not made here. */
   coded(data: Buffer): void {
     this.part();
-    this.need(!(data.toString("latin1").match(WRITING) ?? []).some((run) => new Set(run).size >= 12), "writing among the frames");
+    this.need(!holdsWriting(data), "writing among the frames");
   }
 
   /** The words as they stand, one to a line, and with what they spell out spelled. */

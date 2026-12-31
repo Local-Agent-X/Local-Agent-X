@@ -93,7 +93,7 @@ export async function handleUpload(
 
   // The page reads the file when it likes, so it is given one that stays as it was.
   let given: string[];
-  try { given = files.map((file) => pathAsChecked(args, file)); } catch (e) { return err(`Cannot upload: ${(e as Error).message}`); }
+  try { given = await Promise.all(files.map((file) => pathAsChecked(args, file))); } catch (e) { return err(`Cannot upload: ${(e as Error).message}`); }
   const result = await manager.uploadByRef(ref, given);
   return result.ok ? ok(result.text) : err(result.text);
 }

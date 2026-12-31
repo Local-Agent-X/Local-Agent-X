@@ -1,13 +1,13 @@
 /** What is sent is what was judged: the check of a call in a chat restricted after a
  *  leak and the tool each read the file, and it can change in between. Every tool that
  *  sends a file it was given reads it here. */
-import { createHash } from "node:crypto";
-import { mkdirSync } from "node:fs";
+import { createHash, randomUUID } from "node:crypto";
+import { closeSync, constants, fstatSync, lstatSync, mkdirSync, openSync, renameSync, rmSync, writeSync } from "node:fs";
 import { basename, join } from "node:path";
 import { getLaxDir } from "../../lax-data-dir.js";
-import { readValidatedFile } from "../../security/layer/index.js";
+import { openValidatedRead, readValidatedFile } from "../../security/layer/index.js";
 import { checkedFilesOf } from "../../tool-execution/internal-args.js";
-import { leaveBytesAt } from "../../util/leave-bytes.js";
+import { digestOfOpenFile } from "../../util/file-pieces.js";
 
 /** Throws when this call was judged by its files and `digest` (sha256) is not one of
  *  them. False when no check read them. */
@@ -31,14 +31,35 @@ export function readAsChecked(args: Record<string, unknown>, path: string, read:
   return bytes;
 }
 
+/** Is the file at `path` one of its own, neither a link nor another name of a file
+ *  elsewhere, that holds what `digest` is of? */
+async function holds(path: string, digest: string): Promise<boolean> {
+  let fd: number | undefined;
+  try {
+    if (lstatSync(path).isSymbolicLink()) return false;
+    fd = openSync(path, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0));
+    const stat = fstatSync(fd);
+    return stat.isFile() && stat.nlink === 1 && await digestOfOpenFile(fd) === digest;
+  } catch { return false; /* none there, or not to be read: written anew */ }
+  finally { if (fd !== undefined) closeSync(fd); }
+}
+
 /** For what opens the file itself, later or in a program of its own: `path`, or in a
  *  call judged by its files a copy of what was judged, where the agent does not write.
- *  The same content has the same copy, so a job that goes on over calls finds it. */
-export function pathAsChecked(args: Record<string, unknown>, path: string): string {
+ *  The same content has the same copy, so a job that goes on over calls finds it. A
+ *  file of any size: it is copied a piece at a time, and the copy is what is judged. */
+export async function pathAsChecked(args: Record<string, unknown>, path: string): Promise<string> {
   if (!checkedFilesOf(args)) return path;
-  const bytes = readAsChecked(args, path), dir = join(getLaxDir(), "tmp", "checked-files", digestOf(bytes));
-  mkdirSync(dir, { recursive: true });
-  const copy = join(dir, basename(path));
-  leaveBytesAt(copy, bytes);
-  return copy;
+  const all = join(getLaxDir(), "tmp", "checked-files"), coming = join(all, `coming-${randomUUID()}`);
+  mkdirSync(all, { recursive: true });
+  const { fd } = openValidatedRead(path), out = openSync(coming, "wx");
+  try {
+    let digest: string;
+    try { digest = await digestOfOpenFile(fd, (piece) => { for (let at = 0; at < piece.length;) at += writeSync(out, piece, at); }); } finally { closeSync(out); closeSync(fd); }
+    digestAsChecked(args, digest);
+    const copy = join(all, digest, basename(path));
+    mkdirSync(join(all, digest), { recursive: true });
+    if (!(await holds(copy, digest))) renameSync(coming, copy);
+    return copy;
+  } finally { rmSync(coming, { force: true }); }
 }

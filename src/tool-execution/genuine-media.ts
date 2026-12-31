@@ -15,22 +15,30 @@
  * place, a colour curve), or a few letters of code in its notes. Nothing here speaks for
  * a call that reaches anyone else, the model included.
  *
- * How much can ride along that way, with no card to you, in a file of 10 MB at most:
+ * All the same, every byte of it is searched for hidden markers, passwords, keys and
+ * private text: as it lies, and again as it is once unpacked, decoded or put together,
+ * its pixels and numbers too (media-check/reading.ts). What is accepted is only what
+ * that search does not know for what it is: packed by a coder, or mixed with other
+ * bytes. How much can ride along that way, with no card to you, in a file of 10 MB at
+ * most (a larger one always asks):
  * - Pixels, sound and frames: all of it. A bitmap's points, a lossless WebP (4 bytes a
  *   point), a GIF (2 bytes a point), and a video whose frames or sound are noise under
  *   the name of a known codec (H.264 and H.265 must still be laid out in their parts).
- *   They are held to their place, their size and to holding no writing, and are not
- *   decoded.
+ *   They are held to their place, their size and to holding no writing, and but for a
+ *   PNG's points (up to 8 bytes a point, 128 MB unpacked) are not decoded.
  * - Colours: 768 bytes in a PNG, and as much again for each frame of a GIF that has
  *   the points for them. A PNG's or GIF's list is not held to the colours it uses.
  * - A JPEG's tables: 4 of steps (516 bytes) and 64 of codes (at most 18 KB).
  * - A screen's colour profile: 6 KB of curves and 2 KB of its own numbers.
  * - Times and marks of a video's frames: 12 bytes for each frame.
- * - A signed record of who made it: 48 KB of hashes, keys and signatures, which are
- *   not checked to be true ones.
- * In its notes, a hidden marker or private text that was cut up, put in another order
- * or mixed with other letters is not known for what it is. Whole, backwards, spelled in
- * codes or split between two notes that follow each other, it is.
+ * - A signed record of who made it: 48 KB of hashes, keys, signatures and numbers, which
+ *   are not checked to be true ones.
+ * - The tables of Vorbis sound: 16 KB for each track.
+ * - Its notes: 512 KB of words, held to being words.
+ * In its notes, a hidden marker or private text is known whole, backwards, spelled in
+ * codes, in base64 or hex, or split between two notes that follow each other. It is not
+ * known when it is backwards and spelled in codes at once, when its halves stand in the
+ * other order, or when every other letter is not its own.
  */
 import { closeSync, openSync } from "node:fs";
 import { extname } from "node:path";
@@ -38,6 +46,7 @@ import { readMedia } from "../media-check/index.js";
 import { unplayable } from "../server/byte-range.js";
 import { IMAGE_EXTS, IMAGE_MIME, VIDEO_EXTS, VIDEO_MIME } from "../tools/shared/media-formats.js";
 import { bytesAreOfKind } from "../tools/shared/media-kind.js";
+import { ByteSearch, type LooksFor } from "./byte-search.js";
 
 /** How a file of another kind starts, or the end of an archive, which is found from
  *  behind. Long enough that pixels do not come to it by chance. */
@@ -48,20 +57,23 @@ function served(path: string, type: string): boolean {
   try { return unplayable(fd, path, type) === null; } finally { closeSync(fd); }
 }
 
+/** `found`: what `look` found in the bytes the format unpacks. */
+export interface GenuineMedia { genuine: boolean; found: string | null; words: string[]; notes: string }
+
 /** What reading the file at `path`, whose whole content is `bytes`, adds to a
- *  search of its bytes: whether it is genuine, and its words. It never throws, and
- *  a no takes nothing away from that search. Past `until` (performance.now) it is
- *  a no, with the words found by then. */
-export async function readGenuineMedia(path: string, bytes: Buffer, until: number): Promise<{ genuine: boolean; words: string[]; notes: string }> {
-  const none = { genuine: false, words: [], notes: "" };
+ *  search of its bytes: whether it is genuine, its words, and a search with `look`
+ *  of all that it unpacks. It never throws, and a no takes nothing away from that
+ *  search. Past `until` (performance.now) it is a no, with what was found by then. */
+export async function readGenuineMedia(path: string, bytes: Buffer, until: number, look: LooksFor): Promise<GenuineMedia> {
+  const none = { genuine: false, found: null, words: [], notes: "" };
   try {
     const ext = extname(path).slice(1).toLowerCase();
     const kind = bytesAreOfKind("image", bytes) ? "image" : bytesAreOfKind("video", bytes) ? "video" : null;
     if (kind === null) return none;
-    const { whole, words, notes } = await readMedia(bytes, until);
+    const search = new ByteSearch(look), { whole, words, notes, found } = await readMedia(bytes, search, until);
     const named = kind === "image" ? IMAGE_EXTS.has(ext) : VIDEO_EXTS.has(ext);
     try {
-      return { words, notes, genuine: whole && named && served(path, (kind === "image" ? IMAGE_MIME : VIDEO_MIME)[ext]) && !ANOTHER_FORMAT.test(bytes.toString("latin1")) };
-    } catch { return { words, notes, genuine: false }; }
+      return { words, notes, found, genuine: whole && named && served(path, (kind === "image" ? IMAGE_MIME : VIDEO_MIME)[ext]) && !ANOTHER_FORMAT.test(bytes.toString("latin1")) };
+    } catch { return { words, notes, found, genuine: false }; }
   } catch { return none; }
 }

@@ -3,8 +3,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { crc32, deflateRawSync, deflateSync, gzipSync } from "node:zlib";
 import { REAL_MEDIA } from "../tools/shared/real-media.test-helper.js";
-import { readMedia } from "./index.js";
-import { box, inAvi, inGif, inJpeg, inMatroska, inMovie, inMp4, inPng, inWebp, l32, pngPart, riffPart, sized, u16, u32 } from "./notes.test-helper.js";
+import { box, inAvi, inGif, inJpeg, inMatroska, inMovie, inMp4, inPng, inWebp, l32, pngPart, readUnsearched, riffPart, sized, u16, u32 } from "./notes.test-helper.js";
 import { MEDIA_BUDGET, MediaReading } from "./reading.js";
 
 const { png, jpg, gif, webp, bmp, mp4, mov, webm, mkv, avi } = REAL_MEDIA;
@@ -28,7 +27,7 @@ const profile = (tag: Buffer): Buffer => {
   const icc = cat(Buffer.alloc(36), "acsp", Buffer.alloc(88), u32(1), "test", u32(144), u32(tag.length), tag);
   return patched(icc, 0, u32(icc.length));
 };
-const whole = async (bytes: Buffer): Promise<boolean> => (await readMedia(bytes)).whole;
+const whole = async (bytes: Buffer): Promise<boolean> => (await readUnsearched(bytes)).whole;
 
 afterEach(() => { vi.restoreAllMocks(); });
 
@@ -133,7 +132,7 @@ describe("is not whole", () => {
 });
 
 describe("the words it hands over", () => {
-  const found = async (bytes: Buffer): Promise<string> => (await readMedia(bytes)).words.join("\n");
+  const found = async (bytes: Buffer): Promise<string> => (await readUnsearched(bytes)).words.join("\n");
   it("are put together as a reader of each kind would", async () => {
     expect(await found(inPng("tEXt", cat("Comment\0har"), inPng("zTXt", cat("Comment\0\0", deflateSync("bour")))))).toContain("harbour");
     expect(await found(inGif(Buffer.from("har"), 255, inGif(Buffer.from("bour"), 255)))).toContain("harbour");
@@ -143,7 +142,7 @@ describe("the words it hands over", () => {
     expect(await found(exif([0x9286, 7, 15, cat("ASCII\0\0\0", "harbour")]))).toContain("harbour");
   });
   it("are kept when the file turns out not to be whole", async () => {
-    const read = await readMedia(cat(inPng("zTXt", cat("Comment\0\0", deflateSync("harbour office"))), PACKED));
+    const read = await readUnsearched(cat(inPng("zTXt", cat("Comment\0\0", deflateSync("harbour office"))), PACKED));
     expect(read.whole).toBe(false);
     expect(read.words.join("\n")).toContain("harbour office");
   });
@@ -200,6 +199,6 @@ describe("a reading that breaks or costs too much", () => {
 });
 
 it("reads the sound beside the pictures too", async () => {
-  expect((await readMedia(mov)).words.join("\n")).toContain("SoundHandler");
+  expect((await readUnsearched(mov)).words.join("\n")).toContain("SoundHandler");
   expect(await whole(webm)).toBe(true);
 });

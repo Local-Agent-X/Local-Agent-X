@@ -5,14 +5,13 @@ import { crc32, deflateSync } from "node:zlib";
 import { describe, expect, it } from "vitest";
 import { REAL_MEDIA } from "../tools/shared/real-media.test-helper.js";
 import { IN_FRAGMENTS } from "./fragments.test-helper.js";
-import { readMedia } from "./index.js";
-import { box, inAvi, inGif, inJpeg, inMatroska, inMovie, inPng, inWebp, l32, pngPart, u16, u32 } from "./notes.test-helper.js";
+import { box, inAvi, inGif, inJpeg, inMatroska, inMovie, inPng, inWebp, l32, pngPart, readUnsearched, recordLabel, u16, u32 } from "./notes.test-helper.js";
 
 const { png, jpg, mp4 } = REAL_MEDIA;
 const cat = (...parts: Array<Buffer | string>): Buffer => Buffer.concat(parts.map((part) => (typeof part === "string" ? Buffer.from(part, "latin1") : part)));
-const whole = async (bytes: Buffer): Promise<boolean> => (await readMedia(bytes)).whole;
+const whole = async (bytes: Buffer): Promise<boolean> => (await readUnsearched(bytes)).whole;
 const XMP = "http://ns.adobe.com/xap/1.0/\0", MANY = 1_000_000, SEGMENT = 65_000;
-const timed = async (bytes: Buffer): Promise<number> => { const from = performance.now(); await readMedia(bytes); return performance.now() - from; };
+const timed = async (bytes: Buffer): Promise<number> => { const from = performance.now(); await readUnsearched(bytes); return performance.now() - from; };
 
 /** Every place of words, holding `w`: whole where it fits, else as much as does. */
 const PLACES: Array<[string, (w: Buffer) => Buffer]> = [
@@ -51,7 +50,7 @@ describe("the time a reading takes", () => {
     const track = box("trak", cat(box("tkhd", Buffer.alloc(84)), box("mdia", cat(table("hdlr", u32(0), Buffer.from("vide"), Buffer.alloc(13)), box("minf", box("stbl", cat(entry, ...lists)))))));
     const video = cat(box("mdat", frame), box("moov", track));
     expect(video.length).toBeGreaterThan(9_000_000);
-    expect((await readMedia(video)).whole).toBe(false);
+    expect((await readUnsearched(video)).whole).toBe(false);
     expect(await timed(video)).toBeLessThan(1_500);
   });
 
@@ -64,8 +63,8 @@ describe("the time a reading takes", () => {
   }, 60_000);
 
   it("ends when the call it belongs to must be judged", async () => {
-    expect((await readMedia(png, performance.now() + 60_000)).whole).toBe(true);
-    expect((await readMedia(png, performance.now() - 1)).whole).toBe(false);
+    expect((await readUnsearched(png, performance.now() + 60_000)).whole).toBe(true);
+    expect((await readUnsearched(png, performance.now() - 1)).whole).toBe(false);
   });
 });
 
@@ -105,8 +104,7 @@ describe("what everyday programs add", () => {
   const camera = (value: Buffer): Buffer => inJpeg(0xe1, cat("Exif\0\0MM\0*", u32(8), u16(1), u16(0xa302), u16(7), u32(value.length), u32(26), u32(0), value));
   const curves = (count: number, data: Buffer = Buffer.alloc(count * 6, 1)): Buffer => cat("vcgt", u32(0), u32(0), u16(3), u16(count), u16(2), data);
   const ducky = (...parts: Buffer[]): Buffer => inJpeg(0xec, cat("Ducky", ...parts, u16(0)));
-  const label = (kind: string, name: string): Buffer => box("jumd", cat(kind, Buffer.alloc(12), Buffer.from([3]), name, Buffer.from([0])));
-  const record = (...values: Buffer[]): Buffer => inPng("caBX", box("jumb", cat(label("c2pa", "c2pa"), ...values.map((value) => box("jumb", cat(label("cbor", "c2pa.note"), box("cbor", value)))))));
+  const record = (...values: Buffer[]): Buffer => inPng("caBX", box("jumb", cat(recordLabel("c2pa", "c2pa"), ...values.map((value) => box("jumb", cat(recordLabel("cbor", "c2pa.note"), box("cbor", value)))))));
   const noise = (length: number): Buffer => Buffer.from(Array.from({ length }, (_, i) => (i * 151 + (i >> 8) * 37) & 0xff));
   const bytes = (data: Buffer): Buffer => cat(Buffer.from([0x59]), u16(data.length), data);
   it.each<[string, boolean, Buffer]>([
@@ -132,7 +130,7 @@ describe("what everyday programs add", () => {
   ])("%s: %s", async (_what, runs, picture) => { expect(await whole(picture)).toBe(runs); });
 
   it("are words where they are words", async () => {
-    const found = async (picture: Buffer): Promise<string> => (await readMedia(picture)).words.join("\n");
+    const found = async (picture: Buffer): Promise<string> => (await readUnsearched(picture)).words.join("\n");
     const der = cat(Buffer.from([0x30, 23, 0x0c, 7]), "harbour", Buffer.from([0x04, 12, 0x30, 10, 0x86, 8]), "a letter");
     expect(await found(photoshop(block(0x421, cat(u32(1), Buffer.from([1]), wide("harbour"), wide(""), u32(1)))))).toContain("harbour");
     expect(await found(ducky(u16(2), u16(18), wide("harbour")))).toContain("harbour");

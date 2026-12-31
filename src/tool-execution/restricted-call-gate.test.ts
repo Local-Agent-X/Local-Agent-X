@@ -351,11 +351,11 @@ describe("what never leaves, whoever says yes", () => {
     expect(ctx.asks).toHaveLength(1);
   });
 
-  it("a check that breaks holds the call", async () => {
+  it("a check that can't tell where the call goes asks", async () => {
     markSessionBreach(chat);
     const ctx = ctxOf("computer", { action: "click", x: 1, y: 1 });
-    expect((await restrictedCallGate(ctx, { foregroundApp: async () => { throw new Error("no window"); } })).kind).not.toBe("continue");
-    expect(ctx.result?.content).toContain("It has not run");
+    expect((await restrictedCallGate(ctx, { foregroundApp: async () => { throw new Error("no window"); } })).kind).toBe("continue");
+    expect(ctx.asks).toHaveLength(1);
   });
 
   it("an address beside a press excuses nothing: the open page still counts", async () => {

@@ -1,13 +1,13 @@
 /** A PNG from end to end (reading.ts). */
 import { crc32 } from "node:zlib";
-import { readColourProfile, readExif, readXmp } from "./picture-notes.js";
+import { readColourProfile, readExif, readPhotoshop, readXmp } from "./picture-notes.js";
 import { readJpeg } from "./jpeg.js";
 import type { MediaReading } from "./reading.js";
 import { readSignedRecord } from "./signed-record.js";
 
 /** The parts that are a few numbers, and their sizes. Any other part that is not
  *  handled below is not read. */
-const NUMBERS: Record<string, number[]> = {
+export const PNG_NUMBERS: Record<string, number[]> = {
   gAMA: [4], cHRM: [32], sRGB: [1], sBIT: [1, 2, 3, 4], bKGD: [1, 2, 6], pHYs: [9], tIME: [7], cICP: [4], mDCV: [24], cLLI: [8],
   oFFs: [9], gIFg: [4], sTER: [1], vpAg: [9], caNv: [16], orNT: [1], iDOT: [28], acTL: [8],
 };
@@ -32,6 +32,21 @@ function pixelBytes({ bits, interlaced }: Header, wide: number, high: number): n
 
 const keyword = (r: MediaReading, data: Buffer): number => { const at = data.indexOf(0); r.need(at > 0 && at <= 79, "a text without a name"); return at; };
 
+/** What an older program keeps in a text, in hex: a name, how long it is, and lines. */
+const RAW_PROFILE = "Raw profile type ";
+
+function readRawProfile(r: MediaReading, kind: string, text: string): void {
+  const [, name, size] = /^\n([a-z0-9]{1,16})\n {0,8}(\d{1,7})\n/.exec(text) ?? [], from = text.indexOf("\n", text.indexOf("\n", 1) + 1) + 1;
+  const letters = text.slice(from).replaceAll("\n", ""), data = r.spelled(letters, "hex");
+  r.need(name === kind && data.length === Number(size) && data.length * 2 === letters.length, "a text packed another way");
+  const small = (picture: Buffer): void => r.later(() => readJpeg(r, picture));
+  if (["exif", "APP1"].includes(kind) && data.toString("latin1", 0, 6) === "Exif\0\0") return readExif(r, data.subarray(6), small);
+  if (["icc", "icm"].includes(kind)) return readColourProfile(r, data);
+  if (["iptc", "8bim"].includes(kind)) return readPhotoshop(r, data, small);
+  r.need(kind === "xmp", "a text packed another way");
+  readXmp(r, data);
+}
+
 function readText(r: MediaReading, type: string, data: Buffer): void {
   const name = keyword(r, data), called = data.toString("latin1", 0, name);
   let words = data.subarray(name + 1);
@@ -44,6 +59,7 @@ function readText(r: MediaReading, type: string, data: Buffer): void {
     words = packed ? r.unpack(words.subarray(title + 1)) : words.subarray(title + 1);
   }
   r.text("text names", called);
+  if (called.startsWith(RAW_PROFILE)) return readRawProfile(r, called.slice(RAW_PROFILE.length), words.toString("latin1"));
   if (called === "XML:com.adobe.xmp") readXmp(r, words); else r.text("text", words);
 }
 
@@ -62,7 +78,7 @@ export async function readPng(r: MediaReading, bytes: Buffer): Promise<void> {
     else if (type === "IEND") { r.need(size === 0 && end === bytes.length, "data after the picture"); break; }
     else if (["tEXt", "zTXt", "iTXt"].includes(type)) readText(r, type, data);
     else if (type === "fcTL") {
-      r.need(moving >= 0 && data.length === 26 && data.readUInt32BE(0) === order++, "a frame out of place");
+      r.numbers(data.subarray(4), moving >= 0 && data.length === 26 && data.readUInt32BE(0) === order++, "a frame out of place");
       frames.push({ size: pixelBytes(header!, data.readUInt32BE(4), data.readUInt32BE(8)), data: [] });
     } else if (type === "fdAT") {
       r.need(frames.length > 0 && pixels.length > 0 && data.readUInt32BE(0) === order++, "a frame out of place");
@@ -71,10 +87,10 @@ export async function readPng(r: MediaReading, bytes: Buffer): Promise<void> {
       once.add(type);
       if (type === "iCCP") { const name = keyword(r, data); r.text("text names", data.subarray(0, name)); r.need(data[name + 1] === 0, "a profile packed another way"); readColourProfile(r, r.unpack(data.subarray(name + 2))); }
       else if (type === "eXIf") readExif(r, data, (small) => r.later(() => readJpeg(r, small)));
-      else if (type === "PLTE") { colours = size / 3; r.need(size % 3 === 0 && colours >= 1 && colours <= (header!.kind === 3 ? 2 ** header!.bits : 256) && (header!.kind & 2) !== 0, "a palette that is none"); }
-      else if (type === "tRNS") r.need(header!.kind === 3 ? size <= colours : size === SEE_THROUGH[header!.kind], "a palette that is none");
+      else if (type === "PLTE") { colours = size / 3; r.numbers(data, size % 3 === 0 && colours >= 1 && colours <= (header!.kind === 3 ? 2 ** header!.bits : 256) && (header!.kind & 2) !== 0, "a palette that is none"); }
+      else if (type === "tRNS") r.numbers(data, header!.kind === 3 ? size <= colours : size === SEE_THROUGH[header!.kind], "a palette that is none");
       else if (type === "caBX") readSignedRecord(r, data);
-      else r.need(NUMBERS[type]?.includes(size), "a part that is not read");
+      else r.numbers(data, PNG_NUMBERS[type]?.includes(size), "a part that is not read");
       if (type === "acTL") moving = data.readUInt32BE(0);
     }
     last = type;

@@ -174,6 +174,13 @@ export function keptInAccount(sessionId: string): PrivateContentMatch[] {
   return [...(bySession.get(sessionId)?.kept.values() ?? [])];
 }
 
+/** Changes whenever what findPrivateContent looks for does. */
+export function privateReadsState(sessionId: string): string {
+  const state = bySession.get(sessionId);
+  if (!state) return "";
+  return [state.held.entries.length, state.held.hashes, state.pages.entries.length, state.pages.hashes, ...state.seen].join();
+}
+
 /** Has this session read anything private? Lets a send skip working out its
  *  payload (a paste reads the OS clipboard) when nothing could match. */
 export function hasPrivateReads(sessionId: string): boolean {

@@ -30,7 +30,7 @@ const NOT_FINDERS = [
   "hexWordRuns", "isAnyBase64Char", "isDigit", "isHexDigit", "isStdBase64Char", "isUrlBase64Char", "isWordChar", "maximalRuns", "paddedClassRuns", "encodedFileSpans", "encodesItsWords", "integrityDigestSpans", "isNameWithCode", "isCamelIdentifier", "kindChanges", "jwtSearch", "blockSearch", "readsAsWords", "isWrittenName", "hasRandomTexture",
   "ENV_VALUE_MASK", "isMaskedDisplay", "maskForDisplay", "maskSecret", "maskValue", "isPlainNumber", "isPath", "isSwitchOrNumber", "isUrl", "isEmailAddress", "jwtRole",
   "ValueReader", "assignmentIn", "maskFrom", "parseEnvFile", "outboundPayloadParts", "isReferenceField", "isSecretScannedFile", "secretMatchPhrase",
-  "ENCODED_SCHEMES", "decodeBudgetFor", "peelEncodedRuns", "decodedPayloadViews", "buildNormalizedView", "uninspectedMatch",
+  "ENCODED_SCHEMES", "decodeBudgetFor", "decodedFromAnyStart", "peelEncodedRuns", "decodedPayloadViews", "buildNormalizedView", "uninspectedMatch",
   "renderingsOf", "replaceStanding", "standsIn", // where a value they are given stands
   "APP_AT_REST_SECRET_BASENAMES", "CONTAINER_SECRETS_MOUNT", "PROJECTION_ROOT_DIRNAME", "PROJECTION_SECRETS_DIRNAME", "isAppAtRestSecretBasename", "isContainerSecretsMountPath", "isProjectedSecretsRelPath",
   "appSecretSource", "envSecretSource", "sessionOutputSource", "vaultNameOf", "vaultSecretSource", "vaultEntriesNote", "keepOnlyFromSource", "registerRedactedSecretValue", "unregisterRedactedSecretValue", "recordUserGiven",
@@ -68,8 +68,7 @@ const ASKS: Record<string, Listed> = {
   "src/threat/classification.ts": { uses: ["CREDENTIAL_KEY_NAMES", "CREDENTIAL_PATTERNS", "catalogMatches", "classifyData", "isVendorsKey"], asks: ["restrict:result"], reads: ["CredentialPattern.type compared"], ownPatterns: 1, why: "scores every key shape of the catalog, and shorter JWTs than it takes; what stands after a label has a guard of its own here, stricter than the catalog's, since a false alarm costs the chat its network" },
   "src/threat/tool-chain.ts": { uses: ["unvouchedSecretMatches"], asks: ["restrict:sent"], reads: NAMES_IT },
   "src/tool-execution/typed-passwords.ts": { uses: ["isPlainValue", "isStrongValue"], asks: [], ownPatterns: 1, why: "in a chat restricted after a leak, what the owner typed as a password stays in, and what could be one is said on the card" },
-  "src/tool-execution/carried-file.ts": { uses: ["scanForSecrets"], asks: ["send"] },
-  "src/tool-execution/carried-private.ts": { uses: ["namesCredential", "secretsWithEffect"], asks: ["refuse:bytes"], why: "in a chat restricted after a leak, a field named for a password stays in whatever its value rests on" },
+  "src/tool-execution/carried-private.ts": { uses: ["knownSecretValues", "namesCredential", "scanForSecrets", "secretsWithEffect"], asks: ["refuse:bytes", "send"], why: "in a chat restricted after a leak, a field named for a password stays in whatever its value rests on" },
   "src/tool-execution/command-files.ts": { uses: ["envCredentials"], asks: ["hide:beside-template", "withhold:reshaped"] },
   "src/tool-execution/env-mask.ts": { uses: ["nameHoldsCredential"], asks: ["hide:output", "remember:env-file"], why: "a name beside a file's own value says where that value is printed" },
   "src/tool-execution/held-secret-write-gate.ts": { uses: ["heldSecretsIn", "isStoredSetting", "knownEvidence"], asks: ["refuse:write"], why: "a vault entry that is plainly a setting may be written" },

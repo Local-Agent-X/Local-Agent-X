@@ -13,11 +13,12 @@ import { readJpeg } from "./jpeg.js";
 import { readMatroska } from "./matroska.js";
 import { readMp4 } from "./mp4.js";
 import { readPng } from "./png.js";
-import { MediaReading } from "./reading.js";
+import { MediaReading, type Seen } from "./reading.js";
 import { readBitmap, readGif, readWebp } from "./small-pictures.js";
 
-/** `words`: every way they can be put together; `notes`: as they stand. */
-export interface MediaRead { whole: boolean; words: string[]; notes: string }
+/** `words`: every way they can be put together; `notes`: as they stand; `found`: what
+ *  the search of the bytes that were unpacked found. */
+export interface MediaRead { whole: boolean; found: string | null; words: string[]; notes: string }
 
 const nameAt = (bytes: Buffer, at: number): string => bytes.toString("latin1", at, at + 4);
 
@@ -35,15 +36,17 @@ function readBytes(r: MediaReading, bytes: Buffer): void | Promise<void> {
   return readMp4(r, bytes);
 }
 
-/** `until`: when it must be done, by performance.now(). */
-export async function readMedia(bytes: Buffer, until?: number): Promise<MediaRead> {
-  const r = new MediaReading(until);
+/** `seen`: searches all that is unpacked. `until`: when it must be done, by
+ *  performance.now(). */
+export async function readMedia(bytes: Buffer, seen: Seen, until?: number): Promise<MediaRead> {
+  const r = new MediaReading(seen, until);
   const words: string[] = [];
   let whole = false, notes = "";
   try { await r.run(() => readBytes(r, bytes)); whole = true; } catch { /* not whole: what was found is kept */ }
+  try { r.finish(); } catch { whole = false; }
   try {
     notes = r.notes();
     for (const view of r.allWords()) { words.push(view); r.inTime(); }
   } catch { whole = false; }
-  return { whole, words, notes };
+  return { whole, found: r.found, words, notes };
 }

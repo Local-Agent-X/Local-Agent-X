@@ -19,7 +19,7 @@
 
 import { CREDENTIAL_PATTERNS, catalogMatches, patternEvidence, type CredentialPattern } from "./credential-patterns.js";
 import type { SecretEvidence, SecretFinding } from "./evidence.js";
-import { type CharRun, hexWordRuns, isAnyBase64Char, maximalRuns, paddedClassRuns } from "./char-runs.js";
+import { type CharRun, hexWordRuns, isAnyBase64Char, isHexDigit, maximalRuns, paddedClassRuns } from "./char-runs.js";
 
 /** What it rests on (`evidence`, `also`) is for evidence.ts to judge. Its `type`
  *  and `pattern` only name it. */
@@ -159,6 +159,55 @@ function bufferTextViews(buf: Buffer | null): string[] {
     views.push(swapped.toString("utf16le"));
   }
   return views;
+}
+
+// ── Any start ────────────────────────────────────────────────────────────────
+//
+// The schemes below take a run for one encoded thing from its first letter to its
+// last. A reader of base64 or hex does not: it skips line breaks, and what stands
+// before the encoded part, a word or the half of a piece the run was cut in, only
+// moves where the groups of letters begin. For a search that must not miss for that,
+// each run is decoded from every letter a group can begin at.
+
+const MIN_ANY_RUN = 16;
+const isBreak = (c: number): boolean => c === 32 || (c >= 9 && c <= 13);
+const BACKSLASH = 92;
+
+/** Past a line break at `at` with the space around it, written as itself or as
+ *  `\n`; or -1 when there is none. */
+function pastLineBreak(text: string, at: number): number {
+  let end = at, broken = false;
+  for (;;) {
+    const c = text.charCodeAt(end);
+    if (isBreak(c)) { broken ||= c === 10 || c === 13; end++; }
+    else if (c === BACKSLASH && (text[end + 1] === "n" || text[end + 1] === "r")) { broken = true; end += 2; }
+    else return broken ? end : -1;
+  }
+}
+
+/** Each run of the class in `text`, its line breaks taken out. */
+function runsOverLines(text: string, inClass: (c: number) => boolean): string[] {
+  const out: string[] = [];
+  let parts: string[] = [], from = -1, length = 0;
+  for (let at = 0; at <= text.length;) {
+    if (at < text.length && inClass(text.charCodeAt(at))) { if (from < 0) from = at; at++; continue; }
+    if (from >= 0) { parts.push(text.slice(from, at)); length += at - from; from = -1; }
+    const next = length > 0 && at < text.length ? pastLineBreak(text, at) : -1;
+    if (next >= 0) { at = next; if (at < text.length && inClass(text.charCodeAt(at))) continue; }
+    if (length >= MIN_ANY_RUN) out.push(parts.join(""));
+    if (length > 0) { parts = []; length = 0; }
+    if (next < 0) at++;
+  }
+  return out;
+}
+
+/** The bytes of every base64 and hex run in `text`, from each letter one of its
+ *  groups can begin at. Most of them are noise: the caller searches them as bytes. */
+export function decodedFromAnyStart(text: string): Buffer[] {
+  const out: Buffer[] = [];
+  for (const run of runsOverLines(text, isAnyBase64Char)) for (let start = 0; start < 4; start++) out.push(Buffer.from(run.slice(start), "base64"));
+  for (const run of runsOverLines(text, isHexDigit)) for (let start = 0; start < 2; start++) out.push(Buffer.from(run.slice(start, start + 2 * Math.floor((run.length - start) / 2)), "hex"));
+  return out;
 }
 
 // ── Schemes ─────────────────────────────────────────────────────────────────

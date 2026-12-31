@@ -12,7 +12,7 @@ import { acquireTurn, noteTurnOp, releaseTurn } from "../session/turn-lock.js";
 import { OWNER_TURN, recordTurnStarter } from "../session/turn-starter.js";
 import { getSessionCanaries, markSessionBreach } from "../threat/canaries.js";
 import { ThreatEngine } from "../threat/threat-engine.js";
-import { MOST_AT_ONCE, MOST_SEARCHED, SEARCH_TIME, searchLargeFile } from "./carried-file.js";
+import { MOST_AT_ONCE, MOST_SEARCHED, openPlainFile, SEARCH_TIME, searchPlainFile } from "./carried-file.js";
 import { FORMATS_TIME } from "./carried-private.js";
 import type { ToolCallContext } from "./context.js";
 import { restrictedCallGate } from "./restricted-call-gate.js";
@@ -81,7 +81,7 @@ describe("a file too large to read at once", () => {
   it("is not sent past the size that is searched, nor when the search takes too long", async () => {
     const over = await judged("telegram_send", { text: "m", video: large(MOST_SEARCHED + 1) });
     expect(over.answer).toBe("refused");
-    expect(over.words).toContain("this telegram_send call carries a file too large to search for passwords, keys and private text (over 64 MB). It has not run, and the user was not asked: a yes would not let it out.");
+    expect(over.words).toContain("this telegram_send call carries a file too large to search for passwords, keys and private text (2 GB or more). It has not run, and the user was not asked: a yes would not let it out.");
     const real = { ...SEARCH_TIME };
     try {
       Object.assign(SEARCH_TIME, { ms: -1, msPerMb: 0 });
@@ -95,12 +95,16 @@ describe("a file too large to read at once", () => {
     const path = large(12 * MB, 11 * MB, "words"), { createHash } = await import("node:crypto"), { readFileSync } = await import("node:fs");
     let turns = 0;
     const ticking = setInterval(() => { turns++; }, 1);
-    const searched = await searchLargeFile(path, () => null);
+    const searched = await openPlainFile(path, 12 * MB);
+    expect(await searchPlainFile(path, searched!, () => null)).toBe(null);
     clearInterval(ticking);
-    expect(searched).toEqual({ refused: null, readsAsText: false, digest: createHash("sha256").update(readFileSync(path)).digest("hex") });
+    expect(searched).toEqual({ bytes: null, whole: false, readsAsText: false, digest: createHash("sha256").update(readFileSync(path)).digest("hex") });
     expect(turns).toBeGreaterThan(1);
     // And that is what the tool is held to.
     expect((await judged("send_video", { path })).checked).toEqual([searched!.digest]);
+    // One that changed before it was searched is not taken for what it was.
+    writeFileSync(path, Buffer.alloc(12 * MB, 7));
+    expect(await searchPlainFile(path, searched!, () => null)).toContain("could not be searched to its end");
   });
 });
 
@@ -122,7 +126,7 @@ describe("the time a check takes", () => {
       expect((await judged("send_image", { path: marked })).answer).toBe("refused");
     } finally { FORMATS_TIME.ms = real; }
     // The search of the words is inside it as well.
-    const read = media.readMedia, late = vi.spyOn(media, "readMedia").mockImplementation(async (bytes, until) => { const all = await read(bytes, until); while (performance.now() <= until!) await new Promise((go) => setTimeout(go, 50)); return all; });
+    const read = media.readMedia, late = vi.spyOn(media, "readMedia").mockImplementation(async (bytes, seen, until) => { const all = await read(bytes, seen, until); while (performance.now() <= until!) await new Promise((go) => setTimeout(go, 50)); return all; });
     try { FORMATS_TIME.ms = 300; expect((await judged("send_image", { path: plain })).answer).toBe("asks"); } finally { FORMATS_TIME.ms = real; }
     expect(late).toHaveBeenCalledTimes(1);
   });

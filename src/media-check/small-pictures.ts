@@ -24,8 +24,9 @@ export function readGif(r: MediaReading, bytes: Buffer): void {
     for (; bytes[at] > 0; at += 1 + bytes[at]) { r.part(); all.push(bytes.subarray(at + 1, at + 1 + bytes[at])); }
     r.need(at < bytes.length, "a picture without an end");
     at++;
-    return Buffer.concat(all);
+    return r.joined(all);
   };
+  r.numbers(bytes.subarray(6, at), at < bytes.length, "a picture without an end");
   r.need(/^GIF8[79]a/.test(bytes.toString("latin1", 0, 6)), "a picture that is none");
   while (bytes[at] !== 0x3b) {
     r.part();
@@ -34,6 +35,7 @@ export function readGif(r: MediaReading, bytes: Buffer): void {
       const w = bytes.readUInt16LE(at + 5), h = bytes.readUInt16LE(at + 7);
       r.need(w > 0 && h > 0 && bytes.readUInt16LE(at + 1) + w <= wide && bytes.readUInt16LE(at + 3) + h <= high, "a frame past the edge");
       const own = palette(bytes[at + 9]);
+      r.numbers(bytes.subarray(at + 1, at + 10 + own), true, "a frame");
       // Colours of its own, and no more than it has points for.
       r.need(own <= 3 * Math.max(4, 4 * w * h), "a palette that is none");
       at += 10 + own;
@@ -47,7 +49,7 @@ export function readGif(r: MediaReading, bytes: Buffer): void {
     }
     r.need(mark === 0x21, "a part that is not read");
     at += 2;
-    if (kind === 0xf9) r.need(pieces().length === 4, "a part that is not read");
+    if (kind === 0xf9) { const data = pieces(); r.numbers(data, data.length === 4, "a part that is not read"); }
     else if (kind === 0xfe) r.text("comment", pieces());
     else {
       const name = bytes.toString("latin1", at + 1, at + 12);
@@ -60,11 +62,11 @@ export function readGif(r: MediaReading, bytes: Buffer): void {
         at = end + XMP_LADDER.length;
         r.need(bytes[at++] === 0, "a description without an end");
       } else if (name === "ICCRGBG1012") profile.push(pieces());
-      else r.need(["NETSCAPE2.0", "ANIMEXTS1.0"].includes(name) && [3, 8].includes(pieces().length), "a part that is not read");
+      else { const data = pieces(); r.numbers(data, ["NETSCAPE2.0", "ANIMEXTS1.0"].includes(name) && [3, 8].includes(data.length), "a part that is not read"); }
     }
   }
   r.need(pictures > 0 && isZeros(bytes.subarray(at + 1)), "data after the picture");
-  if (profile.length > 0) readColourProfile(r, Buffer.concat(profile));
+  if (profile.length > 0) readColourProfile(r, r.joined(profile));
 }
 
 /** The one still picture of a WebP, or of one of its frames. */
@@ -90,14 +92,14 @@ export function readWebp(r: MediaReading, bytes: Buffer): void {
       else if (type === "ALPH") { r.need(own === 0 && !once.has(`ALPH${from}`), "a part out of place"); once.add(`ALPH${from}`); r.coded(data); }
       else {
         r.need(!inFrame, "a part that is not read");
-        if (type === "ANMF") { r.need(size >= 16, "a frame that is none"); r.later(() => parts(start + 16, start + size, true)); }
+        if (type === "ANMF") { r.numbers(data.subarray(0, 16), size >= 16, "a frame that is none"); r.later(() => parts(start + 16, start + size, true)); }
         else {
           r.need(!once.has(type), "a part twice");
           once.add(type);
           if (type === "ICCP") readColourProfile(r, data);
           else if (type === "XMP ") readXmp(r, data);
           else if (type === "EXIF") readExif(r, nameAt(data, 0) === "Exif" ? data.subarray(6) : data, (small) => r.later(() => readJpeg(r, small)));
-          else r.need((type === "VP8X" && size === 10) || (type === "ANIM" && size === 6), "a part that is not read");
+          else r.numbers(data, (type === "VP8X" && size === 10) || (type === "ANIM" && size === 6), "a part that is not read");
         }
       }
       at = end;
@@ -113,6 +115,7 @@ export function readBitmap(r: MediaReading, bytes: Buffer): void {
   const from = bytes.readUInt32LE(10), header = bytes.readUInt32LE(14);
   r.need([40, 108, 124].includes(header) && bytes.length > 14 + header, "a header that is not read");
   const wide = bytes.readInt32LE(18), high = Math.abs(bytes.readInt32LE(22)), bits = bytes.readUInt16LE(28), packing = bytes.readUInt32LE(30), said = bytes.readUInt32LE(46);
+  r.numbers(bytes.subarray(6, Math.min(from, bytes.length)), true, "a header");
   r.need(wide > 0 && high > 0 && [1, 4, 8, 16, 24, 32].includes(bits) && [0, 3].includes(packing), "pixels that are not read");
   const colours = bits <= 8 ? said || 2 ** bits : 0, masks = packing === 3 && header === 40 ? 12 : 0, start = 14 + header + masks + 4 * colours;
   r.need(colours <= 256 && from >= start && isZeros(bytes.subarray(start, from)), "data before the pixels");

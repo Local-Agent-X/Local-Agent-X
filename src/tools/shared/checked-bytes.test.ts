@@ -3,9 +3,9 @@
 // tools are the ones whose policy row says they reach outside and read a file: a new
 // one fails here until it is in the table.
 import { createHash } from "node:crypto";
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { getRuntimeConfig, setRuntimeConfig } from "../../config.js";
 import type { LAXConfig, ToolResult } from "../../types.js";
@@ -105,13 +105,20 @@ it("holds a request's body that was read before to the file it was read from", (
   expect(bodyFromFile({ body_file: path, _bodyRead, _checkedFiles: ["0".repeat(64)] }, undefined)).toHaveProperty("error");
 });
 
-it("gives a program that opens the file itself a copy that stays as it was", () => {
+it("gives a program that opens the file itself a copy that stays as it was", async () => {
   const path = join(root, "stays.png");
   writeFileSync(path, png);
-  const args = { _checkedFiles: [createHash("sha256").update(png).digest("hex")] }, copy = pathAsChecked(args, path);
+  const args = { _checkedFiles: [createHash("sha256").update(png).digest("hex")] }, copy = await pathAsChecked(args, path);
   expect(copy).not.toBe(path);
   writeFileSync(path, "something else");
   expect(readFileSync(copy)).toEqual(png);
-  expect(pathAsChecked({}, path)).toBe(path);
+  expect(await pathAsChecked({}, path)).toBe(path);
   expect(existsSync(copy)).toBe(true);
+  // The changed file is not copied, and what someone put in the copy's place is.
+  await expect(pathAsChecked(args, path)).rejects.toThrow(/changed after it was checked/);
+  writeFileSync(path, png);
+  writeFileSync(copy, "something else");
+  expect(await pathAsChecked(args, path)).toBe(copy);
+  expect(readFileSync(copy)).toEqual(png);
+  expect(readdirSync(dirname(dirname(copy))).filter((name) => name.startsWith("coming-"))).toEqual([]);
 });

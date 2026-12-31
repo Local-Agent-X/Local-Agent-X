@@ -18,7 +18,7 @@
  *      cleanly; the secrets store resolves them only after this gate.
  */
 
-import { existsSync, readFileSync } from "node:fs";
+import { closeSync, existsSync, openSync, readSync } from "node:fs";
 import { containsNulByte } from "../binary-sniff.js";
 import { basename, isAbsolute, join, relative, resolve } from "node:path";
 import { decodedPayloadViews, matchTier, secretMatchPhrase, secretsWithEffect, sendVerdict, type SecretMatch } from "../security/secrets/index.js";
@@ -375,6 +375,17 @@ function hasSensitiveEgressData(text: string): boolean {
 // 256KB of a huge attachment is the accepted edge and keeps the regex pass cheap.
 const ATTACHMENT_SCAN_CAP = 256 * 1024;
 
+/** The first `most` bytes of a file, which may be a video of any size. */
+function headOf(path: string, most: number): Buffer {
+  const fd = openSync(path, "r");
+  try {
+    const head = Buffer.alloc(most);
+    let length = 0;
+    for (let got = -1; got !== 0 && length < most; length += got) got = readSync(fd, head, length, most - length, length);
+    return head.subarray(0, length);
+  } finally { closeSync(fd); }
+}
+
 /**
  * Canonicalize an attachment path with the canonical agent-path resolver and
  * the calling session — the resolution the file-access gate judged — then
@@ -478,8 +489,7 @@ export function checkAttachmentPaths(sink: string, paths: readonly string[], ses
 
     // Byte scan: the path may be innocent while the CONTENTS are a secret.
     try {
-      const buf = readFileSync(real, { flag: "r" });
-      const slice = buf.length > ATTACHMENT_SCAN_CAP ? buf.subarray(0, ATTACHMENT_SCAN_CAP) : buf;
+      const slice = headOf(real, ATTACHMENT_SCAN_CAP);
       // Only TEXT content can carry a text-shaped secret (PEM key, .env line,
       // JSON service-account key). A BINARY file (png/jpg/mp4/pdf/zip) decoded as
       // utf-8 is high-entropy noise that the scanner's entropy pass flags on EVERY

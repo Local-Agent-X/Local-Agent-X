@@ -21,7 +21,7 @@ import { errandRootOf } from "../browser/session-owner-registry.js";
 import { getLaxDir } from "../lax-data-dir.js";
 import { copyRestriction, restrictionHoldsBackMore, restrictionOf } from "../threat/chat-restriction.js";
 import { ThreatEngine } from "../threat/threat-engine.js";
-import { makeThreatEnginePack } from "../tool-policy/packs/threat-engine-pack.js";
+import { makeThreatEnginePack, restrictedCallQuestion } from "../tool-policy/packs/threat-engine-pack.js";
 import { hasCapability } from "../tool-registry.js";
 import { PAGE_ACTING_ACTIONS } from "../tools/browser-tools/action-tables.js";
 import { blocked } from "../tools/result-helpers.js";
@@ -75,12 +75,19 @@ interface Look {
   args: Record<string, unknown>;
 }
 
+/** What is recorded can't be read: the owner is asked without it. */
+function questionAnyway(ctx: ToolCallContext): string {
+  try { return restrictedCallQuestion(ctx.tc.name, ctx.threatEngine!.getRestrictionEvidence()); } catch { return restrictedCallQuestion(ctx.tc.name, { types: [], sinks: [], unattributed: true }); }
+}
+
 async function lookAt(ctx: ToolCallContext, given: RestrictionDeps): Promise<Look> {
   const args = argsJudged(ctx.tc.name, ctx.args), sessionId = ctx.sessionId || "default";
   const page = ctx.tc.name === "browser" ? await (given.openPage ?? pageOpenIn)(sessionId).catch(() => null) : null;
   const deps: PrivateGateDeps = { ...given, browserCurrentUrl: async () => page?.url ?? "" };
-  const decision = await makeThreatEnginePack(ctx.threatEngine, deps).evaluate({ id: ctx.tc.id, name: ctx.tc.name, args }, { sessionId, callContext: ctx.callContext });
-  return { question: decision.allowed ? null : decision.reason ?? "", page, deps, args };
+  try {
+    const decision = await makeThreatEnginePack(ctx.threatEngine, deps).evaluate({ id: ctx.tc.id, name: ctx.tc.name, args }, { sessionId, callContext: ctx.callContext });
+    return { question: decision.allowed ? null : decision.reason ?? "", page, deps, args };
+  } catch { return { question: questionAnyway(ctx), page, deps, args }; }
 }
 
 /** Does the chat's restriction cover this call, as things stand now? One that
@@ -107,7 +114,8 @@ export function mayBeCovered(ctx: ToolCallContext): boolean {
 
 type Judged = { kind: "free" } | { kind: "refused"; result: ToolResult } | { kind: "ask"; reason: string; about: string };
 
-/** A check that breaks holds the call, as a refusal the agent can read. */
+/** Where a part of the check breaks the owner is asked. Only when what the call
+ *  carries could not be searched is it held, as a refusal the agent can read. */
 async function judge(ctx: ToolCallContext, given: RestrictionDeps): Promise<Judged> {
   if (!mayBeCovered(ctx)) return { kind: "free" };
   return judgeCovered(ctx, given).catch((e: Error): Judged => ({ kind: "refused", result: blocked(
@@ -133,7 +141,9 @@ async function judgeCovered(ctx: ToolCallContext, given: RestrictionDeps): Promi
   const acts = PAGE_ACTING_ACTIONS.has(String(ctx.args.action ?? "").toLowerCase());
   // The window in front is not a place a yes can name: answering the card
   // itself puts another one there.
-  const places = (await destinationsOf({ tc: ctx.tc, args, sessionId: ctx.sessionId }, deps)).filter((d) => d.kind !== "app").map((d) => `${d.kind}:${describeDestination(d)}`);
+  const reached = destinationsOf({ tc: ctx.tc, args, sessionId: ctx.sessionId }, deps).then((all) => all.filter((d) => d.kind !== "app").map((d) => `${d.kind}:${describeDestination(d)}`));
+  // Then a yes is to exactly these arguments.
+  const places = await reached.catch(() => [`unknown:${JSON.stringify(args)}`]);
   const about = createHash("sha256").update(JSON.stringify([places.sort(), unread, contents, page && [page.url, acts ? page.filled : []]])).digest("hex");
   return { kind: "ask", about, reason: `${question}${unread.length > 0 ? ` The check could not read ${andList(unread)}.` : ""}${doubt}` };
 }

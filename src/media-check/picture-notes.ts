@@ -2,12 +2,7 @@
  *  data (Exif), a colour profile (ICC), a description (XMP) and Photoshop's own
  *  blocks (IPTC). Each is read whole into a reading (reading.ts), or stops it. */
 import { isUtf8 } from "node:buffer";
-import { allTaken, isZeros, type MediaReading } from "./reading.js";
-
-const wideText = (bytes: Buffer, big: boolean): string => {
-  const even = bytes.subarray(0, bytes.length - (bytes.length % 2));
-  return (big ? Buffer.from(even).swap16() : even).toString("utf16le");
-};
+import { allTaken, isZeros, wideText, type MediaReading } from "./reading.js";
 
 /** The wrapper every XMP packet opens and closes with; its id is the same in all. */
 const XMP_OPENS = /<\?xpacket begin=(["'])\ufeff?\1 id=(["'])W5M0MpCehiHzreSzNTczkc9d\2 ?\?>/, XMP_CLOSES = /<\?xpacket end=(["'])[rw]\1 ?\?>/;
@@ -23,7 +18,7 @@ export function readXmp(r: MediaReading, bytes: Buffer): void {
 const EXIF_WIDTHS = [0, 1, 1, 2, 4, 8, 1, 1, 2, 4, 8, 4, 8];
 const POINTS_ON = new Set([0x8769, 0x8825, 0xa005]);
 const THUMB_AT = 0x201, THUMB_SIZE = 0x202, COMMENT = 0x9286, PADDING = 0xea1c, MPF_ENTRIES = 0xb002;
-const BYTES_OF: Record<number, number> = { 0x9000: 4, 0xa000: 4, 0x9101: 4, 0xa300: 1, 0xa301: 1, 0: 4, 2: 4, 5: 1, 0xb000: 4 };
+export const EXIF_BYTES: Record<number, number> = { 0x9000: 4, 0xa000: 4, 0x9101: 4, 0xa300: 1, 0xa301: 1, 0: 4, 2: 4, 5: 1, 0xb000: 4 };
 const inRange = (tag: number, ...ranges: number[][]): boolean => ranges.some(([from, to]) => tag >= from && tag <= to);
 const isStandard = (tag: number): boolean => inRange(tag, [0, 0x1f], [0x100, 0x11c], [0x128, 0x128], [0x131, 0x132], [0x13b, 0x13f], [0x201, 0x203], [0x211, 0x214],
   [0x1001, 0x1002], [0x4746, 0x4749], [0x8298, 0x829d], [0x8822, 0x8835], [0x9003, 0x9012], [0x9102, 0x9292], [0x9400, 0x9405], [0xa001, 0xa004], [0xa20b, 0xa217], [0xa401, 0xa40a], [0xa40c, 0xa462], [0xa500, 0xa500], [0xb001, 0xb001], [0xea1d, 0xea1d]);
@@ -81,13 +76,13 @@ function exifValue(r: MediaReading, { tag, type, many, value, big }: { tag: numb
     return r.text("camera data", code.startsWith("U") ? wideText(rest, big) : rest);
   }
   if (tag === PADDING) return r.need(isZeros(value), "camera data in the padding");
-  if (tag === MPF_ENTRIES) return r.need(value.length % 16 === 0 && value.length <= 16 * 16, "a list of pictures that is none");
-  if (tag === SENSOR) return r.need(type === 7 && isSensor(value), "camera data of a camera's own");
-  if (type === 1 || type === 7) return r.need(BYTES_OF[tag] === many, "camera data of a camera's own");
-  r.need(isStandard(tag) && many <= (SIX.has(tag) ? 6 : 4), "camera data of a camera's own");
+  if (tag === MPF_ENTRIES) return r.numbers(value, value.length % 16 === 0 && value.length <= 16 * 16, "a list of pictures that is none");
+  if (tag === SENSOR) return r.numbers(value, type === 7 && isSensor(value), "camera data of a camera's own");
+  if (type === 1 || type === 7) return r.numbers(value, EXIF_BYTES[tag] === many, "camera data of a camera's own");
+  r.numbers(value, isStandard(tag) && many <= (SIX.has(tag) ? 6 : 4), "camera data of a camera's own");
 }
 
-const ICC_SIZES: Record<string, number[]> = { "sf32": [44], "sig ": [12], "meas": [36], "view": [36], "chrm": [36], "XYZ ": [20], "cicp": [12], "mmod": [40], "vcgp": [56] };
+export const ICC_SIZES: Record<string, number[]> = { "sf32": [44], "sig ": [12], "meas": [36], "view": [36], "chrm": [36], "XYZ ": [20], "cicp": [12], "mmod": [40], "vcgp": [56] };
 /** A screen's own numbers, with a table of its curves or without. */
 const MOST_OF_A_SCREEN = 2048;
 const PARA_NUMBERS = [1, 3, 4, 5, 7];
@@ -118,12 +113,13 @@ function iccTexts(r: MediaReading, tag: Buffer): void {
 /** A curve goes up: any other list of numbers is none. */
 function iccCurve(r: MediaReading, tag: Buffer): void {
   const count = tag.readUInt32BE(8), end = 12 + 2 * count;
-  r.need(count <= 4096 && end <= tag.length && isZeros(tag.subarray(end)) && tag.length - end < 4, "a curve that is none");
+  r.numbers(tag.subarray(12), count <= 4096 && end <= tag.length && isZeros(tag.subarray(end)) && tag.length - end < 4, "a curve that is none");
   for (let i = 1; i < count; i++) r.need(tag.readUInt16BE(12 + 2 * i) >= tag.readUInt16BE(10 + 2 * i), "a curve that is none");
 }
 
 /** What a graphics card is set to: a table for one or three colours, or nine numbers. */
 function iccCardCurves(r: MediaReading, tag: Buffer): void {
+  r.numbers(tag.subarray(12), true, "a curve that is none");
   if (tag.readUInt32BE(8) === 1) return r.need(tag.length === 48, "a curve that is none");
   const colours = tag.readUInt16BE(12), count = tag.readUInt16BE(14), width = tag.readUInt16BE(16), end = 18 + colours * count * width;
   r.need(tag.readUInt32BE(8) === 0 && [1, 3].includes(colours) && count <= 1024 && [1, 2].includes(width) && end <= tag.length && tag.length - end < 4 && isZeros(tag.subarray(end)), "a curve that is none");
@@ -132,9 +128,11 @@ function iccCardCurves(r: MediaReading, tag: Buffer): void {
 
 export function readColourProfile(r: MediaReading, icc: Buffer): void {
   r.need(icc.length >= 132 && icc.readUInt32BE(0) === icc.length && icc.toString("latin1", 36, 40) === "acsp" && isZeros(icc.subarray(100, 128)), "a colour profile that is none");
+  r.numbers(icc.subarray(0, 100), true, "a colour profile that is none");
   const count = icc.readUInt32BE(128), taken: Array<[number, number]> = [[0, 132 + 12 * count]];
   r.need(count <= 64 && 132 + 12 * count <= icc.length, "a colour profile that is none");
   for (let i = 0; i < count; i++) {
+    r.numbers(icc.subarray(132 + 12 * i, 136 + 12 * i), true, "a name");
     r.part();
     const from = icc.readUInt32BE(136 + 12 * i), to = from + icc.readUInt32BE(140 + 12 * i);
     r.need(to <= icc.length && to - from >= 12 && icc.readUInt32BE(from + 4) === 0, "a colour profile that does not hold together");
@@ -145,15 +143,15 @@ export function readColourProfile(r: MediaReading, icc: Buffer): void {
     else if (type === "text") r.text("colour profile", tag.subarray(8));
     else if (type === "curv") iccCurve(r, tag);
     else if (type === "vcgt") iccCardCurves(r, tag);
-    else if (type === "ndin") { r.need(tag.length <= MOST_OF_A_SCREEN, "a colour profile with a part that is not read"); r.coded(tag); }
-    else if (type === "para") r.need(tag.length === 12 + 4 * (PARA_NUMBERS[tag.readUInt16BE(8)] ?? -1), "a curve that is none");
-    else r.need(ICC_SIZES[type]?.includes(tag.length), "a colour profile with a part that is not read");
+    else if (type === "ndin") { r.numbers(tag.subarray(4), tag.length <= MOST_OF_A_SCREEN, "a colour profile with a part that is not read"); r.coded(tag); }
+    else if (type === "para") r.numbers(tag.subarray(12), tag.length === 12 + 4 * (PARA_NUMBERS[tag.readUInt16BE(8)] ?? -1), "a curve that is none");
+    else r.numbers(tag.subarray(4), ICC_SIZES[type]?.includes(tag.length), "a colour profile with a part that is not read");
   }
   r.need(allTaken(icc, taken), "a colour profile with more in it");
 }
 
 /** Photoshop's blocks of a few numbers, and their sizes: resolution, view, print. */
-const PHOTOSHOP_SIZES: Record<number, number> = { 0x3ed: 16, 0x3f3: 9, 0x3f5: 72, 0x3f8: 112, 0x400: 2, 0x406: 7, 0x40a: 1, 0x40d: 4, 0x411: 1, 0x414: 4, 0x416: 2, 0x417: 2, 0x419: 4, 0x425: 16, 0x426: 14, 0x428: 12, 0x2710: 10 };
+export const PHOTOSHOP_SIZES: Record<number, number> = { 0x3ed: 16, 0x3f3: 9, 0x3f5: 72, 0x3f8: 112, 0x400: 2, 0x406: 7, 0x40a: 1, 0x40d: 4, 0x411: 1, 0x414: 4, 0x416: 2, 0x417: 2, 0x419: 4, 0x425: 16, 0x426: 14, 0x428: 12, 0x2710: 10 };
 const THUMBNAIL = 0x40c, VERSION = 0x421, GUIDES = 0x408, WEB_ADDRESS = 0x40b, NOTES = 0x404, PROFILE = 0x40f, DESCRIPTION = 0x424, ADDRESSES = 0x41e;
 
 /** Which program wrote it and which can read it: a number, a yes, two texts, a number. */
@@ -177,14 +175,14 @@ export function readPhotoshop(r: MediaReading, blocks: Buffer, picture: (bytes: 
     r.need(!once.has(id), "a Photoshop block twice");
     once.add(id);
     if (id === NOTES) readIptc(r, data);
-    else if (id === THUMBNAIL) { r.need(size > 28 && data.readUInt32BE(0) === 1 && data.readUInt32BE(20) === size - 28 && data.readUInt32BE(24) === 0x180001, "a Photoshop block that is not read"); picture(data.subarray(28)); }
+    else if (id === THUMBNAIL) { r.numbers(data.subarray(4, 20), size > 28 && data.readUInt32BE(0) === 1 && data.readUInt32BE(20) === size - 28 && data.readUInt32BE(24) === 0x180001, "a Photoshop block that is not read"); picture(data.subarray(28)); }
     else if (id === VERSION) readVersion(r, data);
-    else if (id === GUIDES) r.need(size === 16 + 5 * data.readUInt32BE(12) && size <= 336, "a Photoshop block that is not read");
+    else if (id === GUIDES) r.numbers(data, size === 16 + 5 * data.readUInt32BE(12) && size <= 336, "a Photoshop block that is not read");
     else if (id === WEB_ADDRESS) r.text("photo notes", data);
     else if (id === ADDRESSES) r.need(size === 4 && isZeros(data), "a Photoshop block that is not read");
     else if (id === DESCRIPTION) readXmp(r, data);
     else if (id === PROFILE) readColourProfile(r, data);
-    else r.need(PHOTOSHOP_SIZES[id] === size, "a Photoshop block that is not read");
+    else r.numbers(data, PHOTOSHOP_SIZES[id] === size, "a Photoshop block that is not read");
     at = from + size + (size % 2);
   }
 }
@@ -195,7 +193,7 @@ function readIptc(r: MediaReading, notes: Buffer): void {
   while (at + 5 <= notes.length && notes[at] === 0x1c) {
     const record = notes[at + 1], set = notes[at + 2], size = notes.readUInt16BE(at + 3), value = notes.subarray(at + 5, at + 5 + size);
     r.need(value.length === size, "photo notes cut short");
-    if (set === 0 && size === 2) r.need(!versions.has(record) && versions.add(record), "photo notes with more in them");
+    if (set === 0 && size === 2) r.numbers(value, !versions.has(record) && versions.add(record), "photo notes with more in them");
     else if (!(record === 1 && set === 90 && value.toString("latin1") === "\x1b%G")) r.text("photo notes", value);
     at += 5 + size;
   }

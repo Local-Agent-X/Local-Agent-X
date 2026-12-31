@@ -13,15 +13,15 @@ const WORDS_NOTE = 5, MOST_IN_A_NOTE = 32;
 
 function readNotes(r: MediaReading, unit: Buffer, from: number): void {
   // Two zeros and a three in it: the three is only there to break up a start code.
-  const notes = Buffer.from(unit.subarray(from).toString("latin1").replaceAll("\0\0\x03", "\0\0"), "latin1");
+  const own = unit.subarray(from), letters = own.toString("latin1"), whole = letters.replaceAll("\0\0\x03", "\0\0"), notes = whole === letters ? own : r.spelled(whole, "latin1");
   let at = 0;
   const number = (): number => { let sum = 0; while (notes[at] === 255) { sum += 255; at++; } return sum + notes[at++]; };
   while (at < notes.length && !(notes[at] === 0x80 && isZeros(notes.subarray(at + 1)))) {
     r.part();
     const type = number(), size = number(), data = notes.subarray(at, at + size);
     r.need(data.length === size, "a note past its end");
-    if (type === WORDS_NOTE) r.text("notes among the frames", data.subarray(16));
-    else r.need(SMALL_NOTES.has(type) && size <= MOST_IN_A_NOTE, "a note that is not read");
+    if (type === WORDS_NOTE) { r.numbers(data.subarray(0, 16), true, "a name"); r.text("notes among the frames", data.subarray(16)); }
+    else r.numbers(data, SMALL_NOTES.has(type) && size <= MOST_IN_A_NOTE, "a note that is not read");
     at += size;
   }
 }
@@ -63,6 +63,7 @@ export function readFrame(r: MediaReading, codec: Codec, data: Buffer): void {
 /** The settings an H.264 stream opens with (avcC), and how its units are measured. */
 export function readAvcSettings(r: MediaReading, data: Buffer): Codec {
   r.need(data[0] === 1, "settings that are none");
+  r.numbers(data.subarray(1, 5), true, "settings");
   let at = 5;
   for (const mask of [31, 255]) {
     const count = data[at++] & mask;
@@ -79,6 +80,7 @@ export function readAvcSettings(r: MediaReading, data: Buffer): Codec {
 
 /** The same of an H.265 stream (hvcC). */
 export function readHevcSettings(r: MediaReading, data: Buffer): Codec {
+  r.numbers(data.subarray(0, 23), true, "settings");
   let at = 23;
   for (let lists = data[22]; lists > 0; lists--) {
     const count = data.readUInt16BE(at + 1);

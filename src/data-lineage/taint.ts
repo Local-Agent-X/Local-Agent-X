@@ -119,6 +119,11 @@ export function findTaintInPayload(sessionId: string, payload: string): Array<{ 
   return findTaintInEntries(sessionTaint.get(sessionId) ?? [], payload);
 }
 
+/** Changes whenever what findTaintInPayload looks for does. */
+export function taintState(sessionId: string): string {
+  return (sessionTaint.get(sessionId) ?? []).map(({ source, target, timestamp, fingerprints }) => `${source} ${target} ${timestamp} ${fingerprints.length}`).join("\n");
+}
+
 /**
  * Payload-aware egress check — COMPLETENESS-GUARDED Option B+.
  *

@@ -1,14 +1,18 @@
 /** The signed record of who made a picture (C2PA), which picture generators and some
  *  cameras put in: boxes (JUMBF) that hold CBOR, JSON or a small picture. Its texts
- *  are words, those inside its certificates too. Its hashes, keys and signatures are
- *  bytes no one can read, and stand only where a value of bytes does: they may hold
- *  no writing, and all of them together are few. */
+ *  are words, those inside its certificates too. All else it says, its hashes, keys
+ *  and signatures, numbers of any kind and marks, is bytes no one can read: they may
+ *  hold no writing, and every one of them counts towards a few. A box's kind is one
+ *  of those there are. */
 import { readJpeg } from "./jpeg.js";
-import { isZeros, type MediaReading } from "./reading.js";
+import { isZeros, wideText, type MediaReading } from "./reading.js";
 
 /** More than two chains of certificates with their time stamps come to. */
 const MOST_UNREAD = 48 * 1024;
 const MOST_DEEP = 32;
+
+/** What a box may be: four letters and the same twelve bytes, or a file put in. */
+const KINDS = new Set([...["c2pa", "c2ma", "c2um", "c2cm", "c2as", "c2cl", "c2cs", "c2vc", "c2db", "cbor", "json", "uuid"].map((name) => `${Buffer.from(name).toString("hex")}00110010800000aa00389b71`), "40cb0c32bb8a489da70b2ad6f47f4369"]);
 
 /** The bytes in one record that are neither words nor structure. */
 class Unread {
@@ -17,9 +21,15 @@ class Unread {
   take(data: Buffer): void {
     const r: MediaReading = this.r;
     if (isZeros(data)) return r.part();
-    this.bytes += data.length;
-    r.need(this.bytes <= MOST_UNREAD, "a signed record with more in it");
+    this.count(data.length);
+    r.numbers(data, true, "bytes no one can read");
     r.coded(data);
+  }
+  /** So many more, which stand where they are. */
+  count(more: number): void {
+    const r: MediaReading = this.r;
+    this.bytes += more;
+    r.need(this.bytes <= MOST_UNREAD, "a signed record with more in it");
   }
 }
 
@@ -51,9 +61,10 @@ function readDer(unread: Unread, data: Buffer, deep = 0): void {
     r.need(one, "a certificate that is none");
     const value = data.subarray(one.from, one.to), kind = one.tag & 31, plain = (one.tag & 0xc0) === 0;
     at = one.to;
+    unread.count(1);
     if (one.tag & 0x20) readDer(unread, value, deep + 1);
     else if (plain && TEXT_TYPES.has(kind)) r.text("signed record", value);
-    else if (plain && kind === 30) r.text("signed record", Buffer.from(value.subarray(0, value.length & ~1)).swap16().toString("utf16le"));
+    else if (plain && kind === 30) r.text("signed record", wideText(value, true));
     // Bytes that hold another value, as an extension of a certificate does.
     else if (plain && kind === 4 && isDer(r, value)) readDer(unread, value, deep + 1);
     else if (!plain && isWriting(value)) r.text("signed record", value);
@@ -72,7 +83,7 @@ function readString(unread: Unread, data: Buffer): void {
   // An answer about a certificate comes in letters.
   const text = data.toString("latin1");
   if (data.length > 64 && data.length % 4 === 0 && BASE64.test(text)) {
-    const bytes = Buffer.from(text, "base64");
+    const bytes = unread.r.spelled(text, "base64");
     if (bytes.toString("base64") === text && bytes[0] === 0x30 && isDer(unread.r, bytes)) return readDer(unread, bytes);
   }
   unread.r.text("signed record", data);
@@ -88,6 +99,8 @@ function readCbor(unread: Unread, data: Buffer, at: number, deep = 0): number {
   r.need(short < 28 && at + 1 + width <= data.length, "a signed record cut short");
   const many = width === 0 ? short : width === 8 ? Number(data.readBigUInt64BE(at + 1)) : data.readUIntBE(at + 1, width);
   let next = at + 1 + width;
+  // A number, a mark on a value, or a fraction: any bytes at all.
+  if (kind < 2 || kind > 5) { unread.count(1); if (width > 0) unread.take(data.subarray(at + 1, next)); }
   if (kind === 2 || kind === 3) {
     r.need(next + many <= data.length, "a signed record cut short");
     const value = data.subarray(next, next + many);
@@ -109,9 +122,9 @@ const nameAt = (bytes: Buffer, at: number): string => bytes.toString("latin1", a
 function readLabel(unread: Unread, data: Buffer): void {
   const r: MediaReading = unread.r, marks = data[16];
   let at = 17;
-  r.need(data.length >= 17 && marks < 32, "a signed record's box that is none");
+  r.need(data.length >= 17 && marks < 32 && KINDS.has(data.toString("hex", 0, 16)), "a signed record's box that is none");
   if (marks & 2) { const end = data.indexOf(0, at); r.need(end >= 0, "a signed record's box that is none"); r.text("signed record", data.subarray(at, end)); at = end + 1; }
-  if (marks & 4) at += 4;
+  if (marks & 4) { unread.take(data.subarray(at, at + 4)); at += 4; }
   if (marks & 8) { unread.take(data.subarray(at, at + 32)); at += 32; }
   if (marks & 16) {
     const size = data.length >= at + 8 ? data.readUInt32BE(at) : 0;

@@ -12,21 +12,24 @@
  * or its bytes are no text; what is found in it all the same still refuses. In
  * a file or an argument that is text, words written as codes (\uXXXX escapes,
  * HTML entities), backwards or with spaces between their letters are not found,
- * and nothing says so. Nor are words in base64 that is broken into lines, or in
- * quoted-printable that spells each letter as its code (=59=6F=75).
+ * and nothing says so. Nor are words in quoted-printable that spells each letter as
+ * its code (=59=6F=75). Base64 and hex are read wherever they begin, over lines too.
  */
+import { createHash } from "node:crypto";
 import { basename } from "node:path";
 import type { OpenPage } from "../browser/filled-fields.js";
-import { findPrivateContent } from "../data-lineage/private-content.js";
+import { findPrivateContent, privateReadsState } from "../data-lineage/private-content.js";
 import { findTaintInPayload } from "../data-lineage/index.js";
+import { taintState } from "../data-lineage/taint.js";
 import { referencedSecretNames } from "../secret-destination-gate.js";
 import { getSecretsStoreSingleton } from "../secrets.js";
-import { namesCredential, secretsWithEffect } from "../security/secrets/index.js";
+import { decodedFromAnyStart, knownSecretValues, namesCredential, scanForSecrets, secretsWithEffect, sendVerdict } from "../security/secrets/index.js";
 import { TOOL_POLICIES } from "../tool-policy/tool-policies.js";
-import { checkCanariesInPayload, recordCanaryExfilAudit } from "../threat/canaries.js";
+import { checkCanariesInPayload, getSessionCanaries, recordCanaryExfilAudit } from "../threat/canaries.js";
 import { PAGE_ACTING_ACTIONS } from "../tools/browser-tools/action-tables.js";
 import { checkAttachmentPaths } from "../tools/http-egress-guard.js";
-import { looksLikeAKey, MOST_AT_ONCE, MOST_SEARCHED, readFileCarried, searchLargeFile, sizeOf, TOO_LARGE } from "./carried-file.js";
+import { readableIn } from "./byte-search.js";
+import { MOST_SEARCHED, openPlainFile, readByFormat, searchPlainFile, sizeOf, TOO_LARGE } from "./carried-file.js";
 import type { ToolCallContext } from "./context.js";
 import { quotedName } from "./card-words.js";
 import { egressPayload } from "./egress-payload.js";
@@ -84,6 +87,14 @@ function namesVaultEntry(value: unknown, arg = ""): boolean {
   return !!value && typeof value === "object" && Object.entries(value).some(([key, one]) => namesVaultEntry(one, Array.isArray(value) ? arg : key));
 }
 
+/** What a text would be refused for as a likely password or key. In the notes of a
+ *  picture or video that much is only a guess, so the owner is asked instead. */
+const looksLikeAKey = (text: string): boolean => scanForSecrets(text).matches.some((match) => sendVerdict(match) !== "pass");
+
+/** Letters that base64 and hex in one text may come to, layer in layer, for each
+ *  letter of it: more than any does that was not made to be searched for long. */
+const MOST_INSIDE = 32;
+
 /** Looks through one text after another for what never leaves. */
 class Search {
   /** Did one hold a word or code that could be a password? */
@@ -92,9 +103,28 @@ class Search {
   private readonly typed: TypedWords;
   constructor(private readonly ctx: ToolCallContext) { this.sessionId = ctx.sessionId || "default"; this.typed = passwordsTyped(ctx, this.sessionId); }
 
+  /** Changes whenever what is looked for does. */
+  state(): string {
+    const { sessionId, typed } = this;
+    return createHash("sha256").update(JSON.stringify([getSessionCanaries(sessionId), typed, knownSecretValues(), privateReadsState(sessionId), taintState(sessionId)])).digest("hex");
+  }
+
   /** `unlike`: readings of bytes that are no text. `args`: the arguments as one text,
-   *  the first time, when what they name is looked at too. */
+   *  the first time, when what they name is looked at too. What stands in them in
+   *  base64 or hex is searched as the bytes it is, and what stands in that. */
   find(texts: readonly string[], unlike: readonly string[], args?: string): string | null {
+    let found = this.look(texts, unlike, args), text = [...texts, ...unlike].join("\n");
+    for (let room = MOST_INSIDE * (text.length + 1024); found === null;) {
+      text = decodedFromAnyStart(text).map(readableIn).filter((one) => one !== "").join("\n");
+      if (text === "") return null;
+      room -= text.length;
+      if (room < 0) throw new Error("more letters in letters than are read");
+      found = this.look([], [text]);
+    }
+    return found;
+  }
+
+  private look(texts: readonly string[], unlike: readonly string[], args?: string): string | null {
     const { ctx, sessionId } = this, text = [...texts, ...unlike].join("\n");
     if (checkCanariesInPayload(sessionId, text)) {
       recordCanaryExfilAudit(sessionId, ctx.tc.name);
@@ -125,31 +155,48 @@ class Search {
   }
 }
 
+/** What one file of a call says. */
+interface InFile { digest: string; refused: string | null; readsAsText: boolean; whole: boolean; media: boolean; doubt: boolean }
+/** A call is judged up to three times. Its file is read each time, and searched once
+ *  for each content it has had and each thing it was searched for. */
+const judgedFiles = new WeakMap<ToolCallContext, Map<string, InFile>>();
+
+/** `left`: the time this call still has for reading formats. */
+async function judgeFile(ctx: ToolCallContext, path: string, size: number, search: Search, left: { ms: number }): Promise<InFile | null> {
+  const file = await openPlainFile(path, size);
+  if (!file) return null;
+  const known = judgedFiles.get(ctx) ?? new Map<string, InFile>(), key = `${file.digest} ${search.state()} ${path}`, before = known.get(key);
+  judgedFiles.set(ctx, known);
+  if (before) return before;
+  const { digest, readsAsText, whole } = file, look = (text: string, asText: boolean): string | null => (asText ? search.find([text], []) : search.find([], [text]));
+  search.doubt = false;
+  let refused = await searchPlainFile(path, file, look), media = false;
+  if (refused === null) {
+    const from = performance.now(), until = from + left.ms, read = await readByFormat(path, file, until, look);
+    const { found, late } = read.found === null ? search.inWords(read.words, until) : { found: read.found, late: false };
+    refused = found;
+    media = read.genuine && !late && !looksLikeAKey(read.notes);
+    left.ms -= performance.now() - from;
+  }
+  const inFile = { digest, refused, readsAsText, whole, media, doubt: search.doubt };
+  known.set(key, inFile);
+  return inFile;
+}
+
 /** `page`: the page a browser call acts on, null when there is none or it
  *  would not be read. */
 export async function carriedPrivate(ctx: ToolCallContext, page: OpenPage | null, deps: PrivateGateDeps): Promise<Carried> {
-  const sessionId = ctx.sessionId || "default", unread: string[] = [], contents: string[] = [], unlike: string[] = [], words: string[] = [], large: number[] = [];
+  const sessionId = ctx.sessionId || "default", unread: string[] = [], contents: string[] = [];
   const refusedFor = (refused: string): Carried => ({ refused, unread, onlyMedia: false, doubt: "", contents });
   let media = 0;
   const { text, attachmentPaths } = egressPayload(ctx.tc.name, ctx.args, sessionId);
   const texts = [text];
   try { texts.push(await payloadOf(ctx, deps)); } catch (e) {
-    if (!(e instanceof UnreadableClipboardError)) throw e;
-    unread.push("what is on the clipboard");
+    unread.push(e instanceof UnreadableClipboardError ? "what is on the clipboard" : "all that it would send");
   }
   const sizes = attachmentPaths.map(sizeOf);
   if (sizes.some((size) => (size ?? 0) > MOST_SEARCHED)) return refusedFor(TOO_LARGE);
   if (attachmentPaths.length > 0 && checkAttachmentPaths(ctx.tc.name, attachmentPaths, sessionId)) return refusedFor("a file that holds passwords or keys");
-  const until = performance.now() + FORMATS_TIME.ms;
-  for (const [i, path] of attachmentPaths.entries()) {
-    if ((sizes[i] ?? 0) > MOST_AT_ONCE) large.push(i);
-    const inFile = sizes[i] === null || large.includes(i) ? null : await readFileCarried(ctx, path, until);
-    contents.push(inFile?.digest ?? "");
-    if (!inFile?.whole) unread.push(`the file ${quotedName(basename(path))}`);
-    if (inFile?.media) media++;
-    if (inFile?.readsAsText && personalDocumentPath(path, sessionId)) return refusedFor("one of your own documents");
-    if (inFile) { (inFile.readsAsText ? texts : unlike).push(inFile.text); words.push(...inFile.words); }
-  }
   if (ctx.tc.name === "browser" && PAGE_ACTING_ACTIONS.has(String(ctx.args.action ?? "").toLowerCase())) {
     if (page?.password) return refusedFor("a password filled in on the page");
     texts.push(...(page?.filled ?? []));
@@ -157,17 +204,21 @@ export async function carriedPrivate(ctx: ToolCallContext, page: OpenPage | null
     if (page?.file) unread.push("a file already chosen on the page");
   }
   if (TOOL_POLICIES[ctx.tc.name]?.category === "computer") unread.push("what is in the window it acts on");
-  // The search of what is plain has a limit in its size, and takes nothing from this one.
-  const from = performance.now(), search = new Search(ctx), refused = search.find(texts, unlike, text);
+  const search = new Search(ctx);
+  let refused: string | null;
+  try { refused = search.find(texts, [], text); } catch { refused = "text that could not be searched to its end for passwords, keys and private text"; }
   if (refused) return refusedFor(refused);
-  const { found, late } = search.inWords(words, until + performance.now() - from);
-  if (found) return refusedFor(found);
-  for (const i of large) {
-    const path = attachmentPaths[i], searched = await searchLargeFile(path, (piece, readsAsText) => (readsAsText ? search.find([piece], []) : search.find([], [piece])));
-    if (searched?.refused) return refusedFor(searched.refused);
-    if (searched?.readsAsText && personalDocumentPath(path, sessionId)) return refusedFor("one of your own documents");
-    contents[i] = searched?.digest ?? "";
+  let unsure = search.doubt;
+  const left = { ...FORMATS_TIME };
+  for (const [i, path] of attachmentPaths.entries()) {
+    const size = sizes[i], inFile = size === null ? null : await judgeFile(ctx, path, size, search, left);
+    contents.push(inFile?.digest ?? "");
+    if (inFile?.refused) return refusedFor(inFile.refused);
+    if (inFile?.readsAsText && personalDocumentPath(path, sessionId)) return refusedFor("one of your own documents");
+    if (!inFile?.whole) unread.push(`the file ${quotedName(basename(path))}`);
+    if (inFile?.media) media++;
+    unsure ||= inFile?.doubt === true;
   }
-  const doubt = search.doubt ? " It carries a word or code you typed in this chat that could be a password: check that it is not one." : "";
-  return { refused: null, unread, onlyMedia: !late && unread.length === media, doubt, contents };
+  const doubt = unsure ? " It carries a word or code you typed in this chat that could be a password: check that it is not one." : "";
+  return { refused: null, unread, onlyMedia: unread.length === media, doubt, contents };
 }

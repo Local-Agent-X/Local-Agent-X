@@ -11,13 +11,29 @@ const HOLDS: Record<number, number> = {
   [EBML]: 0, [SEGMENT]: 0, 0x114d9b74: SEGMENT, 0x4dbb: 0x114d9b74, 0x1549a966: SEGMENT, 0x1654ae6b: SEGMENT, [TRACK]: 0x1654ae6b, 0xe0: TRACK, 0xe1: TRACK, 0x55b0: 0xe0, 0x55d0: 0x55b0,
   0x1c53bb6b: SEGMENT, 0xbb: 0x1c53bb6b, 0xb7: 0xbb, 0x1254c367: SEGMENT, 0x7373: 0x1254c367, 0x63c0: 0x7373, 0x67c8: 0x7373, [CLUSTER]: SEGMENT, 0xa0: CLUSTER,
 };
-const NUMBERS = ids("4286 42f7 42f2 42f3 4287 4285 53ac 2ad7b1 4461 4489 d7 73c5 83 b9 88 55aa 9c 6de7 6df8 23e383 23314f 55ee aa 56aa 56bb b0 ba 54b0 54ba 54b2 54aa 54bb 54cc 54dd 9a 9d 53b8 53c0 55b1 55b2 55b3 55b4 55b5 55b6 55b7 55b8 55b9 55ba 55bb 55bc 55bd 55d1 55d2 55d3 55d4 55d5 55d6 55d7 55d8 55d9 55da b5 78b5 9f 6264 b3 f7 f1 b2 f0 5378 68ca 63c5 4484 e7 ab a7 9b fb 75a2");
+export const MKV_NUMBERS = ids("4286 42f7 42f2 42f3 4287 4285 53ac 2ad7b1 4461 4489 d7 73c5 83 b9 88 55aa 9c 6de7 6df8 23e383 23314f 55ee aa 56aa 56bb b0 ba 54b0 54ba 54b2 54aa 54bb 54cc 54dd 9a 9d 53b8 53c0 55b1 55b2 55b3 55b4 55b5 55b6 55b7 55b8 55b9 55ba 55bb 55bc 55bd 55d1 55d2 55d3 55d4 55d5 55d6 55d7 55d8 55d9 55da b5 78b5 9f 6264 b3 f7 f1 b2 f0 5378 68ca 63c5 4484 e7 ab a7 9b fb 75a2");
 const WORDS = ids("4282 7ba9 4d80 5741 536e 22b59c 22b59d 86 258688 45a3 447a 447b 4487");
 /** Names of a few bytes: what a seek points at, the file's own number, a checksum. */
-const NAMES: Record<number, number> = { 0x53ab: 4, 0x73a4: 16, 0xbf: 4 };
+export const MKV_NAMES: Record<number, number> = { 0x53ab: 4, 0x73a4: 16, 0xbf: 4 };
 const TRACK_NO = 0xd7, TRACK_KIND = 0x83, CODEC = 0x86, SETTINGS = 0x63a2, FREE = 0xec, FRAME = 0xa3, FRAME_IN_GROUP = 0xa1;
 const PLAIN = new Set(["V_VP8", "V_VP9", "V_AV1", "A_OPUS", "A_AAC", "A_MPEG/L3", "A_AC3", "A_EAC3"]);
-const MOST_SETTINGS = 64;
+const MOST_SETTINGS = 64, MOST_CODEBOOKS = 16 * 1024;
+
+/** What Vorbis sound opens with: three parts, a few numbers, words, and its tables. */
+function readVorbisSettings(r: MediaReading, settings: Buffer): void {
+  const [parts, first, second] = settings, at = 3 + first, tables = at + second;
+  r.need(parts === 2 && first === 30 && second < 255 && tables < settings.length && [[3, 1], [at, 3], [tables, 5]].every(([from, kind]) => settings[from] === kind && settings.toString("latin1", from + 1, from + 7) === "vorbis"), "settings that are not read");
+  r.numbers(settings.subarray(10, at), true, "settings");
+  const words = settings.subarray(at + 7, tables);
+  let next = 4 + words.readUInt32LE(0);
+  r.text("tags", words.subarray(4, next));
+  const count = words.readUInt32LE(next);
+  next += 4;
+  for (let i = 0; i < count; i++) { r.part(); const size = words.readUInt32LE(next); r.need(next + 4 + size <= words.length, "settings that are not read"); r.text("tags", words.subarray(next + 4, next + 4 + size)); next += 4 + size; }
+  r.need(next + 1 === words.length && words[next] === 1, "settings that are not read");
+  r.numbers(settings.subarray(tables + 7), settings.length - tables <= MOST_CODEBOOKS, "settings that are not read");
+  r.coded(settings.subarray(tables + 7));
+}
 
 interface Track { no: number; kind: number; codec: string; settings: Buffer | null }
 interface Element { id: number; from: number; end: number | null }
@@ -38,6 +54,8 @@ function codecOf(r: MediaReading, { codec, settings, kind }: Track): Codec {
   r.need(kind === 1 || kind === 2, "a track that is not read");
   if (codec === "V_MPEG4/ISO/AVC" && settings) return readAvcSettings(r, settings);
   if (codec === "V_MPEGH/ISO/HEVC" && settings) return readHevcSettings(r, settings);
+  if (codec === "A_VORBIS" && settings) { readVorbisSettings(r, settings); return { kind: "plain" }; }
+  if (settings) r.numbers(settings, true, "settings");
   r.need(PLAIN.has(codec) && (settings?.length ?? 0) <= MOST_SETTINGS, "a track that is not read");
   return { kind: "plain" };
 }
@@ -76,11 +94,11 @@ export function readMatroska(r: MediaReading, bytes: Buffer): void {
     else if (id === FREE) r.need(isZeros(data), "data in the free space");
     else if (id === SETTINGS && track) track.settings = data;
     else if (WORDS.has(id)) { r.text("tags", data); if (id === CODEC && track) track.codec = withoutEndZeros(data.toString("latin1")); }
-    else if (NUMBERS.has(id)) {
-      r.need(data.length <= 8, "a number that is none");
+    else if (MKV_NUMBERS.has(id)) {
+      r.numbers(data, data.length <= 8, "a number that is none");
       if (track && id === TRACK_NO) track.no = data[data.length - 1];
       if (track && id === TRACK_KIND) track.kind = data[data.length - 1];
-    } else r.need(data.length <= (NAMES[id] ?? -1), `a part that is not read: ${id.toString(16)}`);
+    } else r.numbers(data, data.length <= (MKV_NAMES[id] ?? -1), `a part that is not read: ${id.toString(16)}`);
   }
   while (open.length > 0) leave();
   r.need(segments === 1 && frames > 0 && tracks.some(({ kind }) => kind === 1), "a video without its frames");

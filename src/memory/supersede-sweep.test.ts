@@ -29,10 +29,10 @@ afterEach(() => {
 const db = () => (memory as unknown as { db: InstanceType<typeof Database> }).db;
 const hasFts = () => (memory as unknown as { hasFts: boolean }).hasFts;
 
-/** A stored fact, as the user said it word for word (or as a model wrote it), saved at `at`. */
+/** A stored fact, as the user said it (or as a model wrote it), saved at `at`. */
 function stored(content: string, at: number, provenance: "user_statement" | "assistant" = "user_statement"): number {
   const [f] = memory.retain(`- O ${content}`, provenance === "user_statement" ? "agent-tool:user-statement" : "agent-tool");
-  db().prepare("UPDATE facts SET timestamp = ?, provenance = ?, order_proven_at = ? WHERE id = ?").run(at, provenance, provenance === "user_statement" ? at : null, f.id!);
+  db().prepare("UPDATE facts SET timestamp = ?, provenance = ? WHERE id = ?").run(at, provenance, f.id!);
   return f.id!;
 }
 const row = (id: number) => db().prepare("SELECT valid_to, invalidated_by FROM facts WHERE id = ?").get(id) as { valid_to: number | null; invalidated_by: number | null };
@@ -131,7 +131,7 @@ describe("sweepSupersededFacts — stored facts keep memory current on their own
     const may = memory.rememberFact("@Retatrutide vial is 20 mg with 1 mL bac water", { kind: "observation", sourceFile: "agent-tool:user-statement" }).fact!.id!;
     const october = memory.rememberFact("@Retatrutide vial is now 50 mg with 2 mL bac water", { kind: "observation", sourceFile: "agent-tool:user-statement" }).fact!.id!;
     db().prepare("UPDATE facts SET timestamp = 1000 WHERE id = ?").run(may);
-    db().prepare("UPDATE facts SET provenance = 'user_statement', order_proven_at = timestamp WHERE id IN (?, ?)").run(may, october);
+    db().prepare("UPDATE facts SET provenance = 'user_statement' WHERE id IN (?, ?)").run(may, october);
     vi.mocked(resolveFact).mockImplementation(replaces("50 mg", may));
 
     const r = await memory.sweepSupersededFacts(10);

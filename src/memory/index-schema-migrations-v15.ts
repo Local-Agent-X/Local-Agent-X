@@ -120,16 +120,21 @@ export function migrateRetrievalAndProvenance(db: InstanceType<typeof Database>,
   }
 
   if (fromVersion < 26) {
-    // v26: when the user last said a fact, as far as is proven: word for word, in a message
-    // of theirs (RetainedFact.orderProvenAt). NULL: that is not proven, as of every fact
-    // saved before.
+    // v26: from when a fact is proven to stand among the user's others, where that it is the
+    // newest was only judged (owner-judged.ts, index-facts-invalidate.ts orderProvenAt).
+    // NULL: since it was said.
     try { db.exec(`ALTER TABLE facts ADD COLUMN order_proven_at INTEGER`); } catch { /* column may already exist */ }
   }
 
   if (fromVersion < 27) {
     // v27: up to when what the user said was weighed when a fact of theirs was ended
     // (index-facts-invalidate.ts endedAsOf), so that sync does not end what they said since.
-    // NULL: not on record.
+    // NULL: not on record. proven_at: when the user last said a fact word for word
+    // (RetainedFact.provenAt). NULL: not proven, as of every fact saved before.
+    // refused_against: a JSON list of the facts a save of this one could not be proven to
+    // stand rather than, while the user is asked (fact-standoffs.ts). NULL: none.
     try { db.exec(`ALTER TABLE facts ADD COLUMN ended_as_of INTEGER`); } catch { /* column may already exist */ }
+    try { db.exec(`ALTER TABLE facts ADD COLUMN proven_at INTEGER`); } catch { /* column may already exist */ }
+    try { db.exec(`ALTER TABLE facts ADD COLUMN refused_against TEXT`); } catch { /* column may already exist */ }
   }
 }

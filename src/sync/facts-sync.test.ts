@@ -123,7 +123,7 @@ describe("importing facts this machine already holds", () => {
   });
 
   it("merges a fact listed twice in one file into the row the first line made", () => {
-    const ended = { ...remoteFact, valid_to: 1_700_000_500_000, invalidation_reason: "agent forget", last_updated: 1_700_000_500_000 };
+    const ended = { ...remoteFact, valid_to: 1_700_000_500_000, invalidation_reason: "superseded", last_updated: 1_700_000_500_000 };
     const result = importOnce([remoteFact, ended]);
     expect(result).toEqual({ inserted: 1, updated: 1, skipped: 0 });
     expect(rowsOf()).toEqual([{ content: remoteFact.content, valid_to: 1_700_000_500_000, last_updated: 1_700_000_500_000 }]);
@@ -131,7 +131,7 @@ describe("importing facts this machine already holds", () => {
 
   it("ends a fact here when a newer copy elsewhere ended it, and leaves it when the copy is older", () => {
     importOnce([remoteFact]);
-    const endedLater = { ...remoteFact, valid_to: 1_700_000_900_000, invalidation_reason: "agent forget", last_updated: 1_700_000_900_000 };
+    const endedLater = { ...remoteFact, valid_to: 1_700_000_900_000, invalidation_reason: "no longer true", last_updated: 1_700_000_900_000 };
     expect(importOnce([endedLater])).toEqual({ inserted: 0, updated: 1, skipped: 0 });
     expect(rowsOf()[0]).toMatchObject({ valid_to: 1_700_000_900_000 });
     const olderAndLive = { ...remoteFact, last_updated: 1_600_000_000_000 };

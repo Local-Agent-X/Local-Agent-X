@@ -36,7 +36,8 @@ import { rowToFact, slugify } from "./utils.js";
 import { findResolverCandidates } from "./resolver-candidates.js";
 import { invalidateFact, repeatsFact, sameTextKey, factSaidAt, lastSaidAt, mayBeTheirs, SAID_AGAIN, type InvalidationActor, type ReplacingStatement } from "./index-facts-invalidate.js";
 import { isUserReported, standsAsHigh } from "./fact-provenance-label.js";
-import { areOpposites, deniedBy, isExactOpposite } from "./fact-opposites.js";
+import { areOpposites, deniedBy } from "./fact-opposites.js";
+import { areRuleAndBan, inheritRefused, noteRefused } from "./fact-standoffs.js";
 import { endUndone, undoneEndAt } from "./fact-events.js";
 import { wordsApart } from "./owner-clause.js";
 import { JUDGED } from "./owner-judged.js";
@@ -89,14 +90,20 @@ export function saidAgain(db: Db, hasFts: boolean, copy: RetainedFact, statement
  *  it would have to take the place of: that is when it was last said, and proven to be. */
 export function noteSaidAgain(db: Db, fact: RetainedFact, at: number | undefined): void {
   if (at === undefined) return;
-  db.prepare("UPDATE facts SET timestamp = MAX(timestamp, ?), last_updated = MAX(?, last_updated + 1), order_proven_at = MAX(COALESCE(order_proven_at, 0), ?) WHERE id = ? AND valid_to IS NULL AND (timestamp < ? OR COALESCE(order_proven_at, 0) < ?)").run(at, at, at, fact.id, at, at);
+  db.prepare("UPDATE facts SET timestamp = MAX(timestamp, ?), last_updated = MAX(?, last_updated + 1), order_proven_at = CASE WHEN timestamp <= ? THEN NULL ELSE MAX(order_proven_at, ?) END, proven_at = MAX(COALESCE(proven_at, 0), ?) WHERE id = ? AND valid_to IS NULL AND (timestamp < ? OR COALESCE(proven_at, 0) < ?)").run(at, at, at, at, at, fact.id, at, at);
 }
+
+/** From when a statement that takes the place of `copies` on a model's reading stands among
+ *  the others: just before the last of them was said. */
+export const provenBefore = (db: Db, copies: RetainedFact[]): number => Math.max(...copies.map((copy) => copy.orderProvenAt ?? factSaidAt(db, copy) - 1));
 
 export interface SaidAgain {
   /** The current copies the statement is to replace. */
   replace: RetainedFact[];
   /** The user's own copy, which stays as it is: nothing proves they say it again. */
   kept?: RetainedFact;
+  /** What the user said since that copy: which of them stands is theirs to say. */
+  against?: RetainedFact[];
   /** What shows that they do say it again, where a copy is theirs. */
   proof?: ProvenNow;
 }
@@ -124,7 +131,7 @@ export function copiesToReplace(
   const wholeRule = others.some((other) => areRuleAndBan(statement.content, other.content));
   const outranked = others.filter((other) => mayBeTheirs(other) && !(other.sourceMessageId && other.sourceMessageId === statement.sourceMessageId));
   const proof = ownerSays?.(wholeRule, { apart: wordsApart(statement.content, others.map((other) => other.content)), latest: Math.max(0, ...[...outranked, ...replaced.filter(mayBeTheirs)].map((other) => lastSaidAt(db, other))) });
-  return proof ? { replace: replaced, proof } : { replace: [], kept };
+  return proof ? { replace: replaced, proof } : { replace: [], kept, against: outranked.filter((other) => factSaidAt(db, other) >= factSaidAt(db, kept)) };
 }
 
 /** The kind of the fact that replaces `copies`: a rule among them stays a rule. */
@@ -168,6 +175,7 @@ function inheritKnown<T extends RetainedFact>(db: Db, fact: T, copies: RetainedF
     evidenceFor: evidence("evidenceFor"), evidenceAgainst: evidence("evidenceAgainst"),
     userQuote: quoted.userQuote ?? null, userQuoteHeard: quoted.userQuoteHeard ?? false,
   };
+  inheritRefused(db, fact.id!, copies.map((copy) => copy.id!));
   db.prepare("UPDATE facts SET occurred_at = ?, evidence_for = ?, evidence_against = ?, user_quote = ?, user_quote_heard = ? WHERE id = ?")
     .run(known.occurredAt, JSON.stringify(known.evidenceFor), JSON.stringify(known.evidenceAgainst), known.userQuote, known.userQuoteHeard ? 1 : null, fact.id);
   return known;
@@ -182,8 +190,8 @@ export function copiesOfText(db: Db, hasFts: boolean, content: string, old: Reta
 /** Save a statement in place of its current `copies`. One current row may hold a text, so
  *  they end first, naming the row `insert` is about to write, which keeps what they knew
  *  (inheritKnown); all of it or none. Where a model's reading is the proof that they say it
- *  again, it is proven as of no later than the copies were: what was said since those stays the
- *  user's to end (RetainedFact.orderProvenAt). */
+ *  again, what was said since the copies stays the user's to end (orderProvenAt), and it is
+ *  proven as of no later than those were. */
 export function replaceCopies<T extends RetainedFact>(
   db: Db, copies: RetainedFact[], by: { by: InvalidationActor; replacing?: ReplacingStatement; proof?: ProvenNow }, insert: () => T | undefined,
 ): T | undefined {
@@ -198,9 +206,9 @@ export function replaceCopies<T extends RetainedFact>(
       if (saved?.id !== next) throw refused;
       const known = inheritKnown(db, saved, copies);
       if (!by.proof?.judged) return known;
-      const orderProvenAt = Math.max(0, ...copies.map((copy) => copy.orderProvenAt ?? 0)) || null;
-      db.prepare("UPDATE facts SET order_proven_at = ? WHERE id = ?").run(orderProvenAt, next);
-      return { ...known, orderProvenAt };
+      const [orderProvenAt, provenAt] = [provenBefore(db, copies), Math.max(0, ...copies.map((copy) => copy.provenAt ?? 0)) || null];
+      db.prepare("UPDATE facts SET order_proven_at = ?, proven_at = ? WHERE id = ?").run(orderProvenAt, provenAt, next);
+      return { ...known, orderProvenAt, provenAt };
     })();
   } catch (e) {
     if (e === refused) return undefined;
@@ -213,9 +221,6 @@ export function replaceCopies<T extends RetainedFact>(
  *  nothing, only an older copy of itself, and these words tell it from what was said since.
  *  `latest`: when the newest fact it would end or outrank was said. */
 export type OwnerSays = (wholeRule?: boolean, hangs?: { apart?: readonly string[]; latest?: number }) => ProvenNow | undefined;
-
-/** One is the other's prohibition, word for word. */
-export const areRuleAndBan = (a: string, b: string): boolean => isExactOpposite(a, b) || isExactOpposite(b, a);
 
 /** The words a fact with the opposite of `fact` may be found by: its verb may have
  *  another ending ("smokes", "doesn't smoke"). */
@@ -279,6 +284,7 @@ export function endCorrected(db: Db, hasFts: boolean, fact: RetainedFact, by: En
   const sameMessage = (old: RetainedFact) => !!old.sourceMessageId && messages.includes(old.sourceMessageId);
   const outranks = (old: RetainedFact) => mayTakePlaceOf(fact, old) && factSaidAt(db, old) <= factSaidAt(db, fact);
   const endable = (old: RetainedFact) => outranks(old) && !sameMessage(old) && !endUndone(db, old.id!, fact.id, by.replacing?.savedAt);
+  const refused: number[] = [];
   const end = (facts: RetainedFact[], why: string) => factsById(db, facts.filter((old) => {
     const ban = areRuleAndBan(fact.content, old.content);
     // Something of the user's stands against it and no proof would do: only noted.
@@ -286,11 +292,16 @@ export function endCorrected(db: Db, hasFts: boolean, fact: RetainedFact, by: En
     const hangs = ban || mayBeTheirs(old);
     const proof = hangs && endable(old) ? ownerSays?.(ban, { latest: lastSaidAt(db, old) }) : undefined;
     const ended = endable(old) && (!hangs || !!proof) && invalidateFact(db, old.id!, { ...ending, proof, reason: `superseded by #${fact.id}${proof?.judged ? JUDGED : ""}: ${why}`, replacedBy: fact.id });
-    if (!ended && mayBeTheirs(old) && !sameMessage(old)) stays?.push(old);
+    if (!ended && mayBeTheirs(old) && !sameMessage(old)) {
+      stays?.push(old);
+      if (ownerSays) refused.push(old.id!);
+    }
     return ended;
   }).map((old) => old.id!));
-  return [
+  const ended = [
     ...end(oppositesOf(db, hasFts, fact), "the opposite was said"),
     ...end(correctionsOf(db, hasFts, fact), "what it had corrected was said again"),
   ];
+  noteRefused(db, fact.id!, refused);
+  return ended;
 }

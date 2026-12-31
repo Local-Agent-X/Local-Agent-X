@@ -533,14 +533,11 @@ describe("background extraction", () => {
   it("records a mind changed back, and lets the resolver end what stands between", async () => {
     await extract("User prefers tea");
     judge("UPDATE", "User prefers tea");
-    proven = ["User prefers coffee"];
     await extract("User prefers coffee");
     expect(current()).toEqual(["User prefers coffee"]);
     judge("UPDATE", "User prefers coffee");
-    proven = ["User prefers tea"];
     await extract("User prefers tea");
     expect(current()).toEqual(["User prefers tea"]);
-    proven = [];
     // Where the tea still stood, only proof that they say it again moves it.
     await extract("User prefers trains");
     expect((await extract("User prefers tea")).facts).toEqual([]);
@@ -576,9 +573,7 @@ describe("background extraction", () => {
   it.each([["assistant", ["User likes italian food"]], ["user_statement", ["User switched to keto", "User likes italian food"]]])("ends what the resolver put in its place as false, once it is said again, where that is not the user's: %s", async (wrote, left) => {
     await extract("User likes italian food");
     judge("DELETE", "User likes italian food");
-    proven = ["User switched to keto"];
     await extract("User switched to keto");
-    proven = [];
     if (wrote === "assistant") db().prepare("UPDATE facts SET provenance = 'assistant', source_file = 'auto-extract' WHERE content LIKE '%keto'").run();
     await extract("User likes italian food");
     expect(current()).toEqual(left);

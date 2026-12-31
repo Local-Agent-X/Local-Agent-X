@@ -5,6 +5,7 @@ import { contentWords, splitWords, tokenizeStrict } from "./text-utils.js";
 import { namesSameSubject } from "./same-subject.js";
 import { endUndone, undoneEndAt, withFactActor } from "./fact-events.js";
 import { conductRuleIn } from "./conduct-rule.js";
+import { needsOwnersProof } from "./fact-standoffs.js";
 import type { ProvenNow } from "./owner-proof.js";
 
 const logger = createLogger("memory.index-facts");
@@ -34,7 +35,7 @@ export interface ReplacingStatement {
   content: string;
   entities: string[];
   userNames: string[];
-  /** When the user is on record as having said it word for word (RetainedFact.orderProvenAt). */
+  /** When the user is on record as having said it word for word (RetainedFact.provenAt). */
   provenAt?: number | null;
 }
 
@@ -48,6 +49,13 @@ export function factSaidAt(db: InstanceType<typeof Database>, fact: { id?: numbe
   return again ? fact.timestamp : fact.occurredAt;
 }
 
+/** From when `fact` stands among the others: when it was said, or, where only a model read the
+ *  user's message as saying it again (owner-judged.ts), just before the copy whose place it
+ *  took was. A resolver may end nothing later for it: which of two of the user's own
+ *  statements is the newest is judged, that the other is over is not. */
+export const orderProvenAt = (db: InstanceType<typeof Database>, fact: { id?: number; occurredAt?: number | null; timestamp: number; orderProvenAt?: number | null }): number =>
+  fact.orderProvenAt ?? factSaidAt(db, fact);
+
 /** When the user last stood by a fact: said it, saved it, or undid its end. */
 export const lastSaidAt = (db: InstanceType<typeof Database>, fact: { id?: number; occurredAt?: number | null; timestamp: number }): number =>
   Math.max(factSaidAt(db, fact), fact.timestamp, undoneEndAt(db, fact.id!) ?? 0);
@@ -57,8 +65,10 @@ export const mayBeTheirs = (fact: { provenance?: string | null; sourceFile?: str
 
 type StoredFact = { id: number; content: string; provenance: string | null; sourceFile: string; occurredAt: number | null; timestamp: number; entities: string | null; provenAt: number | null };
 const storedFact = (db: InstanceType<typeof Database>, id: number | undefined): StoredFact | undefined => db.prepare(
-  "SELECT id, content, provenance, source_file AS sourceFile, occurred_at AS occurredAt, timestamp, entities, order_proven_at AS provenAt FROM facts WHERE id = ?",
+  "SELECT id, content, provenance, source_file AS sourceFile, occurred_at AS occurredAt, timestamp, entities, proven_at AS provenAt FROM facts WHERE id = ?",
 ).get(id ?? null) as StoredFact | undefined;
+
+const asStatement = ({ id, content, entities }: StoredFact): { id: number; content: string; entities: string[] } => ({ id, content, entities: JSON.parse(entities || "[]") as string[] });
 
 /** The proof on record for a statement of the user's: none for one saved without. */
 const provenOnRecord = (statement: Pick<ReplacingStatement, "provenance" | "sourceFile" | "provenAt">): number | undefined =>
@@ -73,25 +83,25 @@ const provenOnRecord = (statement: Pick<ReplacingStatement, "provenance" | "sour
  *   late-extracted May note can never end an October one.
  * - Authority: what a model wrote on its own account (origin "assistant", not
  *   isUserReported) may be replaced by anything newer; what the user said —
- *   quoted, in the agent's words, or with no recorded origin — only by a
- *   statement they are proven to have made since (`provenAt`). Live 2026-10-09:
- *   background extraction saved "is the user's cousin", a 3B resolver judged it
- *   an UPDATE of the user's Merriweather story and ended it, and the agent called
- *   the story made up. Until 2026-12-31 any newer statement saved as the user's
- *   would do, and a sweep ended "Never greet me in Spanish" for "my son begged me,
- *   greet me in Spanish", which the save itself had refused to. Of any other
- *   origin (consolidated notes, an import): by a newer statement of the user's.
+ *   quoted, in the agent's words, or with no recorded origin — only by a newer
+ *   statement that is itself the user's. Live 2026-10-09: background
+ *   extraction saved "is the user's cousin", a 3B resolver judged it an UPDATE
+ *   of the user's Merriweather story and ended it, and the agent called the
+ *   story made up. That replacement was a model inference ending the user's
+ *   words; a newer statement of the user's (a new vial replacing an old one,
+ *   2026-11-04) is the user correcting themselves. An ended fact stays on its
+ *   entity page as history, so a wrong call is visible, not lost. What takes the
+ *   user's proof besides, whoever ends it, is ownersWordOn's.
  * - Same subject: the statement names everything the fact is filed under
  *   (same-subject.ts). Live 2026-11-05: a "semaglutide" restatement ended the
  *   user's reta dose record.
  */
-export function resolverMayEnd(db: InstanceType<typeof Database>, id: number, replacing: ReplacingStatement, proof?: ProvenNow): boolean {
+export function resolverMayEnd(db: InstanceType<typeof Database>, id: number, replacing: ReplacingStatement): boolean {
   const row = storedFact(db, id);
   if (!row) return true;
   if (factSaidAt(db, row) > (replacing.occurredAt ?? replacing.savedAt)) return false;
-  if (!namesSameSubject({ entities: JSON.parse(row.entities || "[]") as string[] }, replacing, replacing.userNames)) return false;
-  if (mayBeTheirs(row)) return isUserReported(replacing) && saidSince(db, row, proof?.at ?? provenOnRecord(replacing));
-  return row.provenance === "assistant" || isUserReported(replacing);
+  if (!namesSameSubject(asStatement(row), replacing, replacing.userNames)) return false;
+  return !mayBeTheirs(row) && row.provenance === "assistant" || isUserReported(replacing);
 }
 
 /** Whether what was proven said at `provenAt` was said no earlier than `old` last was. */
@@ -178,9 +188,12 @@ export interface FactEnd {
  * - their own act on it: undo, forget (an end by the agent that names no replacement, which
  *   an approval card guards, tools/fact-confirmation.ts) or a correction of it;
  * - a statement they are proven to have made since: shown by the save at hand (`proof`),
- *   or on record as said word for word (`orderProvenAt`);
- * - another current fact that says the same, by which nothing is lost.
- * A statement saved without proof ends nothing of theirs, whoever judges it to.
+ *   or on record as said word for word (`provenAt`);
+ * - another current fact that says the same, by which nothing is lost;
+ * - a resolver, for a newer statement of theirs (resolverMayEnd), proven or not, where
+ *   neither is a kind of statement that waits for the proof (fact-standoffs.ts). Until
+ *   2026-12-31 none waited, and a sweep ended "Never greet me in Spanish" for "my son
+ *   begged me, greet me in Spanish", which the save itself had refused to.
  * The conduct-rule sweep takes nothing that is on record as theirs (conductRuleMayEnd).
  */
 function ownersWordOn(db: InstanceType<typeof Database>, old: StoredFact, end: FactEnd, now: number): number | undefined {
@@ -190,8 +203,12 @@ function ownersWordOn(db: InstanceType<typeof Database>, old: StoredFact, end: F
   if (end.by === "repeat") return lastSaidAt(db, old);
   if (end.by === "agent" && (end.correction || end.replacedBy === undefined)) return act;
   const stored = storedFact(db, end.replacedBy);
-  const provenAt = end.proof?.at ?? (stored && provenOnRecord(stored));
-  return saidSince(db, old, provenAt) ? provenAt : undefined;
+  const by = stored ?? end.replacing;
+  const provenAt = end.proof?.at ?? (by && provenOnRecord(by));
+  if (saidSince(db, old, provenAt)) return provenAt;
+  const newer = stored ? asStatement(stored) : end.replacing;
+  if (end.by !== "resolver" || !newer || needsOwnersProof(db, asStatement(old), newer)) return undefined;
+  return Math.max(end.replacing?.savedAt ?? 0, lastSaidAt(db, old));
 }
 
 /** Why fact `id` may not be ended as `end` asks; undefined when it may. */
@@ -199,12 +216,12 @@ export function whyKept(db: InstanceType<typeof Database>, id: number, end: Fact
   const { by, replacedBy, replacing } = end;
   // An undo is the user's decision. A new one of theirs ("agent", in a turn) may change it.
   if (by !== "agent" && by !== "user" && endUndone(db, id, by === "conduct-rule" ? undefined : replacedBy, replacing?.savedAt)) return "the user undid an end of it";
-  if (by === "resolver" && (!replacing || !resolverMayEnd(db, id, replacing, end.proof))) return "a resolver may not end it";
+  if (by === "resolver" && (!replacing || !resolverMayEnd(db, id, replacing))) return "a resolver may not end it";
   if (by === "repeat" && !repeatMayEnd(db, id, replacedBy)) return `it is not a repeat of #${replacedBy}`;
   if (by === "conduct-rule" && !conductRuleMayEnd(db, id, replacedBy)) return "it is not a model-written rule to take out";
   if (by === "background" && !backgroundMayEnd(db, id)) return "a background job may not end what the user said";
   const old = storedFact(db, id);
-  if (old && mayBeTheirs(old) && ownersWordOn(db, old, end, Date.now()) === undefined) return "the user said it, and is not proven to have said what replaces it since";
+  if (old && mayBeTheirs(old) && ownersWordOn(db, old, end, Date.now()) === undefined) return "it waits for the user, who is not proven to have said what replaces it since";
   return undefined;
 }
 
@@ -239,7 +256,7 @@ export const SAID_AGAIN = /^(?:superseded by #\d+(?: \(judged [^)]*\))?: said ag
 /** Up to when what the user had said was weighed when this fact of theirs was ended: they
  *  may have said it again since, on another machine. Of an end from before that was
  *  recorded, or from a machine that does not know of it, what its reason shows; undefined
- *  where that shows neither an act nor a proof of theirs. */
+ *  where that shows neither an act nor a proof of theirs (facts-sync.ts judges those). */
 export function endedAsOf(end: { endedAsOf?: number | null; reason: string | null; validTo: number; timestamp: number }): number | undefined {
   if (end.endedAsOf != null) return end.endedAsOf;
   if (OWN_ACT.test(end.reason ?? "")) return Math.max(end.validTo, end.timestamp);

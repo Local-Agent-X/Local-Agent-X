@@ -18,7 +18,7 @@ vi.mock("./resolver.js", () => ({
 
 import { MemoryIndex } from "../memory/index.js";
 import { authorizeTestFactMutations } from "./test-promotion.test-helper.js";
-import { createUserEvidenceCapability, describeMemoryPromotionRequest, mintedOrigin, stampCleanModelPromotion } from "./promotion-gate.js";
+import { describeMemoryPromotionRequest, stampCleanModelPromotion } from "./promotion-gate.js";
 import { createFactsTools } from "./tools/facts.js";
 import { memoryRecallTool } from "./tools/search/memory-recall.js";
 import { resolveFact } from "./resolver.js";
@@ -190,18 +190,10 @@ describe("a resolver's background guess cannot end what the user said", () => {
 
   // 2026-11-04: the user's May vial (20 mg/1 mL) and October vial (50 mg/2 mL)
   // were both current, because nothing automatic could end a user statement.
-  it("a newer statement of the user's, theirs word for word, replaces an older one of theirs, which stays on the page as history", async () => {
+  it("a newer statement of the user's replaces an older one of theirs, which stays on the page as history", async () => {
     const may = seed("@Retatrutide vial is 20 mg with 1 mL bac water", "user_statement");
     vi.mocked(resolveFact).mockResolvedValueOnce({ op: "UPDATE", targetId: may, reason: "new vial" });
-    const text = "- E @Retatrutide vial is now 50 mg with 2 mL bac water";
-    // Not proven to be theirs, it stands beside the other.
-    expect((await memory.retainSmart(text.replace("50 mg", "40 mg"), "agent-tool:auto-model-clean-user-statement")).facts).toHaveLength(1);
-    expect(live(may)).toBe(true);
-    vi.mocked(resolveFact).mockResolvedValueOnce({ op: "UPDATE", targetId: may, reason: "new vial" });
-    const message = "Retatrutide vial is now 50 mg with 2 mL bac water";
-    const claims = { content: message, target: "memory:retain", source: "auto-extract", sessionId: "s", provenance: "user_statement", confidence: 1 };
-    const capability = createUserEvidenceCapability({ ...claims, userMessage: message, evidenceSpan: message, quotes: [{ fact: message, quote: message, found: "turn" }], newest: { message, name: "Peter", at: Date.now() } });
-    const { facts } = await MemoryIndex.prototype.retainSmart.call(memory, text, "agent-tool:auto-model-clean-user-statement", 0, { promotion: { ...claims, origin: mintedOrigin(capability), capability, evidenceContent: message } });
+    const { facts } = await memory.retainSmart("- E @Retatrutide vial is now 50 mg with 2 mL bac water", "agent-tool:auto-model-clean-user-statement");
     expect(live(may)).toBe(false);
     const ended = db().prepare("SELECT invalidated_by FROM facts WHERE id = ?").get(may) as { invalidated_by: number };
     expect(ended.invalidated_by).toBe(facts[0].id);

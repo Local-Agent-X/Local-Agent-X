@@ -150,7 +150,7 @@ function restoreDeleted(db: Db, hasFts: boolean, ev: FactEvent): UndoResult {
 }
 
 /** When a fact was last said, and proven to be. */
-const SAID = ["timestamp", "order_proven_at"];
+const SAID = ["timestamp", "order_proven_at", "proven_at"];
 
 function revertChange(db: Db, hasFts: boolean, ev: FactEvent): UndoResult {
   if (!ev.before || !ev.after) return fail(`change #${ev.id} has no record of what it changed`);

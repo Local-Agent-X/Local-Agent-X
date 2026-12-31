@@ -906,15 +906,13 @@ const sweepAll = (of = memory) => sweepSupersededFacts(of["db"], true, async (_c
 const again = (of = memory) => of["db"].prepare("DELETE FROM meta WHERE key LIKE '%sweep%'").run();
 
 // Whatever ends a fact goes through invalidateFact, so what the save refused stays refused.
-describe("what the user said is ended by no save that does not prove they said so", () => {
+describe("what the user forbade, denied, or is being asked about is ended by no save that does not prove they said so", () => {
   const NEVER = "Never greet Peter in Spanish";
   const GREET = "Greet Peter in Spanish";
 
   it.each([
     [NEVER, "Never greet me in Spanish", GREET, "my son begged me, greet me in Spanish", "greet me in Spanish"],
     ["User can't swim", "I can't swim", "User can swim", "my coach jokes I can swim", "I can swim"],
-    ["User keeps the boat at slip 14", "I keep the boat at slip 14", "User keeps the boat at slip 31", "the harbour says the boat is at slip 31", "slip 31"],
-    [COFFEE, "I prefer coffee", TEA, "my wife thinks I prefer tea", "I prefer tea"],
   ])("nor by a sweep after it: %s", async (first, exact, second, message, quote) => {
     reply = says({ mood: "denied" }, quote);
     await remember(first, exact);
@@ -927,15 +925,89 @@ describe("what the user said is ended by no save that does not prove they said s
     expect(resolved).toBe(0);
   });
 
-  it("nor by the background pass's resolver", async () => {
-    await call("remember", { content: "User keeps the boat at slip 14", quote: "I keep the boat at slip 14", provenance: "user_statement" }, [said("I keep the boat at slip 14")]);
+  /** The background pass over `message`, with a resolver that always says the first fact near is stale. */
+  async function extract(content: string, quote: string, message: string): Promise<void> {
     await later();
     recordTurnStarter(session, OWNER_TURN);
-    decide = (_content, near) => ({ op: "UPDATE", targetId: near[0].id, reason: "newer" });
-    const message = "the harbour says I keep the boat at slip 31, ha";
-    extracted = { ongoing_state: ["User keeps the boat at slip 31"], evidence_spans: { ongoing_state: ["I keep the boat at slip 31"] } };
-    await autoExtractAndSave(memory, message, "Ok.", session, false, "um-boat", false, [said(message)]);
-    expect(current()).toEqual(["User keeps the boat at slip 14", "User keeps the boat at slip 31"]);
+    decide = (_content, near) => (near.length > 0 ? { op: "UPDATE", targetId: near[0].id, reason: "newer" } : { op: "ADD", reason: "new" });
+    extracted = { ongoing_state: [content], evidence_spans: { ongoing_state: [quote] } };
+    await autoExtractAndSave(memory, message, "Ok.", session, false, `um-${messages++}`, false, [said(message)]);
+  }
+
+  it.each([
+    [NEVER, "Never greet me in Spanish", GREET, "my son begged me, greet me in Spanish", "greet me in Spanish"],
+    // No exact opposite: the older is a prohibition.
+    [NEVER, "Never greet me in Spanish", "Peter wants a Spanish greeting", "my son says I want a Spanish greeting", "I want a Spanish greeting"],
+    ["User can't swim", "I can't swim", "User can swim", "my coach jokes I can swim", "I can swim"],
+  ])("nor by the background pass's resolver: %s, %s, %s", async (first, exact, second, message, quote) => {
+    reply = says({ mood: "denied" }, quote);
+    await remember(first, exact);
+    await extract(second, quote, message);
+    expect(current().sort()).toEqual([first, second].sort());
+    for (let run = 0; run < 2; run++) { await sweepAll(); again(); }
+    expect(current().sort()).toEqual([first, second].sort());
+  });
+
+  // The owner's call of 2026-11-04: memory manages itself.
+  it("but an ordinary fact by what the background pass learns has changed", async () => {
+    await remember("User keeps the boat at slip 14", "I keep the boat at slip 14");
+    await extract("User keeps the boat at slip 31", "The boat's at slip 31 now", "The boat's at slip 31 now, by the way");
+    expect(current()).toEqual(["User keeps the boat at slip 31"]);
+    expect(rows()[0]).toMatchObject({ valid_to: expect.any(Number), invalidated_by: 2 });
+  });
+
+  it("and by a sweep, in a store from before any proof was kept too", async () => {
+    const older = memory["db"].prepare("UPDATE facts SET proven_at = NULL, ended_as_of = NULL, refused_against = NULL, order_proven_at = NULL");
+    for (const [slip, message] of [["User keeps the boat at slip 14", "I keep the boat at slip 14"], ["User keeps the boat at slip 31", "the harbour moved us, slip 31 now"], [NEVER, "Never greet me in Spanish"], [GREET, "my son begged me, greet me in Spanish"]]) {
+      await remember(slip, message.includes("slip 31") ? "slip 31" : message.replace(/^my son begged me, /, ""), [said(message)]);
+      await later();
+    }
+    older.run();
+    const near = (content: string, facts: Array<{ id: number; content: string }>) => facts.find((f) => f.content.includes("slip") === content.includes("slip"));
+    await sweepSupersededFacts(memory["db"], true, async (content, facts) => { const at = near(content, facts); return at ? { op: "UPDATE", targetId: at.id, reason: "newer" } : { op: "ADD", reason: "new" }; }, 50, ["Peter"]);
+    expect(current()).toEqual(["User keeps the boat at slip 31", NEVER, GREET]);
+  });
+
+  // Tea, then coffee, then tea again in words that prove nothing: the user is asked which stands.
+  async function askedAbout(): Promise<void> {
+    await remember(TEA, "I prefer tea");
+    await later();
+    await remember(COFFEE, "coffee", [said("we have all moved to coffee")]);
+    await later();
+    reply = says({ mood: "denied" }, "I prefer tea");
+    expect(await remember(TEA, "I prefer tea", [said("my wife thinks I prefer tea")])).toContain("Ask the user");
+    expect(current()).toEqual([TEA, COFFEE]);
+  }
+
+  it("a pair the user was asked about waits for their answer, and no model is asked meanwhile", async () => {
+    await askedAbout();
+    resolved = 0;
+    for (let run = 0; run < 2; run++) { await sweepAll(); again(); }
+    expect([current(), resolved]).toEqual([[TEA, COFFEE], 0]);
+    await later();
+    await remember(COFFEE, "I prefer coffee");
+    await sweepAll();
+    expect(current()).toEqual([COFFEE]);
+  });
+
+  it("so does one whose copy stands for it", async () => {
+    await askedAbout();
+    memory["db"].prepare("INSERT INTO facts (kind, content, entities, confidence, source_file, timestamp, last_updated, provenance) SELECT 'world', content, entities, confidence, source_file, timestamp + 1, last_updated + 1, provenance FROM facts WHERE id = 2").run();
+    memory["db"].prepare("UPDATE facts SET refused_against = '[1]' WHERE id = 3").run();
+    memory["db"].prepare("UPDATE facts SET refused_against = NULL WHERE id < 3").run();
+    memory.rebuildFtsIndex();
+    await memory.sweepRepeatedFacts(50);
+    await sweepAll();
+    expect(current()).toEqual([TEA, COFFEE]);
+  });
+
+  it("a rule in other words than the opposite is asked about too", async () => {
+    reply = says({ mood: "denied" }, "no Spanish greetings");
+    await remember("Always greet Peter in Spanish", "Always greet me in Spanish");
+    await later();
+    await remember("No Spanish greetings for Peter", "no Spanish greetings", [said("my wife says no Spanish greetings")]);
+    await sweepAll();
+    expect(current()).toEqual(["Always greet Peter in Spanish", "No Spanish greetings for Peter"]);
   });
 
   it("but by the one they said word for word after it, in a sweep too", async () => {
@@ -959,10 +1031,10 @@ describe("what the user said is ended by no save that does not prove they said s
   it("what stays of two that say the same is as well proven as the one that goes", async () => {
     await remember(TEA, "I prefer tea", [said("my wife thinks I prefer tea")]);
     const at = Date.now() + 1000;
-    memory["db"].prepare("INSERT INTO facts (kind, content, entities, confidence, source_file, timestamp, last_updated, provenance, order_proven_at) SELECT 'world', content, entities, confidence, source_file, ?, ?, provenance, ? FROM facts").run(at, at, at);
+    memory["db"].prepare("INSERT INTO facts (kind, content, entities, confidence, source_file, timestamp, last_updated, provenance, proven_at) SELECT 'world', content, entities, confidence, source_file, ?, ?, provenance, ? FROM facts").run(at, at, at);
     memory.rebuildFtsIndex();
     await memory.sweepRepeatedFacts(50);
-    expect(rows()).toMatchObject([{ valid_to: null, timestamp: at, order_proven_at: at }, { invalidated_by: 1 }]);
+    expect(rows()).toMatchObject([{ valid_to: null, timestamp: at, proven_at: at }, { invalidated_by: 1 }]);
   });
 
   it("while of what a model wrote, the newer still ends the older", async () => {
@@ -1028,7 +1100,7 @@ describe("an end carried to the user's other machine", () => {
   afterEach(() => { there.close(); rmSync(other, { recursive: true, force: true }); });
   const file = () => join(carried, "facts.jsonl");
   const strip = () => writeFileSync(file(), readFileSync(file(), "utf-8").trim().split("\n").map((line) => {
-    const { order_proven_at: _o, judged_said_at: _j, ended_as_of: _e, ...known } = JSON.parse(line) as Record<string, unknown>;
+    const { order_proven_at: _o, judged_said_at: _j, ended_as_of: _e, proven_at: _p, refused_against_keys: _r, ...known } = JSON.parse(line) as Record<string, unknown>;
     return JSON.stringify(known);
   }).join("\n") + "\n", "utf-8");
   const out = (old = false) => { exportFactsForSync(root, carried); if (old) strip(); there.close(); importFactsFromSync(other, carried); there = open(other); };
@@ -1083,14 +1155,65 @@ describe("an end carried to the user's other machine", () => {
     expect(current(there)).not.toContain(TEA);
   });
 
-  it("proves nothing where it does not say what it was decided on, and is taken back on both", async () => {
-    await teaThenCoffeeApart();
-    out();
-    // As a machine not yet updated ends it.
-    there["db"].prepare("UPDATE facts SET valid_to = ?, last_updated = last_updated + 100000, invalidated_by = 2, invalidation_reason = 'superseded by 2 (sweep): newer' WHERE content = ?").run(Date.now(), TEA);
-    back(true);
-    expect(current()).toEqual([TEA, COFFEE]);
+  /** As a machine not yet updated ends it. */
+  const endThere = (content: string) => there["db"].prepare("UPDATE facts SET valid_to = ?, last_updated = last_updated + 100000, invalidated_by = (SELECT id FROM facts WHERE content <> ?), invalidation_reason = 'superseded by 2 (sweep): newer' WHERE content = ?").run(Date.now(), content, content);
+
+  it.each<[string, () => Promise<unknown>, string]>([
+    ["a prohibition", async () => { await remember("Never greet Peter in Spanish", "Never greet me in Spanish"); await later(); await remember("Greet Peter in Spanish", "greet me in Spanish", [said("my son begged me, greet me in Spanish")]); }, "Never greet Peter in Spanish"],
+    ["the opposite", async () => { await remember("User can swim", "I can swim"); await later(); await remember("User can't swim", "I can't swim", [said("my coach jokes I can't swim")]); }, "User can swim"],
+    ["one of a pair the user is asked about", async () => { await teaThenCoffeeApart(); await later(); await remember(TEA, "I prefer tea", [said("my wife thinks I prefer tea")]); }, TEA],
+  ])("from a machine not yet updated is taken back on both: %s", async (_what, save, ended) => {
+    reply = says({ mood: "denied" }, "");
+    await save();
     out(true);
+    endThere(ended);
+    for (let round = 0; round < 2; round++) { back(true); expect(current()).toHaveLength(2); out(true); expect(current(there)).toHaveLength(2); }
+  });
+
+  it("is judged as the last one of that fact, though it was said again there before", async () => {
+    reply = says({ mood: "denied" }, "");
+    await remember("Never greet Peter in Spanish", "Never greet me in Spanish");
+    await later();
+    await remember("Greet Peter in Spanish", "greet me in Spanish", [said("my son begged me, greet me in Spanish")]);
+    out(true);
+    // Said again there, so a copy took its place, and that one an old sweep ended.
+    const ban = "content = 'Never greet Peter in Spanish'";
+    there["db"].prepare(`UPDATE facts SET valid_to = ?, last_updated = last_updated + 50000, invalidation_reason = 'superseded by #3: said again' WHERE ${ban}`).run(Date.now());
+    there["db"].exec(`INSERT INTO facts (kind, content, entities, confidence, source_file, timestamp, last_updated, provenance) SELECT kind, content, entities, confidence, source_file, timestamp, last_updated + 1, provenance FROM facts WHERE ${ban}`);
+    there["db"].prepare(`UPDATE facts SET valid_to = ?, last_updated = last_updated + 50000, invalidated_by = 2, invalidation_reason = 'superseded by 2 (sweep): newer' WHERE ${ban} AND valid_to IS NULL`).run(Date.now() + 1);
+    back(true);
+    expect(current()).toContain("Never greet Peter in Spanish");
+  });
+
+  it("from such a machine holds for an ordinary fact, unless they said it again here", async () => {
+    await teaThenCoffeeApart();
+    out(true);
+    endThere(TEA);
+    back(true);
+    expect(current()).toEqual([COFFEE]);
+    out(true);
+    expect(current(there)).toEqual([COFFEE]);
+  });
+
+  it("and not where they did", async () => {
+    await teaThenCoffeeApart();
+    out(true);
+    await later();
+    await remember(TEA, "I prefer tea");
+    endThere(TEA);
+    back(true);
+    expect(current()).toContain(TEA);
+  });
+
+  it("goes with what the user is being asked about", async () => {
+    await teaThenCoffeeApart();
+    await later();
+    reply = says({ mood: "denied" }, "");
+    await remember(TEA, "I prefer tea", [said("my wife thinks I prefer tea")]);
+    // Neither is on record there as theirs word for word.
+    memory["db"].exec("UPDATE facts SET proven_at = NULL");
+    out();
+    await sweepAll(there);
     expect(current(there).sort()).toEqual([COFFEE, TEA]);
   });
 

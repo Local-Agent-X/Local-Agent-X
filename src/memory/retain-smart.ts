@@ -9,11 +9,11 @@ import { createLogger } from "../logger.js";
 import { parseFactLine } from "./utils.js";
 import { linkFact } from "./fact-links.js";
 import { deriveEntitySlugs, loadKnownEntitySlugs } from "./entity-derive.js";
-import { invalidateFact, resolverMayEnd, savedFromMessage } from "./index-facts-invalidate.js";
+import { invalidateFact, savedFromMessage, whyKept } from "./index-facts-invalidate.js";
 import { sameTextBacked, sourceToStore } from "./index-facts.js";
 import { findResolverCandidates } from "./resolver-candidates.js";
 import { findRepeatOf } from "./fact-repeats.js";
-import { confidenceOfReplacing, copiesToReplace, endCorrected, kindOfReplacing, noteSaidAgain, replaceCopies, type OwnerSays, type SaidAgain } from "./fact-corrections.js";
+import { confidenceOfReplacing, copiesToReplace, endCorrected, kindOfReplacing, noteSaidAgain, provenBefore, replaceCopies, type OwnerSays, type SaidAgain } from "./fact-corrections.js";
 import { ownerSaidAt, provenNow } from "./owner-proof.js";
 import { assertMemoryPromotionAllowed, keptQuoteOf, type MemoryPromotionContext } from "./promotion-gate.js";
 
@@ -23,11 +23,11 @@ const logger = createLogger("memory.retain-smart");
 function insertStatement(db: InstanceType<typeof Database>, fact: RetainedFact): RetainedFact {
   const id = db.prepare(
     `INSERT INTO facts (kind, content, entities, confidence, evidence_for, evidence_against,
-       source_file, source_line, timestamp, last_updated, valid_from, provenance, occurred_at, user_quote, user_quote_heard, label_source, order_proven_at)
+       source_file, source_line, timestamp, last_updated, valid_from, provenance, occurred_at, user_quote, user_quote_heard, label_source, proven_at)
      VALUES (?, ?, ?, ?, '[]', '[]', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
   ).run(fact.kind, fact.content, JSON.stringify(fact.entities), fact.confidence,
         fact.sourceFile, fact.sourceLine, fact.timestamp, fact.lastUpdated, fact.validFrom, fact.provenance ?? null,
-        fact.occurredAt ?? null, fact.userQuote ?? null, fact.userQuoteHeard ? 1 : null, fact.labelSource ?? null, fact.orderProvenAt ?? null).lastInsertRowid as number;
+        fact.occurredAt ?? null, fact.userQuote ?? null, fact.userQuoteHeard ? 1 : null, fact.labelSource ?? null, fact.provenAt ?? null).lastInsertRowid as number;
   return { ...fact, id };
 }
 
@@ -73,14 +73,15 @@ function smartSave(
   const insert = (copies: RetainedFact[], now: number) => insertStatement(db, {
     kind: kindOfReplacing(copies, parsed.kind), content: parsed.content, entities,
     confidence: copies.length > 0 ? confidenceOfReplacing(copies, parsed.confidence) : parsed.confidence, evidenceFor: [], evidenceAgainst: [],
-    sourceFile: stored.sourceFile, labelSource: stored.labelSource ?? null, sourceLine: from.sourceLine, timestamp: saidAt(), orderProvenAt: ownerSaid() ?? null, lastUpdated: now,
+    sourceFile: stored.sourceFile, labelSource: stored.labelSource ?? null, sourceLine: from.sourceLine, timestamp: saidAt(), provenAt: ownerSaid() ?? null, lastUpdated: now,
     occurredAt: opts?.occurredAt ?? null,
     validFrom: now, validTo: null, provenance: opts?.promotion?.origin ?? null,
     userQuote: quote?.text ?? null, userQuoteHeard: quote?.heard ?? false,
   });
   return {
-    /** What a resolver's end of another fact is judged by. */
-    replacing,
+    /** What a resolver's end of another fact is judged by, and when it was said: where a model
+     *  alone read it as said again, it ends nothing said since (fact-corrections.ts provenBefore). */
+    replacing: ({ replace: copies, proof }: SaidAgain) => (proof?.judged ? { ...replacing, occurredAt: null, savedAt: provenBefore(db, copies) } : replacing),
     same, said,
     /** When the user said just this, if they did: all there is to save of one that stands. */
     ownerSaid,
@@ -123,9 +124,9 @@ export async function retainSmart(
   const decisions: Array<{ content: string; op: string; targetId?: number; reason: string }> = [];
 
   for (const { parsed, entities, line } of statementsIn(db, text)) {
-    const { replacing, same, said, ownerSaid, repeats, save, correct } = smartSave(db, hasFts, parsed, entities, { sourceFile, sourceLine: sourceLine + line }, opts);
+    const { replacing: judgedBy, same, said, ownerSaid, repeats, save, correct } = smartSave(db, hasFts, parsed, entities, { sourceFile, sourceLine: sourceLine + line }, opts);
     const again = repeats();
-    const copies = again.replace;
+    const [copies, replacing] = [again.replace, judgedBy(again)];
     if (same && copies.length === 0) {
       same.gain?.(ownerSaid());
       noteSaidAgain(db, same.fact, ownerSaid());
@@ -158,7 +159,7 @@ export async function retainSmart(
     // claiming it saved (9115bd39).
     let op = decision.op;
     if ((op === "UPDATE" || op === "DELETE") && decision.targetId !== undefined
-      && !resolverMayEnd(db, decision.targetId, replacing)) {
+      && whyKept(db, decision.targetId, { by: "resolver", replacing })) {
       if (copies.length === 0 && findRepeatOf(db, hasFts, replacing)) {
         logger.info(`[memory] resolver may not end fact #${decision.targetId}; nothing saved — already stored: ${decision.reason}`);
         continue;

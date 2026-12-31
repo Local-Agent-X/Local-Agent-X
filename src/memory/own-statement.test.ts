@@ -171,11 +171,9 @@ describe("a save the model declares the user's", () => {
 
   it("cannot end what the user said in a background pass without a quote", async () => {
     const old = stored("User lives in Delhi", BEFORE, "assistant");
-    const later = { savedAt: Date.now() + 1, occurredAt: null, content: "User lives in Mumbai", entities: old.entities, userNames: [], provenance: "assistant", provenAt: Date.now() + 1 };
+    const later = { savedAt: Date.now() + 1, occurredAt: null, content: "User lives in Mumbai", entities: old.entities, userNames: [], provenance: "assistant" };
     expect(resolverMayEnd(db(), old.id!, { ...later, sourceFile: `${BEFORE}:unbacked` })).toBe(false);
     expect(resolverMayEnd(db(), old.id!, { ...later, sourceFile: BEFORE })).toBe(true);
-    // Nor with one, where nothing proves they said just this.
-    expect(resolverMayEnd(db(), old.id!, { ...later, sourceFile: BEFORE, provenAt: null })).toBe(false);
   });
 });
 
@@ -343,7 +341,7 @@ describe("a fact saved with nothing found of the user, said again with their wor
     await call("remember", { ...bare, kind: "opinion", confidence: 0.8, _userMessageId: "um-1" }, [said(typed)]);
     db().exec("UPDATE facts SET timestamp = 1000, evidence_for = '[\"x#L1\"]'");
     let provenAt: unknown;
-    const read = () => { const all = db().prepare("SELECT * FROM facts").all() as Array<Record<string, unknown>>; expect(all).toHaveLength(1); const { last_updated: _at, order_proven_at, ...row } = all[0]; provenAt = order_proven_at; return row; };
+    const read = () => { const all = db().prepare("SELECT * FROM facts").all() as Array<Record<string, unknown>>; expect(all).toHaveLength(1); const { last_updated: _at, proven_at, ...row } = all[0]; provenAt = proven_at; return row; };
     const before = read();
     const started = Date.now();
     const logged = memory.memoryChanges({}).length;
@@ -442,7 +440,7 @@ describe("a fact saved with nothing found of the user, said again with their wor
     db().prepare("INSERT INTO facts (kind, content, entities, source_file, source_line, timestamp, last_updated, provenance) VALUES ('observation', 'User lives in Delhi', '[]', ?, 7, 1000, 1000, ?)").run(source, provenance);
     memory.rebuildFtsIndex();
     let provenAt: unknown;
-    const read = () => { const { last_updated: _at, order_proven_at, ...row } = db().prepare("SELECT * FROM facts WHERE id = 1").get() as Record<string, unknown>; provenAt = order_proven_at; return row; };
+    const read = () => { const { last_updated: _at, proven_at, ...row } = db().prepare("SELECT * FROM facts WHERE id = 1").get() as Record<string, unknown>; provenAt = proven_at; return row; };
     const before = read();
     const started = Date.now();
     expect((await call("remember", QUOTED, DELHI)).isError).toBeFalsy();

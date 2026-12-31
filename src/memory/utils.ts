@@ -205,6 +205,7 @@ export function rowToFact(row: Record<string, unknown>): RetainedFact {
     userQuote: (row.user_quote as string | null) ?? null,
     userQuoteHeard: row.user_quote_heard === 1,
     orderProvenAt: (row.order_proven_at as number | null) ?? null,
+    provenAt: (row.proven_at as number | null) ?? null,
   };
 }
 

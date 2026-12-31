@@ -8,12 +8,13 @@ import { endUndone } from "./fact-events.js";
 import { isUserReported } from "./fact-provenance-label.js";
 import { findContradictions } from "./contradiction-sweep.js";
 import { findRepeatOf } from "./fact-repeats.js";
-import { areRuleAndBan, confidenceOfReplacing, copiesOfText, copiesToReplace, endCorrected, inheritEntities, kindOfReplacing, mayTakePlaceOf, noteSaidAgain, replaceCopies, type OwnerSays, type SaidAgain } from "./fact-corrections.js";
+import { confidenceOfReplacing, copiesOfText, copiesToReplace, endCorrected, inheritEntities, kindOfReplacing, mayTakePlaceOf, noteSaidAgain, replaceCopies, type OwnerSays, type SaidAgain } from "./fact-corrections.js";
 import { deriveEntitySlugs, loadKnownEntitySlugs } from "./entity-derive.js";
 
 import { createLogger } from "../logger.js";
 import { wordsApart } from "./owner-clause.js";
 import { JUDGED } from "./owner-judged.js";
+import { areRuleAndBan, noteRefused } from "./fact-standoffs.js";
 import { ownerSaidAt, provenNow } from "./owner-proof.js";
 import { assertMemoryPromotionAllowed, type MemoryPromotionContext } from "./promotion-gate.js";
 const contradictionLogger = createLogger("memory.contradiction");
@@ -110,7 +111,7 @@ export function rememberFact(
   const statement = { content: asStored, entities, provenance: opts?.promotion?.origin ?? null, sourceFile: source.sourceFile };
   const repeated = same?.fact ?? findRepeatOf(db, hasFts, statement);
   const ownerSays: OwnerSays = (wholeRule, hangs) => provenNow(opts?.promotion, asStored, wholeRule, hangs);
-  const { replace: copies, kept, proof }: SaidAgain = opts?.by === "background" ? { replace: [] }
+  const { replace: copies, kept, against, proof }: SaidAgain = opts?.by === "background" ? { replace: [] }
     : copiesToReplace(db, hasFts, { ...statement, kind: opts?.kind ?? "observation", at: Date.now(), sourceMessageId: opts?.sourceMessageId }, repeated, ownerSays);
   const said = repeated ?? kept;
   if (said?.id !== undefined && copies.length === 0) {
@@ -121,6 +122,7 @@ export function rememberFact(
     const gained = same?.gain?.(saidAt);
     reinforceFacts(db, [said.id]);
     noteSaidAgain(db, said, saidAt);
+    if (kept) noteRefused(db, kept.id!, against!.map((other) => other.id!));
     const fact = gained ?? said;
     const ended = opts?.by === "background" ? [] : endCorrected(db, hasFts, fact, { by: "agent", ownerSays, sourceMessageId: opts?.sourceMessageId });
     return { ok: true, fact, alreadySaved: true, ended, ...(gained ? { gained: true } : {}) };
@@ -186,7 +188,9 @@ function autoInvalidateContradicting(
     // qwen3.6:27b runs at 9115bd39 — "never" read as a negation of the other.
     const dropped = candidates.find((c) => c.id === p.drop);
     const theirs = dropped && mayBeTheirs(dropped);
-    const proof = theirs && by !== "background" && dropped.kind === "opinion" && newFact.kind === "opinion" ? ownerSays(false, { latest: lastSaidAt(db, dropped) }) : undefined;
+    const asks = theirs && by !== "background" && dropped.kind === "opinion" && newFact.kind === "opinion";
+    const proof = asks ? ownerSays(false, { latest: lastSaidAt(db, dropped) }) : undefined;
+    if (asks && !proof) noteRefused(db, newId, [dropped.id!]);
     if (theirs && !proof) continue;
     if (!invalidateFact(db, p.drop, {
       by,

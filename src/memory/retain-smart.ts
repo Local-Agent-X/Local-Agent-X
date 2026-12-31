@@ -14,6 +14,7 @@ import { sameTextBacked, sourceToStore } from "./index-facts.js";
 import { findResolverCandidates } from "./resolver-candidates.js";
 import { findRepeatOf } from "./fact-repeats.js";
 import { confidenceOfReplacing, copiesToReplace, endCorrected, kindOfReplacing, noteSaidAgain, provenBefore, replaceCopies, type OwnerSays, type SaidAgain } from "./fact-corrections.js";
+import { inheritRefused } from "./fact-standoffs.js";
 import { ownerSaidAt, provenNow } from "./owner-proof.js";
 import { assertMemoryPromotionAllowed, keptQuoteOf, type MemoryPromotionContext } from "./promotion-gate.js";
 
@@ -158,6 +159,7 @@ export async function retainSmart(
     // misjudged as an update of the cousin fact was lost, with the agent
     // claiming it saved (9115bd39).
     let op = decision.op;
+    let takenFor: number | undefined;
     if ((op === "UPDATE" || op === "DELETE") && decision.targetId !== undefined
       && whyKept(db, decision.targetId, { by: "resolver", replacing })) {
       if (copies.length === 0 && findRepeatOf(db, hasFts, replacing)) {
@@ -165,13 +167,15 @@ export async function retainSmart(
         continue;
       }
       logger.info(`[memory] resolver may not end fact #${decision.targetId}; saved as a new fact: ${decision.reason}`);
-      op = "ADD";
+      [op, takenFor] = ["ADD", decision.targetId];
     }
 
     try {
       const saved = save(again);
       if (!saved) continue;
       const factId = saved.id!;
+      // Where the resolver takes it for one the user is asked about, it stands where that does.
+      if (takenFor !== undefined) inheritRefused(db, factId, [takenFor]);
 
       // UPDATE or DELETE, the old one stale or false: either way what the new
       // statement says is the reason, so it is stored and named as such.

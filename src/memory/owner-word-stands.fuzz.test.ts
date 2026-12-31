@@ -1,7 +1,8 @@
 // What the user last said word for word on a subject is current on both of their machines once
 // these have synced, whatever was saved loosely, judged, swept, undone or carried between them,
-// unless an act of their own ended it. Only of a plain value may something saved later stand
-// in its place, proven or not; and no sweep or sync ends one of a pair the user is asked about
+// unless an act of their own ended it. Only of a plain fact may something saved later stand
+// in its place, proven or not. A rule for the agent stays though they said something else about
+// its topic since, which the resolver takes for an update of it; and no sweep or sync ends one of a pair the user is asked about
 // for the other without their proof. The steps are random and the same on every run.
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -27,6 +28,9 @@ const SUBJECTS: Statement[][] = [
 ];
 /** Those whose value may be replaced by a later save that proves nothing. */
 const PLAIN = new Set([0, 2]);
+/** On the rules' topic, and no answer to them. */
+const RULES = 3;
+const ASIDE: Statement = ["Peter loves Spanish music", "I love Spanish music"];
 const STEPS = 200;
 
 interface Machine { dir: string; memory: MemoryIndex; /** It knows none of the fields sync carries a proof in. */ old: boolean }
@@ -51,7 +55,7 @@ afterEach(() => {
 });
 
 const current = (of: Machine) => of.memory["db"].prepare("SELECT content FROM facts WHERE valid_to IS NULL").pluck().all() as string[];
-const subjectOf = (content: string) => SUBJECTS.findIndex((statements) => statements.some(([fact]) => fact === content));
+const subjectOf = (content: string) => (content === ASIDE[0] ? RULES : SUBJECTS.findIndex((statements) => statements.some(([fact]) => fact === content)));
 /** Says that whatever it is shown on the subject is over. */
 const eager: Parameters<typeof sweepSupersededFacts>[2] = async (content, near) => {
   const older = near.find((c) => subjectOf(c.content) === subjectOf(content));
@@ -119,11 +123,12 @@ it.each(process.env.OWNER_FUZZ_SEEDS ? Array.from({ length: Number(process.env.O
   const last = new Map<number, string>();
   /** By subject, what was saved after that without being it. */
   const since = new Map<number, string[]>();
-  const note = (subject: number, fact: string) => since.set(subject, [...(since.get(subject) ?? []), fact]);
+  /** An opposite saved where the other is not known has nobody asked, so it is a plain change too. */
+  const note = (subject: number, fact: string, asked: boolean) => !last.get(subject)?.startsWith("Never") && (PLAIN.has(subject) || !asked) && since.set(subject, [...(since.get(subject) ?? []), fact]);
   const steps: string[] = [];
   const holds = (of: Machine, where: string) => {
     for (const [subject, fact] of last) {
-      const stands = [fact, ...(PLAIN.has(subject) ? since.get(subject) ?? [] : [])];
+      const stands = [fact, ...(since.get(subject) ?? [])];
       expect(current(of).filter((one) => stands.includes(one)), `${where}: "${fact}" is gone\n${steps.slice(-40).join("\n")}`).not.toEqual([]);
     }
   };
@@ -133,7 +138,7 @@ it.each(process.env.OWNER_FUZZ_SEEDS ? Array.from({ length: Number(process.env.O
     await does();
     const after = current(of);
     const ended = before.filter((fact) => !after.includes(fact));
-    for (const [subject, fact] of last) if (ended.includes(fact) || (PLAIN.has(subject) && since.get(subject)?.some((one) => ended.includes(one)))) last.delete(subject);
+    for (const [subject, fact] of last) if (ended.includes(fact) || since.get(subject)?.some((one) => ended.includes(one))) last.delete(subject);
   };
   for (let step = 0; step < STEPS; step++) {
     clock += 60_000;
@@ -143,8 +148,14 @@ it.each(process.env.OWNER_FUZZ_SEEDS ? Array.from({ length: Number(process.env.O
     const subject = next(SUBJECTS.length);
     const [fact, exact, back] = SUBJECTS[subject][next(SUBJECTS[subject].length)];
     const kind = next(100);
+    const asks = last.has(subject) && current(of).includes(last.get(subject)!);
     const did = (what: string) => steps.push(`${step} ${"ab"[name]} ${what}`);
-    if (kind < 30) {
+    if (kind < 4) {
+      did(`aside: ${ASIDE[1]}`);
+      await save(of, "remember", { content: ASIDE[0] }, ASIDE[1]);
+      // "Greet Peter in Spanish" is not seen as a rule, so what is said since may take its place.
+      if (!last.get(RULES)?.startsWith("Never")) since.set(RULES, [ASIDE[0], ...SUBJECTS[RULES].map(([one]) => one)]);
+    } else if (kind < 30) {
       did(`exact: ${exact}`);
       await save(of, "remember", { content: fact }, exact);
       last.set(subject, fact);
@@ -153,11 +164,11 @@ it.each(process.env.OWNER_FUZZ_SEEDS ? Array.from({ length: Number(process.env.O
     } else if (kind < 45) {
       did(`loose: ${fact}`);
       await save(of, "remember", { content: fact }, `my wife says ${exact}`);
-      note(subject, fact);
+      note(subject, fact, asks);
     } else if (kind < 55 && back) {
       did(`judged: ${back}`);
       await save(of, "remember", { content: fact }, back);
-      note(subject, fact);
+      note(subject, fact, asks);
     } else if (kind < 75) {
       did("sweep");
       await sweep(of);
@@ -176,7 +187,7 @@ it.each(process.env.OWNER_FUZZ_SEEDS ? Array.from({ length: Number(process.env.O
       const [from] = SUBJECTS[subject][next(SUBJECTS[subject].length)];
       did(`update_fact: ${from} -> ${fact}`);
       await act(of, () => save(of, "update_fact", { query: from, content: fact }, "that changed"));
-      note(subject, fact);
+      note(subject, fact, asks);
     }
   }
   for (const each of machines) await sweep(each);

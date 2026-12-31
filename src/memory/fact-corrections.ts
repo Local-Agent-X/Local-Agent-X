@@ -294,7 +294,8 @@ export function endCorrected(db: Db, hasFts: boolean, fact: RetainedFact, by: En
     const ended = endable(old) && (!hangs || !!proof) && invalidateFact(db, old.id!, { ...ending, proof, reason: `superseded by #${fact.id}${proof?.judged ? JUDGED : ""}: ${why}`, replacedBy: fact.id });
     if (!ended && mayBeTheirs(old) && !sameMessage(old)) {
       stays?.push(old);
-      if (ownerSays) refused.push(old.id!);
+      // Extraction has nobody to ask, so there the resolver settles it.
+      if (ownerSays && ending.by !== "resolver") refused.push(old.id!);
     }
     return ended;
   }).map((old) => old.id!));

@@ -20,7 +20,12 @@
 
 import { sameWords } from "./owner-quote.js";
 
-const IMPERATIVE = /^(?:do not|don't|dont|never|always|keep|only|avoid|make sure|be sure to|remember to|encourage|remind|recommend|advise|refer|defer|warn|caution|redirect|stick to|limit)\b/i;
+const IMPERATIVE = /^(?:please\s+)?(?:do not|don['\u2019]?t|never|always|keep|only|avoid|make sure|be sure to|remember to|encourage|remind|recommend|advise|refer|defer|warn|caution|redirect|stick to|limit)\b/i;
+
+/** What opens like an instruction and is none: a name or title ("Never Eat Alone is a book I
+ *  own"), or what somebody does or did ("Never flies", "Never learned to swim"). */
+const TITLE = /^\s*[^\p{Ll}\s]/u;
+const TOLD = /^(?:never|always|only)\s+[a-z]*(?:[^\Wsu]s|[^\We]ed)\b/i;
 
 // Advising the user personally. Broad words ("safety", "medical", "framing",
 // "recommend", "dose") are left out: "Keep FDA-compliant framing in store ads"
@@ -28,11 +33,12 @@ const IMPERATIVE = /^(?:do not|don't|dont|never|always|keep|only|avoid|make sure
 // stance on the user (both sat in this user's memory, 2026-12-07).
 const ADVISING = /\b(?:prescrib\w*|advice|clinician\w*|doctor\w*|physician\w*|warn\w*|disclaim\w*|caution\w*|pharmacist\w*|consult\w*|sanity-check\w*)\b/i;
 
-/** Every clause of `text` that is a rule for how to treat the user. Clauses split at
- *  sentence ends, semicolons and line breaks; list markers are ignored. */
+/** Clauses split at sentence ends, semicolons and line breaks; list markers are ignored. */
+const clausesOf = (text: string): string[] => text.split(/(?<=[.!?;:])\s+|\n+/).map((raw) => raw.replace(/^[\s\-*•>]+/, "").trim());
+
+/** Every clause of `text` that is a rule for how to treat the user. */
 function conductRulesIn(text: string): string[] {
-  return text.split(/(?<=[.!?;:])\s+|\n+/)
-    .map((raw) => raw.replace(/^[\s\-*•>]+/, "").trim())
+  return clausesOf(text)
     .filter((clause) => IMPERATIVE.test(clause) && ADVISING.test(clause));
 }
 
@@ -40,6 +46,13 @@ function conductRulesIn(text: string): string[] {
  *  undefined when there is none. */
 export function conductRuleIn(text: string): string | undefined {
   return conductRulesIn(text)[0];
+}
+
+/** Whether `text`, a fact on record as the user's, tells the assistant how to act toward them,
+ *  on any topic: "Never greet me in Spanish", "Always reply to me in English". For what keeps
+ *  such a rule in force (fact-standoffs.ts); what may not be saved unasked is conductRuleIn's. */
+export function instructsAssistant(text: string): boolean {
+  return clausesOf(text).some((clause) => IMPERATIVE.test(clause) && !TITLE.test(clause.replace(IMPERATIVE, "")) && !TOLD.test(clause));
 }
 
 /** The rules in `text` whose own wording `typed` finds in what the user typed. The

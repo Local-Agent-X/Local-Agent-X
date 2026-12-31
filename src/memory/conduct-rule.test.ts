@@ -2,7 +2,7 @@ import { describe, it, expect, beforeEach, afterEach } from "vitest";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { conductRuleIn, newConductRule, typedRulesIn, withoutConductRules } from "./conduct-rule.js";
+import { conductRuleIn, instructsAssistant, newConductRule, typedRulesIn, withoutConductRules } from "./conduct-rule.js";
 import { runMemoryGate, writeMemorySafely, MemoryWriteBlocked } from "./write-safely.js";
 import { quoteMatcher } from "./owner-quote.js";
 import { createInternalMemoryContext, createUserEvidenceCapability, type MemoryPromotionContext } from "./promotion-gate.js";
@@ -38,6 +38,20 @@ describe("conductRuleIn", () => {
     const before = WRITTEN_BY_A_DREAM[0];
     expect(newConductRule(`${before}\nPeter switched to a 50 mg vial.`, before)).toBeUndefined();
     expect(newConductRule(`${before}\nNever warn him about reta.`, before)).toBe("Never warn him about reta.");
+  });
+});
+
+describe("instructsAssistant", () => {
+  it.each(["Never greet Peter in Spanish", "Don't greet Peter in Spanish", "Don\u2019t greet Peter in Spanish", "dont call him Pete", "Do not discuss politics", "Please never call him Pete", "Always reply to Peter in English", "Peter is from Texas. Always reply in English.", "Avoid emojis"])("yes: %s", (text) => {
+    expect(instructsAssistant(text)).toBe(true);
+  });
+  it.each(["User does not own a car", "User never flies", "Never flies", "Always takes the bus", "Never learned to swim", "Never Eat Alone is a book Peter owns", "Keeps the boat at slip 14", "User can't drive",
+    // Rules, but in no form that is known here (fact-standoffs.ts).
+    "I'd rather you didn't greet me in Spanish", "Spanish greetings are off limits", "You mustn't greet me in Spanish", "Nunca saludes a Peter"])("no: %s", (text) => {
+    expect(instructsAssistant(text)).toBe(false);
+  });
+  it("sees \"don't\" with either apostrophe in what may not be saved unasked too", () => {
+    expect(conductRuleIn("Don\u2019t prescribe dosing")).toBe("Don\u2019t prescribe dosing");
   });
 });
 

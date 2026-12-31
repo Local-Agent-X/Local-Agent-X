@@ -5,7 +5,7 @@ import { contentWords, splitWords, tokenizeStrict } from "./text-utils.js";
 import { namesSameSubject } from "./same-subject.js";
 import { endUndone, undoneEndAt, withFactActor } from "./fact-events.js";
 import { conductRuleIn } from "./conduct-rule.js";
-import { needsOwnersProof } from "./fact-standoffs.js";
+import { inheritRefused, needsOwnersProof, settles } from "./fact-standoffs.js";
 import type { ProvenNow } from "./owner-proof.js";
 
 const logger = createLogger("memory.index-facts");
@@ -188,7 +188,8 @@ export interface FactEnd {
  * - their own act on it: undo, forget (an end by the agent that names no replacement, which
  *   an approval card guards, tools/fact-confirmation.ts) or a correction of it;
  * - a statement they are proven to have made since: shown by the save at hand (`proof`),
- *   or on record as said word for word (`provenAt`);
+ *   or on record as said word for word (`provenAt`). What waits for it (fact-standoffs.ts)
+ *   is ended only by one that settles it: "I love Spanish music" ends no rule on greetings;
  * - another current fact that says the same, by which nothing is lost;
  * - a resolver, for a newer statement of theirs (resolverMayEnd), proven or not, where
  *   neither is a kind of statement that waits for the proof (fact-standoffs.ts). Until
@@ -205,9 +206,11 @@ function ownersWordOn(db: InstanceType<typeof Database>, old: StoredFact, end: F
   const stored = storedFact(db, end.replacedBy);
   const by = stored ?? end.replacing;
   const provenAt = end.proof?.at ?? (by && provenOnRecord(by));
-  if (saidSince(db, old, provenAt)) return provenAt;
   const newer = stored ? asStatement(stored) : end.replacing;
-  if (end.by !== "resolver" || !newer || needsOwnersProof(db, asStatement(old), newer)) return undefined;
+  const waits = needsOwnersProof(db, asStatement(old), newer);
+  // A copy that takes a fact's place is not saved yet when that ends (fact-corrections.ts replaceCopies).
+  if (saidSince(db, old, provenAt) && (!waits || !newer || settles(db, asStatement(old), newer))) return provenAt;
+  if (end.by !== "resolver" || !newer || waits) return undefined;
   return Math.max(end.replacing?.savedAt ?? 0, lastSaidAt(db, old));
 }
 
@@ -239,6 +242,9 @@ export function invalidateFact(db: InstanceType<typeof Database>, id: number, op
   const at = (opts.at || new Date()).getTime();
   const old = storedFact(db, id);
   const asOf = old && mayBeTheirs(old) ? ownersWordOn(db, old, opts, at) : undefined;
+  // What takes its place takes over what the user is asked about it.
+  const takesOver = opts.replacedBy !== undefined && (opts.correction || opts.by === "repeat" || (opts.by === "resolver" && !opts.proof));
+  if (takesOver && storedFact(db, opts.replacedBy)) inheritRefused(db, opts.replacedBy!, [id]);
   return withFactActor(db, opts.by, () => db
     .prepare(
       `UPDATE facts

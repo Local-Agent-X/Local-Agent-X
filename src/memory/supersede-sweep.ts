@@ -13,7 +13,7 @@
  * Every ending goes through invalidateFact (never backwards; the user's words
  * only in favour of a newer statement of theirs) and records its replacement, so
  * it is history the purge keeps, never a deletion. A fact that may not be ended for
- * the one examined is not shown to the resolver: a prohibition, an opposite or a
+ * the one examined is not shown to the resolver: a rule for the agent or a
  * pair the user was asked about (fact-standoffs.ts) waits for the user, and no model
  * is paid to judge it.
  *
@@ -29,7 +29,6 @@ import { findResolverCandidates, type ResolverCandidateRow } from "./resolver-ca
 import { invalidateFact, factSaidAt, orderProvenAt, whyKept } from "./index-facts-invalidate.js";
 import { withFactActor } from "./fact-events.js";
 import { findRepeatOf } from "./fact-repeats.js";
-import { inheritRefused } from "./fact-standoffs.js";
 import { endCorrected, noteSaidAgain, saidAgain } from "./fact-corrections.js";
 import { isUserReported } from "./fact-provenance-label.js";
 import { createLogger } from "../logger.js";
@@ -177,7 +176,6 @@ export async function sweepRepeatedFacts(db: InstanceType<typeof Database>, hasF
         if (ended) {
           // What stays was then last said, and proven to be, when its repeat was.
           noteSaidAgain(db, kept, fact.provenAt ?? undefined);
-          inheritRefused(db, kept.id, [id]);
           logger.info(`[memory] fact #${id} ended as a repeat of #${kept.id}`);
           result.ended.push(rowToFact(factById.get(id) as Record<string, unknown>));
           result.kept.push(kept);

@@ -906,7 +906,7 @@ const sweepAll = (of = memory) => sweepSupersededFacts(of["db"], true, async (_c
 const again = (of = memory) => of["db"].prepare("DELETE FROM meta WHERE key LIKE '%sweep%'").run();
 
 // Whatever ends a fact goes through invalidateFact, so what the save refused stays refused.
-describe("what the user forbade, denied, or is being asked about is ended by no save that does not prove they said so", () => {
+describe("a rule of the user's for the agent, or what they are being asked about, is ended by no save that does not prove they said so", () => {
   const NEVER = "Never greet Peter in Spanish";
   const GREET = "Greet Peter in Spanish";
 
@@ -925,11 +925,11 @@ describe("what the user forbade, denied, or is being asked about is ended by no 
     expect(resolved).toBe(0);
   });
 
-  /** The background pass over `message`, with a resolver that always says the first fact near is stale. */
-  async function extract(content: string, quote: string, message: string): Promise<void> {
+  /** The background pass over `message`, with a resolver that always says the first fact near, or `over`, is stale. */
+  async function extract(content: string, quote: string, message: string, over?: string): Promise<void> {
     await later();
     recordTurnStarter(session, OWNER_TURN);
-    decide = (_content, near) => (near.length > 0 ? { op: "UPDATE", targetId: near[0].id, reason: "newer" } : { op: "ADD", reason: "new" });
+    decide = (_content, near) => { const at = near.find((f) => !over || f.content === over); return at ? { op: "UPDATE", targetId: at.id, reason: "newer" } : { op: "ADD", reason: "new" }; };
     extracted = { ongoing_state: [content], evidence_spans: { ongoing_state: [quote] } };
     await autoExtractAndSave(memory, message, "Ok.", session, false, `um-${messages++}`, false, [said(message)]);
   }
@@ -938,7 +938,7 @@ describe("what the user forbade, denied, or is being asked about is ended by no 
     [NEVER, "Never greet me in Spanish", GREET, "my son begged me, greet me in Spanish", "greet me in Spanish"],
     // No exact opposite: the older is a prohibition.
     [NEVER, "Never greet me in Spanish", "Peter wants a Spanish greeting", "my son says I want a Spanish greeting", "I want a Spanish greeting"],
-    ["User can't swim", "I can't swim", "User can swim", "my coach jokes I can swim", "I can swim"],
+    ["Always reply to Peter in English", "Always reply to me in English", "Peter wants replies in German", "my son says I want replies in German", "I want replies in German"],
   ])("nor by the background pass's resolver: %s, %s, %s", async (first, exact, second, message, quote) => {
     reply = says({ mood: "denied" }, quote);
     await remember(first, exact);
@@ -999,6 +999,133 @@ describe("what the user forbade, denied, or is being asked about is ended by no 
     await memory.sweepRepeatedFacts(50);
     await sweepAll();
     expect(current()).toEqual([TEA, COFFEE]);
+  });
+
+  // A fact about the user that denies something is a fact like any other.
+  const PLAIN: Array<[older: string, exact: string, newer: string, quote: string, ask: boolean]> = [
+    ["User does not own a car", "I do not own a car", "User owns a car", "I own a car", true],
+    ["User is not on Windows", "I am not on Windows", "User is on Windows", "I am on Windows", true],
+    ["User can't drive", "I can't drive", "User can drive", "I can drive", true],
+    ["User doesn't eat meat", "I don't eat meat", "User eats meat", "I eat meat", true],
+    ["User has no kids", "I have no kids", "User has a daughter named Mia", "I have a daughter named Mia", false],
+    ["User never flies", "I never fly", "User flies to Austin monthly for work", "I fly to Austin monthly for work", false],
+    ["User doesn't drink coffee", "I don't drink coffee", "User started drinking coffee", "I started drinking coffee", false],
+    ["User doesn't have a job", "I don't have a job", "User works at Globex", "I work at Globex", false],
+    ["User has not finished the thesis", "I have not finished the thesis", "User finished the thesis", "I finished the thesis", false],
+    ["User can't swim", "I can't swim", "User can swim", "I can swim", true],
+  ];
+  const plain = (content: string, quote: string, message: string) => call("remember", { content, quote, provenance: "user_statement" }, [said(message)]);
+  const over = sweepSupersededFacts;
+  /** Says the other fact is stale, whichever words they share. */
+  const overAll = async () => { await over(memory["db"], true, async (_c, near) => ({ op: "UPDATE", targetId: near[0].id, reason: "newer" }), 50, ["Peter"]); again(); };
+
+  it.each(PLAIN)("a plain fact gives way to a tool save and the sweep, or is asked about: %s, %s", async (older, exact, newer, quote, ask) => {
+    reply = says({ mood: "denied" }, "");
+    await plain(older, exact, exact);
+    await later();
+    const told = await plain(newer, quote, `oh and ${quote} these days, by the way`);
+    expect(told.includes("Ask the user"), told).toBe(ask);
+    // The sweep is shown a pair only where their words are near.
+    const { whyKept } = await import("./index-facts-invalidate.js");
+    const [old, now] = rows() as Array<Row & { timestamp: number; provenance: string; source_file: string }>;
+    const replacing = { provenance: now.provenance, sourceFile: now.source_file, occurredAt: null, savedAt: now.timestamp, content: newer, entities: [], userNames: ["Peter"] };
+    expect(whyKept(memory["db"], old.id, { by: "resolver", replacedBy: now.id, replacing }) === undefined).toBe(!ask);
+    await overAll();
+    if (ask) expect(current()).toEqual([older, newer]);
+  });
+
+  it.each(PLAIN)("a plain fact gives way to what the background pass learns: %s, %s", async (older, exact, newer, quote) => {
+    reply = says({ mood: "denied" }, "");
+    await plain(older, exact, exact);
+    await extract(newer, quote, `oh and ${quote} these days, by the way`);
+    // The resolver is shown only what is near; what it is shown and calls stale is ended.
+    const { invalidateFact } = await import("./index-facts-invalidate.js");
+    if (current().includes(older)) {
+      const [old, now] = rows() as Array<Row & { timestamp: number; provenance: string; source_file: string }>;
+      invalidateFact(memory["db"], old.id, { by: "resolver", replacedBy: now.id, replacing: { provenance: now.provenance, sourceFile: now.source_file, occurredAt: null, savedAt: now.timestamp, content: newer, entities: [], userNames: ["Peter"] } });
+    }
+    expect(current()).toEqual([newer]);
+    expect(JSON.stringify(rows())).not.toMatch(/"refused_against":"/);
+  });
+
+  it.each([["I speak Spanish at home", "Peter speaks Spanish at home"], ["I love Spanish music", "Peter loves Spanish music"], ["Always reply to me in Spanish", "Always reply to Peter in Spanish"]])("a rule is not ended by just any later thing they said: %s", async (message, content) => {
+    await remember(NEVER, "Never greet me in Spanish");
+    await later();
+    await remember(content, message);
+    for (let run = 0; run < 2; run++) await overAll();
+    expect(current()).toEqual([NEVER, content]);
+    await later();
+    await remember(GREET, "Greet me in Spanish");
+    expect(current()).toEqual([content, GREET]);
+  });
+
+  it("nor by one they were asked about beside it, once they say that", async () => {
+    const aside = "Peter loves Spanish music";
+    reply = says({ mood: "denied" }, "");
+    await plain(aside, "I love Spanish music", "my wife says I love Spanish music");
+    await later();
+    await plain(NEVER, "Never greet me in Spanish", "Never greet me in Spanish");
+    await later();
+    await plain(aside, "I love Spanish music", "my wife says I love Spanish music");
+    expect((rows()[0] as unknown as { refused_against: string }).refused_against).toBe("[2]");
+    await later();
+    await plain(aside, "I love Spanish music", "I love Spanish music");
+    await overAll();
+    expect(current()).toEqual([NEVER, aside]);
+  });
+
+  it("two opposites of which the background pass learned the newer, with nobody to ask, are the sweep's", async () => {
+    await plain("User can't swim", "I can't swim", "I can't swim");
+    await extract("User can swim", "I can swim", "oh and I can swim these days, by the way", "none");
+    expect(current()).toEqual(["User can't swim", "User can swim"]);
+    await overAll();
+    expect(current()).toEqual(["User can swim"]);
+  });
+
+  describe("other words for one of a pair they are asked about", () => {
+    const [CAN, CANNOT] = ["User can swim", "User can't swim"];
+    beforeEach(async () => {
+      reply = says({ mood: "denied" }, "");
+      await plain(CAN, "I can swim", "I can swim");
+      await later();
+      expect(await plain(CANNOT, "I can't swim", "my coach jokes I can't swim")).toContain("Ask the user");
+      await later();
+    });
+
+    it("by update_fact", async () => {
+      await update("User is unable to swim", "make that unable to swim", "unable to swim", "can't swim");
+      for (let run = 0; run < 2; run++) await overAll();
+      expect(current()).toEqual([CAN, "User is unable to swim"]);
+    });
+
+    it.each([["User cannot swim at all", "I cannot swim at all"], ["User never learned to swim", "I never learned to swim"]])("by a loose save: %s", async (content, quote) => {
+      await plain(content, quote, `my coach jokes ${quote}`);
+      for (let run = 0; run < 2; run++) await overAll();
+      expect(current()).toContain(CAN);
+    });
+
+    it.each([["User cannot swim at all", "I cannot swim at all"], ["User never learned to swim", "I never learned to swim"]])("by the background pass: %s", async (content, quote) => {
+      await extract(content, quote, `my coach jokes ${quote}`, CANNOT);
+      for (let run = 0; run < 2; run++) await overAll();
+      expect(current()).toContain(CAN);
+      // It stands where the one it was taken for does, also once that is gone.
+      memory.forgetFact(CANNOT);
+      for (let run = 0; run < 2; run++) await overAll();
+      expect(current()).toEqual([CAN, content]);
+    });
+
+    it("but the answer ends it", async () => {
+      await plain(CANNOT, "I can't swim", "I can't swim");
+      expect(current()).toEqual([CANNOT]);
+    });
+  });
+
+  it("what takes the place of one of an undecided pair takes its question over", async () => {
+    await askedAbout();
+    await later();
+    await update("User prefers black coffee", "black coffee I mean", "black coffee");
+    await sweepAll();
+    expect(current()).toEqual([TEA, "User prefers black coffee"]);
   });
 
   it("a rule in other words than the opposite is asked about too", async () => {

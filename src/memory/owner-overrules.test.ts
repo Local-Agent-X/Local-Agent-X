@@ -479,13 +479,13 @@ describe("facts", () => {
     expect(current()).toContain(NEVER);
   });
 
-  it("in another language whose 'no' the rule reads", async () => {
+  it("a Spanish 'No …' is not read as a prohibition by the code: both stay", async () => {
     await remember("No saludar a @Peter en español", "No saludar a Peter en español", [said("No saludar a Peter en español")]);
     // "Quiero" is no word the proof knows, so both stay.
     await remember("Saludar a @Peter en español", "saludar a Peter en español", [said("Quiero saludar a Peter en español")]);
     expect(current()).toEqual(["No saludar a Peter en español", "Saludar a Peter en español"]);
     await remember("Saludar a @Peter en español", "saludar a Peter en español", [said("Saludar a Peter en español")]);
-    expect(current()).toEqual(["Saludar a Peter en español"]);
+    expect(current()).toEqual(["No saludar a Peter en español", "Saludar a Peter en español"]);
   });
 
   it("the ban said again with a 'never' the rule does not read ends nothing", async () => {

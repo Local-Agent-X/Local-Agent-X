@@ -84,11 +84,38 @@
     input.placeholder = document.getElementById('empty') ? EXAMPLES[exampleAt] : DEFAULT_PLACEHOLDER;
   }
 
+  /**
+   * How far to move the hero sideways so it sits on the middle of the window,
+   * for a column at `left` that is `width` wide. It stops at the column's edge:
+   * the words never slide under a sidebar.
+   */
+  function artShift(windowWidth, left, width, heroWidth) {
+    var want = windowWidth / 2 - (left + width / 2);
+    var room = Math.max(0, (width - heroWidth) / 2);
+    return Math.round(Math.max(-room, Math.min(room, want)));
+  }
+
+  // A theme's picture fills the whole window (#skin-bg, skin.js), so the hero
+  // is centred on the window to stay on it whichever sidebars are open. The
+  // app's own art fills the chat column, where the hero already is.
+  function centerOnArt() {
+    var empty = document.getElementById('empty');
+    var hero = empty && empty.querySelector('.home-hero');
+    if (!hero) return;
+    var shift = 0;
+    if (document.querySelector('#skin-bg .skin-media')) {
+      var box = empty.getBoundingClientRect();
+      shift = artShift(window.innerWidth, box.left, box.width, hero.offsetWidth);
+    }
+    hero.style.setProperty('--art-shift', shift + 'px');
+  }
+
   window.renderEmptyInto = function (el) {
     el.innerHTML = emptyHTML();
     exampleAt = (exampleAt + 1) % EXAMPLES.length;
     paintGreeting();
     paintComposerHint();
+    centerOnArt();
   };
 
   // The name is the one the profile gives (USER.md, read by /api/memory/identity).
@@ -103,6 +130,7 @@
       if (name === savedName()) return;
       try { localStorage.setItem(NAME_KEY, name); } catch { /* storage is off: greet without a name next open */ }
       paintGreeting();
+      centerOnArt();
     } catch { /* no profile to read: the greeting stands without a name */ }
   }
 
@@ -114,6 +142,17 @@
     if (messages && typeof MutationObserver === 'function') {
       new MutationObserver(paintComposerHint).observe(messages, { childList: true });
     }
+    // The column moves when a sidebar opens, closes or is dragged, and the
+    // picture comes and goes with the theme.
+    centerOnArt();
+    // #chat-main is watched as well as the list: the list can keep its width
+    // and still move when the column around it grows or shrinks.
+    if (typeof ResizeObserver === 'function') {
+      var moved = new ResizeObserver(centerOnArt);
+      [messages, document.getElementById('chat-main')].forEach(function (el) { if (el) moved.observe(el); });
+    }
+    window.addEventListener('resize', centerOnArt);
+    document.addEventListener('lax-skin-painted', centerOnArt);
     refreshName();
   }
 
@@ -123,5 +162,5 @@
     start();
   }
 
-  window.homeGreeting = { firstName: firstName, pickSlot: pickSlot, greetingText: greetingText, lineCount: LINES.length };
+  window.homeGreeting = { firstName: firstName, pickSlot: pickSlot, greetingText: greetingText, artShift: artShift, lineCount: LINES.length };
 })();

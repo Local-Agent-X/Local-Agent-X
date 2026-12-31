@@ -43,31 +43,47 @@ interface Page {
     firstName(full: string): string;
     pickSlot(random: () => number): number;
     greetingText(slot: number, name: string, date: Date): string;
+    artShift(windowWidth: number, left: number, width: number, heroWidth: number): number;
     lineCount: number;
   };
+  /** The sideways move the hero was last given, as the stylesheet reads it. */
+  shift(): string | undefined;
+  /** A sidebar opened, closed or was dragged: the chat column is now here. */
+  moveColumn(left: number, width: number): void;
   renderEmpty(): void;
   /** The first send: #empty leaves the page and the observer hears of it. */
   send(): void;
 }
 
 /** Loads home-greeting.js into a page with an empty chat, as the app does. */
-async function load(opts: { name?: string; savedName?: string; random?: number } = {}): Promise<Page> {
+async function load(opts: { name?: string; savedName?: string; random?: number; themePicture?: boolean } = {}): Promise<Page> {
+  const WINDOW_WIDTH = 1920;
+  let column = { left: 0, width: WINDOW_WIDTH };
+  const heroStyle = new Map<string, string>();
+  const hero = { offsetWidth: 300, style: { setProperty: (k: string, v: string) => void heroStyle.set(k, v) } };
+  const empty = { querySelector: () => hero, getBoundingClientRect: () => column };
+  const heard = new Map<string, () => void>();
   const greeting: FakeElement = { textContent: "", placeholder: "", innerHTML: "" };
   const input: FakeElement = { textContent: "", placeholder: "Message Agent X...", innerHTML: "" };
   const messages: FakeElement = { textContent: "", placeholder: "", innerHTML: "" };
   const stored = new Map<string, string>(opts.savedName ? [["lax_greeting_name", opts.savedName]] : []);
   let emptyShown = true;
   let observed: () => void = () => {};
-  const window: Record<string, unknown> = {};
+  const window: Record<string, unknown> = {
+    innerWidth: WINDOW_WIDTH,
+    addEventListener: (type: string, cb: () => void) => void heard.set(type, cb),
+  };
   const fields = opts.name ? [{ label: "Location", value: "Texas" }, { label: "Name", value: opts.name }] : [];
   runInNewContext(greetingJs, {
     window,
     document: {
       readyState: "complete",
       addEventListener: () => {},
-      querySelector: (sel: string) => (emptyShown && sel === "#empty .home-greeting" ? greeting : null),
+      querySelector: (sel: string) =>
+        sel === "#skin-bg .skin-media" ? (opts.themePicture ? {} : null)
+          : emptyShown && sel === "#empty .home-greeting" ? greeting : null,
       getElementById: (id: string) =>
-        id === "msg-input" ? input : id === "messages" ? messages : id === "empty" && emptyShown ? {} : null,
+        id === "msg-input" ? input : id === "messages" ? messages : id === "empty" && emptyShown ? empty : null,
     },
     localStorage: {
       getItem: (k: string) => stored.get(k) ?? null,
@@ -82,7 +98,8 @@ async function load(opts: { name?: string; savedName?: string; random?: number }
   const api = window.homeGreeting as Page["api"];
   const renderEmpty = () => { emptyShown = true; (window.renderEmptyInto as (el: FakeElement) => void)(messages); };
   const send = () => { emptyShown = false; observed(); };
-  return { greeting, input, messages, stored, api, renderEmpty, send };
+  const moveColumn = (left: number, width: number) => { column = { left, width }; heard.get("resize")!(); };
+  return { greeting, input, messages, stored, api, renderEmpty, send, shift: () => heroStyle.get("--art-shift"), moveColumn };
 }
 
 describe("home empty-state parity (no first-paint flash of stale markup)", () => {
@@ -186,6 +203,47 @@ describe("the greeting on the empty chat screen", () => {
     page.renderEmpty();
     page.renderEmpty();
     expect(page.greeting.textContent).toBe(first);
+  });
+});
+
+describe("where the wordmark and the greeting sit", () => {
+  it("on a theme's picture, which fills the window, they stay on the middle of the window", async () => {
+    const page = await load({ themePicture: true });
+    expect(page.shift()).toBe("0px");
+    page.moveColumn(274, 1646); // left sidebar open
+    expect(page.shift()).toBe("-137px");
+    page.moveColumn(0, 1648); // right panel open
+    expect(page.shift()).toBe("136px");
+    page.moveColumn(274, 1388); // both open, the column a little left of the middle
+    expect(page.shift()).toBe("-8px");
+    page.moveColumn(0, 1920);
+    expect(page.shift()).toBe("0px");
+  });
+
+  it("they stop at the column's edge, never under a sidebar", async () => {
+    const page = await load({ themePicture: true });
+    page.moveColumn(1400, 520);
+    expect(page.shift()).toBe("-110px");
+    page.moveColumn(1700, 220); // narrower than the hero: it stays where the column puts it
+    expect(page.shift()).toBe("0px");
+    expect(page.api.artShift(1920, 0, 400, 300)).toBe(50);
+  });
+
+  it("on the app's own art, which fills the chat column, they stay in the column's middle", async () => {
+    const page = await load();
+    page.moveColumn(274, 1646);
+    expect(page.shift()).toBe("0px");
+  });
+
+  it("a fresh empty chat is placed as it is drawn, and the stylesheet applies the move", async () => {
+    const page = await load({ themePicture: true });
+    page.moveColumn(274, 1646);
+    page.renderEmpty();
+    expect(page.shift()).toBe("-137px");
+    expect(pub("css/app.css")).toMatch(/\.home-hero\{[^}]*transform:translateX\(var\(--art-shift,0px\)\)/);
+    for (const hears of ["new ResizeObserver(centerOnArt)", "getElementById('chat-main')", "'lax-skin-painted', centerOnArt"]) {
+      expect(greetingJs).toContain(hears);
+    }
   });
 });
 

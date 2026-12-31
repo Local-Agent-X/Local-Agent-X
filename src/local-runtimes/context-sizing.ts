@@ -16,7 +16,8 @@
  *                               chat model (sched.go needsReload compares
  *                               num_ctx, ollama@16b4376a lines 1390-1438)
  *
- * Verification and contention handling live in context-sizing-adapt.ts.
+ * Verification lives in context-sizing-adapt.ts, a smaller size while other
+ * programs need the card in context-sizing-others.ts.
  */
 import { createHash } from "node:crypto";
 import { totalmem } from "node:os";
@@ -121,13 +122,18 @@ interface Entry { record: SizingRecord; checkedAt: number }
 const entries = new Map<string, Entry>();
 const diskChecked = new Set<string>();
 const inflight = new Map<string, Promise<SizingRecord | null>>();
-/** Temporary step-downs under contention, owned by context-sizing-adapt.ts. */
+/** The most the programs beside the model may hold for a step-down to lift,
+ *  per kind of reading (OthersReading). */
+export interface StepDownLimit { measured?: number; estimated?: number }
+/** Step-downs from the decided size, owned by context-sizing-others.ts. */
 export const contentionOverrides = new Map<string, {
   numCtx: number;
-  since: number;
+  returnWhenOthersAtMost: StepDownLimit;
+  /** Since when every reading has shown room for the decided size. */
   clearSince: number | null;
-  /** Free VRAM the decided size needs back before the step-down lifts. */
-  liftWhenFreeBytes: number;
+  roomReadAt: number | null;
+  /** When a request to the model was last about to go out or answered. */
+  activeAt: number;
 }>();
 
 function entryFor(key: string, store?: ContextSizingStore): Entry | null {
@@ -140,6 +146,10 @@ function entryFor(key: string, store?: ContextSizingStore): Entry | null {
   if (!record) return null;
   const entry = { record, checkedAt: 0 };
   entries.set(key, entry);
+  if (record.didNotHold) {
+    const { ranAt, returnWhenOthersAtMost } = record.didNotHold;
+    contentionOverrides.set(key, { numCtx: ranAt, returnWhenOthersAtMost: { measured: returnWhenOthersAtMost }, clearSince: null, roomReadAt: null, activeAt: 0 });
+  }
   return entry;
 }
 
@@ -147,9 +157,8 @@ function entryFor(key: string, store?: ContextSizingStore): Entry | null {
  *  when LAX leaves the context to the runtime. Sync, for hot paths. */
 export function appliedContext(baseUrl: string, model: string): number | undefined {
   const key = sizingKey(baseUrl, model);
-  const override = contentionOverrides.get(key);
-  if (override) return override.numCtx;
-  return entryFor(key)?.record.numCtx ?? undefined;
+  const entry = entryFor(key); // first: it also restores a step-down on file
+  return contentionOverrides.get(key)?.numCtx ?? entry?.record.numCtx ?? undefined;
 }
 
 /** The current decision, for display and for the adapt step. */
@@ -291,6 +300,8 @@ export async function ensureContextDecision(
     if (!opts.deps?.kvCacheType && !kvTypeByModel.has(model)) kvTypeByModel.set(model, await profileKvCacheType(model));
     run = decide(sizingRoot(baseUrl), model, deps)
       .then((record) => {
+        // A step-down was measured against the decision it steps down from.
+        if (record && entries.get(key)?.record.fingerprint !== record.fingerprint) contentionOverrides.delete(key);
         if (record) entries.set(key, { record, checkedAt: deps.now() });
         return record;
       })

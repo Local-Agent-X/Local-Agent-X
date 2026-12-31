@@ -46,6 +46,22 @@ export const SizingRecordSchema = z.object({
    *  tokens/s scaled to an empty prompt: the yardstick for paging no spill
    *  reports (context-sizing-adapt.ts). */
   healthyDecodeTokPerSec: z.number().positive().optional(),
+  /** A size measured not to stay on the card, with the memory measured then,
+   *  and the size run instead; there while that step-down stands
+   *  (context-sizing-others.ts). Absent on a decision that has held, and on
+   *  every record from before this was kept. */
+  didNotHold: z.object({
+    numCtx: z.number().int().positive(),
+    /** How much of the model was outside VRAM. */
+    missingBytes: z.number().int().nonnegative(),
+    /** What the programs beside the model held. */
+    othersBytes: z.number().int().nonnegative(),
+    ranAt: z.number().int().positive(),
+    /** The decided size comes back only with the others at or under this;
+     *  negative when it does not fit even with nothing else on the card. */
+    returnWhenOthersAtMost: z.number().int(),
+    at: z.string(),
+  }).strict().optional(),
 }).strict();
 
 export type SizingRecord = z.infer<typeof SizingRecordSchema>;

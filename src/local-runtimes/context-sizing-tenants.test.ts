@@ -3,8 +3,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { _resetContextSizingForTests, appliedContext, contextSizingRecord, ensureContextDecision } from "./context-sizing.js";
-import { CONTENTION_COOLDOWN_MS, observeChatResidency } from "./context-sizing-adapt.js";
+import { observeChatResidency } from "./context-sizing-adapt.js";
 import { estimateResidentBytes } from "./context-sizing-core.js";
+import { CONTENTION_COOLDOWN_MS } from "./context-sizing-others.js";
 import { ContextSizingStore } from "./context-sizing-store.js";
 import { CHECK_EVERY_MS, _resetTenantChecksForTests, fitAroundOtherPrograms, settledContext, type TenantDeps } from "./context-sizing-tenants.js";
 import { EMBEDDER_VRAM, fakeFetchJson, MUSE_GLIMMER_30B_INFO, referenceRuntime, RTX_5090, WEIGHTS_MUSE_30B } from "./context-sizing.test-helper.js";
@@ -101,17 +102,19 @@ describe("fitAroundOtherPrograms", () => {
     const reply = (others: number) => observeChatResidency(ROOT, MODEL, {
       ps: async () => ({ models: [{ name: MODEL, size: atReduced, size_vram: atReduced, context_length: reduced }, embedder] }),
       gpuUsed: async () => atReduced + EMBEDDER_VRAM + others,
+      ollamaVram: async () => atReduced + EMBEDDER_VRAM,
       runnerShared: async () => null,
       now: () => now,
       store: new ContextSizingStore(join(dir, "local-context-sizing.json")),
     });
+    const loaded = [{ name: MODEL, size: atReduced, size_vram: atReduced, context_length: reduced }, embedder];
     await reply(8 * GIB);
     now += CONTENTION_COOLDOWN_MS;
-    await reply(8 * GIB);
+    await check(8 * GIB, loaded);
     expect(appliedContext(ROOT, MODEL)).toBe(reduced); // still there: stays small
     await reply(1 * GIB);
     now += CONTENTION_COOLDOWN_MS;
-    await reply(1 * GIB);
+    await check(1 * GIB, loaded);
     expect(appliedContext(ROOT, MODEL)).toBe(sized);
   });
 });

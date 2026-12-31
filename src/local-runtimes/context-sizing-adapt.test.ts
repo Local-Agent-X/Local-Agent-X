@@ -3,7 +3,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { _resetContextSizingForTests, appliedContext, contextSizingRecord, ensureContextDecision } from "./context-sizing.js";
-import { CONTENTION_COOLDOWN_MS, observeChatResidency } from "./context-sizing-adapt.js";
+import { observeChatResidency } from "./context-sizing-adapt.js";
+import { CONTENTION_COOLDOWN_MS } from "./context-sizing-others.js";
+import { _resetTenantChecksForTests, fitAroundOtherPrograms } from "./context-sizing-tenants.js";
 import { ContextSizingStore } from "./context-sizing-store.js";
 import { EMBEDDER_VRAM, fakeFetchJson, referenceRuntime, RTX_5090 } from "./context-sizing.test-helper.js";
 
@@ -24,10 +26,22 @@ async function observe(rows: Array<{ size_vram: number }>): Promise<void> {
   await observeChatResidency(ROOT, MODEL, {
     ps: async () => ({ models: rows }),
     gpuUsed: async () => (externalVram === null ? null : ollama + externalVram),
+    ollamaVram: async () => ollama,
     runnerShared: async () => null,
     now: () => now,
     store: new ContextSizingStore(join(dir, "local-context-sizing.json")),
   });
+}
+
+/** The check before the next request, with the same readings. */
+async function nextTurn(rows: Array<{ size_vram: number }>, used?: number, ollamaVram: number | null = rows.reduce((sum, r) => sum + r.size_vram, 0)): Promise<number> {
+  await fitAroundOtherPrograms(ROOT, MODEL, {
+    ps: async () => ({ models: rows }),
+    gpuUsed: async () => used ?? rows.reduce((sum, r) => sum + r.size_vram, 0) + externalVram!,
+    ollamaVram: async () => ollamaVram,
+    now: () => now,
+  });
+  return appliedContext(ROOT, MODEL)!;
 }
 
 function persisted() {
@@ -41,6 +55,7 @@ beforeEach(async () => {
   now = 5_000_000;
   externalVram = 1.5e9;
   _resetContextSizingForTests();
+  _resetTenantChecksForTests();
   await ensureContextDecision(ROOT, MODEL, {
     deps: {
       fetchJson: fakeFetchJson(referenceRuntime()),
@@ -92,7 +107,7 @@ describe("verification", () => {
 });
 
 describe("contention", () => {
-  it("steps down only for the contention, then back up after a quiet cooldown", async () => {
+  it("steps down only for the contention, then back up before a turn once it has been gone a cooldown", async () => {
     await observe([chat(SIZED, 27.4e9, 22e9), embedder, eval32b]);
     const reduced = appliedContext(ROOT, MODEL)!;
     expect(reduced).toBeLessThan(SIZED);
@@ -107,12 +122,10 @@ describe("contention", () => {
     now += 60_000;
     await observe([chat(reduced, 22e9), embedder]);
     now += CONTENTION_COOLDOWN_MS - 1;
-    await observe([chat(reduced, 22e9), embedder]);
-    expect(appliedContext(ROOT, MODEL)).toBe(reduced);
+    expect(await nextTurn([chat(reduced, 22e9), embedder])).toBe(reduced);
 
-    now += 1;
-    await observe([chat(reduced, 22e9), embedder]);
-    expect(appliedContext(ROOT, MODEL)).toBe(SIZED);
+    now += CONTENTION_COOLDOWN_MS;
+    expect(await nextTurn([chat(reduced, 22e9), embedder])).toBe(SIZED);
   });
 
   it("restarts the cooldown when the contention comes back — no ping-pong", async () => {
@@ -124,7 +137,8 @@ describe("contention", () => {
     await observe([chat(reduced, 22e9), embedder, eval32b]); // back again
     now += 120_000;
     await observe([chat(reduced, 22e9), embedder]);
-    expect(appliedContext(ROOT, MODEL)).toBe(reduced);
+    now += CONTENTION_COOLDOWN_MS - 1;
+    expect(await nextTurn([chat(reduced, 22e9), embedder])).toBe(reduced);
   });
 
   it("treats VRAM held outside Ollama (a game, a browser) as contention, not a bad estimate", async () => {
@@ -156,6 +170,7 @@ describe("paging that /api/ps does not report", () => {
     await observeChatResidency(ROOT, MODEL, {
       ps: async () => ({ models: rows }),
       gpuUsed: async () => (freeBytes === null ? null : TOTAL - freeBytes),
+      ollamaVram: async () => null,
       runnerShared: async () => runnerShared,
       now: () => now,
       store: new ContextSizingStore(join(dir, "local-context-sizing.json")),
@@ -181,15 +196,13 @@ describe("paging that /api/ps does not report", () => {
     now += 60_000;
     await reply(smaller, 2.5e9, 120);
     now += CONTENTION_COOLDOWN_MS;
-    await reply(smaller, 2.5e9, 120);
-    expect(appliedContext(ROOT, MODEL)).toBe(reduced);
+    expect(await nextTurn(smaller, TOTAL - 2.5e9, null)).toBe(reduced);
 
     // It goes; the card has room for the size given back, for a full cooldown.
     now += 60_000;
     await reply(smaller, 8e9, 120);
     now += CONTENTION_COOLDOWN_MS;
-    await reply(smaller, 8e9, 120);
-    expect(appliedContext(ROOT, MODEL)).toBe(SIZED);
+    expect(await nextTurn(smaller, TOTAL - 8e9, null)).toBe(SIZED);
   });
 
   it("lifts once the co-loaded model is gone, though the card never had a whole margin free (live 2026-11-03)", async () => {
@@ -201,8 +214,7 @@ describe("paging that /api/ps does not report", () => {
     const smaller = [chat(reduced, 16e9), embedder];
     await reply(smaller, 5e9, 101);
     now += CONTENTION_COOLDOWN_MS;
-    await reply(smaller, 5e9, 101);
-    expect(appliedContext(ROOT, MODEL)).toBe(SIZED);
+    expect(await nextTurn(smaller, TOTAL - 5e9, null)).toBe(SIZED);
   });
 
   it("steps down again when the first step was not enough", async () => {

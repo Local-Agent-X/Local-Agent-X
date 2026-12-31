@@ -16,7 +16,11 @@
  *                 the num_ctx every request carries and the window reported
  *                 to compaction, preflight and the meter
  *   every kind    a re-probe of a window discovery recorded as unknown
- *                 (LM Studio, vLLM, llama.cpp report theirs once loaded)
+ *                 (LM Studio, vLLM, llama.cpp report theirs once loaded).
+ *                 LAX does not size those: the window is fixed when the
+ *                 runtime loads the model, no request can change it, and none
+ *                 reports KV cost, so there is no size here to step down or
+ *                 give back
  *
  * Cheap to repeat: a decision checked in the last five minutes answers from
  * memory, and the re-probe no-ops once the window is known. Never throws.

@@ -68,6 +68,11 @@ export function estimateResidentBytes(weightsBytes: number, kvPerToken: number, 
   return weightsBytes + COMPUTE_RESERVE_BYTES + kvFixedBytes + Math.ceil(ctx * kvPerToken * KV_OVERHEAD_FACTOR);
 }
 
+/** VRAM a model loaded at `fromCtx` needs more to run at its decided window. */
+export function regrowBytes(decided: { numCtx: number | null; kvBytesPerToken: number | null }, fromCtx: number): number {
+  return Math.ceil(Math.max(0, (decided.numCtx ?? fromCtx) - fromCtx) * (decided.kvBytesPerToken ?? 0) * KV_OVERHEAD_FACTOR);
+}
+
 export interface GpuMemory {
   /** "NVIDIA GeForce RTX 5090", or several joined with " + ". */
   name: string;

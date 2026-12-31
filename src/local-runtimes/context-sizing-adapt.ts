@@ -37,24 +37,22 @@
  * runner holds ~28 GB, so that subtraction blamed the model's own KV cache on
  * someone else.
  *
- * Thrash guard: a temporary step-down is lifted only after the contention has
- * been observed gone continuously for CONTENTION_COOLDOWN_MS, with free VRAM
- * for the size it gives back, so a model that comes and goes costs at most one
- * reload pair per cooldown.
+ * A step-down is lifted on measured memory, before a load and never from
+ * here: context-sizing-others.ts. A reply only notes whether there is room.
  */
 import { createLogger } from "../logger.js";
 import {
-  CONTEXT_FLOOR, KV_OVERHEAD_FACTOR, findPsRow, ollamaModelKey, parsePsRows, safetyMarginBytes, spillBytes, steppedDownContext,
+  CONTEXT_FLOOR, findPsRow, ollamaModelKey, parsePsRows, safetyMarginBytes, spillBytes, steppedDownContext, type PsRow,
 } from "./context-sizing-core.js";
 import { readGpuUsedBytes, readRunnerSharedBytes } from "./gpu-memory.js";
 import {
   appliedContext, contentionOverrides, contextSizingRecord, saveContextSizingRecord, sizingKey, sizingRoot,
 } from "./context-sizing.js";
+import { noteRoomAfterReply, readOthers, stepDownAfterFailure, type OthersDeps } from "./context-sizing-others.js";
 import type { ContextSizingStore, SizingRecord } from "./context-sizing-store.js";
 
 const logger = createLogger("local-runtimes.context-sizing");
 
-export const CONTENTION_COOLDOWN_MS = 10 * 60_000;
 /** Estimates of background models are rough; this much over the headroom
  *  they were sized for is not yet contention. */
 const HEADROOM_TOLERANCE_BYTES = 512 * 1024 * 1024;
@@ -80,7 +78,8 @@ const FULL_CARD_FREE_BYTES = 1024 ** 3;
  *  by design, its host-side buffers: 0.95 GB at 64k and 1.09 GB at 147k on
  *  qwen3.8 27B, decoding at 104-111 tok/s. Paging at 18 tok/s showed 2.16 GB
  *  with 1.1 GB of VRAM still free, so the free-VRAM line missed it
- *  (2026-11-05). */
+ *  (2026-11-05). That is at up to HOST_MEASURED_AT_CTX; hostGrowthBytes adds
+ *  what a larger window keeps there. */
 const PAGED_RUNNER_SHARED_BYTES = 1.5 * 1024 ** 3;
 /** What a step-down for paging sheds: the overflow measured on the 27B was
  *  under 1 GB; twice that leaves room for it to grow. */
@@ -89,19 +88,37 @@ const PAGING_SHED_BYTES = 2 * 1024 ** 3;
  *  (1.1 GB at 147k on qwen3.8 27B fully resident, 2026-11-18). What it holds
  *  there beyond this is the overflow a step-down has to shed. */
 const RUNNER_HOST_BYTES = 1.1 * 1024 ** 3;
+/** The largest window the two figures above were measured at. */
+const HOST_MEASURED_AT_CTX = 147_456;
+/** ...and what every token past it adds there by design. llama.cpp keeps its
+ *  attention mask in host memory, one 2-byte cell per token for each of the
+ *  512 tokens of a batch: Ollama's log shows a CUDA_Host compute buffer of
+ *  67.5 MiB + 1,024 B/token at all fifteen windows from 131,072 to 688,128 of
+ *  muse-glimmer-1.5:30b, and the same again for its draft model. That is
+ *  1.55 GB at 688,128 before the embedder's own, so a flat 1.5 GiB line read
+ *  a fully resident model as paging and reloaded it 16 times over two nights,
+ *  eight of them on the fastest reply it had given (2026-12-31). Two contexts
+ *  are assumed; for a model without a draft the line is that much looser. */
+const HOST_BYTES_PER_TOKEN = 2 * 1_024;
+const hostGrowthBytes = (ctx: number): number => Math.max(0, ctx - HOST_MEASURED_AT_CTX) * HOST_BYTES_PER_TOKEN;
 
-/** What a step-down for paging sheds: the measured overflow plus a gigabyte
- *  of room when the runner's system memory was read, else PAGING_SHED_BYTES.
+/** What a step-down sheds for an overflow measured in system memory: that
+ *  plus a gigabyte of room, and never under PAGING_SHED_BYTES.
  *  5.8 GB of qwen3.8 27B paged beside a voice engine (2026-11-18): two
  *  gigabytes a step would have taken three slow replies to get there. */
-function pagingShed(shared: number | null): number {
-  return shared === null ? PAGING_SHED_BYTES : Math.max(PAGING_SHED_BYTES, shared - RUNNER_HOST_BYTES + 1024 ** 3);
+function pagingShed(overflow: number): number {
+  return Math.max(PAGING_SHED_BYTES, overflow + 1024 ** 3);
 }
 
-export interface AdaptDeps {
+/** What of a runner loaded at `ctx` the driver put in system memory for want
+ *  of room, given all it holds there; null when that is only its own buffers. */
+function pagedBytes(shared: number | null, ctx: number): number | null {
+  const byDesign = hostGrowthBytes(ctx);
+  return shared !== null && shared > PAGED_RUNNER_SHARED_BYTES + byDesign ? shared - RUNNER_HOST_BYTES - byDesign : null;
+}
+
+export interface AdaptDeps extends OthersDeps {
   ps: (root: string) => Promise<unknown>;
-  /** VRAM in use by every process on this machine's GPUs, or null. */
-  gpuUsed: () => Promise<number | null>;
   /** System memory the runtime's runners hold for the GPU, or null (readRunnerSharedBytes). */
   runnerShared: () => Promise<number | null>;
   now: () => number;
@@ -139,22 +156,18 @@ function decodeRate(reply: ReplyDecode | undefined): { raw: number; shallow: num
   return { raw, shallow: raw * depthSlowdown(reply.contextTokens ?? 0) };
 }
 
-/** Free VRAM per the driver, or null without a measured GPU or a reading. */
-async function freeVram(record: SizingRecord, deps: Partial<AdaptDeps>): Promise<number | null> {
-  if (record.gpu?.source !== "measured") return null;
-  const used = await (deps.gpuUsed ?? readGpuUsedBytes)();
-  return used === null ? null : record.gpu.totalBytes - used;
+/** VRAM in use per the driver, or null without a measured GPU or a reading. */
+async function usedVram(record: SizingRecord, deps: Partial<AdaptDeps>): Promise<number | null> {
+  return record.gpu?.source === "measured" ? (deps.gpuUsed ?? readGpuUsedBytes)() : null;
 }
 
 /** What shows a slow reply was paging, as the clause the warning ends with, or
  *  null when nothing does: a full card, or the runner measured in system memory. */
-async function pagingEvidence(free: number | null, deps: Partial<AdaptDeps>): Promise<{ clause: string; shed: number } | null> {
-  if (free !== null && free < FULL_CARD_FREE_BYTES) return { clause: `with ${(free / 1e9).toFixed(1)} GB of VRAM free`, shed: PAGING_SHED_BYTES };
+async function pagingEvidence(free: number | null, ctx: number, deps: Partial<AdaptDeps>): Promise<{ clause: string; shed: number; missing: number } | null> {
+  if (free !== null && free < FULL_CARD_FREE_BYTES) return { clause: `with ${(free / 1e9).toFixed(1)} GB of VRAM free`, shed: PAGING_SHED_BYTES, missing: FULL_CARD_FREE_BYTES - free };
   const shared = await (deps.runnerShared ?? readRunnerSharedBytes)();
-  if (shared !== null && shared > PAGED_RUNNER_SHARED_BYTES) {
-    return { clause: `with ${(shared / 1e9).toFixed(1)} GB of the runner in system memory`, shed: pagingShed(shared) };
-  }
-  return null;
+  const paged = pagedBytes(shared, ctx);
+  return paged === null ? null : { clause: `with ${(shared! / 1e9).toFixed(1)} GB of the runner in system memory`, shed: pagingShed(paged), missing: paged };
 }
 
 /** Whether recordResident would write: a first verification, or a faster
@@ -166,19 +179,21 @@ function wouldRecord(record: SizingRecord, rate: { shallow: number } | null): bo
   return record.verification !== "verified" || (rate !== null && rate.shallow > (record.healthyDecodeTokPerSec ?? 0));
 }
 
-/** Step down until the contention clears; the size stepped to, or null when
- *  already at the floor. It lifts once growing back would still leave the
- *  card short of full. Not the whole safety margin on top: the decided size
- *  never had that free once the margin's other tenants (the desktop, the
- *  voice sidecars) moved in, and a live step-down that asked for it stayed
- *  down after the co-loaded model had gone (2.7 GB free at the decided size,
- *  5.0 GB free stepped down, 5.8 GB asked). */
-function stepDownWhileContended(key: string, record: SizingRecord, applied: number, shed: number, now: number): number | null {
-  const kv = record.kvBytesPerToken ?? 0;
-  const next = steppedDownContext(applied, shed, kv) ?? (applied > CONTEXT_FLOOR ? CONTEXT_FLOOR : null);
+/** One reply's observation, as the step-down needs it. */
+interface Observed { key: string; model: string; record: SizingRecord; applied: number; rows: PsRow[]; used: number | null; now: number; deps: Partial<AdaptDeps> }
+
+/** Step down by `shed` until the memory that was `missing` is there again
+ *  (context-sizing-others.ts); the size stepped to, or null when already at
+ *  the floor. */
+async function stepDown(seen: Observed, shed: number, missing: number): Promise<number | null> {
+  const { key, model, record, applied, rows, now, deps } = seen;
+  const next = steppedDownContext(applied, shed, record.kvBytesPerToken ?? 0) ?? (applied > CONTEXT_FLOOR ? CONTEXT_FLOOR : null);
   if (next === null) return null;
-  const regrow = Math.ceil(((record.numCtx ?? applied) - next) * kv * KV_OVERHEAD_FACTOR);
-  contentionOverrides.set(key, { numCtx: next, since: now, clearSince: null, liftWhenFreeBytes: regrow + FULL_CARD_FREE_BYTES });
+  const others = await readOthers(model, record, rows, seen.used ?? await usedVram(record, deps), deps);
+  // Measuring takes seconds; a step taken meanwhile was measured too.
+  const current = contentionOverrides.get(key)?.numCtx ?? record.numCtx;
+  if (current !== applied) return null;
+  stepDownAfterFailure(key, record, { applied, next, missing }, others, now, deps.store);
   return next;
 }
 
@@ -211,11 +226,15 @@ export async function observeChatResidency(
   // Still slow after a step-down: that step was not enough, so take another.
   const slow = spill === 0 && rate !== null && record.healthyDecodeTokPerSec !== undefined
     && rate.shallow * PAGING_SLOWDOWN < record.healthyDecodeTokPerSec;
-  const free = spill > 0 || override || slow ? await freeVram(record, deps) : null;
+  if (override) override.activeAt = now;
+  const used = spill > 0 || override || slow ? await usedVram(record, deps) : null;
+  const free = used === null ? null : record.gpu!.totalBytes - used;
   const cardFull = free !== null && record.gpu !== null && free < safetyMarginBytes(record.gpu.totalBytes);
 
+  const seen: Observed = { key, model, record, applied, rows, used, now, deps };
+
   if (spill > 0 && (othersOver || cardFull)) {
-    const next = stepDownWhileContended(key, record, applied, spill, now);
+    const next = await stepDown(seen, spill, spill);
     if (next !== null) logger.warn(`${model}: ${(spill / 1e9).toFixed(1)} GB spilled to system RAM at ${applied} tokens while other models hold ${(othersVram / 1e9).toFixed(1)} GB of VRAM; running at ${next} tokens until they unload`);
     return;
   }
@@ -229,13 +248,14 @@ export async function observeChatResidency(
       reason: next === null ? "spilled_at_floor" : record.reason,
       verification: "stepped_down",
       verifiedAt: new Date(now).toISOString(),
+      didNotHold: undefined,
     }, deps.store);
     logger.warn(`${model}: ${(spill / 1e9).toFixed(1)} GB spilled to system RAM at ${applied} tokens with no other model to blame; context is now ${next ?? "the runtime default"}`);
     return;
   }
-  const paging = slow ? await pagingEvidence(free, deps) : null;
+  const paging = slow ? await pagingEvidence(free, applied, deps) : null;
   if (paging) {
-    const next = stepDownWhileContended(key, record, applied, paging.shed, now);
+    const next = await stepDown(seen, paging.shed, paging.missing);
     const depth = reply?.contextTokens ?? 0;
     const expected = record.healthyDecodeTokPerSec! / depthSlowdown(depth);
     if (next !== null) logger.warn(`${model}: decoding at ${rate!.raw.toFixed(0)} tok/s ${depth} tokens deep, against ${expected.toFixed(0)} there when fully resident, ${paging.clause}: the card is paging to system memory; reloading at ${next} tokens until it has room`);
@@ -243,20 +263,15 @@ export async function observeChatResidency(
   }
   if (!override && wouldRecord(record, rate)) {
     const shared = await (deps.runnerShared ?? readRunnerSharedBytes)();
-    if (shared !== null && shared > PAGED_RUNNER_SHARED_BYTES) {
-      const next = stepDownWhileContended(key, record, applied, pagingShed(shared), now);
-      if (next !== null) logger.warn(`${model}: ${(shared / 1e9).toFixed(1)} GB of the runner in system memory at ${applied} tokens: the card is paging; reloading at ${next} tokens until it has room`);
+    const paged = pagedBytes(shared, applied);
+    if (paged !== null) {
+      const next = await stepDown(seen, pagingShed(paged), paged);
+      if (next !== null) logger.warn(`${model}: ${(shared! / 1e9).toFixed(1)} GB of the runner in system memory at ${applied} tokens: the card is paging; reloading at ${next} tokens until it has room`);
       return;
     }
   }
   if (override) {
-    const quiet = !othersOver && (free === null || free >= override.liftWhenFreeBytes);
-    if (!quiet) { override.clearSince = null; return; }
-    override.clearSince ??= now;
-    if (now - override.clearSince >= CONTENTION_COOLDOWN_MS) {
-      contentionOverrides.delete(key);
-      logger.info(`${model}: contention gone for ${CONTENTION_COOLDOWN_MS / 60_000} min; back to ${record.numCtx ?? "the runtime default"} tokens`);
-    }
+    await noteRoomAfterReply(key, model, record, rows, used, now, deps);
     return;
   }
   recordResident(model, record, row.sizeVramBytes, applied, rate, now, deps.store);

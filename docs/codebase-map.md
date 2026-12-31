@@ -13,14 +13,14 @@ code lines (comments and blank lines are free; tiers, not raw counts, so trivial
 *Oversized*: non-test files over 350 code lines and functions (`file#function`) over 100 of
 their own — the source-hygiene caps; each is held at its size in `.code-size-ratchet`.
 
-**Totals:** 87 top-level dirs · 87 live · 0 with no live importer · 2985 non-test source files · 13 oversized · 365 nearing the size cap.
+**Totals:** 87 top-level dirs · 87 live · 0 with no live importer · 2986 non-test source files · 13 oversized · 365 nearing the size cap.
 
 ## Live directories (by how wired-in they are)
 
 | Directory | Importers | Files | Size | Oversized |
 |---|--:|--:|:--:|--:|
 | `src/ops/` | 273 | 41 | XL |  |
-| `src/security/` | 271 | 99 | XL | 2 |
+| `src/security/` | 272 | 100 | XL | 2 |
 | `src/session/` | 240 | 32 | L |  |
 | `src/tools/` | 237 | 345 | XL | 3 |
 | `src/tool-execution/` | 179 | 142 | XL | 1 |
@@ -35,7 +35,7 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 | `src/chat-ws/` | 75 | 30 | L |  |
 | `src/broker-transport/` | 64 | 60 | XL | 1 |
 | `src/local-runtimes/` | 62 | 39 | XL |  |
-| `src/tool-policy/` | 59 | 22 | L |  |
+| `src/tool-policy/` | 61 | 22 | L |  |
 | `src/threat/` | 51 | 18 | L |  |
 | `src/agent-store/` | 50 | 9 | M |  |
 | `src/context-manager/` | 47 | 24 | L |  |
@@ -363,6 +363,7 @@ job. Comments are free: never cut them to fit.
 - `src/protocols/index.ts` — 300+ code lines (cap 350)
 - `src/routes/chat/run-chat-turn/canonical-run.ts` — 300+ code lines (cap 350)
 - `src/screen-capture.ts` — 300+ code lines (cap 350)
+- `src/security/secrets/credential-patterns.ts` — 300+ code lines (cap 350)
 - `src/settings-schema.controls.ts` — 300+ code lines (cap 350)
 - `src/tools/input-driver.ts` — 300+ code lines (cap 350)
 - `src/tools/process-session.ts` — 300+ code lines (cap 350)
@@ -381,7 +382,6 @@ job. Comments are free: never cut them to fit.
 - `src/protocols/skills-install.ts` — 290+ code lines (cap 350)
 - `src/providers/adapters/openai-http.ts` — 290+ code lines (cap 350)
 - `src/rbac.ts` — 290+ code lines (cap 350)
-- `src/security/secrets/credential-patterns.ts` — 290+ code lines (cap 350)
 - `src/tools/http-egress-guard.ts` — 290+ code lines (cap 350)
 - `src/tools/http-request.ts` — 290+ code lines (cap 350)
 - `src/tools/mac-accessibility.ts` — 290+ code lines (cap 350)

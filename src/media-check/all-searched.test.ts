@@ -120,3 +120,12 @@ describe("a signed record", () => {
     for (const other of [planted(16), Buffer.from("cbor0011001080"), Buffer.alloc(16)]) expect(await whole(named(other))).toBe(false);
   });
 });
+
+it("searches the values of a format as one, with the names that stand among them and without", () => {
+  const taken: string[] = [], reading: MediaReading = new MediaReading({ take: (bytes) => { taken.push(bytes.toString("latin1")); return null; }, next: () => {}, end: () => null });
+  reading.numbers(Buffer.from("harbour "), true, "a number");
+  reading.numbers(Buffer.from("rXYZ"), true, "a name", true);
+  reading.numbers(Buffer.from("office"), true, "a number");
+  reading.finish();
+  expect(taken).toEqual(["harbour rXYZoffice", "harbour \nrXYZ\noffice\n", "harbour office"]);
+});

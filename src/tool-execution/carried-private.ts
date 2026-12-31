@@ -24,7 +24,7 @@ import { taintState } from "../data-lineage/taint.js";
 import { referencedSecretNames } from "../secret-destination-gate.js";
 import { getSecretsStoreSingleton } from "../secrets.js";
 import { decodedFromAnyStart, knownSecretValues, namesCredential, scanForSecrets, secretsWithEffect, sendVerdict } from "../security/secrets/index.js";
-import { TOOL_POLICIES } from "../tool-policy/tool-policies.js";
+import { mostMbTaken, TOOL_POLICIES } from "../tool-policy/tool-policies.js";
 import { checkCanariesInPayload, getSessionCanaries, recordCanaryExfilAudit } from "../threat/canaries.js";
 import { PAGE_ACTING_ACTIONS } from "../tools/browser-tools/action-tables.js";
 import { checkAttachmentPaths } from "../tools/http-egress-guard.js";
@@ -43,6 +43,7 @@ import { carriedWords, passwordsTyped, type TypedWords } from "./typed-passwords
  *  take, all of it together. Past that the search of their plain bytes stands, and
  *  none of them counts as read. */
 export const FORMATS_TIME = { ms: 4_000 };
+const MB = 1024 * 1024;
 /** Words are searched this many at a time, with a look at the clock in between. */
 const WORDS_AT_ONCE = 256 * 1024;
 
@@ -196,6 +197,9 @@ export async function carriedPrivate(ctx: ToolCallContext, page: OpenPage | null
   }
   const sizes = attachmentPaths.map(sizeOf);
   if (sizes.some((size) => (size ?? 0) > MOST_SEARCHED)) return refusedFor(TOO_LARGE);
+  // One the tool itself won't take is not searched, nor is anybody asked about it.
+  const most = mostMbTaken(ctx.tc.name);
+  if (sizes.some((size) => (size ?? 0) > most * MB)) return refusedFor(`a file larger than the ${most} MB it takes`);
   if (attachmentPaths.length > 0 && checkAttachmentPaths(ctx.tc.name, attachmentPaths, sessionId)) return refusedFor("a file that holds passwords or keys");
   if (ctx.tc.name === "browser" && PAGE_ACTING_ACTIONS.has(String(ctx.args.action ?? "").toLowerCase())) {
     if (page?.password) return refusedFor("a password filled in on the page");

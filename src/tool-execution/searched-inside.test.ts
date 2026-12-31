@@ -1,14 +1,16 @@
 // After a leak, a marker, a key or private text is found wherever a file or a text
 // keeps it: in what a format unpacks or calls numbers, and in base64 or hex wherever
 // that begins. And the search takes no longer than the size of the file accounts for.
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, truncateSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { deflateSync } from "node:zlib";
 import { randomBytes } from "node:crypto";
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { recordPrivateRead } from "../data-lineage/private-content.js";
 import { box, iccOf, inPng, l32, recordLabel, u16, u32 } from "../media-check/notes.test-helper.js";
+import * as secrets from "../security/secrets/index.js";
 import { acquireTurn, noteTurnOp, releaseTurn } from "../session/turn-lock.js";
 import { OWNER_TURN, recordTurnStarter } from "../session/turn-starter.js";
 import * as canaries from "../threat/canaries.js";
@@ -85,6 +87,52 @@ describe("what a picture calls numbers", () => {
   });
 });
 
+describe("text laid across the numbers of a profile", () => {
+  const colour = (value: Buffer): Buffer => cat("XYZ ", u32(0), filled(value, 12));
+  /** A profile with these tags, listed in this order; their values stand in the file as `inFile` says. */
+  const listing = (tags: Array<[string, Buffer]>, inFile = tags.map((_, i) => i)): Buffer => {
+    let at = 132 + 12 * tags.length;
+    const places: number[] = [];
+    for (const i of inFile) { places[i] = at; at += tags[i][1].length; }
+    const icc = cat(Buffer.alloc(36), "acsp", Buffer.alloc(88), u32(tags.length), ...tags.map(([name, value], i) => cat(name, u32(places[i]), u32(value.length))), ...inFile.map((i) => tags[i][1]));
+    u32(icc.length).copy(icc);
+    return inPng("iCCP", cat("name\0\0", deflateSync(icc)));
+  };
+  const curve = cat("curv", u32(0), u32(1), u16(0x0233), u16(0));
+  const inThree = (words: Buffer): Buffer[] => [0, 12, 24].map((from) => words.subarray(from, from + 12));
+
+  it("is refused in whichever order a reader has them", async () => {
+    for (const words of [Buffer.from(marker), Buffer.from(PRIVATE.slice(20, 56)), Buffer.from("AKIAIOSFODNN7EXAMPLQ")]) {
+      const [r, g, b] = inThree(words).map(colour);
+      expect(await picture(listing([["rXYZ", r], ["gXYZ", g], ["bXYZ", b]]))).toBe("refused");
+      expect(await picture(listing([["bXYZ", b], ["rXYZ", r], ["gXYZ", g]]))).toBe("refused");
+      expect(await picture(listing([["bXYZ", b], ["wtpt", g], ["bkpt", r]], [2, 1, 0]))).toBe("refused");
+      expect(await picture(listing([["rXYZ", r], ["rTRC", curve], ["gXYZ", g], ["gTRC", curve], ["bXYZ", b]]))).toBe("refused");
+      expect(await picture(listing([["wtpt", r], ["rTRC", curve], ["bkpt", g], ["gTRC", curve], ["lumi", b]]))).toBe("refused");
+    }
+    const plain = inThree(Buffer.from(Array.from({ length: 36 }, (_, i) => (i % 4 < 2 ? 0 : i * 5)))).map(colour);
+    expect(await picture(listing([["rXYZ", plain[0]], ["rTRC", curve], ["gXYZ", plain[1]], ["bXYZ", plain[2]]]))).toBe("runs");
+  });
+});
+
+describe("a key with letters stuck to it", () => {
+  const AWS = "AKIAIOSFODNN7EXAMPLQ";
+  it("is refused in a file, whatever stands before and behind it", async () => {
+    for (const key of [AWS, KEY]) for (const before of ["x", "Z", "7", "_", "vids", '{"a":"line\\n']) for (const after of ["", "x", "_"]) {
+      expect(await judged("send_file", { path: file("txt", `see ${before}${key}${after} there`) }), `${before} ${key} ${after}`).toBe("refused");
+    }
+  });
+
+  it("is refused behind the letters of a format, and in pixels", async () => {
+    for (const key of [AWS, KEY]) {
+      const icc = iccOf(cat("text", u32(0), "plain"));
+      Buffer.from(key).copy(icc, 40);
+      expect(await picture(inPng("iCCP", cat("name\0\0", deflateSync(icc))))).toBe("refused");
+      expect(await judged("send_file", { path: file("bin", cat(randomBytes(200), "\xffRGBRGBRGB", key, "RGBRGB\xff", randomBytes(200))) })).toBe("refused");
+    }
+  });
+});
+
 const wrapped = (letters: string, columns: number, end: string): string => letters.replace(new RegExp(`.{${columns}}`, "g"), `$&${end}`);
 /** Written out, each with something of any length before it. */
 const FORMS: Array<[string, (data: Buffer) => string]> = [
@@ -117,6 +165,53 @@ describe("base64 and hex", () => {
       for (const zero of ["", "\0"]) expect(await judged("send_file", { path: file("txt", "- ".repeat(size / 2) + letters + zero) }), `${size} ${place} ${at}`).toBe("refused");
     }
   }, 120_000);
+});
+
+describe("an ordinary file with a file in base64 in it", () => {
+  /** Two million bytes nobody can tell from noise, behind how a JPEG starts. */
+  const photo = (): Buffer => cat(Buffer.from([0xff, 0xd8, 0xff, 0xe0]), randomBytes(2 * MB));
+  const log = (): string => Array.from({ length: 9_000 }, (_, i) => `2026-12-30 10:${i % 60}:11 INFO server GET /api/items/${i} 200 in ${i % 97} ms`).join("\n");
+  const page = (data: Buffer, before = "<html>"): string => `${before}<img src="data:image/jpeg;base64,${data.toString("base64")}"></html>`;
+  const mail = (words: string): string => `Subject: log\r\nContent-Transfer-Encoding: base64\r\n\r\n${wrapped(Buffer.from(words).toString("base64"), 76, "\r\n")}\r\n`;
+
+  it("runs: a photo in a page, a server's log in a mail", async () => {
+    for (const before of ["<html>", "<html><p>a</p>", "x".repeat(70_001)]) expect(await judged("send_file", { path: file("html", page(photo(), before)) }), before.slice(0, 20)).toBe("runs");
+    expect(await judged("send_file", { path: file("html", page(readFileSync(new URL("../../installer/Assets/hero.png", import.meta.url)))) })).toBe("runs");
+    expect(await judged("send_file", { path: file("eml", mail(log())) })).toBe("runs");
+  }, 60_000);
+
+  it("is refused with what never leaves in either", async () => {
+    for (const words of [marker, KEY, PRIVATE]) for (const at of [100, 700_001, 2 * MB - 100]) {
+      const data = photo();
+      Buffer.from(` ${words} `).copy(data, at);
+      expect(await judged("send_file", { path: file("html", page(data)) }), `${words} ${at}`).toBe("refused");
+    }
+    for (const words of [marker, KEY, PRIVATE]) expect(await judged("send_file", { path: file("eml", mail(`${log()}\n${words}\n${log()}`)) }), words).toBe("refused");
+    // Beside the run, and as the letters it is written in.
+    expect(await judged("send_file", { path: file("html", `${page(photo())} aB3xK9mQ7zR2tY5wL8nP4vC6hJ1fD0gS`) })).toBe("refused");
+  }, 60_000);
+});
+
+describe("what is judged without a card", () => {
+  it("the app's own icons run", async () => {
+    for (const icon of ["public/icon.png", "installer/Assets/icon.png"]) expect(await judged("send_image", { path: fileURLToPath(new URL(`../../${icon}`, import.meta.url)) }), icon).toBe("runs");
+  });
+
+  it("a file is searched when nobody can say what format it is", async () => {
+    const broken = vi.spyOn(secrets, "encodesItsWords").mockImplementation(() => { throw new RangeError("out of range"); });
+    for (const words of [marker, KEY, PRIVATE]) expect(await judged("send_file", { path: file("txt", `see ${words} there`) })).toBe("refused");
+    expect(await judged("send_file", { path: file("txt", "the harbour office opens at nine") })).toBe("asks");
+    expect(broken).toHaveBeenCalled();
+  });
+
+  it.each([["send_video", "mp4", 50], ["send_file", "txt", 50], ["send_image", "png", 10]])("a file %s would not take is not searched, nor asked about", async (name, ext, most) => {
+    const path = file(ext, ""), looks = vi.spyOn(canaries, "checkCanariesInPayload");
+    truncateSync(path, most * MB + 1);
+    const ctx = contextOf(name, { path }), outcome = await restrictedCallGate(ctx);
+    expect(outcome.kind).not.toBe("continue");
+    expect(JSON.stringify(ctx.msgs)).toContain(`this ${name} call carries a file larger than the ${most} MB it takes. It has not run, and the user was not asked`);
+    expect(looks).not.toHaveBeenCalled();
+  });
 });
 
 describe("the search of bytes", () => {
@@ -152,6 +247,22 @@ describe("the search of bytes", () => {
     expect(found(Buffer.from("harbour"), 1000, true)).toBe("harbour\n");
     // Whatever stands before them, over the end of what is read at once.
     for (const before of [65_530, 65_536, 131_066]) expect(found(cat(Buffer.alloc(before, "\xff\xfe\x80\xc1\xf9", "latin1"), Buffer.from(words, "utf16le")), 65_536)).toContain(words);
+  });
+
+  it("begins every slice of a long run of base64 as the run does, at a group of four", () => {
+    const run = cat("\x89PNG\r\n\x1a\n", randomBytes(MB)).toString("base64");
+    for (const piece of [65_536, 2 * MB]) for (const before of ["<p>", "x y ".repeat(40_000)]) {
+      const slices: string[] = [], search = new ByteSearch((text) => { slices.push(text); return null; }, true), text = Buffer.from(`${before}${run}">`);
+      for (let at = 0; at < text.length; at += piece) search.take(text.subarray(at, at + piece));
+      search.end();
+      const inRun = slices.slice(slices.findIndex((slice) => slice.includes(run.slice(0, 64))) + 1);
+      expect(inRun.length).toBeGreaterThan(8);
+      for (const slice of inRun) {
+        expect(slice.slice(0, 64)).toBe(run.slice(0, 64));
+        expect(run.indexOf(slice.slice(64, 164)) % 4).toBe(0);
+      }
+      expect(slices.at(-1)!.endsWith(`${run.slice(-100)}">`)).toBe(true);
+    }
   });
 
   it("reads each byte a few times at most, repeated or not", () => {

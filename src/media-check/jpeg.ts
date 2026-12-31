@@ -76,7 +76,7 @@ class Pieces {
     else if (marker === 0xe1 && opens(data, XMP)) readXmp(r, data.subarray(XMP.length));
     else if (marker === 0xe1 && opens(data, MORE_XMP)) {
       const at = MORE_XMP.length, id = data.toString("latin1", at, at + 32), size = data.readUInt32BE(at + 32), one = this.more.get(id) ?? { size, pieces: [] };
-      r.numbers(data.subarray(at, at + 32), true, "a name");
+      r.numbers(data.subarray(at, at + 32), true, "a name", true);
       this.more.set(id, one);
       r.need(/^[0-9A-Fa-f]{32}$/.test(id) && one.size === size, "a long description that does not hold together");
       one.pieces.push({ from: data.readUInt32BE(at + 36), data: data.subarray(at + 40) });

@@ -16,6 +16,7 @@ import { createHash } from "node:crypto";
 import { basename, join } from "node:path";
 import type { ToolDefinition } from "../types.js";
 import { createLogger } from "../logger.js";
+import { mostMbTaken } from "../tool-policy/tool-policies.js";
 import { openValidatedRead, readValidatedFile } from "../security/layer/index.js";
 import { getLaxDir } from "../lax-data-dir.js";
 import { leaveBytesAt } from "../util/leave-bytes.js";
@@ -50,7 +51,7 @@ export const DOC_MIME: Record<string, string> = {
  *  warns the phone can't. */
 const PHONE_LIMIT_MB = TUNNEL_MAX_BODY_BYTES / (1024 * 1024);
 /** Hard cap — same ceiling as send_video's Telegram limit. */
-const MAX_SIZE_MB = 50;
+const MAX_SIZE_MB = mostMbTaken("send_file");
 
 export const sendFileTool: ToolDefinition = {
   name: "send_file",

@@ -19,6 +19,7 @@
 
 import { CREDENTIAL_PATTERNS, catalogMatches, patternEvidence, type CredentialPattern } from "./credential-patterns.js";
 import type { SecretEvidence, SecretFinding } from "./evidence.js";
+import { INSIDE_WORD } from "./inside-word.js";
 import { type CharRun, hexWordRuns, isAnyBase64Char, isHexDigit, maximalRuns, paddedClassRuns } from "./char-runs.js";
 
 /** What it rests on (`evidence`, `also`) is for evidence.ts to judge. Its `type`
@@ -65,9 +66,11 @@ export function maskSecret(value: string): string {
 // gated by decode round-trips / normalization, never raw prose, and (b) the
 // pattern body itself (`sk-ant-…{20,}`, `AKIA…{16}`, an `eyJ…` JWT triple) is the
 // discriminating signal — the `\b` was a cheap pre-filter, not the security.
+// A break at the END is asked for still, so the entries that need none on either
+// side (inside-word.ts) are looked for too.
 const anywhere = (regex: RegExp): RegExp => new RegExp(regex.source.replace(/^(?:\\b|\(\?<!\[[^\]]*\]\))/, ""), regex.flags);
 const DERIVED_VIEW_PATTERNS: readonly CredentialPattern[] =
-  CREDENTIAL_PATTERNS.map((p) => ({ ...p, loose: true, regex: anywhere(p.regex), head: p.head && anywhere(p.head) }));
+  [...CREDENTIAL_PATTERNS.map((p) => ({ ...p, loose: true as const, regex: anywhere(p.regex), head: p.head && anywhere(p.head) })), ...INSIDE_WORD];
 
 /** What the views under a run hold, by the anchor-relaxed catalog: named by the
  *  first shape found, and resting on the strongest, so a guess does not speak

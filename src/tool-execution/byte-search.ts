@@ -13,6 +13,7 @@
  * what a pattern is given is a slice.
  */
 import { isUtf8 } from "node:buffer";
+import { isAnyBase64Char } from "../security/secrets/index.js";
 import { StringDecoder } from "node:string_decoder";
 
 /** Says what it found in a text, or null. `readsAsText`: it is a text of its own,
@@ -22,6 +23,9 @@ export type LooksFor = (text: string, readsAsText: boolean) => string | null;
 /** Letters handed on at once, and how many of them again with the next: more than a
  *  whole private key comes to with its letters written as codes. */
 const SLICE = 112 * 1024, OVERLAP = 16 * 1024;
+/** The first letters of a long run of base64, which say what it holds, and how far
+ *  back a slice begins or ends sooner, at the start of a word or a line of it. */
+const HEAD = 64, SOONER = 1024;
 /** Fewer readable letters in a row are what any bytes look like. */
 const LEAST = 8;
 /** What a pattern of colours or a row of zeros repeats after: 1, 2, 3, 4, 6, 8 or 12
@@ -156,6 +160,15 @@ export function readableIn(bytes: Buffer): string {
   return out.concat(apart).join("");
 }
 
+/** Where to cut `text` at `at` or a little before it, not before `from`, and where the
+ *  word it cuts starts. */
+function wordAt(text: string, at: number, from: number): { start: number; cut: number; isLong: boolean } {
+  let start = at;
+  while (start > from && isAnyBase64Char(text.charCodeAt(start - 1))) start--;
+  const isLong = at - start > SOONER;
+  return { start, isLong, cut: isLong ? at - ((at - start) % 4) : start };
+}
+
 export class ByteSearch {
   private readonly narrow = new NarrowRuns();
   private readonly letters = new StringDecoder("utf8");
@@ -224,13 +237,19 @@ export class ByteSearch {
     return this.found;
   }
 
-  /** What is left of `text` to look at with more of it. */
+  /** What is left of `text` to look at with more of it. A slice does not begin or end
+   *  in the middle of a word: half a line of base64 is letters nobody can tell from a
+   *  key. In a run that is longer than a line it is cut at a group of four, and goes on
+   *  behind the run's first letters, so a picture in a page is known for one in every
+   *  slice. */
   private lookAt(text: string, readsAsText: boolean): string {
-    let from = 0;
-    while (this.found === null && text.length - from >= SLICE + OVERLAP) {
-      this.found = this.look(text.slice(from, from + SLICE + OVERLAP), readsAsText);
-      from += SLICE;
+    let from = 0, head = "";
+    while (this.found === null && head.length + text.length - from >= SLICE + OVERLAP) {
+      const at = from + SLICE - head.length, next = wordAt(text, at, from), end = wordAt(text, at + OVERLAP, from);
+      this.found = this.look(head + text.slice(from, end.cut), readsAsText);
+      if (!next.isLong) head = ""; else if (next.start > from || head === "") head = text.slice(next.start, next.start + HEAD);
+      from = next.cut;
     }
-    return from === 0 ? text : text.slice(from);
+    return from === 0 ? text : head + text.slice(from);
   }
 }

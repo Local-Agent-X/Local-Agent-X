@@ -2,6 +2,7 @@
 // credential patterns, outbound-payload decomposition). Exports only what
 // external callers actually import — surveyed 2026-07-11. Must not import
 // from ../layer (dep direction is layer -> secrets, one-way).
+export { isAnyBase64Char } from "./char-runs.js";
 export { decodedFromAnyStart } from "./secret-decode-engine.js";
 export { scanForSecrets, secretsWithEffect, scanKnownSecretValues, scanHeldValues, redactSecrets, decodedPayloadViews, matchTier, secretMatchPhrase, isSecretScannedFile } from "./secret-scanner.js";
 export {

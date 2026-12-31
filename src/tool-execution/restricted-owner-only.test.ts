@@ -275,11 +275,13 @@ describe("what still asks", () => {
   it.each<[string, () => string | Buffer]>([
     ["is too large to read", () => Buffer.alloc(11 * 1024 * 1024, "a")],
     ["is no text, as a picture or an Office file is not", () => Buffer.from([80, 75, 3, 4, 0, 0, 1, 2])],
-  ])("a file that %s, named on the card", async (_what, bytes) => {
+  ])("a file that %s, named on the card", async (what, bytes) => {
     markSessionBreach(chat);
     const path = file("unread.bin", bytes());
     for (const name of WITH_A_FILE) {
       const ctx = ctxOf(name, { path });
+      // It takes no picture that large, whoever says yes.
+      if (name === "send_image" && what === "is too large to read") { expect(await verdict(ctx), name).toBe("refused"); continue; }
       expect(await verdict(ctx), name).toBe("asks");
       expect(ctx.asks?.[0].reason, name).toContain("The check could not read the file");
       expect(ctx.asks?.[0].reason, name).toContain("unread.bin");

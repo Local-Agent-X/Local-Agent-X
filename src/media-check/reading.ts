@@ -9,7 +9,7 @@
  * after it was searched as the bytes it is (`seen`): that they are pixels, a table or
  * a name is what the file says of them. What it takes for numbers it hands back
  * (`numbers`), and those are searched as one, as a reader of them would lay them out,
- * and each by itself.
+ * with the names of the values among them and without, and each by itself.
  *
  * What was found before it stopped is kept all the same. A walk never calls itself
  * for a part inside a part: the part is put on the list here (`later`). What a file
@@ -19,7 +19,7 @@ import { inflateSync, createInflate } from "node:zlib";
 
 /** What one file may cost: letters of text in it, bytes of pixels unpacked
  *  (counted and thrown away), parts of any size, and time. */
-export const MEDIA_BUDGET = { unpacked: 512 * 1024, pixels: 128 * 1024 * 1024, parts: 200_000, ms: 2_000 } as const;
+export const MEDIA_BUDGET = { unpacked: 512 * 1024, pixels: 128 * 1024 * 1024, parts: 200_000, ms: 4_000 } as const;
 
 /** The file is not whole, or is more than this reads. */
 export class NotWholeError extends Error {}
@@ -79,6 +79,7 @@ export class MediaReading {
   private unpacked = 0;
   private pixelBytes = 0;
   private readonly said: Buffer[] = [];
+  private readonly values: Buffer[] = [];
   /** What the search of the bytes found; the reading is over then. */
   found: string | null = null;
 
@@ -144,9 +145,11 @@ export class MediaReading {
   /** What the file writes as letters: the bytes they stand for. */
   spelled(letters: string, how: "base64" | "hex" | "latin1"): Buffer { return this.shown(Buffer.from(letters, how)); }
 
-  /** Bytes that are a number, a name or a table of the format, when `holds`. */
-  numbers(data: Buffer, holds: unknown, what: string): asserts holds {
+  /** Bytes that are a number, a name or a table of the format, when `holds`. `isName`:
+   *  they say what the value is that stands beside them, and are no part of it. */
+  numbers(data: Buffer, holds: unknown, what: string, isName = false): asserts holds {
     this.said.push(data);
+    if (!isName) this.values.push(data);
     this.need(holds, what);
   }
 
@@ -154,9 +157,12 @@ export class MediaReading {
    *  came to its end. */
   finish(): void {
     if (this.found === null && this.said.length > 0) {
-      this.found = this.seen.take(Buffer.concat(this.said));
-      this.seen.next();
-      this.found ??= this.seen.take(Buffer.concat(this.said.flatMap((one) => [one, LINE])));
+      const ways = [this.said, this.said.flatMap((one) => [one, LINE])];
+      if (this.values.length < this.said.length) ways.push(this.values);
+      for (const way of ways) {
+        this.found ??= this.seen.take(Buffer.concat(way));
+        this.seen.next();
+      }
     }
     this.found ??= this.seen.end();
     this.need(this.found === null, "what never leaves");

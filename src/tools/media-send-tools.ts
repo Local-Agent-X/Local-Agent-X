@@ -12,6 +12,7 @@ import { createHash } from "node:crypto";
 import { basename, dirname, join } from "node:path";
 import type { ToolDefinition, ToolResult } from "../types.js";
 import { createLogger } from "../logger.js";
+import { mostMbTaken } from "../tool-policy/tool-policies.js";
 import { workspacePath } from "../config.js";
 import { openValidatedRead, readValidatedFile } from "../security/layer/index.js";
 import { leaveBytesAt } from "../util/leave-bytes.js";
@@ -33,7 +34,7 @@ const VIDEO_LIMIT_MB: Record<string, number> = { whatsapp: 16, telegram: 50 };
  *  chat has none and gets the larger limit. */
 function videoLimit(args: Record<string, unknown>): { channel: string; limitMb: number } {
   const channel = parseMessagingSessionTarget(sessionIdOf(args) ?? "")?.channel ?? "";
-  return { channel, limitMb: VIDEO_LIMIT_MB[channel] ?? 50 };
+  return { channel, limitMb: Math.min(VIDEO_LIMIT_MB[channel] ?? Infinity, mostMbTaken("send_video")) };
 }
 
 /**
@@ -177,7 +178,7 @@ export const sendImageTool: ToolDefinition = {
     } catch (e) {
       return { content: `Failed to send ${filePath}: ${(e as Error).message}`, isError: true };
     }
-    if (sizeMb > 10) return { content: `Image is ${sizeMb.toFixed(1)}MB — over the 10MB messaging limit, can't send.`, isError: true };
+    if (sizeMb > mostMbTaken("send_image")) return { content: `Image is ${sizeMb.toFixed(1)}MB — over the ${mostMbTaken("send_image")}MB messaging limit, can't send.`, isError: true };
 
     let served: { path: string; ref: string };
     try { served = servedMediaCopy(canonicalPath, "image", args); } catch (e) {

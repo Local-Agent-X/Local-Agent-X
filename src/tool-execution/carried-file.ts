@@ -42,6 +42,12 @@ export function sizeOf(path: string): number | null {
   try { const stat = statSync(path); return stat.isFile() ? stat.size : null; } catch { return null; }
 }
 
+/** A format that can't be told may be one of those: the file is searched all the same,
+ *  and counts as not read. */
+function mayEncodeItsWords(bytes: Buffer): boolean {
+  try { return encodesItsWords(bytes); } catch { return true; }
+}
+
 /** The file at `path`, read or, when it is large, gone through once. One with a zero
  *  byte in it does not read as text, and is named on the card, but what text it has
  *  is looked at all the same. `whole`: its text is all it says. Null when it can't be
@@ -50,7 +56,7 @@ export async function openPlainFile(path: string, size: number): Promise<PlainFi
   try {
     if (size <= MOST_AT_ONCE) {
       const bytes = readFileSync(path), readsAsText = !bytes.includes(0);
-      return { bytes, readsAsText, digest: createHash("sha256").update(bytes).digest("hex"), whole: readsAsText && isUtf8(bytes) && !encodesItsWords(bytes) };
+      return { bytes, readsAsText, digest: createHash("sha256").update(bytes).digest("hex"), whole: readsAsText && isUtf8(bytes) && !mayEncodeItsWords(bytes) };
     }
     const fd = openSync(path, "r");
     let readsAsText = true;

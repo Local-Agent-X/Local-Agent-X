@@ -126,28 +126,37 @@ function iccCardCurves(r: MediaReading, tag: Buffer): void {
   r.coded(tag);
 }
 
+const COLOURS = ["rXYZ", "gXYZ", "bXYZ"];
+
 export function readColourProfile(r: MediaReading, icc: Buffer): void {
   r.need(icc.length >= 132 && icc.readUInt32BE(0) === icc.length && icc.toString("latin1", 36, 40) === "acsp" && isZeros(icc.subarray(100, 128)), "a colour profile that is none");
-  r.numbers(icc.subarray(0, 100), true, "a colour profile that is none");
+  r.numbers(icc.subarray(0, 100), true, "a colour profile that is none", true);
+  const values: Array<{ name: string; type: string; from: number; value: Buffer }> = [];
   const count = icc.readUInt32BE(128), taken: Array<[number, number]> = [[0, 132 + 12 * count]];
   r.need(count <= 64 && 132 + 12 * count <= icc.length, "a colour profile that is none");
   for (let i = 0; i < count; i++) {
-    r.numbers(icc.subarray(132 + 12 * i, 136 + 12 * i), true, "a name");
+    const name = icc.subarray(132 + 12 * i, 136 + 12 * i);
+    r.numbers(name, true, "a name", true);
     r.part();
     const from = icc.readUInt32BE(136 + 12 * i), to = from + icc.readUInt32BE(140 + 12 * i);
     r.need(to <= icc.length && to - from >= 12 && icc.readUInt32BE(from + 4) === 0, "a colour profile that does not hold together");
     taken.push([from, to]);
     const tag = icc.subarray(from, to), type = tag.toString("latin1", 0, 4);
+    values.push({ name: name.toString("latin1"), type, from, value: tag.subarray(8) });
     if (type === "desc") iccDescription(r, tag);
     else if (type === "mluc") iccTexts(r, tag);
     else if (type === "text") r.text("colour profile", tag.subarray(8));
     else if (type === "curv") iccCurve(r, tag);
     else if (type === "vcgt") iccCardCurves(r, tag);
-    else if (type === "ndin") { r.numbers(tag.subarray(4), tag.length <= MOST_OF_A_SCREEN, "a colour profile with a part that is not read"); r.coded(tag); }
+    else if (type === "ndin") { r.numbers(tag.subarray(8), tag.length <= MOST_OF_A_SCREEN, "a colour profile with a part that is not read"); r.coded(tag); }
     else if (type === "para") r.numbers(tag.subarray(12), tag.length === 12 + 4 * (PARA_NUMBERS[tag.readUInt16BE(8)] ?? -1), "a curve that is none");
-    else r.numbers(tag.subarray(4), ICC_SIZES[type]?.includes(tag.length), "a colour profile with a part that is not read");
+    else r.numbers(tag.subarray(8), ICC_SIZES[type]?.includes(tag.length), "a colour profile with a part that is not read");
   }
   r.need(allTaken(icc, taken), "a colour profile with more in it");
+  // One text may lie across several: as they are listed, as they stand in the file, and
+  // red, green, blue; all of them, and those of one kind.
+  const inFile = [...values].sort((a, b) => a.from - b.from), inColour = values.filter(({ name }) => COLOURS.includes(name)).sort((a, b) => COLOURS.indexOf(a.name) - COLOURS.indexOf(b.name));
+  for (const order of [values, inFile, inColour]) for (const kind of [null, ...new Set(order.map((one) => one.type))]) r.joined(order.filter(({ type }) => kind === null || type === kind).map(({ value }) => value));
 }
 
 /** Photoshop's blocks of a few numbers, and their sizes: resolution, view, print. */

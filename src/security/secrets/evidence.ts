@@ -42,7 +42,8 @@ export type SecretEvidence =
   | "connection"
   /** What stands beside a credential's label: `password=`, `Bearer`, `user:pass@`. */
   | "label"
-  /** One of the shapes above, seen only once the text is decoded or normalized. */
+  /** One of the shapes above, seen only once the text is decoded or normalized, or
+   *  in the middle of a longer word (inside-word.ts). */
   | "disguised-format"
   | "disguised-guess"
   // ── Guesses ──

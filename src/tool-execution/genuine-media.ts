@@ -38,7 +38,10 @@
  * In its notes, a hidden marker or private text is known whole, backwards, spelled in
  * codes, in base64 or hex, or split between two notes that follow each other. It is not
  * known when it is backwards and spelled in codes at once, when its halves stand in the
- * other order, or when every other letter is not its own.
+ * other order, or when every other letter is not its own. A key is known by its vendor's
+ * shape, with letters stuck to it too, but for the few that words or a long run of
+ * letters come to as well (security/secrets/inside-word.ts): those need a break before
+ * them. One with no shape of its own is not known among bytes that are no text.
  */
 import { closeSync, openSync } from "node:fs";
 import { extname } from "node:path";

@@ -20,7 +20,7 @@ function readNotes(r: MediaReading, unit: Buffer, from: number): void {
     r.part();
     const type = number(), size = number(), data = notes.subarray(at, at + size);
     r.need(data.length === size, "a note past its end");
-    if (type === WORDS_NOTE) { r.numbers(data.subarray(0, 16), true, "a name"); r.text("notes among the frames", data.subarray(16)); }
+    if (type === WORDS_NOTE) { r.numbers(data.subarray(0, 16), true, "a name", true); r.text("notes among the frames", data.subarray(16)); }
     else r.numbers(data, SMALL_NOTES.has(type) && size <= MOST_IN_A_NOTE, "a note that is not read");
     at += size;
   }

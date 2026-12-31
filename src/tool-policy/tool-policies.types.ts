@@ -73,6 +73,9 @@ export interface PathArgSpec {
    *  this, so it looks at the file the tool will open. Pinned for each tool by
    *  tools/shared/media-path.test.ts. */
   opens?: "media" | "image";
+  /** The tool takes no file larger than this, in MB: it says so itself, and what
+   *  looks through a file before it is sent does not begin with one it won't take. */
+  mostMb?: number;
   /** The file goes to a program that can open more files, ones it names itself
    *  (ffmpeg, whatever ffmpeg-input.ts holds it to): what the call reaches is not
    *  told by this path alone. */

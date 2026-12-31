@@ -11,6 +11,7 @@
  */
 
 import { CREDENTIAL_PATTERNS, catalogMatches, isVendorsKey } from "./credential-patterns.js";
+import { INSIDE_WORD } from "./inside-word.js";
 import { normalizeHomoglyphs, stripControlChars } from "../../sanitize.js";
 import { restsAlsoOn, type SecretEvidence } from "./evidence.js";
 import { knownEvidence, knownSecretValues, hasKnownSecretValues } from "./known-secrets.js";
@@ -76,13 +77,13 @@ function foldChar(ch: string): string {
     .replace(FORMAT_CHARS_RE, "");
 }
 
-/** The fold of each ASCII character, kept from the first time it is met: nearly
- *  all of any text is ASCII, and folding each one anew was most of a scan's time. */
-const asciiFolds: string[] = [];
+/** The fold of each of the 65,536 characters, kept from the first time it is met:
+ *  folding each one anew was most of a scan's time, and of a scan of bytes read as
+ *  letters of two, which are of every script, nearly all of it. */
+const folds: Array<string | undefined> = new Array(0x10000).fill(undefined);
 
 function foldAt(text: string, i: number): string {
-  const code = text.charCodeAt(i);
-  return code < 128 ? (asciiFolds[code] ??= foldChar(text[i])) : foldChar(text[i]);
+  return folds[text.charCodeAt(i)] ??= foldChar(text[i]);
 }
 
 export function buildNormalizedView(text: string): { normalized: string; outToOrig: number[] } {
@@ -111,7 +112,7 @@ export function scanNormalizedView(
   if (normalized === text) return [];
 
   const out: SecretMatch[] = [];
-  for (const pattern of CREDENTIAL_PATTERNS) {
+  for (const pattern of [...CREDENTIAL_PATTERNS, ...INSIDE_WORD]) {
     for (const match of catalogMatches(pattern, normalized)) {
       const evidence = disguisedEvidence(pattern, match);
       const ns = match.index;

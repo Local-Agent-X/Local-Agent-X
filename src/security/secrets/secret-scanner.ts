@@ -15,11 +15,13 @@
  * decodedPayloadViews, SecretMatch, ScanResult) is re-exported here unchanged.
  */
 
-import { CREDENTIAL_PATTERNS, catalogMatches, patternEvidence } from "./credential-patterns.js";
+import { CREDENTIAL_PATTERNS, catalogMatches, isVendorsKey, patternEvidence } from "./credential-patterns.js";
 import { detectHighEntropyTokens } from "./entropy-detector.js";
+import { INSIDE_WORD } from "./inside-word.js";
 import { hasSecretEffect, restsAlsoOn, sendVerdict, type SecretEffect } from "./evidence.js";
 import {
   type SecretMatch,
+  disguisedEvidence,
   maskSecret,
   peelEncodedRuns,
   scanEncodedViews,
@@ -65,6 +67,27 @@ function keyAround(spans: readonly SecretMatch[]): (start: number, end: number) 
   return (start, end) => (!overlaps(start, end) ? undefined : found.find((m) => m.startIndex <= start && end <= m.endIndex && end - start < m.endIndex - m.startIndex));
 }
 
+/** The keys that stand in `text` with no break at one end or the other, less what
+ *  `found` has as a key already. A label's guess over one rests on it too. */
+function keysInsideWords(text: string, found: readonly SecretMatch[]): SecretMatch[] {
+  const isKnown = coverageOf(found.filter((m) => m.evidence !== "label" && m.evidence !== "connection"));
+  const keys = INSIDE_WORD.flatMap((pattern) => [...catalogMatches(pattern, text)].map((match): SecretMatch => {
+    const value = match[0], startIndex = match.index, endIndex = startIndex + value.length;
+    return {
+      type: pattern.type,
+      evidence: disguisedEvidence(pattern, match),
+      pattern: `${pattern.name} (inside a word)`,
+      value: value.slice(0, 20) + (value.length > 20 ? "..." : ""),
+      masked: maskSecret(value),
+      startIndex, endIndex, valueStart: startIndex, valueEnd: endIndex,
+    };
+  })).filter((m) => !isKnown(m.startIndex, m.endIndex));
+  if (keys.length === 0) return keys;
+  const holdsKey = coverageOf(keys);
+  for (const m of found) if (holdsKey(m.startIndex, m.endIndex)) restsAlsoOn(m, ["disguised-format"]);
+  return keys;
+}
+
 /** Scan text for secret patterns */
 export function scanForSecrets(text: string): ScanResult {
   const matches: SecretMatch[] = [];
@@ -97,6 +120,8 @@ export function scanForSecrets(text: string): ScanResult {
       });
     }
   }
+
+  for (const m of keysInsideWords(text, matches)) matches.push(m);
 
   // Build the normalized view and the decode peel once; the credential, encoded
   // and known-value passes all read them (one fold, one peel per scan).

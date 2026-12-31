@@ -41,6 +41,11 @@ export function deriveDefaultRules(): ToolPolicyRule[] {
   return rules;
 }
 
+/** The largest file the tool takes, in MB; Infinity when its row says none. */
+export function mostMbTaken(tool: string): number {
+  return Math.min(...(TOOL_POLICIES[tool]?.pathArgs ?? []).map((arg) => arg.mostMb ?? Infinity));
+}
+
 /** Per-tool sliding-window caps, plus the global "*" cap. Shape matches
  *  tool-execution/rate-limiter's RateLimitConfig. */
 export function deriveRateLimits(): Array<ToolRateLimit & { tool: string }> {

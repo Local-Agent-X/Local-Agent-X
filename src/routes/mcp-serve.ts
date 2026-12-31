@@ -50,7 +50,7 @@ import { homeNetworkSystemPrompt } from "../mcp-serve/serve-reach.js";
 import { callersFacts, threadActivity } from "../mcp-serve/serve-panel.js";
 
 const PREFIX = "/api/mcp-serve";
-const PLACE = "Settings → This machine as an MCP server";
+const PLACE = "Settings → Tools & Integrations → This machine as an MCP server";
 
 type Body = Record<string, unknown>;
 interface Answer { status: number; body: Body; machines?: true }

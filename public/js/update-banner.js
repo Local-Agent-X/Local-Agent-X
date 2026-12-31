@@ -1,5 +1,5 @@
 // ── Update banner ──
-// The startup update check and its two surfaces (the banner and Settings → Updates),
+// The startup update check and its two surfaces (the banner and Settings → HQ → Updates),
 // for both kinds of update: LAX's code (/api/updates/*) and the desktop shell
 // (the native updater bridge). The progress bar it shows is update-progress-bar.js.
 

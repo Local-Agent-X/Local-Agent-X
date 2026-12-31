@@ -1,7 +1,7 @@
 /**
  * The token the user connected the GitHub integration with, for signing in the
  * pre-publish push dry run. Which vault entry that is belongs to the user's
- * integration setup (Settings → Integrations, and a saved rename of its
+ * integration setup (Settings → Tools & Integrations, and a saved rename of its
  * primary credential), so it is read through the registry that applies that
  * setup and never taken from anything the agent supplies. The registry is
  * read from the data directory it saves to on every change.

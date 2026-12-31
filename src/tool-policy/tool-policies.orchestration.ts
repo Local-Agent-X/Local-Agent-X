@@ -127,7 +127,10 @@ export const TOOL_POLICIES_ORCHESTRATION: Record<string, ToolPolicyRow> = {
   // Two cases ask the user under every profile whatever the tier says
   // (mcpAddServerGate, an ask-user gate): a remote server, always, a local
   // one handed a vault secret, and any server added from the catalog.
-  mcp_add_server: { writesFiles: true, io: "internal", risk: "shell", capabilities: [], tags: [], changesApp: { what: "the servers it connects to" }, rules: [{ id: "allow-mcp-add-server", decision: "allow", reason: "Add + connect an external MCP server", priority: 50 }] },
+  // Reads names and states only (integrations/connection-options.ts): no
+  // credential value, and nothing is connected by it.
+  connection_options: { io: "internal", risk: "safe", capabilities: [], tags: [], liveState: "fresh", blurb: { say: "connect my Gmail", does: "Look up every way to connect a service, what each needs and whether it is ready." }, rules: [{ id: "allow-connection-options", decision: "allow", reason: "Read which services can be connected and how", priority: 50 }] },
+  mcp_add_server: { writesFiles: true, io: "internal", risk: "shell", capabilities: [], tags: [], changesApp: { what: "the servers it connects to" }, companions: ["connection_options"], rules: [{ id: "allow-mcp-add-server", decision: "allow", reason: "Add + connect an external MCP server", priority: 50 }] },
 
   // ── Protocols ──
   // One collapsed tool (action param) — see src/protocols/protocol-tool.ts.

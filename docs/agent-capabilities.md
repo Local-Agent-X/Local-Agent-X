@@ -131,6 +131,7 @@ demand via tool search and aren't all listed here.)
 - `app_design_brief` — Load the house design system before writing an app's UI by hand. _e.g._ "add a habit tracker to my sidebar"
 - `open_mockup_editor` — Open a page mockup in the preview for you to move, resize, retype and delete things by hand, then build from your exact edits. _e.g._ "show me a mockup I can move around"
 - `connector_create`
+- `connection_options` — Look up every way to connect a service, what each needs and whether it is ready. _e.g._ "connect my Gmail"
 - `app_serve_backend`
 
 ### Sidebar
@@ -165,4 +166,4 @@ demand via tool search and aren't all listed here.)
 - `figures_check` — Fact-check a deck's or document's figures against independent sources: the rest of them, or every one. _e.g._ "check the rest of the figures in that deck"
 
 ---
-_85 capabilities · 60 with a description · 25 awaiting a blurb (add one to the tool's policy row)._
+_86 capabilities · 61 with a description · 25 awaiting a blurb (add one to the tool's policy row)._

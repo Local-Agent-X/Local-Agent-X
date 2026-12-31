@@ -102,7 +102,7 @@ function protocolPackRenderPreview() {
   const needsForce = r.skipped.some(s => /pass force:true/.test(s.reason));
   const n = r.notInstalled || {};
   const notInstalled = [
-    (n.mcpServers || []).length ? `MCP servers ${n.mcpServers.join(', ')} (add them under Settings → MCP if you want them)` : '',
+    (n.mcpServers || []).length ? `MCP servers ${n.mcpServers.join(', ')} (add them under Settings → Tools & Integrations → MCP servers if you want them)` : '',
     n.hooks ? `${n.hooks} hook file(s)` : '', n.agents ? `${n.agents} agent file(s)` : '', n.commands ? `${n.commands} command file(s)` : '',
   ].filter(Boolean);
   const many = r.installed.length > 8;

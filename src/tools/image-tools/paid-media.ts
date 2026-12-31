@@ -50,7 +50,7 @@ export function paidMediaKeyProvider(
 /** What to tell the user when no free backend could take the call and the
  *  switch is off: every way to get one. Local Stable Diffusion cannot edit. */
 export function noFreeMediaMessage(kind: "image" | "edit" | "video"): string {
-  const signIn = kind === "video" ? "sign in with SuperGrok (Settings → Providers)" : "sign in with ChatGPT or SuperGrok (Settings → Providers)";
+  const signIn = kind === "video" ? "sign in with SuperGrok (Settings → Account)" : "sign in with ChatGPT or SuperGrok (Settings → Account)";
   const local = kind === "video"
     ? "run local CogVideoX (python workspace/sd-server/video-server.py)"
     : kind === "image" ? "run local Stable Diffusion (python workspace/sd-server/server.py)" : null;

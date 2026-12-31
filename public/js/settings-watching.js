@@ -1,4 +1,4 @@
-// Settings → General → Watching for you: the mail watcher's switches and the
+// Settings → Account → Watching for you: the mail watcher's switches and the
 // quiet hours phone alerts respect. Each control saves on change; another tab
 // (or the agent) changing one repaints it through renderWatchingSettings.
 (function () {

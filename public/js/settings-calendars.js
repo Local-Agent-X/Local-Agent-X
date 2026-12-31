@@ -1,4 +1,4 @@
-// Settings → General → Calendars: the user's connected calendars (an iCal
+// Settings → Account → Calendars: the user's connected calendars (an iCal
 // link or CalDAV), listed with a Disconnect each, and a form to connect one
 // (POST /api/calendars/connect checks the calendar answers before saving).
 // Another tab's change repaints through loadConnectedCalendars.

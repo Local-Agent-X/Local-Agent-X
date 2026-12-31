@@ -94,7 +94,7 @@ async function checkApiKey(name: string, keyEnv: string, testUrl: string, header
         }
       }
     } catch {}
-    return { name: `${name} API key`, status: "warn", message: "Not configured", fix: `Set ${keyEnv} in Settings → API Keys or secrets vault` };
+    return { name: `${name} API key`, status: "warn", message: "Not configured", fix: `Set ${keyEnv} in Settings → Secrets` };
   }
   try {
     const controller = new AbortController();

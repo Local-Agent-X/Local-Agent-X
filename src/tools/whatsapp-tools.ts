@@ -34,7 +34,7 @@ export const whatsappSend: ToolDefinition = ownerChatSendTool({
     "automatically). Typical use: from a scheduled mission/cron. Sends to the " +
     "linked account's own number (self-chat) by default; pass `phone` to " +
     "message a number the owner names in their own chat (outside it, an allowed number). Requires the WhatsApp bridge " +
-    "to be linked and connected (Settings → WhatsApp).",
+    "to be linked and connected (Settings → Communication → WhatsApp).",
   textHint: "Message text to send. WhatsApp markdown (*bold*, _italic_) supported.",
   target: {
     arg: "phone",
@@ -42,8 +42,8 @@ export const whatsappSend: ToolDefinition = ownerChatSendTool({
     description: "Optional. A phone number to send to. Defaults to the owner's own number (self-chat).",
     scope: "the owner's own number or an allowed number",
   },
-  notSetUp: "WhatsApp is not set up. Link a device (Settings → WhatsApp, scan the QR) first.",
-  connectHint: "Link/connect it in Settings → WhatsApp.",
+  notSetUp: "WhatsApp is not set up. Link a device (Settings → Communication → WhatsApp, scan the QR) first.",
+  connectHint: "Link/connect it in Settings → Communication → WhatsApp.",
   noOwner: "WhatsApp is connected but the linked phone number is unknown — reconnect from Settings.",
   ownerLabel: "you (self-chat)",
   normalize: normNumber,

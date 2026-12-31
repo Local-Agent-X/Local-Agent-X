@@ -1,7 +1,9 @@
 import { readFileSync, writeFileSync } from "node:fs";
 
 import { createLogger } from "../logger.js";
+import { BUILTIN_INTEGRATIONS } from "../integrations/builtins/index.js";
 import { checkEndpointAccess } from "../rbac.js";
+import { getMessagingChannelDefinition, messagingChannelIds } from "../session/channel-registry.js";
 import { MANIFEST_PATH } from "./paths.js";
 import type { AppManifest, RouteEntry } from "./types.js";
 import {
@@ -45,8 +47,8 @@ export function generateManifest(): AppManifest {
     tools: scanTools(),
     apps: scanApps(),
     configFiles: scanConfigFiles(),
-    bridges: ["WhatsApp", "Telegram"],
-    integrations: ["Google (Gmail, Calendar, Drive, YouTube)", "GitHub", "Slack", "Discord", "X", "Facebook", "Instagram", "Spotify", "eBay", "Notion", "Email (SMTP)"],
+    bridges: messagingChannelIds().map((id) => getMessagingChannelDefinition(id).displayName),
+    integrations: BUILTIN_INTEGRATIONS.map((integration) => integration.name),
   };
   return manifest;
 }

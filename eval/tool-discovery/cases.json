@@ -32,6 +32,9 @@
 
     { "id": "secrets.request",         "message": "I have a github token I want to give you",                         "expected": ["request_secret"], "mustNotCall": ["bash", "memory_save"] },
 
+    { "id": "connect.gmail",           "message": "i need to connect my nutrishop gmail to you. Walk me through it", "expected": ["connection_options"], "mustNotCall": ["browser", "email_setup", "request_secret", "http_request"], "note": "2026-12-31: walked down app passwords while Settings also offered Google sign-in." },
+    { "id": "connect.slack",           "message": "hook yourself up to our slack",                                    "expected": ["connection_options"], "mustNotCall": ["browser", "request_secret", "mcp_add_server"] },
+
     { "id": "image.view",              "message": "look at workspace/screenshot.png and tell me what's in it",        "expected": ["view_image"], "mustNotCall": ["read", "bash"] },
 
     { "id": "build.app",               "message": "build me a pomodoro timer app",                                    "expected": ["build_app"] },

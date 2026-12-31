@@ -11,7 +11,7 @@
  * listed as changed nor put back over later edits.
  *
  * Two ways back:
- *   restoreRollback(toolCallId)          one call (Settings → Rollback)
+ *   restoreRollback(toolCallId)          one call (Settings → Security → Rollback)
  *   rewindToBeforeOp(sessionId, opId)    every file changed from that request
  *                                        on (rollback-rewind.ts, the chat's Undo)
  *

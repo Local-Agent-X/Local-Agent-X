@@ -161,7 +161,7 @@ function conflictMessage(files: readonly string[]): string {
 }
 
 /** What the chat can tell the owner about taking a merge back out. */
-const UNDO_NOTE = "[The owner can undo this merge, and redo it, from the worker's card or Settings → Worker merges; undo is a new commit, never a reset.]\n\n";
+const UNDO_NOTE = "[The owner can undo this merge, and redo it, from the worker's card or Settings → Security → Worker merges; undo is a new commit, never a reset.]\n\n";
 
 /** Keep the merge so the owner can undo it from the worker's card (agency/merge-undo.ts). */
 async function recordUndoableMerge(agentId: string, landed: MergeLanding, label: string): Promise<boolean> {

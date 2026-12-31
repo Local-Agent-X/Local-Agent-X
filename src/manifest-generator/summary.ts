@@ -29,7 +29,7 @@ export function securitySettingsLine(): string {
  */
 export function userOnlyControlsLine(): string {
   const places = [...new Set(AGENT_DENIED_ROUTES.flatMap((r) => (r.place ? [r.place] : [])))];
-  const named = places.map((p) => `${p.split(" → ").pop()} (${p})`).join("; ");
+  const named = places.join("; ");
   return `- **The user's alone through the UI** (no API route of yours changes these): ${named}. Where a dedicated tool exists, it may act on the user's explicit request — \`setting\` for a security field the user asks you to change (widening asks them to confirm), \`request_secret\` for a secret, \`mcp_add_server\` for an MCP server. Without one, say it is theirs to change and where, and do not look for another way.`;
 }
 
@@ -73,10 +73,11 @@ export function summarizeManifest(manifest: AppManifest): string {
     ...builtAppLines(manifest.apps),
     "",
     "### Bridges",
-    ...manifest.bridges.map(b => `- ${b}`),
+    `- ${manifest.bridges.join(", ")}`,
     "",
     "### Integrations Available",
-    ...manifest.integrations.map(i => `- ${i}`),
+    `- ${manifest.integrations.join(", ")}`,
+    "- How to connect one, and whether it is ready: `connection_options`",
     "",
     // A count and the way in, not names: the model already holds the tools it
     // was given, and 30 names in scan order cost ~150 tokens on every turn.
@@ -94,8 +95,6 @@ export function summarizeManifest(manifest: AppManifest): string {
     userOnlyControlsLine(),
     "- **Create a project**: use `project_create` tool (name + optional agent_ids); list with `project_list`; add members with `project_add_agent`",
     "- **Spawn agents**: use `agent_spawn` tool (calls API internally)",
-    "- **Connect WhatsApp**: `http_request` → `POST {{APP_URL}}/api/whatsapp/connect`",
-    "- **Connect Telegram, Discord or Slack**: the user does it in Settings → Communication; `GET {{APP_URL}}/api/bot-channels/<id>/status` says what is left (`next`)",
     "- **Schedule recurring tasks**: the `mission_schedule_create` tool (list/update/toggle/delete siblings)",
     "- **Build a standalone app**: `build_app` sets up `workspace/apps/{name}/` and returns the brief; write the app yourself, then `app_check`",
     "- **Pin/unpin sidebar**: use `sidebar_pin` / `sidebar_unpin` tools",

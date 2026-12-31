@@ -13,7 +13,7 @@ code lines (comments and blank lines are free; tiers, not raw counts, so trivial
 *Oversized*: non-test files over 350 code lines and functions (`file#function`) over 100 of
 their own — the source-hygiene caps; each is held at its size in `.code-size-ratchet`.
 
-**Totals:** 86 top-level dirs · 86 live · 0 with no live importer · 2940 non-test source files · 13 oversized · 365 nearing the size cap.
+**Totals:** 86 top-level dirs · 86 live · 0 with no live importer · 2943 non-test source files · 13 oversized · 365 nearing the size cap.
 
 ## Live directories (by how wired-in they are)
 
@@ -21,11 +21,11 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 |---|--:|--:|:--:|--:|
 | `src/ops/` | 273 | 41 | XL |  |
 | `src/security/` | 260 | 98 | XL | 2 |
-| `src/session/` | 238 | 32 | L |  |
-| `src/tools/` | 233 | 338 | XL | 3 |
+| `src/session/` | 240 | 32 | L |  |
+| `src/tools/` | 234 | 339 | XL | 3 |
 | `src/tool-execution/` | 176 | 138 | XL | 1 |
 | `src/canonical-loop/` | 132 | 379 | XL |  |
-| `src/providers/` | 125 | 33 | L |  |
+| `src/providers/` | 126 | 33 | L |  |
 | `src/util/` | 124 | 7 | S |  |
 | `src/memory/` | 113 | 191 | XL | 1 |
 | `src/workspace/` | 113 | 4 | M |  |
@@ -39,8 +39,8 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 | `src/threat/` | 51 | 18 | L |  |
 | `src/agent-store/` | 50 | 9 | M |  |
 | `src/context-manager/` | 46 | 23 | L |  |
+| `src/auth/` | 45 | 15 | L |  |
 | `src/autonomy/` | 45 | 9 | M |  |
-| `src/auth/` | 44 | 15 | L |  |
 | `src/desktop-contract/` | 44 | 16 | M |  |
 | `src/agents/` | 40 | 52 | XL |  |
 | `src/inbox/` | 40 | 10 | L |  |
@@ -54,19 +54,19 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 | `src/persistence/` | 27 | 4 | M |  |
 | `src/voice/` | 27 | 90 | XL |  |
 | `src/sandbox/` | 26 | 19 | L |  |
+| `src/integrations/` | 25 | 36 | L |  |
 | `src/cron/` | 24 | 16 | L |  |
 | `src/agent-loop/` | 23 | 2 | S |  |
-| `src/integrations/` | 23 | 35 | L |  |
 | `src/self-edit/` | 20 | 22 | L | 1 |
 | `src/orchestrator/` | 19 | 24 | L |  |
 | `src/cognition/` | 18 | 34 | XL |  |
+| `src/mcp-client/` | 18 | 31 | XL | 1 |
 | `src/drive-mode/` | 17 | 8 | M |  |
-| `src/mcp-client/` | 17 | 31 | XL | 1 |
+| `src/messaging-bridge/` | 17 | 6 | M |  |
 | `src/routes/` | 17 | 168 | XL | 2 |
 | `src/anthropic-client/` | 16 | 28 | L |  |
 | `src/app-renderer/` | 16 | 8 | M |  |
 | `src/auto-build/` | 16 | 113 | XL |  |
-| `src/messaging-bridge/` | 16 | 6 | M |  |
 | `src/sync/` | 15 | 30 | L |  |
 | `src/app-scaffold/` | 12 | 7 | M |  |
 | `src/calendar/` | 11 | 10 | M |  |
@@ -80,11 +80,11 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 | `src/plugin-system/` | 9 | 13 | L |  |
 | `src/screen-stream/` | 9 | 14 | L |  |
 | `src/autopilot/` | 8 | 16 | L |  |
+| `src/credentials/` | 7 | 1 | S |  |
 | `src/holdout/` | 7 | 3 | S |  |
 | `src/rooms/` | 7 | 4 | M |  |
 | `src/telegram-bridge/` | 7 | 6 | M |  |
 | `src/types/` | 7 | 3 | S |  |
-| `src/credentials/` | 6 | 1 | S |  |
 | `src/language-intel/` | 6 | 8 | M |  |
 | `src/llm-dispatch/` | 6 | 7 | M |  |
 | `src/webrtc/` | 6 | 1 | S |  |
@@ -100,7 +100,7 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 | `src/phone-push/` | 3 | 5 | M |  |
 | `src/skins/` | 3 | 9 | M |  |
 | `src/web-door/` | 3 | 9 | M |  |
-| `src/manifest-generator/` | 2 | 8 | M |  |
+| `src/manifest-generator/` | 2 | 9 | M |  |
 | `src/agent-migration/` | 1 | 11 | M |  |
 | `src/pricing/` | 1 | 1 | S |  |
 | `src/regex-safety/` | 1 | 3 | M |  |

@@ -187,7 +187,7 @@ export function setupIPC(): void {
     app.exit(0);
   });
 
-  // Native folder picker for the Settings → Server workspace location. Returns
+  // Native folder picker for the Settings → Account → Server workspace location. Returns
   // the chosen absolute path, or null if the user canceled. Cross-platform —
   // Electron's dialog is the OS-native picker on Windows and macOS.
   ipcMain.handle("select-folder", async (_e, opts?: { title?: string; defaultPath?: string }) => {

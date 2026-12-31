@@ -18,7 +18,7 @@ function renderInstall(report: InstallReport): string {
   const n = report.notInstalled;
   if (n.mcpServers.length || n.hooks || n.agents || n.commands) {
     lines.push(`Not installed (a skills import brings SKILL.md folders only): ${[
-      n.mcpServers.length ? `MCP servers ${n.mcpServers.join(", ")} — add them under Settings → MCP if wanted` : "",
+      n.mcpServers.length ? `MCP servers ${n.mcpServers.join(", ")} — add them under Settings → Tools & Integrations → MCP servers if wanted` : "",
       n.hooks ? `${n.hooks} hook file(s)` : "", n.agents ? `${n.agents} agent file(s)` : "", n.commands ? `${n.commands} command file(s)` : "",
     ].filter(Boolean).join("; ")}.`);
   }

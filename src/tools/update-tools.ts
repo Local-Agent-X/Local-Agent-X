@@ -45,7 +45,7 @@ export const applyUpdate: ToolDefinition = {
   parameters: { type: "object", properties: {}, required: [] },
   async execute(args: Record<string, unknown>): Promise<ToolResult> {
     if (!desktopBridgeAvailable()) {
-      return { content: "Can't apply an update here: not running under the desktop app (the relaunch step needs it). Update from Settings → Updates in the app, or restart manually after pulling.", isError: true };
+      return { content: "Can't apply an update here: not running under the desktop app (the relaunch step needs it). Update from Settings → HQ → Updates in the app, or restart manually after pulling.", isError: true };
     }
     if (recentlyDone("apply_update", "global", APPLY_COOLDOWN_MS)) {
       return { content: "An update was just applied moments ago — skipping to avoid a loop.", isError: true };

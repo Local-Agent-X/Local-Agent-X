@@ -260,7 +260,7 @@ export const generateVideoTool: ToolDefinition = {
     if (xaiOnly.length > 0) {
       return err(
         `${xaiOnly.join(", ")} only work${xaiOnly.length === 1 ? "s" : ""} on xAI Grok Imagine, and this call would run on local CogVideoX, which takes a prompt and nothing else. ` +
-        `Connect Grok in Settings → Providers (the SuperGrok sign-in), or leave ${xaiOnly.length === 1 ? "it" : "them"} out.`,
+        `Connect Grok in Settings → Account (the SuperGrok sign-in), or leave ${xaiOnly.length === 1 ? "it" : "them"} out.`,
       );
     }
     return generateViaLocalServer(prompt, args, forced);

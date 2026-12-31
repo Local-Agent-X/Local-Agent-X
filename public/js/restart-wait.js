@@ -4,7 +4,7 @@
 // is lost. So before the Restart button restarts, it asks the server what is
 // running (/api/updates/running-work, src/update-restart-gate.ts, the same
 // rule the agent's own restart follows). While anything is, it waits and says
-// so in the banner and in Settings → Updates, with "Restart now" for someone
+// so in the banner and in Settings → HQ → Updates, with "Restart now" for someone
 // who wants it anyway, and Cancel. update-banner.js calls laxWaitForRunningWork().
 
 var _laxRestartWait = null;

@@ -74,7 +74,7 @@ export function recordMerge(rec: Omit<MergeRecord, "surfaced" | "bootPending" | 
 /**
  * Record a self_edit merge that landed: for the boot guard (recordMerge) and
  * in the worker-merge ledger, where the owner undoes it by a new commit from
- * Settings → Worker merges, as a code worker's merge is undone.
+ * Settings → Security → Worker merges, as a code worker's merge is undone.
  */
 export function recordLandedSelfEdit(
   base: { repoRoot: string; baseBranch: string; sha: string },
@@ -238,7 +238,7 @@ export async function revertPendingMergeIfCrashed(): Promise<{ reverted: boolean
             `self_edit merge ${rec.postSha.slice(0, 8)} did NOT bind on the last boot, but the`,
             `working tree has UNCOMMITTED changes — AUTO-REVERT SKIPPED to avoid data loss.`,
             `  merged: ${rec.ts}   files: ${rec.files}   base: ${rec.baseBranch}`,
-            `  If this merge is bad: commit your work, then undo it from Settings → Worker merges.`,
+            `  If this merge is bad: commit your work, then undo it from Settings → Security → Worker merges.`,
             `─────────────────────────────────────────────`,
           ].join("\n"),
         );
@@ -296,7 +296,7 @@ export function surfaceUnacknowledgedMerge(): void {
         `self_edit merged into ${rec.baseBranch} (${rec.postSha.slice(0, 8)})`,
         `  when: ${rec.ts}   files: ${rec.files}`,
         `  If the app is misbehaving since this merge, revert it:`,
-        `  undo it from Settings → Worker merges (a new commit; nothing after it is lost).`,
+        `  undo it from Settings → Security → Worker merges (a new commit; nothing after it is lost).`,
         `─────────────────────────────────────────────`,
       ].join("\n"),
     );

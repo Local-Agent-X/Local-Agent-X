@@ -43,7 +43,7 @@ const warnedEffortDropped = new Set<string>();
  *  refresh did not help. Exported so the test pins it against the UI label. */
 export const SIGN_IN_AGAIN_MESSAGE =
   "Your Claude sign-in is no longer accepted by Anthropic (401), and refreshing it did not help. " +
-  "Open Settings → Anthropic Authentication and click \"Sign in with Claude subscription\" to reconnect, then send your message again.";
+  "Open Settings → Account → Anthropic Authentication and click \"Sign in with Claude subscription\" to reconnect, then send your message again.";
 
 type ForcedToolChoice = { type: "tool"; name: string } | { type: "any" };
 

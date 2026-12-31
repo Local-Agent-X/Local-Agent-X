@@ -1,4 +1,4 @@
-// "Keep voice ready" switch in Settings > Voice System (src/voice/keep-ready.ts).
+// "Keep voice ready" switch in Settings > Media → Voice System (src/voice/keep-ready.ts).
 // Unset, the machine decides (on when the GPU, or memory on CPU, has room);
 // the line under the switch says which and why. Flipping it saves
 // voiceKeepReady, and the server loads or frees the models at once.

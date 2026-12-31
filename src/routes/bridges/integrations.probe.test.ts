@@ -219,7 +219,7 @@ describe("probe for an integration whose transport is not HTTP", () => {
   });
 
   it("reports an incomplete configuration WITHOUT dialling anything", async () => {
-    smtp.config = "Email not configured. Go to Settings → Connected APIs → Email (SMTP/IMAP) to set up, or set env vars: SMTP_HOST";
+    smtp.config = "Email not configured. Go to Settings → Tools & Integrations → Email (SMTP/IMAP) to set up, or set env vars: SMTP_HOST";
 
     const { res } = await probe(email, { SMTP_PASS: "app-password" });
 

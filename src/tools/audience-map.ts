@@ -222,6 +222,9 @@ export const AUDIENCES_BY_TOOL: Record<string, Audience[]> = {
   // wire an app's data source. The in-canonical builder gets it directly via
   // BUILDER_AGENT_TOOLS (build-app.ts), not through this map.
   connector_create: ["main-chat"],
+  // Eager: the agent that did not know to look for it is the one it is for (a
+  // Gmail account walked down the wrong route, 2026-12-31).
+  connection_options: ["main-chat"],
   // An app written in chat that needs a program on this PC registers it here,
   // so it restarts with the app. Without it the chat agent could only
   // process_start the program, which nothing restarted after a LAX restart

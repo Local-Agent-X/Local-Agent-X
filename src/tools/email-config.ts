@@ -229,7 +229,7 @@ export function ownsEmailConfig(integration: { id?: unknown; builtin?: unknown }
 
 /** Configure email from an install's DECLARED credential values.
  *
- *  The single seam Settings → Connected APIs → Email writes through, so email
+ *  The single seam Settings → Tools & Integrations → Email writes through, so email
  *  keeps exactly one config store (writeEmailJson stays the only writer of
  *  ~/.lax/email.json) no matter which of the two paths — this or email_setup —
  *  the user took.
@@ -339,7 +339,7 @@ export function removeEmailJsonKeys(keys: string[]): void {
  *  passwords were under, for the caller to delete. The default mailbox is
  *  removed by uninstalling Email, not here. */
 export function removeMailbox(mailboxId: string): string[] | { error: string } {
-  if (mailboxId === DEFAULT_MAILBOX) return { error: "the first mailbox is removed from Settings → Connected APIs → Email" };
+  if (mailboxId === DEFAULT_MAILBOX) return { error: "the first mailbox is removed from Settings → Tools & Integrations → Email" };
   const all = storedMailboxes();
   if (!all[mailboxId]) return { error: `no mailbox "${mailboxId}"` };
   delete all[mailboxId];
@@ -384,8 +384,8 @@ export function getSmtpFrom(mailboxId: string = DEFAULT_MAILBOX): string | undef
 /** Where a mailbox's missing settings are put right, for the error text. */
 function setupHint(mailboxId: string): string {
   return mailboxId === DEFAULT_MAILBOX
-    ? "Go to Settings → Connected APIs → Email (SMTP/IMAP) to set up, or set env vars"
-    : `Mailbox "${mailboxId}" is missing settings; fix it in Settings → Email`;
+    ? "Go to Settings → Tools & Integrations → Email (SMTP/IMAP) to set up, or set env vars"
+    : `Mailbox "${mailboxId}" is missing settings; fix it in Settings → Tools & Integrations → Mailboxes`;
 }
 
 export function getSmtpConfig(mailboxId: string = DEFAULT_MAILBOX): { host: string; port: number; user: string; pass: string; from: string } | string {

@@ -41,7 +41,7 @@ function requestedServer(args: Record<string, unknown>): { name: string; config:
   if (!command) return { error: "command is required (e.g. \"npx\") for a local server, or give url for a remote one." };
   const executionMode = args.executionMode === "trusted" ? "trusted" : args.executionMode === "sandboxed" ? "sandboxed" : null;
   if (!executionMode) return { error: "executionMode must be sandboxed or trusted." };
-  if (executionMode === "trusted") return { error: "Trusted MCP execution cannot be granted by an agent or synced config. Ask the user to add and approve this server in Settings → MCP Servers." };
+  if (executionMode === "trusted") return { error: "Trusted MCP execution cannot be granted by an agent or synced config. Ask the user to add and approve this server in Settings → Tools & Integrations → MCP servers." };
 
   const argList = Array.isArray(args.args) ? args.args.filter(a => typeof a === "string").map(String) : [];
   const env: Record<string, string> = {};

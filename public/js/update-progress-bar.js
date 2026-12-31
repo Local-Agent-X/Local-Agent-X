@@ -1,5 +1,5 @@
 // ── Update progress bar ──
-// One bar for the boot banner and Settings → Updates: it reads
+// One bar for the boot banner and Settings → HQ → Updates: it reads
 // GET /api/updates/progress (src/update-progress.ts), which reports the step
 // an update is on and how far it has got. Shown while an install runs; a
 // background preparation never puts it in front of the user.

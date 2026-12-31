@@ -358,21 +358,21 @@
       <nav class="settings-nav" aria-label="Settings sections">
         <div class="settings-nav-title">SETTINGS</div>
         <input id="settings-search" type="search" class="field-input settings-nav-search" placeholder="Search settings…" oninput="searchSettings(this.value)">
-        <button class="tab-pill active" data-tab="general" onclick="switchTab('general')">Account</button>
-        <button class="tab-pill" data-tab="appearance" onclick="switchTab('appearance')">Appearance</button>
-        <button class="tab-pill" data-tab="brands" onclick="switchTab('brands')">Brands</button>
-        <button class="tab-pill" data-tab="ai" onclick="switchTab('ai')">AI &amp; Models</button>
-        <button class="tab-pill" data-tab="usage" onclick="switchTab('usage')">Usage</button>
-        <button class="tab-pill" data-tab="memory" onclick="switchTab('memory')">Memory</button>
-        <button class="tab-pill" data-tab="image" onclick="switchTab('image')">Media</button>
-        <button class="tab-pill" data-tab="security" onclick="switchTab('security')">Security</button>
-        <button class="tab-pill" data-tab="secrets" onclick="switchTab('secrets')">Secrets</button>
-        <button class="tab-pill" data-tab="protocols" onclick="switchTab('protocols')">Protocols</button>
-        <button class="tab-pill" data-tab="whatsapp" onclick="switchTab('whatsapp')">Communication</button>
-        <button id="tab-pill-mobile" class="tab-pill" data-tab="mobile" onclick="switchTab('mobile')" style="display:none">Mobile</button>
-        <button class="tab-pill" data-tab="integrations" onclick="switchTab('integrations')">Tools &amp; Integrations</button>
-        <button class="tab-pill" data-tab="sync" onclick="switchTab('sync')">Sync</button>
-        <button class="tab-pill" data-tab="hq" onclick="switchTab('hq')">HQ</button>
+        <button class="tab-pill active" data-tab="general" data-about="Signing in to ChatGPT, Claude and Grok, server config, Watching for you, calendars" onclick="switchTab('general')">Account</button>
+        <button class="tab-pill" data-tab="appearance" data-about="Theme, layout, notification sound" onclick="switchTab('appearance')">Appearance</button>
+        <button class="tab-pill" data-tab="brands" data-about="Saved logos, colors and fonts" onclick="switchTab('brands')">Brands</button>
+        <button class="tab-pill" data-tab="ai" data-about="Provider and model, temperature, max iterations, local runtimes" onclick="switchTab('ai')">AI &amp; Models</button>
+        <button class="tab-pill" data-tab="usage" data-about="Token and cost usage, spending limits" onclick="switchTab('usage')">Usage</button>
+        <button class="tab-pill" data-tab="memory" data-about="Embedding provider, conversation import, learned workflows, memory changes" onclick="switchTab('memory')">Memory</button>
+        <button class="tab-pill" data-tab="image" data-about="Image/video generation, voice in and out" onclick="switchTab('image')">Media</button>
+        <button class="tab-pill" data-tab="security" data-about="Tool policy toggles (bash, HTTP, browser), file access, approvals, web access, rollback, developer mode" onclick="switchTab('security')">Security</button>
+        <button class="tab-pill" data-tab="secrets" data-about="Stored credentials and where each may go" onclick="switchTab('secrets')">Secrets</button>
+        <button class="tab-pill" data-tab="protocols" data-about="Saved and learned workflows" onclick="switchTab('protocols')">Protocols</button>
+        <button class="tab-pill" data-tab="whatsapp" data-about="Chat from WhatsApp, Telegram, Discord and Slack" onclick="switchTab('whatsapp')">Communication</button>
+        <button id="tab-pill-mobile" class="tab-pill" data-tab="mobile" data-about="Phone pairing for remote screen, voice and control" onclick="switchTab('mobile')" style="display:none">Mobile</button>
+        <button class="tab-pill" data-tab="integrations" data-about="Connected services, email, MCP servers, plugins, custom integrations" onclick="switchTab('integrations')">Tools &amp; Integrations</button>
+        <button class="tab-pill" data-tab="sync" data-about="GitHub memory sync, frequency, workspace sync" onclick="switchTab('sync')">Sync</button>
+        <button class="tab-pill" data-tab="hq" data-about="App updates, and removing LAX from this machine" onclick="switchTab('hq')">HQ</button>
       </nav>
       <div class="settings-main">
         <div class="settings-main-header">
@@ -1706,20 +1706,20 @@
             <div class="hub-tray-head"><span id="hub-you" class="hub-you" aria-hidden="true">You</span><h3>Waiting for you <span id="hub-tray-count"></span></h3></div>
             <div id="hub-tray-list"></div>
           </div>
-          <div id="hub-grid" class="hub-grid">
+          <div id="hub-grid" data-place="Your agents" data-about="Personal agents, their drafts, New agent" class="hub-grid">
             <button type="button" id="hub-new-card" class="hub-card hub-new-card">+ New agent</button>
           </div>
           <p id="hub-empty" class="hub-note" hidden>No agents yet. An agent is a standing teammate with its own chat, jobs and connectors.</p>
           <div class="hub-section-head"><h3>Rooms</h3><button type="button" id="hub-new-room" class="action-btn secondary" style="font-size:.72rem">+ New room</button></div>
           <p class="hub-note">A chat with several of your agents: each answers when @mentioned, by you or another agent.</p>
-          <div id="hub-rooms" class="hub-rooms"></div>
-          <details id="hub-roles" class="hub-shelf">
+          <div id="hub-rooms" data-place="Rooms" data-about="Goals worked on with your agents" class="hub-rooms"></div>
+          <details id="hub-roles" data-place="Roles for hand-offs" data-about="Role templates chats hand work to" class="hub-shelf">
             <summary>Roles for hand-offs <span id="agents-templates-count"></span></summary>
             <p class="hub-note">Used when a chat or mission hands work to a role. These are not your agents: they have no chat, jobs or connectors of their own.</p>
             <div id="agents-templates-list"></div>
             <button type="button" id="hub-new-role" class="action-btn secondary" style="font-size:.72rem;margin-top:10px">+ New role</button>
           </details>
-          <details id="hub-runs" class="hub-shelf">
+          <details id="hub-runs" data-place="All runs" data-about="Every run, filterable by status" class="hub-shelf">
             <summary>All runs</summary>
             <p class="hub-note">Every run of an agent or a role, newest first.</p>
             <select id="agents-filter-status" class="field-input" style="font-size:.7rem;padding:4px 8px;margin-bottom:10px">
@@ -1728,7 +1728,7 @@
             <div id="agents-history-list"></div>
           </details>
         </section>
-        <section id="hub-agent" class="hub-agent" hidden></section>
+        <section id="hub-agent" data-place="Agent page" data-about="Chat, drafts, inbox, jobs, settings, activity" class="hub-agent" hidden></section>
       </div>
 
       <!-- Side panel: a role, an issue or a run (js/agents/panel.js) -->

@@ -375,7 +375,7 @@ export const HARNESS_MARKERS: readonly HarnessMarker[] = [
     id: "worker-merge-undo-note",
     kind: "fact",
     pattern: /\s*\[The owner can undo this merge, and redo it[^\]\n]{0,200}\]?/g,
-    sample: "[The owner can undo this merge, and redo it, from the worker's card or Settings → Worker merges; undo is a new commit, never a reset.]",
+    sample: "[The owner can undo this merge, and redo it, from the worker's card or Settings → Security → Worker merges; undo is a new commit, never a reset.]",
     emitter: "server/handler-events.ts UNDO_NOTE",
   },
   {

@@ -16,7 +16,7 @@ export const telegramSend: ToolDefinition = ownerChatSendTool({
     "bridge's configured owner chat by default; pass chat_id to message a chat " +
     "the owner names in their own chat (outside it, an authorized chat). A bot " +
     "can only reach a chat that has messaged it. Requires the Telegram bridge to be set up " +
-    "and connected (Settings → Telegram).",
+    "and connected (Settings → Communication → Telegram).",
   textHint: "Message text to send. Markdown supported.",
   target: {
     arg: "chat_id",
@@ -24,9 +24,9 @@ export const telegramSend: ToolDefinition = ownerChatSendTool({
     description: "Optional. A chat ID to send to. Defaults to the owner's configured chat(s).",
     scope: "the owner's configured chat(s)",
   },
-  notSetUp: "Telegram is not set up. Add a bot token (Settings → Telegram) and connect the bridge first.",
-  connectHint: "Connect it in Settings → Telegram.",
-  noOwner: "No authorized Telegram chat is configured. Set your owner chat ID in Settings → Telegram before the agent can message you.",
+  notSetUp: "Telegram is not set up. Add a bot token (Settings → Communication → Telegram) and connect the bridge first.",
+  connectHint: "Connect it in Settings → Communication → Telegram.",
+  noOwner: "No authorized Telegram chat is configured. Set your owner chat ID in Settings → Communication → Telegram before the agent can message you.",
   maxVideoMb: 50,
   open: () => botTokenOwnerChat(getTelegramBridgeInstance()),
 });

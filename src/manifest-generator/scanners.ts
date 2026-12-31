@@ -2,6 +2,7 @@ import { readFileSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
 
 import { ROOT, CONFIG_DIR } from "./paths.js";
+import { agentTabsIn, readAppPage, settingsTabsIn } from "./app-page.js";
 import type { PageEntry, TabEntry, ToolSummary, AppEntry, ConfigFileEntry } from "./types.js";
 
 /** Pages in public/ that are a desktop window's content, not a page anyone
@@ -23,7 +24,7 @@ export function scanPages(): PageEntry[] {
   try {
     for (const file of readdirSync(publicDir)) {
       if (file.endsWith(".html") && file !== "app.html" && !DESKTOP_WINDOW_PAGES.has(file)) {
-        pages.push({ name: file.replace(".html", ""), path: `/${file}`, description: `Standalone page: ${file}` });
+        pages.push({ name: file.replace(".html", ""), path: `/${file}`, description: "Standalone page" });
       }
     }
   } catch {}
@@ -31,32 +32,11 @@ export function scanPages(): PageEntry[] {
 }
 
 export function scanSettingsTabs(): TabEntry[] {
-  return [
-    { name: "Account", id: "stab-general", description: "OpenAI/Anthropic auth, Claude CLI setup, server config" },
-    { name: "AI & Models", id: "stab-ai", description: "Provider selection (xAI, Gemini, OpenAI, Anthropic, local), temperature, max iterations" },
-    { name: "Memory", id: "stab-memory", description: "Embedding provider, reranking, conversation import, consolidation" },
-    { name: "Media", id: "stab-image", description: "Image/video generation, speech-to-text (Whisper), text-to-speech (Kokoro/Piper)" },
-    { name: "Security", id: "stab-security", description: "Tool policy toggles (bash, HTTP, browser), file access modes, approval settings, developer mode" },
-    { name: "Secrets", id: "stab-secrets", description: "The vault: stored credentials, their services and approved destinations" },
-    { name: "Communication", id: "stab-whatsapp", description: "Chat with the agent from WhatsApp (QR link), Telegram, Discord and Slack (own bot, owner-locked)" },
-    { name: "Mobile", id: "stab-mobile", description: "Phone pairing for remote screen, voice and control" },
-    { name: "Tools & Integrations", id: "stab-integrations", description: "Connected APIs, MCP servers & custom integration manager" },
-    { name: "Protocols", id: "stab-protocols", description: "Saved and learned protocols (reusable workflows)" },
-    { name: "Appearance", id: "stab-appearance", description: "Theme and layout" },
-    { name: "Usage", id: "stab-usage", description: "Token and cost usage" },
-    { name: "HQ", id: "stab-hq", description: "Agent headquarters settings" },
-    { name: "Sync", id: "stab-sync", description: "GitHub memory sync, frequency settings, workspace sync" },
-  ];
+  return settingsTabsIn(readAppPage());
 }
 
 export function scanAgentTabs(): TabEntry[] {
-  return [
-    { name: "Your agents", id: "hub-grid", description: "Personal agents, their drafts, New agent" },
-    { name: "Agent page", id: "hub-agent", description: "Chat, drafts, inbox, jobs, settings, activity" },
-    { name: "Rooms", id: "hub-rooms", description: "Goals worked on with your agents" },
-    { name: "Roles for hand-offs", id: "hub-roles", description: "Role templates chats hand work to" },
-    { name: "All runs", id: "hub-runs", description: "Every run, filterable by status" },
-  ];
+  return agentTabsIn(readAppPage());
 }
 
 // The directories that define tools. The manifest is generated at config load,

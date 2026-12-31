@@ -33,6 +33,11 @@ const LABELS: Record<SignInProvider, string> = {
 	xai: "Grok (your xAI subscription)",
 };
 
+/** The subscription a provider signs in with, as the user knows it; null for one that has no sign-in. */
+export function signInLabel(provider: string): string | null {
+	return Object.hasOwn(LABELS, provider) ? LABELS[provider as SignInProvider] : null;
+}
+
 const today = (): string => new Date().toISOString().slice(0, 10);
 
 /** The provider rejected the refresh token: the user must sign in again. */

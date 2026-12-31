@@ -1,5 +1,5 @@
 // Quiet hours: the stretch of the night when a phone alert waits instead of
-// ringing. Each user sets them (Settings → General → Watching for you; on by
+// ringing. Each user sets them (Settings → Account → Watching for you; on by
 // default, 22:00-07:00 local time). An alert raised inside them is held here,
 // on disk so a restart does not lose it, and all held alerts go out when they
 // end. The inbox itself is never held: only the phone's ring waits.

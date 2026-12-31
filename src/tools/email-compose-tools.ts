@@ -74,7 +74,7 @@ function loginsAsked(args: Record<string, unknown>, target: ReturnType<typeof ma
 function missingSecret(login: MailLogin): ToolResult {
   return {
     content:
-      `Secret '${login.secretName}' is not in the vault. Either pass ${login.kind.toLowerCase()}_secret_name pointing at an existing entry (use list_secrets to see what's saved), or get a new app password:\n` +
+      `Secret '${login.secretName}' is not in the vault. Either pass ${login.kind.toLowerCase()}_secret_name pointing at an existing entry (use list_secrets to see what's saved), or get a new app password (if the user has not chosen that route over the others connection_options lists, ask first):\n` +
       "1. Ask the user to make an app password at their provider (Gmail: https://myaccount.google.com/apppasswords, which needs 2-Step Verification on).\n" +
       `2. Call request_secret({name: '${login.secretName}', ...}) so they paste it into the secure prompt, never the chat (or browser_capture_to_secret when it appears on a page).\n` +
       "3. Then call email_setup again.",
@@ -106,7 +106,7 @@ async function loginRefusal(logins: MailLogin[], password: (login: MailLogin) =>
 export const emailSetup: ToolDefinition = {
   name: "email_setup",
   description:
-    "Set up a mailbox on this machine: SMTP to send, IMAP to read, or both. A read-only mailbox (read and organize mail, never send) gives only the IMAP values. " +
+    "Set up a mailbox on this machine with a mail password (for Gmail, Outlook and most others an app password). It is one way to connect mail, not the only one: call connection_options first and let the user choose. SMTP to send, IMAP to read, or both. A read-only mailbox (read and organize mail, never send) gives only the IMAP values. " +
     "Writes non-secret config (host/port/user/from) to ~/.lax/email.json. " +
     "PASSWORDS are NEVER written here — the password must already live in the encrypted secrets vault. " +
     "Pass `smtp_secret_name` / `imap_secret_name` to point at an existing vault entry (e.g. one saved as 'FASTMAIL'); they default to SMTP_PASS / IMAP_PASS. Gmail, Outlook and Fastmail use one app password for both. " +

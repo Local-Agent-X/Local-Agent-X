@@ -104,7 +104,7 @@ async function tickTarget<T>(t: RefreshTarget<T>): Promise<void> {
     }
     abandonedRefreshTokens.add(refreshToken);
     lostProviders.add(t.provider);
-    logger.error(`[auth-refresh] ${t.provider} refresh token is dead (${msg}) — giving up until you re-login (Settings → General). Will not retry.`);
+    logger.error(`[auth-refresh] ${t.provider} refresh token is dead (${msg}) — giving up until you re-login (Settings → Account). Will not retry.`);
     t.onDead?.(refreshToken);
     noteSignInLost(t.provider, msg);
   }

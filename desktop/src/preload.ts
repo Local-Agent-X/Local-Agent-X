@@ -210,7 +210,7 @@ contextBridge.exposeInMainWorld("desktop", {
   // Reveal the ~/.lax/uploads folder in the OS file manager.
   openUploadsFolder: () => ipcRenderer.invoke("open-uploads-folder"),
 
-  // Native folder picker (Settings → Server workspace). Resolves to the chosen
+  // Native folder picker (Settings → Account → Server workspace). Resolves to the chosen
   // absolute path, or null if the user canceled.
   selectFolder: (opts?: { title?: string; defaultPath?: string }): Promise<string | null> =>
     ipcRenderer.invoke("select-folder", opts),

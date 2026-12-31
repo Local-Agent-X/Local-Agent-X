@@ -2,7 +2,7 @@ import type { RouteHandler } from "../../server-context.js";
 import { jsonResponse, readBody } from "../../server-utils.js";
 
 /**
- * Undo of file changes (autonomy/rollback.ts): Settings → Rollback lists the
+ * Undo of file changes (autonomy/rollback.ts): Settings → Security → Rollback lists the
  * captures and undoes one call; the chat's Undo under a reply rewinds every
  * file changed from that request on (autonomy/rollback-rewind.ts). These move
  * files, not settings, so like /api/trash/restore they broadcast nothing.

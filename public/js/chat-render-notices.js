@@ -144,7 +144,7 @@ function renderChangesNotice(n) {
 // keeps it: Keep activates the proposed version, Discard rejects the proposal —
 // or, for a new version of a workflow already in use, just dismisses it and the
 // current version stays. Both go through POST /api/memory/learning/:id/action,
-// the same route the Settings → Learned workflows panel uses.
+// the same route the Settings → Memory → Learned workflows panel uses.
 //
 // Exposes (global): renderLearningNotice(notice)
 
@@ -202,7 +202,7 @@ function renderLearningNotice(n) {
         delete n.error;
       } else {
         n.error = (res.status === 409 ? 'This workflow changed since.' : 'That did not work.')
-          + ' Review it in Settings → Learned workflows.';
+          + ' Review it in Settings → Memory → Learned workflows.';
       }
     } catch (err) {
       n.error = 'Request failed: ' + (err && err.message ? err.message : String(err));

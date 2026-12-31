@@ -1,4 +1,4 @@
-// The user's connected calendars over HTTP (Settings → General → Watching for you).
+// The user's connected calendars over HTTP (Settings → Account → Watching for you).
 //
 // GET  /api/calendars             → { calendars: [{ id, kind, label, username?, host?, addedAt }] }
 // POST /api/calendars/connect     { kind: "ics", label, url } | { kind: "caldav", label, url, username, password }

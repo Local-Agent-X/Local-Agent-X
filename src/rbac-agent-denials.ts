@@ -34,7 +34,7 @@ export const AGENT_DENIED_ROUTES: readonly AgentDeniedRoute[] = [
   // (/api/settings, theme, orgs) are not under any of these prefixes.
   { prefix: "/api/secrets", place: "Settings → Secrets" },
   { prefix: "/api/tokens", place: "Settings → Security → Operator credential" },
-  { prefix: "/api/plugins", place: "Settings → Tools & Integrations → Plugin Bundles" },
+  { prefix: "/api/plugins", place: "Settings → Tools & Integrations → Plugins" },
   { prefix: "/api/auth", place: "Settings → Account" },
   { prefix: "/api/audit", place: "Settings → Security → Audit Log" },
   { prefix: "/api/logs", place: "Settings → Security" },
@@ -112,7 +112,7 @@ export const AGENT_DENIED_ROUTES: readonly AgentDeniedRoute[] = [
   // who reaches this agent or whom it reaches, so they are the owner's alone
   // (the owner's answer to Q4, 2026-12-01). They all sit under this prefix,
   // and the route refuses any role but the operator's there too.
-  { prefix: "/api/mcp-serve/owner", place: "Settings → This machine as an MCP server" },
+  { prefix: "/api/mcp-serve/owner", place: "Settings → Tools & Integrations → This machine as an MCP server" },
 
   // A sync pull writes what the sync repo holds into the data dir, and the
   // agent can write into the sync repo; a configure call points sync at

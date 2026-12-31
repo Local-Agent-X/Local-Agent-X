@@ -1,5 +1,5 @@
-// Signing in to and out of a remote MCP server from Settings → Tools &
-// Integrations → MCP Servers. The user starts it, never the agent: every
+// Signing in to and out of a remote MCP server from
+// Settings → Tools & Integrations → MCP Servers. The user starts it, never the agent: every
 // route here is the operator's only. The flow is mcp-client/oauth-login.ts;
 // the manager reconnects the server when it finishes. Under strict web
 // access nothing is allowed on the user's behalf: a sign-in that needs a host

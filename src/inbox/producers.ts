@@ -201,7 +201,7 @@ export function inboxServeAppRequest(r: { requestId: string; title: string; card
   postToInbox({
     kind: "notice",
     title: r.title,
-    body: `${r.card}\n\nApprove or decline it in Settings → This machine as an MCP server.`,
+    body: `${r.card}\n\nApprove or decline it in Settings → Tools & Integrations → This machine as an MCP server.`,
     needsYou: true,
     key: serveAppKey(r.requestId),
   });
@@ -295,7 +295,7 @@ export function inboxMailWatchProblem(p: { day: string; text: string }): boolean
   return postToInbox({
     kind: "notice",
     title: "Your mail isn't being checked right now",
-    body: `${p.text}\n\nSettings → General → Watching for you.`,
+    body: `${p.text}\n\nSettings → Account → Watching for you.`,
     needsYou: false,
     key: `mail-watch-problem:${p.day}`,
   }) !== null;
@@ -312,8 +312,8 @@ export function inboxSignInProblem(p: { provider: string; label: string; state: 
     ? `${p.label} is signed out`
     : `${p.label}'s sign-in is about to end`;
   const body = p.state === "lost"
-    ? `${p.detail}\n\nUntil you sign in again, nothing that runs on ${p.label} works. Settings → General → sign in to ${p.label}.`
-    : `${p.detail}\n\nSign in again soon, while you can, so it doesn't stop while you're away. Settings → General → sign in to ${p.label}.`;
+    ? `${p.detail}\n\nUntil you sign in again, nothing that runs on ${p.label} works. Settings → Account → sign in to ${p.label}.`
+    : `${p.detail}\n\nSign in again soon, while you can, so it doesn't stop while you're away. Settings → Account → sign in to ${p.label}.`;
   return postToInbox({ kind: "notice", title, body, needsYou: true, key: `sign-in:${p.provider}:${p.state}:${p.day}` }) !== null;
 }
 

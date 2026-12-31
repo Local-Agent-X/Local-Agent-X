@@ -216,7 +216,7 @@ describe("orchestrator provider truth (C2.1)", () => {
    * A bridge user reads this on their phone (server/inbound-channel-runner.ts
    * runs Telegram/WhatsApp turns through this same orchestrator). The POLICY is
    * unchanged there — a wrong-model answer is no better over Telegram — but
-   * "open Settings → Providers" is a screen they cannot reach from where they
+   * "open Settings → Account" is a screen they cannot reach from where they
    * are, so the remedy has to name the machine it lives on. Also pins the
    * registry label for a non-xai provider: the raw id ("gemini isn't
    * authenticated") is not something to say to a user.

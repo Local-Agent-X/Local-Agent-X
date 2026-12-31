@@ -9,7 +9,7 @@
 import { z } from "zod";
 import type { FlippableSetting } from "./settings-schema.js";
 
-const WATCHING = "Settings → General → Watching for you";
+const WATCHING = "Settings → Account → Watching for you";
 const HH_MM = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/);
 
 export const WATCHER_SETTINGS: ReadonlyArray<FlippableSetting> = [

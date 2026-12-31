@@ -25,12 +25,15 @@ const SUBJECTS: Statement[][] = [
   [["User can swim", "I can swim"], ["User can't swim", "I can't swim"]],
   [["User keeps the boat at slip 14", "I keep the boat at slip 14"], ["User keeps the boat at slip 31", "I keep the boat at slip 31"]],
   [["Greet Peter in Spanish", "Greet me in Spanish"], ["Never greet Peter in Spanish", "Never greet me in Spanish"]],
+  [["Avoid emojis", "Avoid emojis"], ["Use emojis", "Use emojis"]],
+  [["Always reply in English", "Always reply in English"], ["Reply in German", "Reply in German"]],
 ];
 /** Those whose value may be replaced by a later save that proves nothing. */
 const PLAIN = new Set([0, 2]);
-/** On the rules' topic, and no answer to them. */
+/** Rules for the agent, which the user types: nothing on their topic but an answer ends one. */
 const RULES = 3;
-const ASIDE: Statement = ["Peter loves Spanish music", "I love Spanish music"];
+/** On the topic of each rule, and no answer to it. */
+const ASIDES: Statement[] = [["Peter loves Spanish music", "I love Spanish music"], ["Peter collects emojis", "I collect emojis"], ["Peter studies German in English", "I study German in English"]];
 const STEPS = 200;
 
 interface Machine { dir: string; memory: MemoryIndex; /** It knows none of the fields sync carries a proof in. */ old: boolean }
@@ -56,7 +59,10 @@ afterEach(() => {
 });
 
 const current = (of: Machine) => of.memory["db"].prepare("SELECT content FROM facts WHERE valid_to IS NULL").pluck().all() as string[];
-const subjectOf = (content: string) => (content === ASIDE[0] ? RULES : SUBJECTS.findIndex((statements) => statements.some(([fact]) => fact === content)));
+const subjectOf = (content: string) => {
+  const aside = ASIDES.findIndex(([fact]) => fact === content);
+  return aside >= 0 ? RULES + aside : SUBJECTS.findIndex((statements) => statements.some(([fact]) => fact === content));
+};
 /** Says that whatever it is shown on the subject is over. */
 const eager: Parameters<typeof sweepSupersededFacts>[2] = async (content, near) => {
   const older = near.find((c) => subjectOf(c.content) === subjectOf(content));
@@ -125,7 +131,7 @@ it.each(process.env.OWNER_FUZZ_SEEDS ? Array.from({ length: Number(process.env.O
   /** By subject, what was saved after that without being it. */
   const since = new Map<number, string[]>();
   /** An opposite saved where the other is not known has nobody asked, so it is a plain change too. */
-  const note = (subject: number, fact: string, asked: boolean) => !last.get(subject)?.startsWith("Never") && (PLAIN.has(subject) || !asked) && since.set(subject, [...(since.get(subject) ?? []), fact]);
+  const note = (subject: number, fact: string, asked: boolean) => subject < RULES && (PLAIN.has(subject) || !asked) && since.set(subject, [...(since.get(subject) ?? []), fact]);
   const steps: string[] = [];
   const holds = (of: Machine, where: string) => {
     for (const [subject, fact] of last) {
@@ -152,10 +158,9 @@ it.each(process.env.OWNER_FUZZ_SEEDS ? Array.from({ length: Number(process.env.O
     const asks = last.has(subject) && current(of).includes(last.get(subject)!);
     const did = (what: string) => steps.push(`${step} ${"ab"[name]} ${what}`);
     if (kind < 4) {
-      did(`aside: ${ASIDE[1]}`);
-      await save(of, "remember", { content: ASIDE[0] }, ASIDE[1]);
-      // "Greet Peter in Spanish" is not seen as a rule, so what is said since may take its place.
-      if (!last.get(RULES)?.startsWith("Never")) since.set(RULES, [ASIDE[0], ...SUBJECTS[RULES].map(([one]) => one)]);
+      const [aside, words] = ASIDES[next(ASIDES.length)];
+      did(`aside: ${words}`);
+      await save(of, "remember", { content: aside }, words);
     } else if (kind < 30) {
       did(`exact: ${exact}`);
       await save(of, "remember", { content: fact }, exact);

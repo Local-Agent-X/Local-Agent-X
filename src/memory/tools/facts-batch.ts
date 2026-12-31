@@ -24,7 +24,7 @@ export interface BatchFactResult {
   /** already: what the save added to that fact (addedTo). */
   added?: string;
   /** saved / already: what the save says of the fact that stands. */
-  result?: Pick<ReturnType<MemoryIndex["rememberFact"]>, "fact" | "stays">;
+  result?: Pick<ReturnType<MemoryIndex["rememberFact"]>, "fact" | "stays" | "ended">;
 }
 
 /** What a save that found its fact already there says it added to it. */

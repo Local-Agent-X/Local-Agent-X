@@ -1097,6 +1097,87 @@ describe("a rule of the user's for the agent, or what they are being asked about
     }
   });
 
+  describe("a rule that names nobody", () => {
+    const exact = (content: string, kind = "opinion") => call("remember", { content, quote: content, kind, provenance: "user_statement" }, [said(content)]);
+    /** Whether the one current fact may not be updated by what a model reads as newer. */
+    async function waits(): Promise<boolean> {
+      const { whyKept } = await import("./index-facts-invalidate.js");
+      const [fact] = rows().filter((row) => row.valid_to === null);
+      return whyKept(memory["db"], fact.id, { by: "resolver", replacing: { provenance: "user_statement", sourceFile: "chat", occurredAt: null, savedAt: Date.now() + 60_000, content: "Peter has a boat in Paris", entities: ["peter", "paris"], userNames: ["Peter"] } }) !== undefined;
+    }
+    beforeEach(() => { reply = says({ mood: "denied" }, ""); });
+
+    it.each([["Always reply in English", "Peter wants replies in German"], ["Avoid emojis", "Peter loves emojis"], ["Use metric units", "Peter prefers imperial units"], ["Keep answers short", "Peter wants long answers"], ["Avoid gluten", "Peter eats gluten"]])(
+      "waits for the user where they typed it, and nothing else, themselves: %s, %s", async (rule, later_) => {
+        await exact(rule);
+        const quote = later_.replace(/^Peter (\w+)s /, "I $1 ");
+        await extract(later_, quote, `my son says ${quote}`);
+        for (let run = 0; run < 2; run++) await overAll();
+        expect(current().sort()).toEqual([rule, later_].sort());
+      });
+
+    it.each([["Avoid gluten", "I avoid gluten these days"], ["Always hungry", "I'm always hungry"], ["Avoid emojis", "my son says avoid emojis"], ["Never been to Paris", "I have never been to Paris"], ["Keep kosher at home", "we keep kosher at home"]])(
+      "is a fact like any other where a model worded it: %s of \"%s\"", async (content, message) => {
+        await plain(content, message.includes(content.toLowerCase()) ? content.toLowerCase() : message, message);
+        expect(await waits()).toBe(false);
+      });
+
+    it("and so is what they say of themselves word for word, with no \"I\"", async () => {
+      await exact("Don't smoke");
+      expect(await waits()).toBe(false);
+    });
+
+    it("saved by a model first, it is a rule once they type it", async () => {
+      await plain("Avoid emojis", "avoid emojis", "my son says avoid emojis");
+      expect(await waits()).toBe(false);
+      await later();
+      await exact("Avoid emojis", "observation");
+      expect(await waits()).toBe(true);
+    });
+
+    it.each([["Avoid emojis", "Use emojis"], ["Avoid emojis", "You can use emojis again"], ["Never use emojis", "You can use emojis again"], ["Always reply in English", "Reply in any language"], ["Reply in English", "Reply in German"]])(
+      "is ended by what they type against it, and the agent is told: %s, %s", async (rule, against) => {
+        for (const kind of ["opinion", "observation"]) {
+          await exact(rule, kind);
+          await later();
+          const told = await exact(against, kind);
+          expect(told).toContain(`"${rule}"`);
+          expect(told).not.toContain("Ask the user");
+          expect(current()).toEqual([against]);
+          memory.forgetFact(against);
+        }
+      });
+
+    it("is one through update_fact only in words they typed", async () => {
+      await exact("Avoid emojis");
+      await later();
+      await update("Avoid all emojis", "make that all of them", "all of them", "emojis");
+      expect(await waits()).toBe(false);
+      await later();
+      await update("Avoid emojis", "Avoid emojis", "Avoid emojis", "emojis");
+      expect(current()).toEqual(["Avoid emojis"]);
+      expect(await waits()).toBe(true);
+    });
+
+    it.each([["Avoid emojis", "Use emojis"], ["Always reply in English", "Reply in any language"]])("and asked about where they are not proven to say it: %s, %s", async (rule, against) => {
+      await exact(rule);
+      await later();
+      expect(await plain(against, against.toLowerCase(), `my son says ${against.toLowerCase()}`)).toContain("Ask the user which one stands.");
+      expect(current()).toEqual([rule, against]);
+    });
+
+    it("changed in one word, both stay and the user is asked; their answer ends the other", async () => {
+      await exact("Use metric units");
+      await later();
+      expect(await exact("Use imperial units")).toContain("Ask the user which one stands.");
+      for (let run = 0; run < 2; run++) await overAll();
+      expect(current()).toEqual(["Use metric units", "Use imperial units"]);
+      await later();
+      expect(await exact("Use metric units")).toContain('"Use imperial units"');
+      expect(current()).toEqual(["Use metric units"]);
+    });
+  });
+
   describe("a tool save that leaves the user's statement and its contrary standing says to ask", () => {
     const [RULE, AGAINST] = ["Never use emojis with me", "Please use emojis with me"];
     const LOOSE = "my son says please use emojis with me";
@@ -1302,6 +1383,20 @@ describe("an end carried to the user's other machine", () => {
   }).join("\n") + "\n", "utf-8");
   const out = (old = false) => { exportFactsForSync(root, carried); if (old) strip(); there.close(); importFactsFromSync(other, carried); there = open(other); };
   const back = (old = false) => { exportFactsForSync(other, carried); if (old) strip(); memory.close(); importFactsFromSync(root, carried); memory = open(root); };
+
+  // "Avoid emojis" is known as a rule only by the record that they typed it, which travels.
+  it.each([false, true])("a rule that names nobody is one there too, or its end there is taken back (that machine does not know of the record: %s)", async (old) => {
+    await remember("Avoid emojis", "Avoid emojis");
+    await new Promise((done) => setTimeout(done, 5));
+    await call("remember", { content: "Peter loves emojis", quote: "I love emojis", provenance: "user_statement" }, [said("my son says I love emojis")]);
+    out(old);
+    await sweepSupersededFacts(there["db"], true, async (_c, near) => ({ op: "UPDATE", targetId: near[0].id, reason: "newer" }), 50, ["Peter"]);
+    expect(current(there).includes("Avoid emojis")).toBe(!old);
+    back(old);
+    expect(current()).toEqual(["Avoid emojis", "Peter loves emojis"]);
+    out(old);
+    expect(current(there).sort()).toEqual(["Avoid emojis", "Peter loves emojis"]);
+  });
   const onOther = async (fn: () => Promise<unknown>) => { const here = memory; memory = there; try { await fn(); } finally { memory = here; } };
 
   it("does not take away what the user said again there since", async () => {

@@ -267,7 +267,7 @@ function endsUnproven(db: ReturnType<typeof openDatabaseSafe>, r: ExportedFact, 
   if (here.valid_to !== null || r.valid_to == null || !theirs(here)) return false;
   const weighed = weighedUpTo(r);
   const newer = r.invalidated_by_key && { id: by?.id, content: r.invalidated_by_key.content, entities: entityNames(r.invalidated_by_key.entities) };
-  if (weighed === undefined && needsOwnersProof(db, { id: here.id, content: r.content, entities: entityNames(r.entities) }, newer ?? undefined)) return true;
+  if (weighed === undefined && needsOwnersProof(db, { id: here.id, content: r.content, entities: entityNames(r.entities), provenAt: here.proven_at }, newer ?? undefined)) return true;
   // That machine weighed what it knew: when its own lines say either was said.
   const upTo = weighed ?? Math.max(r.timestamp, r.occurred_at ?? 0, by?.saidAt ?? 0);
   return lastSaidAt(db, { id: here.id, occurredAt: here.occurred_at, timestamp: here.timestamp }) > upTo;

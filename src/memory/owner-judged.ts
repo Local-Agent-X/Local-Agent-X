@@ -150,8 +150,12 @@ export function ownerJudgedNote(context: MemoryPromotionContext | undefined, out
   ].join("");
 }
 
-/** `note` with the question added for each fact of a save that stands beside what else the
- *  user said against it, where the note does not ask about that fact yet: no tool save leaves
- *  the two standing without a word. */
-export const askOfStaying = (note: string, saved: ReadonlyArray<{ fact?: { content: string }; stays?: Parameters<typeof alsoSaidNote>[0] }>): string =>
-  note + saved.filter(({ fact }) => !note.split("\n").some((line) => line.includes(`"${fact?.content}"`) && line.includes(ASK))).map(({ stays }) => alsoSaidNote(stays)).join("");
+type Shown = { id?: number; content: string };
+type Saved = { fact?: Shown; stays?: readonly Shown[]; ended?: readonly Shown[] };
+
+/** `note` with what a save did to the other statements it met: which it took the place of,
+ *  and the question for each that stands beside it though the user said it, where the note
+ *  does not ask about that fact yet. No tool save leaves two such without a word. */
+export const withOutcome = (note: string, saved: readonly Saved[]): string => note
+  + saved.flatMap(({ fact, ended = [] }) => ended.map(({ id, content }) => `\n"${fact?.content}" replaces "${content}" (#${id}), which is history now.`)).join("")
+  + saved.filter(({ fact }) => !note.split("\n").some((line) => line.includes(`"${fact?.content}"`) && line.includes(ASK))).map(({ stays }) => alsoSaidNote(stays)).join("");

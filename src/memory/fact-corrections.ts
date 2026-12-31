@@ -38,6 +38,7 @@ import { invalidateFact, repeatsFact, sameTextKey, factSaidAt, lastSaidAt, mayBe
 import { isUserReported, standsAsHigh } from "./fact-provenance-label.js";
 import { areOpposites, deniedBy } from "./fact-opposites.js";
 import { areRuleAndBan, inheritRefused, isRuleForAssistant, noteRefused } from "./fact-standoffs.js";
+import { mayBeChangedRule, saysOtherLanguage } from "./rule-change.js";
 import { endUndone, undoneEndAt } from "./fact-events.js";
 import { wordsApart } from "./owner-clause.js";
 import { JUDGED } from "./owner-judged.js";
@@ -235,8 +236,15 @@ function oppositesOf(db: Db, hasFts: boolean, fact: RetainedFact): RetainedFact[
     const events = [fact, other].filter((one) => one.kind === "experience").length;
     // What happened once is not undone by what happened another time.
     if (events === 0 && areOpposites(fact, other)) return true;
-    return areRuleAndBan(fact.content, other.content) && (events < 2 || isRuleForAssistant(db, fact.content) || isRuleForAssistant(db, other.content));
+    return areRuleAndBan(fact.content, other.content) && (events < 2 || isRuleForAssistant(db, fact) || isRuleForAssistant(db, other));
   });
+}
+
+/** The rules for the agent that `fact`, another one, changes or may change (rule-change.ts). */
+function changedRulesOf(db: Db, hasFts: boolean, fact: RetainedFact): RetainedFact[] {
+  const near = findResolverCandidates(db, hasFts, fact.content, fact.entities, POOL, { excludeId: fact.id });
+  return factsById(db, near.map((c) => c.id)).filter((other) => isRuleForAssistant(db, other)
+    && (saysOtherLanguage(fact.content, other.content) || mayBeChangedRule(fact.content, other.content)));
 }
 
 /** `correction` says all of `statement` and more, so it may only have added to it. */
@@ -302,6 +310,7 @@ export function endCorrected(db: Db, hasFts: boolean, fact: RetainedFact, by: En
   }).map((old) => old.id!));
   const ended = [
     ...end(oppositesOf(db, hasFts, fact), "the opposite was said"),
+    ...end(changedRulesOf(db, hasFts, fact), "the rule was changed"),
     ...end(correctionsOf(db, hasFts, fact), "what it had corrected was said again"),
   ];
   noteRefused(db, fact.id!, refused);

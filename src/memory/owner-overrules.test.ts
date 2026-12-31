@@ -220,6 +220,16 @@ describe("the user's message has to be the rule and nothing else", () => {
   });
 });
 
+describe("a profile rule that names nobody", () => {
+  it.each([["Avoid emojis", "Use emojis"], ["Never use emojis", "You can use emojis again"]])("%s gives way to %s only once the user types that", async (rule, against) => {
+    holding("USER.md", rule);
+    expect(await append(against, "", [said("hola")], "user")).toContain("Ask the user which one stands");
+    expect(read("USER.md")).toEqual([`- ${rule}`]);
+    expect(await append(against, against, [said(against)], "user")).toContain(`Retired "${rule}"`);
+    expect(read("USER.md")).toEqual([`- ${against}`]);
+  });
+});
+
 describe("a profile, when the classifier is not sure", () => {
   const later = () => call("memory_set_user_field", { field: "Location", value: "Tacoma" }, [said("I live in Tacoma")]);
 

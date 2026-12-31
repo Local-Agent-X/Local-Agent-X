@@ -68,7 +68,7 @@ const storedFact = (db: InstanceType<typeof Database>, id: number | undefined): 
   "SELECT id, content, provenance, source_file AS sourceFile, occurred_at AS occurredAt, timestamp, entities, proven_at AS provenAt FROM facts WHERE id = ?",
 ).get(id ?? null) as StoredFact | undefined;
 
-const asStatement = ({ id, content, entities }: StoredFact): { id: number; content: string; entities: string[] } => ({ id, content, entities: JSON.parse(entities || "[]") as string[] });
+const asStatement = ({ id, content, entities, provenAt }: StoredFact) => ({ id, content, provenAt, entities: JSON.parse(entities || "[]") as string[] });
 
 /** The proof on record for a statement of the user's: none for one saved without. */
 const provenOnRecord = (statement: Pick<ReplacingStatement, "provenance" | "sourceFile" | "provenAt">): number | undefined =>
@@ -209,7 +209,7 @@ function ownersWordOn(db: InstanceType<typeof Database>, old: StoredFact, end: F
   const newer = stored ? asStatement(stored) : end.replacing;
   const waits = needsOwnersProof(db, asStatement(old), newer);
   // A copy that takes a fact's place is not saved yet when that ends (fact-corrections.ts replaceCopies).
-  if (saidSince(db, old, provenAt) && (!waits || !newer || settles(db, asStatement(old), newer))) return provenAt;
+  if (saidSince(db, old, provenAt) && (!waits || !newer || settles(db, asStatement(old), newer, end.proof !== undefined))) return provenAt;
   if (end.by !== "resolver" || !newer || waits) return undefined;
   return Math.max(end.replacing?.savedAt ?? 0, lastSaidAt(db, old));
 }

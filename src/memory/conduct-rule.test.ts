@@ -58,6 +58,21 @@ describe("instructsAssistant", () => {
     expect(instructs(text)).toBe(false);
   });
 
+  const typed = (text: string) => instructsAssistant(text, () => ["Peter Quill", "Peter"], true);
+
+  it.each(["Always reply in English", "Avoid emojis", "Avoid gluten", "Reply in English", "Use metric units", "Keep answers short", "Please always reply in English", "Never use emojis", "Don\u2019t ask follow-up questions", "Do not discuss politics",
+    "Only answer in French", "Be concise", "Greet Peter in Spanish", "Call Peter Pete", "Call me Pete", "Stick to metric units"])("as the user's whole message, yes: %s", (text) => {
+    expect(typed(text)).toBe(true);
+  });
+
+  // Said word for word too, as an answer: what they say of themselves with the "I" left out.
+  it.each(["Never been to Paris", "Never had surgery", "Never went to college", "Always late on Mondays", "Always hungry", "Only child", "Only two kids", "Keep kosher at home", "Limit of two drinks a day", "Don't own a car", "Don't smoke",
+    "Never eat meat", "Always take the bus", "Never let me go is a novel I own", "Do not disturb mode is on", "Be at the gym by six", "User avoids gluten", "Peter always replies in English", "Speak Spanish and French",
+    // Orders that are not known as such, to the safe side.
+    "No emojis", "Stop using emojis", "Write in British English", "Call my mother on Sundays"])("nor so, no: %s", (text) => {
+    expect(typed(text)).toBe(false);
+  });
+
   it("leaves what may not be saved unasked as it was, but for the apostrophe of \"don't\"", () => {
     expect(conductRuleIn("Don\u2019t prescribe dosing")).toBe("Don\u2019t prescribe dosing");
     expect(conductRuleIn("Please always warn me about caffeine")).toBeUndefined();

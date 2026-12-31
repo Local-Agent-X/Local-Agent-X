@@ -49,6 +49,7 @@ it.each([
   ["Greet Peter in Spanish", "Never greet Peter in Spanish"], ["greet Peter in Spanish.", "Do not greet Peter in Spanish!"], ["Greet Peter in Spanish", "Don’t  greet Peter in Spanish"],
   ["Always greet Peter in Spanish", "Never greet Peter in Spanish"], ["Please greet Peter in Spanish", "Never greet Peter in Spanish"], ["Greet Peter in Spanish", "Please never greet Peter in Spanish"],
   ["Please always greet Peter in Spanish", "From now on, don’t greet Peter in Spanish"], ["I'd like you to greet Peter in Spanish", "I want you to never greet Peter in Spanish"],
+  ["Use emojis", "Avoid emojis"], ["use emojis.", "Please avoid using emojis"], ["You can use emojis again", "Avoid emojis"], ["You can use emojis again", "Never use emojis"], ["Feel free to use emojis", "Don't use emojis"], ["Say it again", "Never say it again"],
   ["Saludar a Peter en español", "Nunca saludar a Peter en español"], ["Étudier le soir", "never étudier le soir"],
 ])("%s is what %s forbids", (rule, prohibition) => {
   expect([isExactOpposite(rule, prohibition), isExactOpposite(prohibition, rule)]).toEqual([true, false]);
@@ -67,6 +68,7 @@ it.each([
   ["Nunca saludar a Peter en español", "No saludar a Peter en español"], ["No saludar a Peter en español", "Nunca saludar a Peter en español"], ["Nunca saludar a Peter", "No nunca saludar a Peter"],
   ["Saludar a Peter en español", "No saludar a Peter en español"], ["Doubt is my favourite band", "No Doubt is my favourite band"], ["7 is my locker", "No 7 is my locker"], ["One knows", "No one knows"],
   ["Eat Alone is a book I own", "Never Eat Alone is a book I own"], ["Google people", "Never Google people"], ["GREET PETER", "NEVER GREET PETER"], ["पीटर को नमस्ते", "never पीटर को नमस्ते"],
+  ["Eat gluten", "Avoid gluten"], ["Use emojis at work", "Avoid emojis"], ["You can use emojis today", "Avoid emojis"], ["Use Emojis is a book", "Avoid Emojis is a book"], ["You can never use emojis", "Never use emojis"],
   ["Never greet Peter", "Never never greet Peter"], ["Peter has a friend who is married", "Peter has a friend who is not married"], ["", "Never"], ["Greet Peter in Spanish", "Never greet Peter in Spanish ❌"],
 ])("nor is %s of %s", (rule, prohibition) => {
   expect(isExactOpposite(rule, prohibition)).toBe(false);

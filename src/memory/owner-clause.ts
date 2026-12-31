@@ -86,6 +86,13 @@ const asRules = (message: string): string[] => {
 
 const startsWith = (words: string[], phrase: string[]) => phrase.every((word, i) => words[i] === word);
 
+const LEAVES = new RegExp(`^(?:${LEAVE.join("|")}) `, "i");
+const AGAIN = new RegExp(` (?:${ONCE_MORE.join("|")})$`, "i");
+
+/** A rule on record that gives leave to do something, as the thing itself: "You can use
+ *  emojis again" is "use emojis". */
+export const withoutLeave = (rule: string): string => rule.replace(LEAVES, "").replace(AGAIN, "");
+
 /** The high bar. */
 function isStated(message: string, statement: string, name: string, wholeRule: boolean): boolean {
   const rule = /\b(?:you|i)\b/iu.test(message) ? { ...RULE, after: [...RULE.after, ...phrases(...FROM_HERE)] } : RULE;

@@ -37,6 +37,14 @@ const REGULAR_FORM = /(?:[^su]s|[^e]ed|ing)$/;
  *  unless the "is" is of a clause beside it ("when Ana is on the call"). */
 const DESCRIBES = /^(?:(?!\b(?:when|while|if|unless|until|that|because|since|whether|who|what|where|how|before|after|as)\b).)*\b(?:is|was|are|were)\s+(?:an?|the|my|one|on|off)\b/isu;
 
+/** What an agent does in a chat. A rule that names nobody is one only of these: "Don't smoke"
+ *  and "Always take the bus", word for word too, are what the user says of themselves. */
+const IN_CHAT = "reply|respond|answer|greet|address|write|use|say|mention|include|explain|suggest|summari[sz]e|translate|format|discuss|quote|cite|ask|apologi[sz]e|swear|be(?! (?:at|in|on|to|by|home|there|a|an|the) )";
+/** Such a rule: after an opening, or by itself, where fewer verbs can be no answer or errand
+ *  of the user's. "Keep" is one of an answer's shape only: "Keep kosher at home". */
+const CHAT_ORDER = new RegExp(String.raw`^(?:(?:do not|don['\u2019]?t|never|always|only|make sure to|be sure to|remember to) (?:${IN_CHAT})|reply|respond|answer|greet|address|use|be(?! (?:at|in|on|to|by|home|there|a|an|the) )`
+  + String.raw`|avoid|stick to|limit|keep (?:the |all )?(?:answers|replies|responses|messages|explanations|summaries|it|things)) (?!of )\p{L}`, "iu");
+
 // Advising the user personally. Broad words ("safety", "medical", "framing",
 // "recommend", "dose") are left out: "Keep FDA-compliant framing in store ads"
 // and "do not make high-dose melatonin the default" are business notes, not a
@@ -75,13 +83,25 @@ function ordersAssistant(clause: string, names: () => readonly string[]): boolea
   return names().some((name) => ` ${words} `.includes(` ${name.toLowerCase().split(/[^\p{L}\p{M}\p{N}]+/u).join(" ")} `));
 }
 
+/** Whether a whole message of the user's is an order to the assistant that names nobody. */
+function ordersInChat(text: string, names: () => readonly string[]): boolean {
+  const order = text.trim();
+  if (DESCRIBES.test(order)) return false;
+  if (CHAT_ORDER.test(order)) return true;
+  const called = /^call (.+)$/i.exec(order)?.[1].toLowerCase();
+  return !!called && ["me", "the user", ...names()].some((who) => called.startsWith(`${who.toLowerCase()} `));
+}
+
 /** Whether `text`, a fact on record as the user's, tells the assistant how to act toward them,
- *  on any topic: "Never greet me in Spanish", "Always reply to me in English". For what keeps
+ *  on any topic: "Never greet me in Spanish", "Always reply to me in English". `typed`: the
+ *  user is on record with it as the whole of a message (RetainedFact.provenAt), so an order
+ *  in it is one to the assistant though it names nobody ("Always reply in English", "Avoid
+ *  emojis"); of the same words from a model, that is not known. For what keeps
  *  such a rule in force (fact-standoffs.ts); what may not be saved unasked is conductRuleIn's.
  *  In doubt it is none: a rule not seen may be updated like any fact, a fact taken for a rule
  *  would stay when it is over. `names`: what the user is called. */
-export function instructsAssistant(text: string, names: () => readonly string[]): boolean {
-  return clausesOf(withoutOpening(text)).some((clause) => ordersAssistant(withoutOpening(clause), names));
+export function instructsAssistant(text: string, names: () => readonly string[], typed = false): boolean {
+  return clausesOf(withoutOpening(text)).some((clause) => ordersAssistant(withoutOpening(clause), names)) || (typed && ordersInChat(withoutOpening(text), names));
 }
 
 /** The rules in `text` whose own wording `typed` finds in what the user typed. The

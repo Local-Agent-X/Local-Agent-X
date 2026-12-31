@@ -40,12 +40,17 @@ env:
 
 jobs:
   fast-lane:
-    name: Fast lane
+    name: Fast lane (${{ matrix.shard }}/2)
     runs-on: ubuntu-latest
+    # Half the core tests each. On one machine they had grown to fill the limit:
+    # a slow runner was cut off 18 files short of 797, every one before it green
+    # (2026-12-31). When a half nears the limit again, add a shard.
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2]
     # Ten minutes is the target. The limit sits above it so a slow runner is
-    # not a red run, and below the full lane so a hang still fails fast. At 724
-    # test files the lane takes about fifteen minutes with every step passing
-    # (2026-12-26), so fifteen cut off green runs.
+    # not a red run, and below the full lane so a hang still fails fast.
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v6
@@ -62,13 +67,16 @@ jobs:
         run: npm run test:prepare
 
       - name: Type-check
+        if: matrix.shard == 1
         run: npx tsc --noEmit
 
       - name: Size caps (code lines per file and per function)
+        if: matrix.shard == 1
         run: npm run check:source-hygiene
 
       - name: Codebase map is current
+        if: matrix.shard == 1
         run: npm run check:codebase-map
 
       - name: Core tests (turn loop, tool dispatch, tool policy, kernel, tools)
-        run: npx vitest run src/canonical-loop src/tool-execution src/tool-policy src/tools
+        run: npx vitest run src/canonical-loop src/tool-execution src/tool-policy src/tools --shard=${{ matrix.shard }}/2

@@ -21,6 +21,9 @@
  * - Who is meant: I / me is "User", "the user" or the whole name USER.md gives, and "my"
  *   the same with 's. Not a first name alone, which somebody else may have, and not
  *   "you", which may be anybody.
+ *   I, me, my and the whole name are the only proof that a message is about the user: one that says
+ *   "user", "agent" or "assistant", or a part of the user's name alone, may mean somebody
+ *   else ("The user can export data", of an app), and is not proven, whatever is saved.
  * - After an "I" so read, the verb as it goes with "User": am / is, have / has, do /
  *   does, else with s, es or ies added ("I eat meat", "User eats meat").
  * - Set off by a comma, a stop or a line break, before it: hi, hello, hey, ok, okay,
@@ -41,6 +44,9 @@
  * Misses, all to the safe side: other wordings, a request among others in one message, a
  * list with commas, hyphened words, a first name in the statement where USER.md has more,
  * "greet me in Spanish please" with no comma, "his" or "her" for the user.
+ * Read wrongly, where a name opens with one of the words above or holds an "I": "Hey, Jude
+ * is my song" as "Jude is my song", "Please Please Me is my favourite album" as "Please Me
+ * is …", "World War I ended" as "World War User ended". Nobody saves those as facts.
  * It cannot tell a joke or sarcasm said with nothing else, nor "I read" now from "I
  * read" then, nor what the words answer: "Greet me in Spanish" after "What should I
  * stop doing?" reads as the rule. An answer is not refused, because "Which one stands?"
@@ -124,6 +130,15 @@ function isSame(said: string[], stated: string[], user: string[][], i = 0, j = 0
     || who.some((words) => stands(words) && isSame(said, stated, user, i + 1, j + words.length, word === "i"));
 }
 
+const NOBODY_IN_PARTICULAR = new Set(["user", "agent", "assistant"]);
+
+/** Whether `said` names somebody in a way that may mean another than the user or this
+ *  agent: by a role, or by the first word of the user's `name` without the rest of it. */
+function namesUnclearly(said: string[], name: string[]): boolean {
+  const bare = said.map((word) => word.replace(/'s$/, ""));
+  return bare.some((word, i) => NOBODY_IN_PARTICULAR.has(word) || (name.length > 1 && word === name[0] && !name.every((part, n) => bare[i + n] === part)));
+}
+
 /** Whether `message`, all the user wrote or said in it, is `statement` and nothing else.
  *  `name`: what USER.md calls them, "" when it does not say. `wholeRule`: the user is on
  *  record with the statement's words as a rule of their own, for or against. */
@@ -133,6 +148,8 @@ export function saysOnly(message: string, statement: string, name: string, whole
   if (["no", "not"].includes(words.at(-1)!)) return false;
   const stated = unended(wordsOf(statement.replace(/(?<![^\p{White_Space}])@(?=\p{L})/gu, "")));
   if (stated.length === 0) return false;
-  const user = [...phrases("user", "the user"), ...(name.trim() ? [comparable(name).split(" ")] : [])];
+  const named = name.trim() ? comparable(name).split(" ") : [];
+  if (namesUnclearly(words, named)) return false;
+  const user = [...phrases("user", "the user"), ...(named.length > 0 ? [named] : [])];
   return withoutOpenings(words).some((left) => withoutClosings(left, wholeRule).some((said) => isSame(said, stated, user)));
 }

@@ -10,7 +10,8 @@ import { join } from "node:path";
 import { safeReadTextFile } from "./utils.js";
 import { writeMemorySafely } from "./write-safely.js";
 import { createInternalMemoryContext } from "./promotion-gate.js";
-import { findContradictions, type ContradictionPair } from "./contradiction-sweep.js";
+import { findContradictions, hasNegation, type ContradictionPair } from "./contradiction-sweep.js";
+import { provenPairs, settleProven, type Line, type RuleOverrules } from "./proven-rules.js";
 import { stripHtmlComments } from "../sanitize.js";
 import { dedupeProfileLines, profileText, ruleBulletOf } from "./profile-text.js";
 import { nameLineIndex } from "./profile-name.js";
@@ -176,36 +177,39 @@ export function settleMarkdown(content: string, overrules?: RuleOverrules): { co
   // overlap heavily AND differ in polarity, and strips the affirmative
   // side. Negation wins because corrections to durable rules are
   // overwhelmingly phrased as retractions of an earlier instruction, unless
-  // `overrules` says the user has since said the opposite (contradiction-sweep.ts).
+  // `overrules` says the user has since said the opposite (proven-rules.ts).
   //
   // This sync entry applies every flagged pair (regex-only floor). The
   // durable profile-save funnels use dedupeProfileMarkdownConfirmed
   // (personality-confirmed.ts), which LLM-vets each pair before deleting.
-  // Rules are noted for the profiles only, so `overrules` is never "noted" here.
-  const pairs = findProfileBulletPairs(out, overrules);
-  return { content: applyProfileDrops(out, pairs).join("\n") + "\n", settled: pairs.map((pair) => droppedLine(out, pair)) };
+  // Nobody judges a pair here, so a rule the user is proven to say loses to none.
+  const rules = ruleLines(out);
+  const proven = provenPairs(rules, overrules);
+  const { drops, settled } = settleProven(proven, () => null);
+  const pairs = otherPairs(rules, new Set(proven.map(({ drop }) => drop)), new Set(drops.map(({ drop }) => drop)));
+  return { content: applyProfileDrops(out, [...drops, ...pairs]).join("\n") + "\n", settled: [...settled, ...pairs.map((pair) => droppedLine(out, pair))] };
 }
 
-/** What the record says of `rule` against an older `prohibition` (profile-sources.ts
- *  ownersRuleOver): the user says it now, which retires the prohibition; it was noted that
- *  they did, and both were kept then, so both stay; or nothing, and the prohibition stands. */
-export type RuleOverrules = (rule: string, prohibition: string) => "said" | "noted" | undefined;
-
-/** Flag contradicting prose-bullet pairs across the deduped lines. Payloads
- *  are line indices. Scalar "- Field: value" bullets are exempt — those are
- *  handled by latest-wins above; the sweep is for instructions/rules. */
-export function findProfileBulletPairs(lines: string[], overrules?: RuleOverrules): ContradictionPair<number>[] {
-  const bullets = lines.flatMap((line, payload) => {
+/** The prose-rule bullets of the deduped lines, by line index. Scalar "- Field: value"
+ *  bullets are exempt: those are handled by latest-wins above. */
+export function ruleLines(lines: string[]): Line[] {
+  return lines.flatMap((line, payload) => {
     const text = ruleBulletOf(line);
-    return text === undefined ? [] : [{ text, payload, overrules: (prohibition: string) => !!overrules?.(text, prohibition) }];
+    return text === undefined ? [] : [{ text, payload }];
   });
-  if (bullets.length < 2) return [];
-  return findContradictions(bullets);
+}
+
+/** Contradicting pairs among `rules`, less those of a rule the record speaks for and a
+ *  prohibition (`proven`, proven-rules.ts), and less the lines settled there as `gone`. */
+export function otherPairs(rules: Line[], proven: ReadonlySet<number>, gone: ReadonlySet<number>): ContradictionPair<number>[] {
+  const left = rules.filter(({ payload }) => !gone.has(payload));
+  const slots = findContradictions(left.filter(({ text }) => !hasNegation(text))).filter(({ keep, drop }) => proven.has(keep) || proven.has(drop));
+  return [...findContradictions(left.filter(({ payload }) => !proven.has(payload))), ...slots];
 }
 
 /** The losing line of a pair, as it is told. */
-export function droppedLine(lines: string[], { keep, drop, overruled }: ContradictionPair<number>): SettledRule {
-  return { line: ruleBulletOf(lines[drop]) ?? "", other: ruleBulletOf(lines[keep]) ?? "", outcome: overruled ? "retired" : "dropped" };
+export function droppedLine(lines: string[], { keep, drop }: ContradictionPair<number>): SettledRule {
+  return { line: ruleBulletOf(lines[drop]) ?? "", other: ruleBulletOf(lines[keep]) ?? "", outcome: "dropped" };
 }
 
 /** Drop the losing line of each pair, with the audit log line. */

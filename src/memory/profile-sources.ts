@@ -23,8 +23,8 @@
 import { appendFileSync, existsSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { externalSourcesOf } from "../data-lineage/external.js";
-import { hasNegation } from "./contradiction-sweep.js";
-import type { RuleOverrules } from "./personality.js";
+import { findContradictions, hasNegation } from "./contradiction-sweep.js";
+import type { RuleOverrules } from "./proven-rules.js";
 import { ruleBulletOf } from "./profile-text.js";
 import { ownerSaysExactly, saidAgainst, type MemoryPromotionContext } from "./promotion-gate.js";
 
@@ -76,12 +76,14 @@ const rulesIn = (md: string): Set<string> => new Set(md.split("\n").flatMap((lin
 
 type RuleNote = Pick<ProfileSource, "field" | "value" | "over" | "retired" | "spent">;
 
-/** What a write says of rules: those the file had, those saved, and which prohibition is said or saved again. */
+/** What a write says of rules: those the file had, those saved, which rule the user is
+ *  proven to say, and against which older opposite, and which prohibition is said or saved again. */
 function ruleWrite({ before, promotion, saved }: { before: string; promotion?: MemoryPromotionContext; saved?: string }) {
   const [had, given] = [rulesIn(before), rulesIn(saved ?? promotion?.evidenceContent ?? "")];
+  const said = (rule: string, prohibition: string) => given.has(rule) && had.has(prohibition) && saidAgainst(promotion, rule, prohibition);
   return {
-    had,
-    said: (rule: string, prohibition: string) => given.has(rule) && had.has(prohibition) && saidAgainst(promotion, rule, prohibition),
+    had, said,
+    proven: (rule: string) => given.has(rule) && (ownerSaysExactly(promotion, rule) || [...had].some((prohibition) => said(rule, prohibition))),
     again: (prohibition: string) => given.has(prohibition) || ownerSaysExactly(promotion, prohibition),
   };
 }
@@ -95,18 +97,19 @@ function notesInForce(target: string): Array<{ rule: string; prohibition: string
 }
 
 /**
- * What stands for a rule of `target` against an older prohibition in it: the user says it
- * in the message this save quotes, or a note is in force, for two lines the file holds,
+ * What stands for a rule of `target` against a prohibition in it (proven-rules.ts): the user
+ * says it in the message this save quotes, or a note is in force, for two lines the file holds,
  * that they did. A note only keeps its rule beside the prohibition, never takes a line out,
  * and is spent the moment the prohibition is said or saved again by anyone, or a write
  * finds it gone, so that a line put back by hand is the newest. `saved`: what the write
  * adds, when `promotion` does not say.
  */
 export function ownersRuleOver(args: { target: string; before: string; promotion?: MemoryPromotionContext; saved?: string }): RuleOverrules {
-  const { had, said, again } = ruleWrite(args);
+  const { had, said, proven, again } = ruleWrite(args);
   let notes: ReturnType<typeof notesInForce> | undefined;
   return (rule, prohibition) => {
     if (said(rule, prohibition)) return "said";
+    if (proven(rule)) return "proven";
     if (!had.has(rule) || !had.has(prohibition) || again(prohibition)) return undefined;
     // A record that cannot be read says nothing, so the prohibition stays.
     try { notes ??= notesInForce(args.target); } catch { notes = []; }
@@ -116,14 +119,16 @@ export function ownersRuleOver(args: { target: string; before: string; promotion
 
 /** The rule notes of a write, oldest first: the ones it spends, then what it adds. */
 function ruleNotes(args: { target: string; before: string; after: string; promotion?: MemoryPromotionContext }): RuleNote[] {
-  const { had, said, again } = ruleWrite(args);
+  const { had, proven, again } = ruleWrite(args);
   const has = rulesIn(args.after);
+  const mayContradict = (rule: string, prohibition: string) => hasNegation(prohibition) && !hasNegation(rule)
+    && findContradictions([{ text: prohibition, payload: 0 }, { text: rule, payload: 1 }]).length > 0;
   const spent = new Set(notesInForce(args.target).map(({ prohibition }) => prohibition).filter((p) => !had.has(p) || !has.has(p) || again(p)));
   return [
     ...[...spent].map((value) => ({ field: RULE, value, spent: true as const })),
     ...[...has].flatMap((value): RuleNote[] => [
       ...(hasNegation(value) && !had.has(value) ? [{ field: RULE, value }] : []),
-      ...[...had].filter((prohibition) => said(value, prohibition))
+      ...(proven(value) ? [...had] : []).filter((prohibition) => mayContradict(value, prohibition))
         .map((prohibition) => ({ field: RULE, value, over: prohibition, retired: !has.has(prohibition) })),
     ]),
   ];

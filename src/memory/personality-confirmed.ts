@@ -16,15 +16,17 @@
  * A prohibition is the losing bullet only when it is proven that the user now
  * says exactly the opposite (`overrules`). The LLM is no part of that proof: it
  * sees the two rules, never the user's message. It can only veto, and then
- * both are kept, now and in later passes, and the caller says so.
+ * both are kept, now and in later passes, and the caller says so. A rule proven
+ * that way is not dropped for another prohibition on a null either (proven-rules.ts).
  *
  * `confirm` is an injectable default param (house pattern, see
  * correction-learning.recordCorrectionMaybe) so tests pin verdicts without
  * the network. A confirmer throw counts as null.
  */
 
-import { findProfileBulletPairs, applyProfileDrops, droppedLine, type RuleOverrules } from "./personality.js";
+import { applyProfileDrops, droppedLine, otherPairs, ruleLines } from "./personality.js";
 import { dedupeProfileLines } from "./profile-text.js";
+import { provenPairs, settleProven, type RuleOverrules } from "./proven-rules.js";
 import type { SettledRule } from "./settled-rules.js";
 import { confirmContradictionPair } from "../classifiers/contradiction-confirm.js";
 import { classifyJson } from "../classifiers/classify-with-llm.js";
@@ -54,32 +56,25 @@ export async function settleProfile(
 ): Promise<{ content: string; settled: SettledRule[] }> {
   if (!content || !content.trim()) return { content, settled: [] };
   const lines = dedupeProfileLines(content);
-  const pairs = findProfileBulletPairs(lines, overrules);
-  const settled: SettledRule[] = [];
+  const rules = ruleLines(lines);
+  const judge = async <P extends { keep: number; drop: number }>(pairs: P[]): Promise<Map<P, boolean | null>> =>
+    new Map(await Promise.all(pairs.map(async (p) => [p, await confirm({ keepText: lines[p.keep], dropText: lines[p.drop] }).catch(() => null)] as const)));
 
-  const verdicts = await Promise.all(
-    pairs.map((p) =>
-      confirm({ keepText: lines[p.keep], dropText: lines[p.drop] }).catch(() => null),
-    ),
-  );
-  const confirmed = pairs.filter((p, i) => {
-    if (p.overruled) {
-      const retired = droppedLine(lines, p);
-      const goes = overrules?.(retired.other, retired.line) === "said" && verdicts[i] !== false;
-      settled.push(goes ? retired : { line: retired.other, other: retired.line, outcome: "both" });
-      return goes;
-    }
-    if (verdicts[i] !== false) {
-      settled.push(droppedLine(lines, p));
-      return true;
-    }
+  // First the rules the user is proven to say, then every other pair of what is left.
+  const proven = provenPairs(rules, overrules);
+  const verdictOn = await judge(proven);
+  const { drops, settled } = settleProven(proven, (pair) => verdictOn.get(pair) ?? null);
+  const pairs = otherPairs(rules, new Set(proven.map(({ drop }) => drop)), new Set(drops.map(({ drop }) => drop)));
+  const verdicts = await judge(pairs);
+  const confirmed = pairs.filter((p) => {
+    if (verdicts.get(p) !== false) return true;
     logger.info(
       `[contradiction] profile: LLM vetoed drop of "${lines[p.drop].trim().slice(0, 80)}" ` +
       `(regex paired it with "${lines[p.keep].trim().slice(0, 80)}", overlap=${p.overlap.toFixed(2)}) — kept both`,
     );
     return false;
   });
-  return { content: applyProfileDrops(lines, confirmed).join("\n") + "\n", settled };
+  return { content: applyProfileDrops(lines, [...drops, ...confirmed]).join("\n") + "\n", settled: [...settled, ...confirmed.map((p) => droppedLine(lines, p))] };
 }
 
 /**

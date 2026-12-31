@@ -81,6 +81,16 @@ describe("saysOnly", () => {
     expect(saysOnly("Greet me in Spanish thank you", GREET, "Peter Marsh", true)).toBe(false);
   });
 
+  it.each([
+    ["The user can export data", "The user can export data"], ["the user can export data", "User can export data"], ["User can export data", "User can export data"],
+    ["The user can't log in", "The user can't log in"], ["The USER\u2019s car is blue", "The user's car is blue"], ["Greet the user in Spanish", "Greet the user in Spanish"],
+    ["The agent can send mail", "The agent can send mail"], ["The assistant can't log in", "The assistant can't log in"], ["Assistant's name is Primal", "Assistant's name is Primal"],
+    ["Peter can swim", "Peter can swim"], ["Peter's car is blue", "Peter's car is blue"],
+  ])("does not show whom \"user\", \"agent\" or half a name means: %s", (message, statement) => expect(saysOnly(message, statement, "Peter Marsh")).toBe(false));
+
+  it.each([["I can export data", "The user can export data"], ["Peter Marsh can swim", "Peter Marsh can swim"], ["Peter Marsh's car is blue", "Peter Marsh's car is blue"], ["Peterborough is cold", "Peterborough is cold"]])(
+    "is shown by \"I\" and by the whole name: %s", (message, statement) => expect(saysOnly(message, statement, "Peter Marsh")).toBe(true));
+
   it("does not take a first name for the user, whom others may share it with", () => {
     expect(saysOnly("I can swim", "Mary can swim", "Mary Ann")).toBe(false);
     expect(saysOnly("I can swim", "Mary Ann can swim", "Mary Ann")).toBe(true);

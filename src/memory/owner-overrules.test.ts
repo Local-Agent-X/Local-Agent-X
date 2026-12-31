@@ -308,6 +308,62 @@ describe("a profile, when the classifier is not sure", () => {
   });
 });
 
+describe("a rule the user is proven to say, beside a prohibition that is not its opposite", () => {
+  const AVOID = "Avoid greeting Peter in Spanish";
+  const ENGLISH = "Do not greet Peter in English";
+  const later = () => call("memory_set_user_field", { field: "Location", value: "Tacoma" }, [said("I live in Tacoma")]);
+  const rules = () => read("USER.md").filter((l) => /greet/i.test(l));
+  const save = () => append(GREET, "greet me in Spanish", [said(SAID)], "user");
+
+  it.each([ENGLISH, AVOID])("nobody could judge the two: both are kept, now and later, and the agent is told to ask: %s", async (other) => {
+    holding("USER.md", other);
+    verdict = null;
+    const told = await save();
+    expect(told).toMatch(/Both kept: .*could not be judged.*Ask the user which one stands/);
+    expect(told).toContain(other);
+    expect(told).not.toContain("NOT kept");
+    expect(rules()).toEqual([`- ${other}`, `- ${GREET}`]);
+    for (const now of [null, true]) {
+      verdict = now;
+      await later();
+      expect(rules()).toEqual([`- ${other}`, `- ${GREET}`]);
+    }
+  });
+
+  it("judged to contradict: it is not kept, and the reason names the line that stands", async () => {
+    holding("USER.md", NEVER, AVOID);
+    const told = await save();
+    expect(rules()).toEqual([`- ${NEVER}`, `- ${AVOID}`]);
+    expect(told).toMatch(new RegExp(`NOT kept: "${GREET}"\\. The user did say it, but the file also says "${AVOID}"`));
+    expect(told).not.toMatch(/not proven|word for word/);
+  });
+
+  it("its own opposite is retired even so, when nobody could judge the other", async () => {
+    holding("USER.md", NEVER, AVOID);
+    verdict = null;
+    const told = await save();
+    expect(rules()).toEqual([`- ${AVOID}`, `- ${GREET}`]);
+    expect(told).toContain(`Retired "${NEVER}"`);
+    expect(told).toMatch(/Both kept: /);
+  });
+
+  it("without the proof it is dropped as before, and that is the reason given", async () => {
+    holding("USER.md", ENGLISH);
+    verdict = null;
+    expect(await append(GREET, "", [said("hola")], "user")).toMatch(/NOT kept: .*it is not proven that the user now says exactly that/);
+    expect(rules()).toEqual([`- ${ENGLISH}`]);
+  });
+
+  it("the prohibition saved again ends what kept the rule beside it", async () => {
+    holding("USER.md", ENGLISH);
+    verdict = null;
+    await save();
+    await append(ENGLISH, "", [said("hola")], "user");
+    await later();
+    expect([...new Set(rules())]).toEqual([`- ${ENGLISH}`]);
+  });
+});
+
 it("a line an unrelated field save takes out is told", async () => {
   holding("USER.md", NEVER, GREET);
   expect(await call("memory_set_user_field", { field: "Location", value: "Tacoma" }, [said("I live in Tacoma")]))
@@ -338,14 +394,19 @@ it("the end-of-turn pass, whose text is a model's, overrules nothing and undoes 
 });
 
 describe("a project's brief goes by the same rule", () => {
-  const briefAfter = async (message: string, quote: string) => {
+  const briefAfter = async (message: string, quote: string, first = NEVER) => {
     const memDir = memory.getMemoryDir();
-    await updateProjectBrief("p1", `## Rules\n- ${NEVER}`, { memDir, title: "P", promotion: createInternalMemoryContext(`## Rules\n- ${NEVER}`, "memory:project-brief", "test") });
+    await updateProjectBrief("p1", `## Rules\n- ${first}`, { memDir, title: "P", promotion: createInternalMemoryContext(`## Rules\n- ${first}`, "memory:project-brief", "test") });
     const input = { project: "p1", content: `## More\n- ${GREET}`, quote };
     const args = await approved("project_brief_update", input, [said(message)]);
     const brief = await updateProjectBrief("p1", input.content, { memDir, promotion: promotionContextFromToolArgs(args, describeMemoryPromotionRequest("project_brief_update", args, session)!) });
     return brief.split("\n").filter((l) => l.startsWith("- "));
   };
+  it("a proven rule stays beside a prohibition that is not its opposite: a brief has nobody to judge the two", async () => {
+    const other = "Do not greet Peter in English";
+    expect(await briefAfter(SAID, "greet me in Spanish", other)).toEqual([`- ${other}`, `- ${GREET}`]);
+    expect(await briefAfter(SAID, "", NEVER)).toContain(`- ${NEVER}`);
+  });
   it("no quote", async () => expect(await briefAfter(SAID, "")).toEqual([`- ${NEVER}`]));
   it.each(THAT_RULE)("proven: %s", async (message) => expect(await briefAfter(message, quoted(message))).toEqual([`- ${GREET}`]));
   it.each(NOT_THAT)("not proven: %s", async (...given) => expect(await briefAfter(...quoteOf(given))).toEqual([`- ${NEVER}`]));

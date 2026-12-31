@@ -79,13 +79,21 @@ export function assertMailSendAllowed(recipients: string, parts: ReadonlyArray<s
   judgeOrThrow(text, `the email to ${recipients}`, []);
 }
 
+/** How an approved value stands in a URL or a form: as it is, or escaped the
+ *  way a query (encodeURIComponent) or a form field (URLSearchParams) does it.
+ *  The scan reads through the escapes, so clearing the value has to as well. */
+function wireSpellings(value: string): string[] {
+  if (!value) return [];
+  return [...new Set([value, encodeURIComponent(value.toWellFormed()), new URLSearchParams([["", value]]).toString().slice(1)])];
+}
+
 function judgeOrThrow(payload: string, what: string, approvedSecretValues: readonly string[]): void {
   // Looked for before the approved values are taken out: one of them may be a
   // piece of a secret nobody approved.
   const session = egressSessionId() ?? "";
   if (holdsLargerSecret(payload, approvedSecretValues, (value) => userGaveSecret(session, value))) throw storedSecretRefusal(what, payload);
   let text = payload;
-  for (const value of approvedSecretValues) if (value) text = text.split(value).join("");
+  for (const value of approvedSecretValues) for (const spelling of wireSpellings(value)) text = text.split(spelling).join("");
   judgeSendText(session, text, what);
 }
 

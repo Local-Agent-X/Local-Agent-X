@@ -191,8 +191,6 @@ describe("a signed-in user's token", () => {
 // call did not declare. These renewals go through the real one (canonicalFetch
 // and net/egress-send.ts) with the values in a real vault, which is what tells
 // the guard they are secrets; only undici's fetch under it is a stand-in.
-// The made-up values hold only characters a form sends unescaped; a value that
-// is escaped on the wire is not covered here.
 describe("a sign-in's renewal through the real egress guard", () => {
   const OTHER = "sk_other_Zr8Lw3Vn6Tq1Hc5";
   const GOOGLE = { refresh: "gr-Refresh_7Hq2Vx9Lm4Tz", id: "123456789012-madeupapp.apps.googleusercontent.com", secret: "gs-Secret_3Kd8Wn5Rb1Yc" };
@@ -229,6 +227,27 @@ describe("a sign-in's renewal through the real egress guard", () => {
       grant_type: "refresh_token", refresh_token: GOOGLE.refresh, client_id: GOOGLE.id, client_secret: GOOGLE.secret,
     });
     expect(declared).toEqual([[GOOGLE.refresh, GOOGLE.secret]]);
+  });
+
+  // Google's own refresh tokens hold slashes, which a form sends as %2F.
+  it("goes through when the declared values are escaped on the wire", async () => {
+    const refresh = "1//0gMadeUp_7Hq2Vx9Lm4Tz-Kd8Wn5Rb1Yc+Pf1J=";
+    const secret = "gs Secret/3Kd8Wn5Rb1Yc~(x)*Tq1Hc5";
+    store.set("GOOGLE_REFRESH_TOKEN", refresh);
+    store.set("GOOGLE_OAUTH_CLIENT_SECRET", secret);
+    answer = { status: 200, body: JSON.stringify({ access_token: "google-renewed", expires_in: 3599 }) };
+    expect(await tokens.freshenAppTokens(["GOOGLE_ACCESS_TOKEN"], store)).toEqual([]);
+    expect(Object.fromEntries(new URLSearchParams(calls[0].body))).toMatchObject({ refresh_token: refresh, client_secret: secret });
+  });
+
+  it("is refused when an undeclared secret is escaped on the wire", async () => {
+    store.set("UNRELATED_API_KEY", "sk//other_Zr8Lw3Vn6Tq1Hc5/9Mt4");
+    const { postTokenForm } = await import("./token-request.js");
+    const got = await postTokenForm("https://oauth2.googleapis.com/token", {
+      grant_type: "refresh_token", refresh_token: GOOGLE.refresh, client_secret: "sk//other_Zr8Lw3Vn6Tq1Hc5/9Mt4",
+    }, { approved: [GOOGLE.refresh] });
+    expect(got).toMatchObject({ ok: false, said: expect.stringContaining("carries a stored secret's value") });
+    expect(calls).toHaveLength(0);
   });
 
   // The guard judges the URL and the body, not headers, so a secret in the

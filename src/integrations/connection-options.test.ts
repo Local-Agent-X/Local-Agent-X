@@ -60,10 +60,10 @@ describe("connection_options", () => {
     expect(text).toContain("2-Step Verification");
   });
 
-  it("says the Google sign-in can be used once LAX's own app, or the user's, is there", async () => {
-    writeFileSync(join(dir, "oauth-clients.json"), JSON.stringify({ google: { clientId: "1-a.apps.googleusercontent.com" } }));
-    expect(named(await connectionRoutes(), "Google").state).toBe("ready");
-    rmSync(join(dir, "oauth-clients.json"));
+  it("says a sign-in can be used once its app is there: Microsoft's from LAX, Google's only the user's own", async () => {
+    writeFileSync(join(dir, "oauth-clients.json"), JSON.stringify({ google: { clientId: "1-a.apps.googleusercontent.com" }, microsoft: { clientId: "lax-ms-app" } }));
+    expect(named(await connectionRoutes(), "Microsoft 365").state).toBe("ready");
+    expect(named(await connectionRoutes(), "Google").state).toBe("blocked");
     vault.set("GOOGLE_OAUTH_CLIENT_ID", "id").set("GOOGLE_OAUTH_CLIENT_SECRET", "test");
     expect(named(await connectionRoutes(), "Google").status).toContain("through their own app");
   });

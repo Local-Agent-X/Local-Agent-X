@@ -8,7 +8,7 @@ const SIGNIN_WAIT_MS = 10 * 60 * 1000;
 let signInWatch = null;
 
 function signInService(app) {
-  return { google: 'Google', microsoft: 'Microsoft' }[app.auth?.client] || app.name;
+  return { microsoft: 'Microsoft' }[app.auth?.client] || app.name;
 }
 
 /** Why the sign-in goes through the user's own app, when it must. */

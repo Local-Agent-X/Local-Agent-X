@@ -3,16 +3,17 @@
  * the user's own, when they stored it, else the one LAX itself registered
  * with the service.
  *
- * LAX's own app. Its client ID is public, like the OpenAI, xAI and Anthropic
- * sign-ins' (src/auth/), and is all LAX's app needs: it is a desktop app,
- * which cannot keep a secret, so PKCE proves the sign-in. Google documents a
- * desktop app's secret as optional, for the code trade and for a renewal.
+ * LAX's own app is a public client: its ID is all there is, like the OpenAI,
+ * xAI and Anthropic sign-ins' (src/auth/), and PKCE proves the sign-in. Only
+ * Microsoft's is one. Google's sign-in goes through the user's own app alone:
+ * Google refuses a desktop app without its secret ("client_secret is missing",
+ * tried 2026-12-31), and one app shared by every install would split one daily
+ * allowance between them, with a bill past it (the owner's call).
  * `oauth-clients.json` in the data folder points LAX at another app, which is
  * how one is tried before its ID is shipped here:
- *   { "google": { "clientId": "....apps.googleusercontent.com", "clientSecret": "..." } }
- * `clientSecret` may be left out; one given there is sent, but only with the
- * clientId beside it. Until there is an ID, LAX's own app is not set up and
- * only the user's own can sign in.
+ *   { "microsoft": { "clientId": "..." } }
+ * Until there is an ID, LAX's own app is not set up and only the user's own
+ * can sign in.
  */
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -31,15 +32,14 @@ export interface OAuthClient {
 
 /** LAX's registered apps' public client IDs, by service. Empty until registered. */
 const LAX_CLIENT_IDS: Record<LaxClient, string> = {
-  google: "",
   microsoft: "",
 };
 
-function fromDataFolder(client: LaxClient): { clientId?: unknown; clientSecret?: unknown } {
+function fromDataFolder(client: LaxClient): { clientId?: unknown } {
   const path = join(getLaxDir(), "oauth-clients.json");
   if (!existsSync(path)) return {};
   try {
-    const all = JSON.parse(readFileSync(path, "utf8")) as Record<string, { clientId?: unknown; clientSecret?: unknown }>;
+    const all = JSON.parse(readFileSync(path, "utf8")) as Record<string, { clientId?: unknown }>;
     return all?.[client] ?? {};
   } catch {
     return {}; // an unreadable file is the same as none: LAX's app is not set up
@@ -47,15 +47,11 @@ function fromDataFolder(client: LaxClient): { clientId?: unknown; clientSecret?:
 }
 
 /** LAX's own app for a sign-in, or null while it is not set up (or LAX has none). */
-export function laxOAuthClient(auth: Pick<OAuthSignIn, "client" | "clientSecret">): OAuthClient | null {
+export function laxOAuthClient(auth: Pick<OAuthSignIn, "client">): OAuthClient | null {
   if (!auth.client) return null;
-  const file = fromDataFolder(auth.client);
-  if (typeof file.clientId !== "string" || !file.clientId) {
-    const clientId = LAX_CLIENT_IDS[auth.client];
-    return clientId ? { clientId, own: false } : null;
-  }
-  const clientSecret = auth.clientSecret && typeof file.clientSecret === "string" ? file.clientSecret : "";
-  return { clientId: file.clientId, ...(clientSecret ? { clientSecret } : {}), own: false };
+  const { clientId } = fromDataFolder(auth.client);
+  const id = typeof clientId === "string" && clientId ? clientId : LAX_CLIENT_IDS[auth.client];
+  return id ? { clientId: id, own: false } : null;
 }
 
 /** The app a sign-in uses: the user's own when what it needs is stored, else LAX's. */

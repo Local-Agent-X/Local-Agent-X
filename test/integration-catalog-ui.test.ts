@@ -197,14 +197,14 @@ describe("signing in to Google from its panel", () => {
     return setup(undefined, apps.map((a) => (a.id === "google-workspace" ? { ...a, laxAppReady } : a)));
   }
 
-  it("shows Sign in on the row, the access the user can add, and their own app when LAX's isn't set up", async () => {
+  it("shows Sign in on the row, the access the user can add, and that it goes through their own app", async () => {
     const { window, doc } = await googleSetup(false);
     expect(doc.querySelector('#integrations-list [data-cat-app="google-workspace"] .cat-state')?.textContent).toBe("Sign in");
     window.eval("openCatalogApp('google-workspace')");
     const panel = doc.querySelector(".cat-panel")!;
     expect([...panel.querySelectorAll("[data-signin-option]")].map((b) => (b as unknown as HTMLElement).dataset.signinOption)).toEqual(["mailbox", "calendar-write", "drive-write", "gmail-organize"]);
     expect(panel.querySelector("details.cat-own")?.hasAttribute("open")).toBe(true);
-    expect(panel.textContent).toContain("LAX's own Google app isn't set up yet");
+    expect(panel.textContent).toContain("Google signs in only through your own Google app");
     expect(panel.querySelector('.cat-actions [data-cat-id="google-workspace"]')?.textContent).toBe("Sign in with Google");
     // Adding events needs the calendar option, which isn't granted yet.
     expect(panel.textContent).toContain("Add Event · add it at sign-in");

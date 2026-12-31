@@ -22,7 +22,6 @@ vi.mock("../tools/web-egress.js", () => ({
 
 const { startSignIn, signInStatus, revokeSignIn } = await import("./oauth-signin.js");
 const { freshenAppTokens } = await import("./app-tokens.js");
-const { laxOAuthClient } = await import("./oauth-clients.js");
 const { googleWorkspaceIntegration } = await import("./builtins/google-workspace.js");
 const { microsoft365Integration } = await import("./builtins/microsoft-365.js");
 const { twitterIntegration } = await import("./builtins/twitter.js");
@@ -132,43 +131,17 @@ describe("signing in to Google", () => {
     expect(state.error).toContain("didn't give LAX a lasting sign-in");
   });
 
-  it("signs in through LAX's own app when the user has none, and says when LAX's isn't set up", async () => {
+  it("goes through the user's own app only, whatever the data folder names", async () => {
     vault.clear();
-    expect(await startSignIn(config, [], port(), record())).toEqual({ error: "LAX's own Google app isn't set up yet. Use your own app for now." });
     writeFileSync(join(dataDir, "oauth-clients.json"), JSON.stringify({ google: { clientId: "lax-id.apps.googleusercontent.com", clientSecret: "lax-secret" } }));
-    const started = await startSignIn(config, [], port(), record());
-    if (!("authUrl" in started)) throw new Error(started.error);
-    expect(new URL(started.authUrl).searchParams.get("client_id")).toBe("lax-id.apps.googleusercontent.com");
-  });
-
-  it("signs in and renews through LAX's own app from its ID alone, on PKCE and no secret", async () => {
-    vault.clear();
-    writeFileSync(join(dataDir, "oauth-clients.json"), JSON.stringify({ google: { clientId: "lax-id.apps.googleusercontent.com" } }));
-    const started = await startSignIn(config, [], port(), record());
-    if (!("authUrl" in started)) throw new Error(started.error);
-    const query = new URL(started.authUrl).searchParams;
-    await fetch(`${query.get("redirect_uri")}?code=c&state=${query.get("state")}`);
-    expect((await finished("google-workspace")).status).toBe("done");
-    const trade = Object.fromEntries(new URLSearchParams(tokenCalls[0].body));
-    expect(trade.client_id).toBe("lax-id.apps.googleusercontent.com");
-    expect(trade).not.toHaveProperty("client_secret");
-    expect(createHash("sha256").update(trade.code_verifier).digest("base64url")).toBe(query.get("code_challenge"));
-
-    // The access token is gone, so the next use renews it.
-    vault.delete("GOOGLE_ACCESS_TOKEN");
-    tokenCalls.length = 0;
-    tokenAnswer = { access_token: "ya29.renewed", expires_in: 3599 };
-    expect(await freshenAppTokens(["GOOGLE_ACCESS_TOKEN"], port())).toEqual([]);
-    expect(Object.fromEntries(new URLSearchParams(tokenCalls[0].body))).toEqual({
-      grant_type: "refresh_token", refresh_token: "1//refresh", client_id: "lax-id.apps.googleusercontent.com",
-    });
-    expect(vault.get("GOOGLE_ACCESS_TOKEN")).toBe("ya29.renewed");
+    expect(await startSignIn(config, [], port(), record())).toEqual({ error: "Google signs in through your own Google app: paste its client ID under Use your own Google app." });
+    // Google refuses an app without its secret, so half of one is none.
+    vault.set("GOOGLE_OAUTH_CLIENT_ID", "own-id.apps.googleusercontent.com");
+    expect(await startSignIn(config, [], port(), record())).toHaveProperty("error");
   });
 
   it("says what Google said when it refuses the trade, and keeps nothing", async () => {
-    vault.clear();
-    writeFileSync(join(dataDir, "oauth-clients.json"), JSON.stringify({ google: { clientId: "lax-id.apps.googleusercontent.com" } }));
-    tokenAnswer = { error: "invalid_request", error_description: "client_secret is missing." };
+    tokenAnswer = { error: "invalid_request", error_description: "The provided client secret is invalid." };
     const rec = record();
     const started = await startSignIn(config, [], port(), rec);
     if (!("authUrl" in started)) throw new Error(started.error);
@@ -176,15 +149,9 @@ describe("signing in to Google", () => {
     await fetch(`${query.get("redirect_uri")}?code=c&state=${query.get("state")}`);
     const state = await finished("google-workspace");
     expect(state.status).toBe("failed");
-    expect(state.error).toContain("client_secret is missing.");
-    expect(vault.size).toBe(0);
+    expect(state.error).toContain("The provided client secret is invalid.");
+    expect(vault.has("GOOGLE_REFRESH_TOKEN")).toBe(false);
     expect(rec.markInstalled).not.toHaveBeenCalled();
-  });
-
-  it("never sends a secret from the data folder that has no client ID beside it", async () => {
-    vault.clear();
-    writeFileSync(join(dataDir, "oauth-clients.json"), JSON.stringify({ google: { clientSecret: "stray" } }));
-    expect(laxOAuthClient(googleWorkspaceIntegration.auth as never)?.clientSecret).toBeUndefined();
   });
 
   it("refuses an access option Google's declaration doesn't have", async () => {

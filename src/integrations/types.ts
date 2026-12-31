@@ -122,9 +122,9 @@ export type IntegrationAuth =
 export interface OAuthSignIn {
   type: "oauth";
   /** LAX's own registered app for the service. Absent: LAX has none (a
-   *  service that caps an app's users, or bills its owner per call), so the
+   *  service that caps an app's users or calls, or bills its owner), so the
    *  user signs in through their own. */
-  client?: "google" | "microsoft";
+  client?: "microsoft";
   authorizeUrl: string;
   tokenUrl: string;
   revokeUrl?: string;

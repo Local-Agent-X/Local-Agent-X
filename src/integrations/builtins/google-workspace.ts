@@ -8,10 +8,10 @@ const G = "https://www.googleapis.com/auth/";
 // organizing mail are each the user's to add at sign-in. An endpoint that
 // needs one of those is offered to the agent only once it is granted.
 //
-// The sign-in goes through LAX's own Google app (integrations/
-// oauth-clients.ts) or, for a user who registered one, their own. Google
-// lets a "Desktop app" client redirect to 127.0.0.1 on any port, so neither
-// needs a redirect address registered.
+// The sign-in goes through the user's own Google app only (integrations/
+// oauth-clients.ts says why LAX has none). Google lets a "Desktop app" client
+// redirect to 127.0.0.1 on any port, so it needs no redirect address
+// registered.
 export const googleWorkspaceIntegration: IntegrationDeclaration = {
   id: "google-workspace",
   name: "Google",
@@ -20,9 +20,7 @@ export const googleWorkspaceIntegration: IntegrationDeclaration = {
   category: "work",
   authType: "oauth2",
   authInstructions: [
-    "Press Sign in with Google and approve in the browser tab that opens.",
-    "",
-    "To sign in through your own Google app instead (a Workspace admin, or before LAX's app is verified by Google):",
+    "You sign in through a Google app of your own. It is free, you make it once, and only you use it:",
     "1. In console.cloud.google.com create a project, and enable the Gmail API, Google Calendar API and Google Drive API",
     "2. Under Google Auth Platform, set up the consent screen. With Google Workspace choose Internal; otherwise choose External, then press Publish app. Left in Testing, Google blocks every address you have not added under Audience, Test users, and signs you out every 7 days",
     "3. Under Clients, create a client of type Desktop app and copy its Client ID and Client secret",
@@ -49,7 +47,6 @@ export const googleWorkspaceIntegration: IntegrationDeclaration = {
   headers: {},
   auth: {
     type: "oauth",
-    client: "google",
     authorizeUrl: "https://accounts.google.com/o/oauth2/v2/auth",
     tokenUrl: "https://oauth2.googleapis.com/token",
     revokeUrl: "https://oauth2.googleapis.com/revoke",

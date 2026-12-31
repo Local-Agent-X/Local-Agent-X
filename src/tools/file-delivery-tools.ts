@@ -19,6 +19,7 @@ import { createLogger } from "../logger.js";
 import { openValidatedRead, readValidatedFile } from "../security/layer/index.js";
 import { getLaxDir } from "../lax-data-dir.js";
 import { leaveBytesAt } from "../util/leave-bytes.js";
+import { sameAsChecked } from "./shared/checked-bytes.js";
 import { sessionIdOf } from "../workspace/paths.js";
 import { resolveMediaPath } from "./shared/media-path.js";
 import { TUNNEL_MAX_BODY_BYTES } from "../broker-transport/vendor/protocol.js";
@@ -116,6 +117,7 @@ export const sendFileTool: ToolDefinition = {
     const displayName = String(args.name || "").trim() || basename(canonicalPath);
     try {
       const bytes = readValidatedFile(canonicalPath);
+      sameAsChecked(args, bytes);
       const sha = createHash("sha256").update(bytes).digest("hex");
       const staged = stagedName(basename(canonicalPath), sha);
       const uploadsDir = join(getLaxDir(), "uploads");

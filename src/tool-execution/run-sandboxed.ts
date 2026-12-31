@@ -108,6 +108,7 @@ function stampGrants(ctx: ToolCallContext): void {
   const given = takeOwnerYes(ctx);
   if (given) ctx.args._userGrant = given;
   if (commandAnswer("action", ctx) === "run") ctx.args._commandGrant = commandGrantId();
+  if (ctx.checkedFiles) ctx.args._checkedFiles = ctx.checkedFiles;
 }
 
 /** The tool did not run: it asked for something, or was told to try later. */

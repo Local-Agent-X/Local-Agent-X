@@ -45,6 +45,7 @@ const NOT_PROSE: Readonly<Record<string, string>> = {
   "src/auto-build/scenario-scorer/android-driver.ts": "text typed into an emulator's field through adb, which takes printable ASCII only; the judge is told which characters were left out",
   "src/chat-ws/connection-log.ts": "ids, frame types and a drop reason the page reports, made safe for a log line",
   "src/data-lineage/secret-values.ts": "the catalogue's credential names, all ASCII, looked for in a message in any language: a letter outside ASCII ends a word, so `password` is found in `密码password是4821`, where splitWords gives one word",
+  "src/media-check/reading.ts": "the notes and frame data of a picture or video, searched for long runs of base64 and of ASCII where a coder puts noise: no words are taken",
   "src/routes/bridges/voice-setup/doctor.ts": "the transcript of the voice check's own fixed English sentence, searched for that sentence's words",
   "src/security/secrets/credential-name-words.ts": "the name of a variable or field, read for words like password",
   "src/security/secrets/entropy-detector.ts": "the parts of a camelCase identifier, told from a random key",

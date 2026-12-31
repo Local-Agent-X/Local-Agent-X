@@ -63,6 +63,9 @@ export interface ToolCallContext {
   /** Set right before the call runs in a chat restricted after a leak: whether
    *  the restriction covers it (restricted-call-gate.ts). */
   restrictionCovered?: boolean;
+  /** The content (sha256) of each file the restriction judged the call by, right
+   *  before it ran: the tool sends nothing else (checkedFilesOf). */
+  checkedFiles?: string[];
   /** Set by the PreToolUse hook phase when a user hook rewrote the args.
    * enforcePolicyPhase consumes it: applies the rewrite to `args`, then
    * re-runs the security + validation gates on the rewritten call. */

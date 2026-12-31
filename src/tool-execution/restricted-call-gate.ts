@@ -120,6 +120,7 @@ async function judgeCovered(ctx: ToolCallContext, given: RestrictionDeps): Promi
   const { question, page, deps, args } = await lookAt(ctx, given);
   if (question === null) return { kind: "free" };
   const { refused, unread, onlyMedia, doubt, contents } = await carriedPrivate(ctx, page, deps);
+  ctx.checkedFiles = contents;
   if (refused) {
     return { kind: "refused", result: blocked(
       `BLOCKED: this chat is restricted because the threat monitor caught a leak in it, and this ${ctx.tc.name} call carries ${refused}. It has not run, and the user was not asked: a yes would not let it out.`,

@@ -1,0 +1,159 @@
+/** What a picture carries beside its pixels in the forms its formats share: camera
+ *  data (Exif), a colour profile (ICC), a description (XMP) and Photoshop's own
+ *  blocks (IPTC). Each is read whole into a reading (reading.ts), or stops it. */
+import { isUtf8 } from "node:buffer";
+import { allTaken, isZeros, type MediaReading } from "./reading.js";
+
+const wideText = (bytes: Buffer, big: boolean): string => {
+  const even = bytes.subarray(0, bytes.length - (bytes.length % 2));
+  return (big ? Buffer.from(even).swap16() : even).toString("utf16le");
+};
+
+/** The wrapper every XMP packet opens and closes with; its id is the same in all. */
+const XMP_OPENS = /<\?xpacket begin=(["'])\ufeff?\1 id=(["'])W5M0MpCehiHzreSzNTczkc9d\2 ?\?>/, XMP_CLOSES = /<\?xpacket end=(["'])[rw]\1 ?\?>/;
+
+export function readXmp(r: MediaReading, bytes: Buffer): void {
+  const text = bytes.toString("utf8").replace(XMP_OPENS, "").replace(XMP_CLOSES, "");
+  r.text("description", text);
+  r.need(isUtf8(bytes), "a description in another encoding");
+}
+
+// Exif: the tags of the standard that hold words or a few numbers. A camera's own
+// block (MakerNote) and any tag not listed is not read, so it stops the reading.
+const EXIF_WIDTHS = [0, 1, 1, 2, 4, 8, 1, 1, 2, 4, 8, 4, 8];
+const POINTS_ON = new Set([0x8769, 0x8825, 0xa005]);
+const THUMB_AT = 0x201, THUMB_SIZE = 0x202, COMMENT = 0x9286, PADDING = 0xea1c, MPF_ENTRIES = 0xb002;
+const BYTES_OF: Record<number, number> = { 0x9000: 4, 0xa000: 4, 0x9101: 4, 0xa300: 1, 0xa301: 1, 0: 4, 2: 4, 5: 1, 0xb000: 4 };
+const inRange = (tag: number, ...ranges: number[][]): boolean => ranges.some(([from, to]) => tag >= from && tag <= to);
+const isStandard = (tag: number): boolean => inRange(tag, [0, 0x1f], [0x100, 0x11c], [0x128, 0x128], [0x131, 0x132], [0x13b, 0x13f], [0x201, 0x203], [0x211, 0x214],
+  [0x1001, 0x1002], [0x4746, 0x4749], [0x8298, 0x829d], [0x8822, 0x8835], [0x9003, 0x9012], [0x9102, 0x9292], [0x9400, 0x9405], [0xa001, 0xa004], [0xa20b, 0xa217], [0xa401, 0xa40a], [0xa40c, 0xa462], [0xa500, 0xa500], [0xb001, 0xb001], [0xea1d, 0xea1d]);
+
+/** `picture`: reads the small picture that may stand in it. */
+export function readExif(r: MediaReading, tiff: Buffer, picture: (bytes: Buffer) => void): void {
+  const big = tiff.toString("latin1", 0, 4) === "MM\0*";
+  r.need(big || tiff.toString("latin1", 0, 4) === "II*\0", "camera data that is none");
+  const u16 = (at: number): number => (big ? tiff.readUInt16BE(at) : tiff.readUInt16LE(at)), u32 = (at: number): number => (big ? tiff.readUInt32BE(at) : tiff.readUInt32LE(at));
+  const taken: Array<[number, number]> = [[0, 8]], lists = [u32(4)], seen = new Set<number>();
+  for (let list = lists.shift(); list !== undefined; list = lists.shift()) {
+    r.need(!seen.has(list), "camera data in a circle");
+    seen.add(list);
+    const count = u16(list), tags = new Set<number>();
+    let thumb = 0, thumbSize = 0;
+    for (let i = 0; i < count; i++) {
+      r.part();
+      const at = list + 2 + 12 * i, tag = u16(at), type = u16(at + 2), many = u32(at + 4), size = (EXIF_WIDTHS[type] ?? 0) * many, from = size > 4 ? u32(at + 8) : at + 8;
+      r.need(EXIF_WIDTHS[type] && from + size <= tiff.length && !tags.has(tag), "camera data that does not hold together");
+      tags.add(tag);
+      taken.push([from, from + size]);
+      if (size < 4) r.need(isZeros(tiff.subarray(at + 8 + size, at + 12)), "camera data between its values");
+      if (POINTS_ON.has(tag)) lists.push(u32(at + 8));
+      else if (tag === THUMB_AT) thumb = u32(at + 8);
+      else if (tag === THUMB_SIZE) thumbSize = u32(at + 8);
+      else exifValue(r, { tag, type, many, value: tiff.subarray(from, from + size), big });
+    }
+    const end = list + 2 + 12 * count;
+    taken.push([list, end + 4]);
+    if (u32(end) !== 0) lists.push(u32(end));
+    if (thumbSize === 0) continue;
+    r.need(thumb + thumbSize <= tiff.length, "a small picture past the end");
+    taken.push([thumb, thumb + thumbSize]);
+    picture(tiff.subarray(thumb, thumb + thumbSize));
+  }
+  r.need(allTaken(tiff, taken), "camera data beside its values");
+}
+
+function exifValue(r: MediaReading, { tag, type, many, value, big }: { tag: number; type: number; many: number; value: Buffer; big: boolean }): void {
+  if (type === 2) return r.text("camera data", value);
+  if (inRange(tag, [0x9c9b, 0x9c9f])) return r.text("camera data", wideText(value, false));
+  if (tag === COMMENT || (type === 7 && inRange(tag, [0x1b, 0x1c]))) {
+    const code = value.toString("latin1", 0, 8), rest = value.subarray(8);
+    r.need(/^(?:ASCII\0{3}|UNICODE\0|\0{8})$/.test(code), "a comment in another encoding");
+    return r.text("camera data", code.startsWith("U") ? wideText(rest, big) : rest);
+  }
+  if (tag === PADDING) return r.need(isZeros(value), "camera data in the padding");
+  if (tag === MPF_ENTRIES) return r.need(value.length % 16 === 0 && value.length <= 16 * 16, "a list of pictures that is none");
+  if (type === 1 || type === 7) return r.need(BYTES_OF[tag] === many, "camera data of a camera's own");
+  r.need(isStandard(tag) && many <= 4, "camera data of a camera's own");
+}
+
+const ICC_SIZES: Record<string, number[]> = { "sf32": [44], "sig ": [12], "meas": [36], "view": [36], "chrm": [36], "XYZ ": [20], "cicp": [12] };
+const PARA_NUMBERS = [1, 3, 4, 5, 7];
+
+/** The three texts of an old description: plain, wide, and a Macintosh one. */
+function iccDescription(r: MediaReading, tag: Buffer): void {
+  const plain = tag.readUInt32BE(8), wideAt = 12 + plain, wide = tag.readUInt32BE(wideAt + 4) * 2, macAt = wideAt + 8 + wide;
+  r.text("colour profile", tag.subarray(12, wideAt));
+  r.text("colour profile", wideText(tag.subarray(wideAt + 8, macAt), true));
+  r.need(tag.length >= macAt + 3 + 67, "a colour profile cut short");
+  r.text("colour profile", tag.subarray(macAt + 3, macAt + 3 + tag[macAt + 2]));
+  r.need(tag[macAt + 2] <= 67 && isZeros(tag.subarray(macAt + 3 + tag[macAt + 2])), "a colour profile with more in it");
+}
+
+function iccTexts(r: MediaReading, tag: Buffer): void {
+  const count = tag.readUInt32BE(8), taken: Array<[number, number]> = [[0, 16 + 12 * count]];
+  r.need(tag.readUInt32BE(12) === 12, "a colour profile that does not hold together");
+  for (let i = 0; i < count; i++) {
+    r.part();
+    const size = tag.readUInt32BE(20 + 12 * i), from = tag.readUInt32BE(24 + 12 * i);
+    r.need(from + size <= tag.length, "a colour profile cut short");
+    r.text("colour profile", wideText(tag.subarray(from, from + size), true));
+    taken.push([from, from + size]);
+  }
+  r.need(allTaken(tag, taken), "a colour profile with more in it");
+}
+
+/** A curve goes up: any other list of numbers is none. */
+function iccCurve(r: MediaReading, tag: Buffer): void {
+  const count = tag.readUInt32BE(8), end = 12 + 2 * count;
+  r.need(count <= 4096 && end <= tag.length && isZeros(tag.subarray(end)) && tag.length - end < 4, "a curve that is none");
+  for (let i = 1; i < count; i++) r.need(tag.readUInt16BE(12 + 2 * i) >= tag.readUInt16BE(10 + 2 * i), "a curve that is none");
+}
+
+export function readColourProfile(r: MediaReading, icc: Buffer): void {
+  r.need(icc.length >= 132 && icc.readUInt32BE(0) === icc.length && icc.toString("latin1", 36, 40) === "acsp" && isZeros(icc.subarray(100, 128)), "a colour profile that is none");
+  const count = icc.readUInt32BE(128), taken: Array<[number, number]> = [[0, 132 + 12 * count]];
+  r.need(count <= 64 && 132 + 12 * count <= icc.length, "a colour profile that is none");
+  for (let i = 0; i < count; i++) {
+    r.part();
+    const from = icc.readUInt32BE(136 + 12 * i), to = from + icc.readUInt32BE(140 + 12 * i);
+    r.need(to <= icc.length && to - from >= 12 && icc.readUInt32BE(from + 4) === 0, "a colour profile that does not hold together");
+    taken.push([from, to]);
+    const tag = icc.subarray(from, to), type = tag.toString("latin1", 0, 4);
+    if (type === "desc") iccDescription(r, tag);
+    else if (type === "mluc") iccTexts(r, tag);
+    else if (type === "text") r.text("colour profile", tag.subarray(8));
+    else if (type === "curv") iccCurve(r, tag);
+    else if (type === "para") r.need(tag.length === 12 + 4 * (PARA_NUMBERS[tag.readUInt16BE(8)] ?? -1), "a curve that is none");
+    else r.need(ICC_SIZES[type]?.includes(tag.length), "a colour profile with a part that is not read");
+  }
+  r.need(allTaken(icc, taken), "a colour profile with more in it");
+}
+
+/** Photoshop's blocks of a few numbers, and their sizes: resolution, view, print. */
+const PHOTOSHOP_SIZES: Record<number, number> = { 0x3ed: 16, 0x3f3: 9, 0x406: 7, 0x40a: 1, 0x40d: 4, 0x414: 4, 0x419: 4, 0x425: 16, 0x426: 14, 0x428: 12, 0x2710: 10 };
+
+export function readPhotoshop(r: MediaReading, blocks: Buffer): void {
+  for (let at = 0; at < blocks.length;) {
+    r.part();
+    r.need(blocks.toString("latin1", at, at + 4) === "8BIM", "a Photoshop block that is none");
+    const id = blocks.readUInt16BE(at + 4), name = blocks[at + 6], sizeAt = at + 6 + name + 1 + ((name + 1) % 2), size = blocks.readUInt32BE(sizeAt), from = sizeAt + 4;
+    r.need(from + size <= blocks.length, "a Photoshop block cut short");
+    r.text("photo notes", blocks.subarray(at + 7, at + 7 + name));
+    r.need(isZeros(blocks.subarray(at + 7 + name, sizeAt)) && isZeros(blocks.subarray(from + size, from + size + (size % 2))), "a Photoshop block with more in it");
+    if (id === 0x404) readIptc(r, blocks.subarray(from, from + size));
+    else r.need(PHOTOSHOP_SIZES[id] === size, "a Photoshop block that is not read");
+    at = from + size + (size % 2);
+  }
+}
+
+function readIptc(r: MediaReading, notes: Buffer): void {
+  let at = 0;
+  while (at + 5 <= notes.length && notes[at] === 0x1c) {
+    const record = notes[at + 1], set = notes[at + 2], size = notes.readUInt16BE(at + 3), value = notes.subarray(at + 5, at + 5 + size);
+    r.need(value.length === size, "photo notes cut short");
+    if (set === 0 && size === 2) r.part();
+    else if (!(record === 1 && set === 90 && value.toString("latin1") === "\x1b%G")) r.text("photo notes", value);
+    at += 5 + size;
+  }
+  r.need(isZeros(notes.subarray(at)), "photo notes with more in them");
+}

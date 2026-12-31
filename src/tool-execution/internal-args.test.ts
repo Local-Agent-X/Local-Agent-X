@@ -17,7 +17,7 @@ const ACCESSORS = "src/tool-execution/internal-args.ts";
 const WRITERS: Record<string, string> = {
   "src/tool-execution/resolve-tool.ts": "the dispatcher stamps session, operation, message, turn, cwd, event sink, call id and call context",
   "src/tool-execution/tool-runner.ts": "the runner stamps its progress sink per attempt",
-  "src/tool-execution/run-sandboxed.ts": "the sandbox phase stamps the user's one-shot grant for a gate inside the tool",
+  "src/tool-execution/run-sandboxed.ts": "the sandbox phase stamps the user's one-shot grant for a gate inside the tool, and what files the restriction judged it by",
   "src/tool-execution/enforce-policy.ts": "the worktree gate anchors bash at the agent's worktree",
   "src/tool-execution/private-content-gate.ts": "the private-content gate marks a request to a paired Agent X that carries the owner's private content",
   "src/tool-execution/payment-call-gate.ts": "the payment gate stamps the body it read from a file and judged, so that is the body sent",

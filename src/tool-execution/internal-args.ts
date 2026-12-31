@@ -109,6 +109,14 @@ export function privateRequestOf(args: Args): boolean {
   return args._privateRequest === "true";
 }
 
+/** The content (sha256) of each file this call was judged by, in a chat restricted
+ *  after a leak (restricted-call-gate.ts): a tool that hands a file over sends one of
+ *  these or nothing. Undefined when no check read its files. */
+export function checkedFilesOf(args: Args): readonly string[] | undefined {
+  const checked = args._checkedFiles;
+  return Array.isArray(checked) ? checked.filter((one): one is string => typeof one === "string") : undefined;
+}
+
 /** The file the dispatcher wrote into this call's arguments because the call
  *  named none (ToolDefinition.picksFile), so the tool can say it was picked. */
 export function pickedFileOf(args: Args): string | undefined {

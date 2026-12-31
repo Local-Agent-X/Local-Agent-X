@@ -32,7 +32,7 @@ import { checkAttachmentPaths } from "../tools/http-egress-guard.js";
 import type { ToolCallContext } from "./context.js";
 import { quotedName } from "./card-words.js";
 import { egressPayload } from "./egress-payload.js";
-import { besideGenuineMedia } from "./genuine-media.js";
+import { readGenuineMedia } from "./genuine-media.js";
 import { isInternalArgKey, withoutInternalArgs } from "./internal-args.js";
 import { UnreadableClipboardError } from "./private-content-computer.js";
 import { payloadOf, type PrivateGateDeps } from "./private-content-destinations.js";
@@ -54,49 +54,53 @@ export interface Carried {
   contents: string[];
 }
 
-interface InFile { text: string; readsAsText: boolean; whole: boolean; media: boolean; digest: string }
+interface InFile { text: string; /** What its format keeps packed or in pieces, put together. */ words: string[]; readsAsText: boolean; whole: boolean; media: boolean; digest: string }
 
 /** What a file says. One with a zero byte in it does not read as text, and is
  *  named on the card, but what text it has is looked at all the same: a byte
  *  added to a letter must not hide the letter. `whole`: that text is all it says.
  *  `media`: that and what it shows is all it says (genuine-media.ts).
  *  Null when it can't be read. */
-function readFileCarried(path: string): InFile | null {
-  try {
-    const bytes = readFileSync(path);
-    const digest = createHash("sha256").update(bytes).digest("hex");
-    if (bytes.length > MOST_BYTES) return { text: "", readsAsText: false, whole: false, media: false, digest };
-    const beside = besideGenuineMedia(path, bytes);
-    if (!beside && !bytes.includes(0)) return { text: bytes.toString("utf-8"), readsAsText: true, whole: isUtf8(bytes) && !encodesItsWords(bytes), media: false, digest };
-    return { text: [wordsInBytes(bytes), ...(beside ?? []).map((part) => wordsInBytes(part, 4))].join("\n"), readsAsText: false, whole: false, media: beside !== null && !beside.some(noteLooksLikeAKey), digest };
-  } catch { return null; /* missing or locked: named on the card as unread */ }
+async function readFileCarried(ctx: ToolCallContext, path: string): Promise<InFile | null> {
+  let bytes: Buffer;
+  try { bytes = readFileSync(path); } catch { return null; /* missing or locked: named on the card as unread */ }
+  const digest = createHash("sha256").update(bytes).digest("hex"), key = `${digest} ${path}`;
+  const read = filesRead.get(ctx) ?? new Map<string, InFile>();
+  filesRead.set(ctx, read);
+  const before = read.get(key);
+  if (before) return before;
+  if (bytes.length > MOST_BYTES) return { words: [], text: "", readsAsText: false, whole: false, media: false, digest };
+  // The search of its bytes stands by itself: what a format says can add to it.
+  const plain: InFile = bytes.includes(0) ? { words: [], text: wordsInBytes(bytes), readsAsText: false, whole: false, media: false, digest }
+    : { words: [], text: bytes.toString("utf-8"), readsAsText: true, whole: isUtf8(bytes) && !encodesItsWords(bytes), media: false, digest };
+  const { genuine, words, notes } = await readGenuineMedia(path, bytes);
+  const inFile = { ...plain, words, media: genuine && !looksLikeAKey(notes) };
+  read.set(key, inFile);
+  return inFile;
 }
+
+/** A call is judged up to three times, and its file read once for each content it
+ *  has had. */
+const filesRead = new WeakMap<ToolCallContext, Map<string, InFile>>();
 
 /** Runs of readable text in bytes that are none. A picture is searched for the
  *  text hidden in it, not for what its own bytes happen to look like. */
-const readableRuns = (text: string, least: number): string =>
-  (text.replace(/[\0-\x08\x0e-\x1f]/g, "").match(/[^\x7f-\x9f\ufffd]+/g) ?? []).filter((run) => run.length >= least).join("\n");
+const readableRuns = (text: string): string =>
+  (text.replace(/[\0-\x08\x0e-\x1f]/g, "").match(/[^\x7f-\x9f\ufffd]{8,}/g) ?? []).join("\n");
 /** The same of the wide readings, where any two bytes make some letter: writing
  *  stays in one block of scripts, noise jumps between them. The blocks are the
  *  alphabets, Chinese with Japanese, and Korean, each with its punctuation. */
 const readableWide = (text: string): string =>
   (text.match(/[\t\n\r\u0020-\u007e\u00a0-\u206f]{8,}|[\t\n\r\u0020-\u007e\u3000-\u30ff\u3400-\u9fff\uff00-\uffef]{8,}|[\t\n\r\u0020-\u007e\u3000-\u303f\uac00-\ud7a3]{8,}/g) ?? []).join("\n");
 
-/** Every reading of bytes that are no text; a wide one from either byte. A note in a
- *  picture or video is short and has no noise around it: shorter runs count there. */
-function wordsInBytes(bytes: Buffer, least = 8): string {
+/** Every reading of bytes that are no text; a wide one from either byte. */
+function wordsInBytes(bytes: Buffer): string {
   const wide = [bytes, bytes.subarray(1)].map((from) => from.subarray(0, from.length - (from.length % 2)));
-  return [readableRuns(bytes.toString("utf-8"), least), ...wide.flatMap((from) => [readableWide(from.toString("utf16le")), readableWide(Buffer.from(from).swap16().toString("utf16le"))])].join("\n");
+  return [readableRuns(bytes.toString("utf-8")), ...wide.flatMap((from) => [readableWide(from.toString("utf16le")), readableWide(Buffer.from(from).swap16().toString("utf16le"))])].join("\n");
 }
 
-/** A note that is all words and holds what a text would be refused for as a likely
- *  password or key. In a file that is no text that much is only a guess, so the
- *  owner is asked instead. */
-function noteLooksLikeAKey(note: Buffer): boolean {
-  const words = note.toString("utf-8").replaceAll("\0", "\n");
-  return isUtf8(note) && !/[\x01-\x08\x0e-\x1f]/.test(words) && looksLikeAKey(words);
-}
-
+/** What a text would be refused for as a likely password or key. In the notes of a
+ *  picture or video that much is only a guess, so the owner is asked instead. */
 const looksLikeAKey = (text: string): boolean => scanForSecrets(text).matches.some((match) => sendVerdict(match) !== "pass");
 
 /** What a field may be called that holds a password, beyond namesCredential's
@@ -157,12 +161,12 @@ export async function carriedPrivate(ctx: ToolCallContext, page: OpenPage | null
   }
   if (attachmentPaths.length > 0 && checkAttachmentPaths(ctx.tc.name, attachmentPaths, sessionId)) return { refused: "a file that holds passwords or keys", unread, onlyMedia: false, doubt: "", contents };
   for (const path of attachmentPaths) {
-    const inFile = readFileCarried(path);
+    const inFile = await readFileCarried(ctx, path);
     contents.push(inFile?.digest ?? "");
     if (!inFile?.whole) unread.push(`the file ${quotedName(basename(path))}`);
     if (inFile?.media) media++;
     if (inFile?.readsAsText && personalDocumentPath(path, sessionId)) return { refused: "one of your own documents", unread, onlyMedia: false, doubt: "", contents };
-    if (inFile) (inFile.readsAsText ? texts : unlike).push(inFile.text);
+    if (inFile) { (inFile.readsAsText ? texts : unlike).push(inFile.text); unlike.push(...inFile.words); }
   }
   if (ctx.tc.name === "browser" && PAGE_ACTING_ACTIONS.has(String(ctx.args.action ?? "").toLowerCase())) {
     if (page?.password) return { refused: "a password filled in on the page", unread, onlyMedia: false, doubt: "", contents };

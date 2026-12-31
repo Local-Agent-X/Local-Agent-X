@@ -13,7 +13,7 @@ code lines (comments and blank lines are free; tiers, not raw counts, so trivial
 *Oversized*: non-test files over 350 code lines and functions (`file#function`) over 100 of
 their own — the source-hygiene caps; each is held at its size in `.code-size-ratchet`.
 
-**Totals:** 86 top-level dirs · 86 live · 0 with no live importer · 2968 non-test source files · 13 oversized · 365 nearing the size cap.
+**Totals:** 87 top-level dirs · 87 live · 0 with no live importer · 2978 non-test source files · 13 oversized · 365 nearing the size cap.
 
 ## Live directories (by how wired-in they are)
 
@@ -22,8 +22,8 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 | `src/ops/` | 273 | 41 | XL |  |
 | `src/security/` | 270 | 99 | XL | 2 |
 | `src/session/` | 240 | 32 | L |  |
-| `src/tools/` | 236 | 345 | XL | 3 |
-| `src/tool-execution/` | 178 | 140 | XL | 1 |
+| `src/tools/` | 237 | 344 | XL | 3 |
+| `src/tool-execution/` | 179 | 140 | XL | 1 |
 | `src/canonical-loop/` | 136 | 381 | XL |  |
 | `src/providers/` | 127 | 33 | L |  |
 | `src/util/` | 124 | 7 | S |  |
@@ -102,6 +102,7 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 | `src/web-door/` | 3 | 9 | M |  |
 | `src/manifest-generator/` | 2 | 9 | M |  |
 | `src/agent-migration/` | 1 | 11 | M |  |
+| `src/media-check/` | 1 | 11 | M |  |
 | `src/pricing/` | 1 | 1 | S |  |
 | `src/regex-safety/` | 1 | 3 | M |  |
 | `src/usage-report/` | 1 | 4 | M |  |

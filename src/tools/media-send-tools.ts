@@ -17,6 +17,7 @@ import { openValidatedRead, readValidatedFile } from "../security/layer/index.js
 import { stagedName } from "./file-delivery-tools.js";
 import { leaveBytesAt } from "../util/leave-bytes.js";
 import { sessionIdOf } from "../workspace/paths.js";
+import { sameAsChecked } from "./shared/checked-bytes.js";
 import { parseMessagingSessionTarget } from "../session/channel-registry.js";
 import { resolveMediaPath } from "./shared/media-path.js";
 import { bytesAreOfKind, notOfKind, type MediaKind } from "./shared/media-kind.js";
@@ -45,14 +46,17 @@ function videoLimit(args: Record<string, unknown>): { channel: string; limitMb: 
  * A file already in that folder under a URL-safe name is used as it is;
  * anything else is copied in under a content-hashed name. Either way the bytes
  * must be of the kind the chat will show them as (media-kind.ts), or it throws;
- * the copy is the very bytes looked at.
+ * the copy is the very bytes looked at. In a chat restricted after a leak they
+ * must be the bytes the call was judged by, and are copied wherever they come from:
+ * a file used in place can change after it was judged.
  */
-function servedMediaCopy(canonicalPath: string, kind: MediaKind): { path: string; ref: string } {
+function servedMediaCopy(canonicalPath: string, kind: MediaKind, args: Record<string, unknown>): { path: string; ref: string } {
   const bytes = readValidatedFile(canonicalPath);
   if (!bytesAreOfKind(kind, bytes)) throw new Error(notOfKind(kind, basename(canonicalPath)));
+  const judged = sameAsChecked(args, bytes);
   const dir = workspacePath(kind === "video" ? "videos" : "images");
   const name = basename(canonicalPath);
-  const inPlace = dirname(canonicalPath).toLowerCase() === dir.toLowerCase() && /^[A-Za-z0-9._-]+$/.test(name);
+  const inPlace = !judged && dirname(canonicalPath).toLowerCase() === dir.toLowerCase() && /^[A-Za-z0-9._-]+$/.test(name);
   if (inPlace) return { path: canonicalPath, ref: `/${kind}s/${name}` };
   const sha = createHash("sha256").update(bytes).digest("hex");
   const staged = stagedName(name, sha);
@@ -119,7 +123,7 @@ export const sendVideoTool: ToolDefinition = {
     }
 
     let served: { path: string; ref: string };
-    try { served = servedMediaCopy(canonicalPath, "video"); } catch (e) {
+    try { served = servedMediaCopy(canonicalPath, "video", args); } catch (e) {
       return { content: `Failed to stage ${canonicalPath} for the chat: ${(e as Error).message}`, isError: true };
     }
     logger.info(`[send_video] ${canonicalPath} → ${served.ref} (${sizeMb.toFixed(1)}MB)`);
@@ -176,7 +180,7 @@ export const sendImageTool: ToolDefinition = {
     if (sizeMb > 10) return { content: `Image is ${sizeMb.toFixed(1)}MB — over the 10MB messaging limit, can't send.`, isError: true };
 
     let served: { path: string; ref: string };
-    try { served = servedMediaCopy(canonicalPath, "image"); } catch (e) {
+    try { served = servedMediaCopy(canonicalPath, "image", args); } catch (e) {
       return { content: `Failed to stage ${canonicalPath} for the chat: ${(e as Error).message}`, isError: true };
     }
     logger.info(`[send_image] ${canonicalPath} → ${served.ref} (${sizeMb.toFixed(1)}MB)`);

@@ -32,11 +32,21 @@ function isBitmap(bytes: Buffer): boolean {
     && [12, 40, 52, 56, 64, 108, 124].includes(bytes.readUInt32LE(14));
 }
 
+const SMALL_FIRST_BOXES = new Set(["free", "skip", "pnot", "moof", "sidx", "emsg", "prft"]);
+const TS_PACKET = 188;
+
 function isVideoContainer(bytes: Buffer): boolean {
   if (bytes.length < 12) return false;
   // MP4, M4V, MOV: a file type box, a short one, or a QuickTime file older than that box.
-  if (asciiAt(bytes, 4) === "ftyp") { const size = bytes.readUInt32BE(0); return size >= 16 && size <= HEAD_BYTES; }
+  // A stream's segment opens with a segment type box in its place.
+  if (["ftyp", "styp"].includes(asciiAt(bytes, 4))) { const size = bytes.readUInt32BE(0); return size >= 16 && size <= HEAD_BYTES; }
   if (["moov", "mdat", "wide"].includes(asciiAt(bytes, 4))) return true;
+  // The small boxes a file or a segment may open with instead: free space, a
+  // preview, a fragment or its index. Their size is a number, never text.
+  if (SMALL_FIRST_BOXES.has(asciiAt(bytes, 4)) && bytes[0] === 0 && bytes.readUInt32BE(0) >= 8) return true;
+  // A transport stream, which a recording under an .mp4 name may be: its packets
+  // are 188 bytes, each opening with the same byte.
+  if (bytes.length > 2 * TS_PACKET && [0, TS_PACKET, 2 * TS_PACKET].every((at) => bytes[at] === 0x47)) return true;
   // WebM, MKV: an EBML header that says which.
   if (bytes.readUInt32BE(0) === 0x1a45dfa3) return /webm|matroska/.test(asciiAt(bytes, 0, HEAD_BYTES));
   return asciiAt(bytes, 0) === "RIFF" && asciiAt(bytes, 8) === "AVI ";

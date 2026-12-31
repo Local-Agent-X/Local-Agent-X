@@ -22,7 +22,13 @@ const bmp = Buffer.alloc(40);
 bmp.write("BM");
 bmp.writeUInt32LE(40, 14);
 
+const box = (size: number, type: string): Buffer => Buffer.concat([Buffer.from([0, 0, size >> 8, size & 0xff]), Buffer.from(type), Buffer.alloc(16)]);
+const transportStream = Buffer.alloc(3 * 188 + 1);
+for (const at of [0, 188, 376]) transportStream[at] = 0x47;
+
 const VIDEOS: Array<[string, Buffer]> = [
+  ["a stream's segment", box(24, "styp")], ["a segment that opens with its fragment", box(16, "moof")], ["a segment that opens with its index", box(44, "sidx")],
+  ["a QuickTime file that opens with free space", box(8, "free")], ["a transport stream", transportStream],
   ["MP4", MP4_START], ["an old QuickTime file", Buffer.concat([Buffer.from([0, 0, 0, 8]), Buffer.from("wide"), Buffer.alloc(8)])],
   ["WebM", ebml("webm")], ["MKV", ebml("matroska")], ["AVI", Buffer.concat([Buffer.from("RIFF"), Buffer.alloc(4), Buffer.from("AVI LIST")])],
 ];
@@ -38,6 +44,9 @@ const NEITHER: Array<[string, string]> = [
   ["a drawing, which is a document", `<svg xmlns="http://www.w3.org/2000/svg"><image href="http://media.example/a.png"/></svg>`],
   ["a sentence that starts like a bitmap", "BMW parts list, with prices and addresses"],
   ["text made to look like a file type box", "ABCDftypisom and then anything at all"],
+  ["text made to look like a segment", "ABCDstypmsdh and then anything at all"],
+  ["text made to look like a fragment", "ABCDmoof and then anything at all, as long as it likes"],
+  ["text that opens with the letter a transport stream does", `G${"o".repeat(600)}`],
   ["another EBML document", ebml("note").toString("latin1")],
   ["nothing", ""],
 ];

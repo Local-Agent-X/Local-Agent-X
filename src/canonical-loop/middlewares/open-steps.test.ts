@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import type { CanonicalLoopContext } from "./types.js";
 
 vi.mock("../../ops/session-bridge.js", () => ({
@@ -9,6 +9,7 @@ vi.mock("../../ops/session-bridge.js", () => ({
 vi.mock("../../tools/task-tools.js", async (original) => ({
   ...(await original<typeof import("../../tools/task-tools.js")>()),
   getOpenTasksForSession: vi.fn(),
+  failedStepsMarkedSince: vi.fn(() => []),
 }));
 vi.mock("../store.js", () => ({
   readOpTurns: vi.fn(() => []),
@@ -25,7 +26,7 @@ import {
 import { registerRunningWorkersProbe } from "../../agency/running-workers.js";
 import type { Op } from "../../ops/types.js";
 import { getSessionForOp } from "../../ops/session-bridge.js";
-import { getOpenTasksForSession } from "../../tools/task-tools.js";
+import { claimFailedStepsPush, failedStepsMarkedSince, getOpenTasksForSession } from "../../tools/task-tools.js";
 import { readOpTurns } from "../store.js";
 import { setOpLedger } from "../instruction-ledger/index.js";
 import { _resetOpLedgers } from "../instruction-ledger/ledger.js";
@@ -178,6 +179,32 @@ describe("open-steps gate", () => {
     mockOpenTasks.mockReturnValue([{ id: "tcl-planner", description: "Build the week grid" }]);
     expect((await fire(ctx({ toolsCalledThisOp: new Set(["protocol", "bash"]) }))).kind).toBe("continue");
     expect((await fire(ctx({ toolsCalledThisOp: new Set(["protocol", "update_plan"]) }))).kind).toBe("nudge");
+  });
+});
+
+describe("a turn that ends with its steps marked failed", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mockSession.mockReturnValue("sess-failed");
+    mockOpenTasks.mockReturnValue([]);
+    vi.mocked(failedStepsMarkedSince).mockReturnValue([{ id: "f1", description: "Label the other 640 emails" }]);
+  });
+  afterEach(() => { vi.mocked(failedStepsMarkedSince).mockReturnValue([]); });
+
+  it("is sent back once per request, however much work follows", async () => {
+    const c = worked();
+    const res = await fire(c);
+    expect(res).toMatchObject({ kind: "nudge", reason: "failed-steps" });
+    if (res.kind !== "nudge") throw new Error("unreachable");
+    expect(res.message).toContain("1. Label the other 640 emails");
+    expect((await fire(worked({ op: c.op, substantiveCommitCountThisOp: 9 }))).kind).toBe("continue");
+  });
+
+  it("is not sent back when wrap_up already did, or when this op never worked the list", async () => {
+    const c = worked();
+    claimFailedStepsPush(c.op.id);
+    expect((await fire(c)).kind).toBe("continue");
+    expect((await fire(ctx())).kind).toBe("continue");
   });
 });
 

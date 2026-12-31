@@ -241,7 +241,8 @@ const updatePlan: ToolDefinition = {
     "imperative steps, the one you are starting 'in_progress', the rest 'pending', in the same response as your first tool call. " +
     "To move on, never call update_plan on its own: add \"advance_plan\": true to the arguments of the tool call that starts the next " +
     "step (any tool), and the harness completes the current step and starts the next. wrap_up completes the last step, so send no " +
-    "update_plan before it. If the plan changes, send items again. Skip it for a single action.",
+    "update_plan before it. If the plan changes, send items again. 'failed' is for a step you tried and could not do; one you have " +
+    "not done yet stays 'pending'. Skip it for a single action.",
   parameters: {
     type: "object",
     properties: {
@@ -329,6 +330,37 @@ export function pendingStepsWorkedSince(sessionId: string, since: string): { id:
   const mine = loadTasks().filter((t) => t.session_id === sessionId);
   if (!mine.some((t) => t.updated_at >= since)) return [];
   return mine.filter((t) => t.status === "pending").map((t) => ({ id: t.id, description: t.description }));
+}
+
+/**
+ * The steps the session marked failed since `since` (an ISO time: when the
+ * request being closed began). The mark is the agent's own word: a GPT chat
+ * told to label a mailbox did two batches, wrote everything left as one step
+ * marked "failed" that it had never started, and closed, because a failed step
+ * is not an open one (2026-12-31). So a close that carries one is sent back
+ * once (claimFailedStepsPush), to do the step or say what stopped it.
+ */
+export function failedStepsMarkedSince(sessionId: string, since: string | undefined): { id: string; description: string }[] {
+  if (!sessionId || !since) return [];
+  return loadTasks()
+    .filter((t) => t.session_id === sessionId && t.status === "failed" && t.updated_at >= since)
+    .map((t) => ({ id: t.id, description: t.description }));
+}
+
+/** What a push about failed steps says, whichever gate makes it. */
+export const FAILED_STEPS_ADVICE =
+  "Failed means you tried the step and something stopped it. A step you have not done yet, or did in part, is not failed: " +
+  "do it now, and carry on until it is done. If something did stop it, say in one line what you tried and what stopped it.";
+
+/** True the first time a request is pushed about its failed steps, by either
+ *  gate; false after. Once per request, not per set: every update_plan writes
+ *  new step ids, so a step that really is blocked would be pushed forever. */
+const failedStepsPushed = new Set<string>();
+export function claimFailedStepsPush(opId: string): boolean {
+  if (failedStepsPushed.has(opId)) return false;
+  failedStepsPushed.add(opId);
+  if (failedStepsPushed.size > 500) failedStepsPushed.delete(failedStepsPushed.values().next().value!);
+  return true;
 }
 
 /**

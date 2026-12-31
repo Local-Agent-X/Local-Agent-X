@@ -52,7 +52,8 @@ import { closingTextAdvice, deadEndClose, deadEndCloseRefusal, narrationPromises
 import { isInteractiveHostOpType, readOp } from "../ops/op-store.js";
 import { listOpsForSession } from "../ops/session-bridge.js";
 import {
-  finishCurrentStep, getOpenTasksForSession, markOpenSetPushed, openSetAlreadyPushed, pendingStepsWorkedSince,
+  claimFailedStepsPush, FAILED_STEPS_ADVICE, failedStepsMarkedSince, finishCurrentStep, getOpenTasksForSession, markOpenSetPushed,
+  openSetAlreadyPushed, pendingStepsWorkedSince,
 } from "./task-tools.js";
 
 /** The recap as the clients draw it (metadata.wrapUp; agentxos progress.ts). */
@@ -200,6 +201,24 @@ function openStepsRefusal(sessionId: string, opId: string | undefined): string |
 }
 
 /**
+ * The refusal for a close that leaves steps this request marked failed, once
+ * per request and never after another refusal; null when the close stands.
+ */
+function failedStepsRefusal(sessionId: string, opId: string | undefined): string | null {
+  const op = opId ? readOp(opId) : null;
+  if (!op) return null;
+  if (opForbidsCapability(op.id, "workspace-write") || planModeForbidsCapability(sessionId, "workspace-write")) return null;
+  const failed = failedStepsMarkedSince(sessionId, op.startedAt ?? op.createdAt);
+  if (failed.length === 0 || !claimFailedStepsPush(op.id)) return null;
+  const list = failed.map((t, i) => `${i + 1}. ${t.description}`).join("\n");
+  return (
+    `Not closed: your plan marks ${failed.length === 1 ? "this step" : "these steps"} failed:\n\n${list}\n\n${FAILED_STEPS_ADVICE} ` +
+    "Say it in the recap when you call wrap_up again (or put the decision in `ask`): that call will close the turn. If the user's own " +
+    `words rule a step out, don't do it: quote those words in the recap. ${noteIsNotTheirYes("either")}`
+  );
+}
+
+/**
  * A close whose recap names a next step in the agent's own words, with no
  * question for the user: refused once per request. The words alone cannot
  * say whether the step is owed or offered to the user, so the refusal gives
@@ -235,16 +254,17 @@ function deadEndRefusal(opId: string | undefined, recap: string): string | null 
 
 /**
  * Each refusal tells the agent the next wrap_up closes the turn. The refusals
- * that read only the recap's words therefore never follow another refusal in
- * the same request: one of them on that next call would make the promise false.
+ * that read only the recap's words, and the one about failed steps, therefore
+ * never follow another refusal in the same request: one of them on that next
+ * call would make the promise false.
  * The open-steps refusal reads the plan, a fact, and refuses again only after
  * the plan moved (openSetAlreadyPushed).
  */
 const refusedOps = new Set<string>();
 function closeRefusal(sessionId: string, opId: string | undefined, recap: string): string | null {
-  const wordsMayRefuse = !opId || !refusedOps.has(opId);
+  const firstRefusal = !opId || !refusedOps.has(opId);
   const refusal = openStepsRefusal(sessionId, opId)
-    ?? (wordsMayRefuse ? namedNextStepRefusal(opId, recap) ?? deadEndRefusal(opId, recap) : null);
+    ?? (firstRefusal ? failedStepsRefusal(sessionId, opId) ?? namedNextStepRefusal(opId, recap) ?? deadEndRefusal(opId, recap) : null);
   if (refusal && opId) {
     refusedOps.add(opId);
     if (refusedOps.size > 500) refusedOps.delete(refusedOps.values().next().value!);
@@ -263,7 +283,7 @@ export const wrapUpTool: ToolDefinition = {
     "(1-3 words each, your recommendation first); a button sends its words as the user's reply. When you ask the user to " +
     "approve or read a document you wrote (a plan, a spec), pass its path in `open`: it opens beside the chat so they read all " +
     "of it, and the recap only says what it is and what you need from them. Call it once: the turn ends " +
-    "when it succeeds. It checks off the step in progress, so send no update_plan before it. With steps of your plan still not started and no question, it is refused once: do them, or say in the " +
+    "when it succeeds. It checks off the step in progress, so send no update_plan before it. With steps of your plan not started or marked failed and no question, it is refused once: do them, or say in the " +
     "recap what stops you. Skip it for a short answer or plain conversation.",
   parameters: {
     type: "object",

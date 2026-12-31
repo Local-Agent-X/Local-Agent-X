@@ -66,7 +66,7 @@ describe("a nudge closes with what it asks for", () => {
     "middlewares/keep-user-posted.ts": ["carry-on", "carry-on", "carry-on"],
     "middlewares/loop-detection.ts": ["either", "either", "carry-on", "either"],
     "middlewares/mid-turn-stale.ts": ["either"],
-    "middlewares/open-steps.ts": ["carry-on", "either", "either"],
+    "middlewares/open-steps.ts": ["carry-on", "either", "either", "either"],
     "middlewares/post-edit-diagnostics.ts": ["carry-on"],
     "middlewares/premature-completion.ts": ["either"],
     "middlewares/repeat-failure.ts": ["either"],

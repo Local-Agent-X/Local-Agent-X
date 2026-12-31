@@ -216,6 +216,44 @@ describe("wrap_up on a plan with steps not started", () => {
     expect(r.content).toContain("1. Run the tests");
   });
 
+  // Gmail invoice audit, 2026-12-31: two batches done, the rest of the mailbox
+  // rewritten as one "failed" step nobody had started, and the turn closed.
+  describe("with the rest marked failed instead of left open", () => {
+    const setAside = [{ content: "Label the first batch", status: "completed" }, { content: "Label the other 640 emails", status: "failed" }];
+
+    it("refuses the close once, naming the step; the next call closes, even with the plan sent again", async () => {
+      const t = turn();
+      await plan.execute({ items: setAside, ...t });
+      const r = await wrapUpTool.execute({ recap: "Labeled 38.", ...t });
+      expect(r.isError).toBe(true);
+      expect(r.content).toContain("1. Label the other 640 emails");
+      expect(r.content).toContain("Failed means you tried the step");
+      expect(r.content).not.toContain("Label the first batch");
+      await plan.execute({ items: setAside, ...t });
+      const again = await wrapUpTool.execute({ recap: "Labeled 38. Gmail refused the rest: quota.", ...t });
+      expect(again.isError).toBeFalsy();
+      expect(statuses(again)).toEqual(["completed", "failed"]);
+    });
+
+    it("never follows another refusal, which promised the next call closes", async () => {
+      const t = turn();
+      await plan.execute({ items, ...t });
+      expect((await wrapUpTool.execute({ recap: "Read it.", ...t })).isError).toBe(true);
+      await plan.execute({ items: setAside, ...t });
+      expect((await wrapUpTool.execute({ recap: "Labeled 38.", ...t })).isError).toBeFalsy();
+    });
+
+    it("lets a question through, and a step an earlier request marked", async () => {
+      const t = turn();
+      await plan.execute({ items: setAside, ...t });
+      expect((await wrapUpTool.execute({ recap: "Labeled 38.", ask: "Which year next?", actions: ["2025"], ...t })).isError).toBeFalsy();
+      await new Promise((r) => setTimeout(r, 5));
+      const later = "op_chat_turn_wrapup_failed_later";
+      writeOp({ ...baseOp(later, OP_TYPE.chatTurn), sessionId: t._sessionId, status: "running", createdAt: new Date().toISOString() });
+      expect((await wrapUpTool.execute({ recap: "It is 3pm.", _sessionId: t._sessionId, _operationId: later })).isError).toBeFalsy();
+    });
+  });
+
   it("closes a turn that ends on a question: the steps wait for the answer", async () => {
     const t = turn();
     await plan.execute({ items, ...t });

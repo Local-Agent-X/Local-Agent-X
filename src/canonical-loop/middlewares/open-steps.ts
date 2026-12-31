@@ -22,7 +22,9 @@ import { producesWork, type CanonicalMiddleware, type CanonicalLoopContext, type
 import type { Op } from "../../ops/types.js";
 import { getSessionForOp } from "../../ops/session-bridge.js";
 import { delegatedRuntimeSessionOf } from "../delegated-session-lineage.js";
-import { getOpenTasksForSession, markOpenSetPushed, openSetAlreadyPushed } from "../../tools/task-tools.js";
+import {
+  claimFailedStepsPush, FAILED_STEPS_ADVICE, failedStepsMarkedSince, getOpenTasksForSession, markOpenSetPushed, openSetAlreadyPushed,
+} from "../../tools/task-tools.js";
 import { readOpTurns } from "../store.js";
 import { getMiddlewareState } from "./state.js";
 import { hasCapability, offersMove } from "../../tool-registry.js";
@@ -98,7 +100,8 @@ export const openStepsMiddleware: CanonicalMiddleware = {
     if (!sessionId) return { kind: "continue" };
 
     const open = getOpenTasksForSession(sessionId);
-    if (open.length === 0) return interactiveBuildPlanSeed(ctx);
+    const failed = open.length === 0 ? failedStepsMarkedSince(sessionId, ctx.op.startedAt ?? ctx.op.createdAt) : [];
+    if (open.length === 0 && failed.length === 0) return interactiveBuildPlanSeed(ctx);
     // Steps an EARLIER request left open are not this one's to finish. They may
     // have been handed off (to a code session, to later); pushing them here
     // turned an unrelated request into "continue with the week grid now"
@@ -130,7 +133,7 @@ export const openStepsMiddleware: CanonicalMiddleware = {
     const workersRunning = chatHasRunningWorkers(sessionId);
     if (workersRunning && !ctx.ownCommitsSinceHandOff) return { kind: "continue" };
 
-    if (openSetAlreadyPushed(sessionId, open)) return { kind: "continue" };
+    if (open.length > 0 && openSetAlreadyPushed(sessionId, open)) return { kind: "continue" };
     // Push again only after NEW work. A model that answered the last push by
     // ticking a step off and asking the user the same question again has
     // made bookkeeping, not progress, and is waiting on them; pushing it
@@ -138,7 +141,9 @@ export const openStepsMiddleware: CanonicalMiddleware = {
     // four times, 2026-10-05). After real work since the push, it pushes again.
     const pushed = getMiddlewareState<{ atWorkCount: number }>(ctx.op.id, "open-steps-pushed", () => ({ atWorkCount: -1 }));
     if (pushed.atWorkCount === ctx.substantiveCommitCountThisOp) return { kind: "continue" };
+    if (failed.length > 0 && !claimFailedStepsPush(ctx.op.id)) return { kind: "continue" };
     pushed.atWorkCount = ctx.substantiveCommitCountThisOp;
+    if (failed.length > 0) return failedStepsNudge(failed);
     markOpenSetPushed(sessionId, open);
 
     const list = open.map((t, i) => `${i + 1}. ${t.description}`).join("\n");
@@ -157,6 +162,17 @@ export const openStepsMiddleware: CanonicalMiddleware = {
     return { kind: "nudge", next: "either", message, reason: "open-steps" };
   },
 };
+
+/** The push for a turn that ends in prose with nothing open but steps this
+ *  request marked failed: once per request, shared with wrap_up's refusal. */
+function failedStepsNudge(failed: readonly { description: string }[]): CanonicalMiddlewareResult {
+  const list = failed.map((t, i) => `${i + 1}. ${t.description}`).join("\n");
+  const message =
+    `You're ending this turn with ${failed.length === 1 ? "this step" : "these steps"} of your plan marked failed:\n\n${list}\n\n` +
+    `${FAILED_STEPS_ADVICE} If the user's own words rule a step out, don't do it: quote those words. ` +
+    "If you are waiting on the user's answer, do not repeat your question.";
+  return { kind: "nudge", next: "either", message, reason: "failed-steps" };
+}
 
 interface SeedFlag { fired: boolean }
 

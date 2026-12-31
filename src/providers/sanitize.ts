@@ -170,6 +170,7 @@ function withoutControlFlags(m: ChatCompletionMessageParam): ChatCompletionMessa
   const rec = copy as unknown as Record<string, unknown>;
   delete rec._interrupted;
   delete rec._error;
+  delete rec._stopNote; // the limit's notice beside `_interrupted`: the reader's, not the model's
   return copy;
 }
 

@@ -38,6 +38,48 @@ describe("projectSessionForUI — a turn's boundary row", () => {
     expect((reply as { _turnEnd?: string })._turnEnd).toBe("stopped");
   });
 
+  const limit = { reason: "Stopped after 2 hours — time limit for one request reached. Say \"continue\" to keep going.", firedBy: "wall-clock", debug: "deadline_exceeded: maxWallTimeMs=7200000" };
+  const stoppedByLimit = { role: "assistant", content: INTERRUPTED_TURN_BOUNDARY, _interrupted: true, _stopNote: limit };
+
+  it("says why a limit stopped a turn, as the live reply did", () => {
+    const reply = projectSessionForUI(sessionWith(stoppedByLimit)).messages[1] as { content: string; _turnEnd?: string; _stopNote?: unknown };
+    // The notice is drawn under the reply (public/js/chat-render-artifacts.js), never as its words.
+    expect(reply.content).toBe("Checking the streak across several days next.");
+    expect(reply._turnEnd).toBe("stopped");
+    expect(reply._stopNote).toEqual(limit);
+  });
+
+  it("a turn the person stopped carries no notice", () => {
+    const session = sessionWith({ role: "assistant", content: INTERRUPTED_TURN_BOUNDARY, _interrupted: true });
+    expect(projectSessionForUI(session).messages[1]).not.toHaveProperty("_stopNote");
+  });
+
+  it("a turn a limit stopped before it said anything is still a reply: the notice", () => {
+    const session = { id: "s", title: "", createdAt: 0, updatedAt: 0, messages: [{ role: "user", content: "go" }, stoppedByLimit] } as unknown as Session;
+    const shown = projectSessionForUI(session).messages;
+    expect(shown).toHaveLength(2);
+    expect(shown[1]).toMatchObject({ role: "assistant", content: "", _turnEnd: "stopped", _stopNote: limit });
+  });
+
+  it("how one turn ended is never drawn on the next one's reply", () => {
+    const stoppedEmpty = { role: "assistant", content: INTERRUPTED_TURN_BOUNDARY, _interrupted: true };
+    for (const boundary of [stoppedEmpty, stoppedByLimit]) {
+      const session = { id: "s", title: "", createdAt: 0, updatedAt: 0, messages: [
+        { role: "user", content: "go" }, boundary,
+        { role: "user", content: "continue" }, { role: "assistant", content: "Done." },
+      ] } as unknown as Session;
+      const next = projectSessionForUI(session).messages.at(-1)!;
+      expect(next.content).toBe("Done.");
+      expect(next).not.toHaveProperty("_turnEnd");
+      expect(next).not.toHaveProperty("_stopNote");
+    }
+  });
+
+  it("a notice with no reason is not one", () => {
+    const session = sessionWith({ role: "assistant", content: INTERRUPTED_TURN_BOUNDARY, _interrupted: true, _stopNote: { firedBy: "wall-clock" } });
+    expect(projectSessionForUI(session).messages[1]).not.toHaveProperty("_stopNote");
+  });
+
   it("leaves an ordinary assistant row alone", () => {
     const session = sessionWith({ role: "assistant", content: "Done." });
     const reply = projectSessionForUI(session).messages[1];

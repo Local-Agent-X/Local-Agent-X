@@ -61,6 +61,12 @@ describe("control-marker invariant at the provider seam", () => {
 		expect((out[1] as unknown as Record<string, unknown>)._interrupted).toBeUndefined();
 	});
 
+	it("a limit's stop notice on the boundary row is the reader's: the model is sent the same note as for any stop", () => {
+		const _stopNote = { reason: "Stopped after 2 hours — time limit for one request reached.", firedBy: "wall-clock" };
+		const out = sanitizeHistory([u("hey"), a(INTERRUPTED_TURN_BOUNDARY, { _interrupted: true, _stopNote })]);
+		expect(out[1]).toEqual({ role: "assistant", content: INTERRUPTED_TURN_BOUNDARY });
+	});
+
 	it("removes model echoes of the boundary embedded in speech without flagging interruption", () => {
 		const out = sanitizeHistory([u("hey"), a(`Sure. ${INTERRUPTED_TURN_BOUNDARY} As I was saying, done.`)]);
 		expect(contentOf(out[1])).toBe("Sure.  As I was saying, done.");

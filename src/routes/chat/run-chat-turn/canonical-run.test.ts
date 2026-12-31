@@ -331,6 +331,22 @@ describe("persistTurnState — terminal-error boundary", () => {
 		expect(session.messages.some((m) => "_error" in m)).toBe(false);
 	});
 
+	it("a limit's stop keeps its notice on the _interrupted row, beside the note the model reads", async () => {
+		const stopNote = { reason: "Stopped after 2 hours — time limit for one request reached. Say \"continue\" to keep going.", firedBy: "wall-clock", debug: "deadline_exceeded: maxWallTimeMs=7200000" };
+		const { session, input } = freshInput({ assistantText: CLEAN_REPLY, interrupted: true });
+		await persistTurnState({ ...input, stopNote });
+
+		expect(session.messages).toHaveLength(3);
+		expect(session.messages[2]).toEqual({ role: "assistant", content: INTERRUPTED_TURN_BOUNDARY, _interrupted: true, _stopNote: stopNote });
+	});
+
+	it("a Stop the owner pressed keeps no notice", async () => {
+		const { session, input } = freshInput({ assistantText: CLEAN_REPLY, interrupted: true });
+		await persistTurnState(input);
+
+		expect(session.messages[2]).toEqual({ role: "assistant", content: INTERRUPTED_TURN_BOUNDARY, _interrupted: true });
+	});
+
 	it("a clean turn persists no boundary row of either kind", async () => {
 		const { session, input } = freshInput({ assistantText: CLEAN_REPLY });
 		await persistTurnState(input);

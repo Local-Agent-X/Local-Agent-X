@@ -38,6 +38,7 @@ import { awaitIdle, resetBus, resetCanonicalRuntime, resetScheduler } from "../s
 import { buildManager } from "../src/chat-ws/manager.js";
 import { replayBufferedEvents } from "../src/chat-ws/replay.js";
 import { activeChats, clients } from "../src/chat-ws/state.js";
+import { projectSessionForUI } from "../src/memory/session-ui-projection.js";
 import { createPromptTelemetry, measurePromptSection } from "../src/prompt-telemetry.js";
 import { runCanonicalChat } from "../src/routes/chat/run-chat-turn/canonical-run.js";
 import { installEventWiring } from "../src/routes/chat/run-chat-turn/event-wiring.js";
@@ -80,7 +81,7 @@ function viewers(sessionId: string, later = false) {
   const files = ["agentxos-timeline.js", "chat-stream-blocks.js", "chat-stream-reducer.js", "chat-stream-admit.js", "chat-stream-store.js"];
   const store = new Function("window", `${files.map(js).join("\n;\n")}; return window.ChatStreamStore;`)({}) as {
     applyEvent(id: string, e: unknown): void;
-    get(id: string): { content: string; blocks: Array<{ id: string; type: string; text: string }>; toolEvents: Array<{ type: string; afterBlock: string | null }> };
+    get(id: string): { content: string; blocks: Array<{ id: string; type: string; text: string }>; toolEvents: Array<{ type: string; afterBlock: string | null }>; stopNote: { reason: string; debug: string | null; firedBy: string | null } | null };
   };
   // The phone draws a tool as an item of its own. An error or a stop ends its reply, and what
   // comes after opens another (its chat/reducer.ts): a replace reaches the open one only.
@@ -116,6 +117,8 @@ function viewers(sessionId: string, later = false) {
     /** The phone's replies, one up to each error. */
     phoneReplies: () => [...closed, phone].map((r) => r.map((i) => (i.kind === "tool" ? "tool" : wordsOf(i.text).join(" "))).filter(Boolean).join(" ")),
     page: () => store.get(sessionId).content,
+    /** The notice the page draws under a reply that was stopped. */
+    pageStopNote: () => store.get(sessionId).stopNote,
     /** The page's blocks and the tools under them, in the order they are drawn. */
     pageOrder: () => {
       const e = store.get(sessionId);
@@ -186,7 +189,9 @@ async function turn(script: TurnPlan[], how: { stopWhenShown?: string; limitMs?:
   releaseTurn(sessionId);
   const rows = session.messages as Array<{ role: string; content?: unknown; _interrupted?: true; _error?: { code: string } }>;
   const spoken = rows.filter((m) => m.role === "assistant" && typeof m.content === "string" && !m._interrupted && !m._error).map((m) => m.content as string);
-  return { ...view, again, late, after: viewers(sessionId, true), events, reader: reader.value, saved: spoken.join("\n"), learned: learned.mock.calls.map(([t]) => t.agentResponse).join("\n"), end: rows.at(-1)! };
+  /** The reply as a page draws it from the saved chat, opened again. */
+  const reopened = () => projectSessionForUI(session).messages.at(-1) as { _turnEnd?: string; _stopNote?: unknown };
+  return { ...view, again, late, after: viewers(sessionId, true), events, reader: reader.value, saved: spoken.join("\n"), learned: learned.mock.calls.map(([t]) => t.agentResponse).join("\n"), end: rows.at(-1)!, reopened };
 }
 
 /** The three copies hold `words`, and nothing the app wrote is kept as the model's. */
@@ -213,6 +218,8 @@ describe("the words shown of a turn are the words saved of it", () => {
     const t = await turn([step("w1 w2"), hangs("w3 w4")], { stopWhenShown: "w4" });
     holds(t, "w1 w2 w3 w4");
     expect(t.end._interrupted).toBe(true);
+    // The owner stopped it: there is no limit to name when the chat is opened again.
+    expect(t.reopened()).not.toHaveProperty("_stopNote");
   });
 
   it.each([
@@ -225,6 +232,10 @@ describe("the words shown of a turn are the words saved of it", () => {
     holds(t, words);
     // A limit stops a turn; it did not fail on the error before it.
     expect(t.end._interrupted).toBe(true);
+    // Why it stopped is saved with it: the chat opened again draws the notice the
+    // page drew, not a turn that reads as stopped by hand.
+    expect(t.pageStopNote()).toMatchObject({ reason: expect.stringContaining("time limit for one request reached"), firedBy: "wall-clock" });
+    expect(t.reopened()).toMatchObject({ _turnEnd: "stopped", _stopNote: t.pageStopNote() });
   });
 
   it("an error that ends the turn in a later step", async () => {

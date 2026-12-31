@@ -104,8 +104,9 @@ function handoffNoticeOf(callId: string, name: string, args: Record<string, unkn
  * a note to the MODEL ("[The previous assistant turn ended with an error …
  * explain the error to the user …]", run-chat-turn/canonical-run.ts); shown
  * as is, a reloaded chat read it as the assistant talking (2026-12-16). An
- * error reads as the live reply showed it, "Error: <message>"; a stop shows
- * nothing, as the person stopped it themself.
+ * error reads as the live reply showed it, "Error: <message>"; a stop adds no
+ * text: the person stopped it themself, or a limit did and its notice rides
+ * beside the reply (stopNoteOf), as it did live.
  */
 function boundaryRowText(m: ChatCompletionMessageParam): string | undefined {
   const row = m as { _error?: { message?: unknown } };
@@ -125,6 +126,20 @@ function turnEndOf(m: ChatCompletionMessageParam): "error" | "stopped" | undefin
   if (row._interrupted === true) return "stopped";
   if (row._error && typeof row._error === "object") return "error";
   return undefined;
+}
+
+/** The live reply's stop notice (`_stopNote`, public/js/chat-stream-finalize.js). */
+interface StopNote { reason: string; debug: string | null; firedBy: string | null }
+
+/** The notice of the limit that stopped a boundary row's turn (time, iterations,
+ *  spend), kept on the row by run-chat-turn/canonical-run.ts. Without it a
+ *  reloaded chat drew a turn the time limit cut as one the person stopped, and
+ *  with no step list it drew nothing at all. */
+function stopNoteOf(m: ChatCompletionMessageParam): StopNote | undefined {
+  const note = (m as { _stopNote?: { reason?: unknown; debug?: unknown; firedBy?: unknown } })._stopNote;
+  if (!note || typeof note.reason !== "string" || !note.reason) return undefined;
+  const text = (v: unknown): string | null => (typeof v === "string" && v ? v : null);
+  return { reason: note.reason, debug: text(note.debug), firedBy: text(note.firedBy) };
 }
 
 /** What a user row says of its writer to the page, in the fields the page keeps on
@@ -156,7 +171,7 @@ export function projectSessionForUI(session: Session): Session {
   }
 
   type ToolEvent = { type: "start" | "end"; name: string; toolCallId?: string; resultCut?: true; args?: Record<string, unknown>; result?: string; allowed?: boolean; status?: ToolResultStatus; metadata?: Record<string, unknown>; media?: ToolEndMedia };
-  type UIAssistant = ChatCompletionMessageParam & { _tools?: ToolEvent[]; _notices?: HandoffNotice[]; _at?: number; _files?: TurnFileRef[]; _turnEnd?: "error" | "stopped" };
+  type UIAssistant = ChatCompletionMessageParam & { _tools?: ToolEvent[]; _notices?: HandoffNotice[]; _at?: number; _files?: TurnFileRef[]; _turnEnd?: "error" | "stopped"; _stopNote?: StopNote };
 
   const messages: ChatCompletionMessageParam[] = [];
   // One assistant bubble per turn — the SAME shape the live UI persists
@@ -174,13 +189,18 @@ export function projectSessionForUI(session: Session): Session {
   // The bubble is dated by the turn's first assistant row: when the reply began.
   let pendingAt: number | undefined;
   let pendingEnd: "error" | "stopped" | undefined;
+  let pendingStopNote: StopNote | undefined;
   const flushTurn = () => {
-    if (pendingTools.length === 0 && pendingText.length === 0) return;
+    // A turn a limit stopped before it said or did anything still has a reply:
+    // the notice. One stopped by hand with nothing in it has none, and how it
+    // ended is not the next reply's.
+    if (pendingTools.length === 0 && pendingText.length === 0 && pendingStopNote === undefined) { pendingEnd = undefined; return; }
     const out: UIAssistant = { role: "assistant", content: pendingText.join("\n\n") };
     if (pendingTools.length > 0) out._tools = pendingTools;
     if (pendingNotices.length > 0) out._notices = pendingNotices;
     if (pendingAt !== undefined) out._at = pendingAt;
     if (pendingEnd !== undefined) out._turnEnd = pendingEnd;
+    if (pendingStopNote !== undefined) out._stopNote = pendingStopNote;
     // The files the turn sent and its reply names, as its live `done` carried
     // them (a device reloading the chat draws the same ones).
     const delivered = pendingTools.flatMap((t) => (t.type === "end" && t.media ? [{ tool: t.name, ...t.media }] : []));
@@ -191,6 +211,7 @@ export function projectSessionForUI(session: Session): Session {
     pendingNotices = [];
     pendingAt = undefined;
     pendingEnd = undefined;
+    pendingStopNote = undefined;
   };
 
   for (const m of session.messages) {
@@ -245,6 +266,7 @@ export function projectSessionForUI(session: Session): Session {
         }
       }
       pendingEnd = turnEndOf(m) ?? pendingEnd;
+      pendingStopNote = stopNoteOf(m) ?? pendingStopNote;
       const text = boundaryRowText(m) ?? (typeof m.content === "string" ? m.content : "");
       if (text) pendingText.push(text);
       continue;

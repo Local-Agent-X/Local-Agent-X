@@ -90,7 +90,7 @@ export async function runCanonicalChat(input: CanonicalRunInput): Promise<Canoni
   const searches: SearchArgs[] = [];
   let canonicalOpId = "";
   let salvaged = false;
-  let stoppedAtLimit = false;
+  let limitStop: StopNote | null = null;
 
   // Fold whatever the canonical op COMMITTED (user msg + assistant tool-calls +
   // tool results) into session.messages so a turn that ends — cleanly OR by a
@@ -101,7 +101,7 @@ export async function runCanonicalChat(input: CanonicalRunInput): Promise<Canoni
   // skipped it and the committed work never reached session.messages). Only
   // fully-committed turns are in op_messages (commitTurn writes assistant +
   // tool_results together), so the folded history is always provider-valid.
-  const salvage = async (interrupted: boolean, terminalError: TurnError | null): Promise<void> => {
+  const salvage = async (interrupted: boolean, terminalError: TurnError | null, stopNote: StopNote | null = null): Promise<void> => {
     if (salvaged) return;
     salvaged = true;
     // By this turn's own op, so another turn's words are never taken for its.
@@ -118,6 +118,7 @@ export async function runCanonicalChat(input: CanonicalRunInput): Promise<Canoni
         searches,
         interrupted,
         terminalError,
+        stopNote,
         abortSignal,
       });
       if (canonicalOpId) void ctx.flushSession(sessionId).then(() => onceChatWritten(sessionId, () => noteTurnSaved(canonicalOpId)));
@@ -177,7 +178,7 @@ export async function runCanonicalChat(input: CanonicalRunInput): Promise<Canoni
         onTurnRelease(sessionId, () => opGaveChatBack(ev.opId), abortSignal);
       }
       if (ev.type === "stopped" && (ev.firedBy === "iteration-budget" || ev.firedBy === "wall-clock")) {
-        stoppedAtLimit = true;
+        limitStop = { reason: ev.reason, firedBy: ev.firedBy, ...(ev.debug ? { debug: ev.debug } : {}) };
       }
       if (ev.type === "error") {
         // Last error wins. Whether it was TERMINAL is settled against the
@@ -208,8 +209,9 @@ export async function runCanonicalChat(input: CanonicalRunInput): Promise<Canoni
     // An error the UI showed is narrated to the next turn's model ONLY when
     // the op actually died on it; recovered errors keep going and must not be.
     // Nor did a turn that a limit stopped: its op ends failed, on no error of its own.
-    const terminalError = lastError && !stoppedAtLimit && await opEndedFailed(canonicalOpId) ? lastError : null;
-    await salvage(abortSignal.aborted || stoppedAtLimit, terminalError);
+    // A limit's notice is kept with the turn; a Stop the owner pressed has none to keep.
+    const terminalError = lastError && !limitStop && await opEndedFailed(canonicalOpId) ? lastError : null;
+    await salvage(abortSignal.aborted || limitStop !== null, terminalError, abortSignal.aborted ? null : limitStop);
     return { doneEmitted: true };
   } catch (e) {
     // Abort (user stop) or provider error mid-stream. EITHER way, salvage the
@@ -263,6 +265,9 @@ async function opEndedFailed(opId: string): Promise<boolean> {
   }
 }
 
+/** A `stopped` event's words, as a saved row keeps them (`_stopNote`). */
+type StopNote = Pick<Extract<ServerEvent, { type: "stopped" }>, "reason" | "debug" | "firedBy">;
+
 interface PersistInput {
   canonicalOpId: string;
   message: string;
@@ -296,6 +301,11 @@ interface PersistInput {
    *  `_error` boundary row so the next turn's model explains the failure
    *  instead of re-doing the work. Recovered errors never reach here. */
   terminalError?: TurnError | null;
+  /** The notice of the limit that stopped the turn (time, iterations, spend),
+   *  as the live reply was sent it. Kept on the `_interrupted` row, so a chat
+   *  opened again says why the turn stopped instead of reading as a Stop the
+   *  owner pressed. Absent: the owner stopped it, or nothing did. */
+  stopNote?: StopNote | null;
   /** This turn's abort signal — the same one its turn-lock acquire was tagged
    *  with. Used to refuse the persist if a newer turn has since taken the
    *  session's slot (write-generation check). Optional: direct callers (tests)
@@ -398,7 +408,7 @@ export async function persistTurnState(input: PersistInput): Promise<void> {
   // `_error` mark it structurally so UI/replay can treat it as control-plane
   // rather than speech. One row: a user stop outranks a provider error, since
   // the user's intent is the fact the next turn needs.
-  await markHowItEnded(newChatMessages, interrupted, terminalError);
+  await markHowItEnded(newChatMessages, interrupted, terminalError, input.stopNote ?? null);
 
   keepSearches(newChatMessages, input.searches ?? []);
 
@@ -464,11 +474,13 @@ export async function persistTurnState(input: PersistInput): Promise<void> {
   }
 }
 
-/** The row that says a turn was stopped, or ended in a provider error. */
-async function markHowItEnded(rows: ChatCompletionMessageParam[], interrupted: boolean | undefined, terminalError: PersistInput["terminalError"]): Promise<void> {
+/** The row that says a turn was stopped, or ended in a provider error. A stop
+ *  by a limit keeps the limit's notice beside the flag: a structured field, so
+ *  the row's text stays the one note the model reads. */
+async function markHowItEnded(rows: ChatCompletionMessageParam[], interrupted: boolean | undefined, terminalError: PersistInput["terminalError"], stopNote: StopNote | null): Promise<void> {
   if (interrupted) {
     const { INTERRUPTED_TURN_BOUNDARY } = await import("../../../providers/sanitize.js");
-    rows.push({ role: "assistant", content: INTERRUPTED_TURN_BOUNDARY, _interrupted: true } as ChatCompletionMessageParam);
+    rows.push({ role: "assistant", content: INTERRUPTED_TURN_BOUNDARY, _interrupted: true, ...(stopNote ? { _stopNote: stopNote } : {}) } as ChatCompletionMessageParam);
   } else if (terminalError) {
     const { renderTurnErrorBoundary } = await import("../../../providers/sanitize.js");
     rows.push({

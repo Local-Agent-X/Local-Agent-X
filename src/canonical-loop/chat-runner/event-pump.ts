@@ -102,7 +102,7 @@ export function createEventPump(opId: string, onStepSaved?: () => void): EventPu
 
   const announceStop = (notice: StopNotice): void => {
     if (!emittedIterationCheckpoint) {
-      eventQueue.push({ type: "stream", delta: notice.delta, fromApp: true });
+      eventQueue.push({ type: "stream", delta: notice.delta, fromApp: true, stopLine: true });
       emittedIterationCheckpoint = true;
     }
     eventQueue.push(notice.stopped);

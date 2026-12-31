@@ -202,7 +202,10 @@ export async function installEventWiring(input: InstallEventWiringInput): Promis
       // forwarding "" would let the reducer's tool-boundary rule insert a
       // paragraph break for text that doesn't exist.
       if (stripped.length === 0) return;
-      delivered.append(stripped);
+      // The page draws the stop's notice and not its line (types/server-events.ts). What
+      // came before is cleaned first, so no replace has to carry the line to it as text.
+      if (event.stopLine) repairShown();
+      else delivered.append(stripped);
       said.append(stripped);
       sinceError.append(stripped);
       sinceErrorDrawn.append(stripped);

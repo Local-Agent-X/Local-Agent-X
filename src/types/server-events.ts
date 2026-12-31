@@ -90,8 +90,12 @@ export type ServerEvent =
    *  the only way the client's block timeline can rebuild where the text
    *  was split. Additive: clients/bridges that don't know it ignore it.
    *  `fromApp`: a line the app wrote into the reply (why it stopped), not the
-   *  model's words, so it is shown and never saved as them. */
-  | ({ type: "stream"; delta: string; boundary?: true; fromApp?: true; opId?: string } & TextFrameSeq)
+   *  model's words, so it is shown and never saved as them.
+   *  `stopLine`: such a line that says why the turn stopped, which the `stopped`
+   *  event right after it says too. The chat page draws that notice, live and
+   *  reopened, and so not this line; a reader with no notice (the phone, voice,
+   *  a messaging channel) shows or speaks the line. Always a frame of its own. */
+  | ({ type: "stream"; delta: string; boundary?: true; fromApp?: true; stopLine?: true; opId?: string } & TextFrameSeq)
   /** Adapter-initiated stream replacement (tool-call-from-text extraction
    *  in openai-compat). Client swaps the bubble's text with `text` instead
    *  of appending. `delta` is omitted on this variant. Replay also uses it

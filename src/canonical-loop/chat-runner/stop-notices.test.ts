@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { checkpointStopNotice, deadlineStopNotice, maxTurnsStopNotice } from "./stop-notices.js";
 
@@ -20,11 +21,31 @@ describe("stop notices", () => {
     expect(notice.delta).toContain("I stopped here after 1 hour 30 minutes — that's the time limit");
     expect(notice.stopped).toEqual({
       type: "stopped",
-      reason: `Stopped after 1 hour 30 minutes — time limit for one request reached. Say "continue" to keep going.`,
+      reason: `Stopped after 1 hour 30 minutes — time limit for one request reached. Say "continue" to keep going, or change the limit in Settings → AI & Models → Time limit per request.`,
       debug: "deadline_exceeded: maxWallTimeMs=5400000",
       firedBy: "wall-clock",
     });
     expect(deadlineStopNotice({}, "x").stopped.reason).toMatch(/^Stopped — time limit/);
+  });
+
+  it("sends the reader of a time-limit stop to the setting by the names on the page, and no other stop", () => {
+    const place = "Settings → AI & Models → Time limit per request";
+    const { delta, stopped } = deadlineStopNotice({ elapsedMs: 7_200_000 }, "x");
+    expect(delta).toContain(place);
+    expect(stopped.reason).toContain(place);
+
+    const page = readFileSync(new URL("../../../public/app.html", import.meta.url), "utf8");
+    const [, tab, label] = place.split(" → ");
+    const pill = page.match(/data-tab="([^"]+)"[^>]*>AI &amp; Models</);
+    expect(pill, `no "${tab}" tab in Settings`).not.toBeNull();
+    const pane = page.split(`id="stab-${pill![1]}"`)[1].split(/id="stab-/)[0];
+    expect(pane).toContain(`for="cfg-request-time-limit">${label}`);
+
+    const others = [
+      maxTurnsStopNotice("maxTurns=40 reached"), maxTurnsStopNotice("no count"), checkpointStopNotice({}, 40),
+      ...["dry-checkpoints", "spend-ceiling", "token-ceiling"].map((stopReason) => checkpointStopNotice({ stopReason }, 40)),
+    ];
+    for (const n of others) expect(n.delta + n.stopped.reason).not.toContain("Time limit per request");
   });
 
   it("names the checkpoint's stop reason, and falls back to the turn count", () => {

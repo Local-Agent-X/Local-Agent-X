@@ -13,7 +13,7 @@ code lines (comments and blank lines are free; tiers, not raw counts, so trivial
 *Oversized*: non-test files over 350 code lines and functions (`file#function`) over 100 of
 their own — the source-hygiene caps; each is held at its size in `.code-size-ratchet`.
 
-**Totals:** 86 top-level dirs · 86 live · 0 with no live importer · 2924 non-test source files · 13 oversized · 365 nearing the size cap.
+**Totals:** 86 top-level dirs · 86 live · 0 with no live importer · 2925 non-test source files · 13 oversized · 365 nearing the size cap.
 
 ## Live directories (by how wired-in they are)
 
@@ -34,7 +34,7 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 | `src/agency/` | 75 | 67 | XL |  |
 | `src/chat-ws/` | 75 | 30 | L |  |
 | `src/broker-transport/` | 64 | 60 | XL | 1 |
-| `src/local-runtimes/` | 59 | 38 | XL |  |
+| `src/local-runtimes/` | 60 | 39 | XL |  |
 | `src/tool-policy/` | 56 | 22 | L |  |
 | `src/threat/` | 51 | 18 | L |  |
 | `src/agent-store/` | 50 | 9 | M |  |
@@ -86,8 +86,8 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 | `src/types/` | 7 | 3 | S |  |
 | `src/credentials/` | 6 | 1 | S |  |
 | `src/language-intel/` | 6 | 8 | M |  |
+| `src/llm-dispatch/` | 6 | 7 | M |  |
 | `src/webrtc/` | 6 | 1 | S |  |
-| `src/llm-dispatch/` | 5 | 7 | M |  |
 | `src/mcp-serve/` | 5 | 29 | L |  |
 | `src/discord-bridge/` | 4 | 4 | M |  |
 | `src/embedding-providers/` | 4 | 8 | M |  |
@@ -327,6 +327,7 @@ job. Comments are free: never cut them to fit.
 - `src/auto-build/workflow-resolver.ts` — 320+ code lines (cap 350)
 - `src/broker-transport/phone-projection.ts` — 320+ code lines (cap 350)
 - `src/canonical-loop/adapters/tool-call-text-corpus.ts` — 320+ code lines (cap 350)
+- `src/canonical-loop/turn-loop/compact-history.ts` — 320+ code lines (cap 350)
 - `src/memory/index-facts.ts` — 320+ code lines (cap 350)
 - `src/memory/tools/forget.ts` — 320+ code lines (cap 350)
 - `src/plugin-system.ts` — 320+ code lines (cap 350)
@@ -341,7 +342,6 @@ job. Comments are free: never cut them to fit.
 - `src/auto-build/agents/chunk-runner.ts` — 310+ code lines (cap 350)
 - `src/canonical-loop/process-execution-backend.ts` — 310+ code lines (cap 350)
 - `src/canonical-loop/scheduler.ts` — 310+ code lines (cap 350)
-- `src/canonical-loop/turn-loop/compact-history.ts` — 310+ code lines (cap 350)
 - `src/cron/cron-service.ts` — 310+ code lines (cap 350)
 - `src/memory/index-core.ts` — 310+ code lines (cap 350)
 - `src/routes/connector-proxy.ts` — 310+ code lines (cap 350)

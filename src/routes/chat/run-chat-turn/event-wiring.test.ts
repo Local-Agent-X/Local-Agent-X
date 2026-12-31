@@ -245,6 +245,18 @@ describe("wrappedOnEvent — live delta strip (streaming profile)", () => {
 		expect(wiring.getFullResponseText()).toBe("Two");
 	});
 
+	it("cleans the reply before a stop's line, and holds that line for every reader but the page", async () => {
+		const { wiring, ws } = await makeWiring();
+		const line: ServerEvent = { type: "stream", delta: "\n\nI stopped here.", fromApp: true, stopLine: true };
+		wiring.wrappedOnEvent({ type: "stream", delta: "One <think>x</think>two." });
+		wiring.openStep.saved();
+		wiring.wrappedOnEvent(line);
+		wiring.wrappedOnEvent({ type: "stopped", reason: "Stopped." });
+		expect(ws.slice(1)).toEqual([{ type: "stream", replace: true, text: "One two.", repair: true }, line, { type: "stopped", reason: "Stopped." }]);
+		wiring.wrappedOnEvent({ type: "stream", replace: true, text: "" });
+		expect(ws.at(-1)).toMatchObject({ text: "One two.\n\nI stopped here.\n\n", shown: "One two." });
+	});
+
 	it("a step taken back leaves the saved ones and the app's line after them, for the page with its error lines", async () => {
 		const { wiring, ws } = await makeWiring();
 		wiring.wrappedOnEvent({ type: "stream", delta: "One." });

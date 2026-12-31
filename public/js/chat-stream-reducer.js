@@ -285,7 +285,9 @@
           e.content = (typeof event.shown === 'string' ? event.shown : event.text) || '';
           e.toolsSinceText = false;
           B.replaceBlockLane(e, 'text', e.content);
-        } else if (typeof event.delta === 'string') {
+        } else if (typeof event.delta === 'string' && event.stopLine !== true) {
+          // A stop's line is left out: the `stopped` event after it is drawn as the
+          // notice, and a reopened chat has the notice alone.
           // The paragraph break is part of the appended text so the block
           // timeline and the flat lane stay byte-identical. A replayed delta is
           // the text as it was sent live, so it gets the break the same way.

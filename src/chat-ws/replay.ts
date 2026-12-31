@@ -148,7 +148,7 @@ export function replayBufferedEvents(ws: WebSocket, sessionId: string, has: Subs
       // Its tool was trimmed off: nothing else says a paragraph opens here.
       const delta = run.paragraph && !gap ? "\n\n" + run.text : run.text;
       if (run.lane === "stream") gap = false;
-      send(run.boundary ? { type: run.lane, delta, boundary: true } : { type: run.lane, delta });
+      send({ type: run.lane, delta, ...(run.boundary ? { boundary: true } : {}), ...(run.stopLine ? { stopLine: true } : {}) });
     }
   }
   chat.events.forEach(tell);

@@ -37,7 +37,7 @@ describe("chat event pump — iteration checkpoint UX", () => {
     expect(pulled.events.some((event) => event.type === "error")).toBe(false);
     expect(pulled.events).toContainEqual({
       type: "stream",
-      fromApp: true, delta: expect.stringContaining("25-iteration checkpoint"),
+      fromApp: true, stopLine: true, delta: expect.stringContaining("25-iteration checkpoint"),
     });
     expect(pulled.events).toContainEqual({
       type: "stopped",
@@ -106,11 +106,11 @@ describe("chat event pump — iteration checkpoint UX", () => {
 
     expect(pulled.events).toContainEqual({
       type: "stream",
-      fromApp: true, delta: expect.stringContaining("turned up nothing new"),
+      fromApp: true, stopLine: true, delta: expect.stringContaining("turned up nothing new"),
     });
     expect(pulled.events).toContainEqual({
       type: "stream",
-      fromApp: true, delta: expect.stringContaining("say \"continue\""),
+      fromApp: true, stopLine: true, delta: expect.stringContaining("say \"continue\""),
     });
     expect(pulled.events).toContainEqual({
       type: "stopped",
@@ -140,15 +140,15 @@ describe("chat event pump — iteration checkpoint UX", () => {
 
     expect(pulled.events).toContainEqual({
       type: "stream",
-      fromApp: true, delta: expect.stringContaining("to stay inside your spend budget"),
+      fromApp: true, stopLine: true, delta: expect.stringContaining("to stay inside your spend budget"),
     });
     expect(pulled.events).toContainEqual({
       type: "stream",
-      fromApp: true, delta: expect.stringContaining("session budget ($15.00)"),
+      fromApp: true, stopLine: true, delta: expect.stringContaining("session budget ($15.00)"),
     });
     expect(pulled.events).toContainEqual({
       type: "stream",
-      fromApp: true, delta: expect.stringContaining("say \"continue\""),
+      fromApp: true, stopLine: true, delta: expect.stringContaining("say \"continue\""),
     });
     expect(pulled.events).toContainEqual({
       type: "stopped",
@@ -212,15 +212,15 @@ describe("chat event pump — wall-clock deadline UX", () => {
     }
     expect(pulled.events).toContainEqual({
       type: "stream",
-      fromApp: true, delta: expect.stringContaining("after 2 hours"),
+      fromApp: true, stopLine: true, delta: expect.stringContaining("after 2 hours"),
     });
     expect(pulled.events).toContainEqual({
       type: "stream",
-      fromApp: true, delta: expect.stringContaining("The work so far is saved; say \"continue\""),
+      fromApp: true, stopLine: true, delta: expect.stringContaining("The work so far is saved; say \"continue\""),
     });
     expect(pulled.events).toContainEqual({
       type: "stopped",
-      reason: "Stopped after 2 hours — time limit for one request reached. Say \"continue\" to keep going.",
+      reason: "Stopped after 2 hours — time limit for one request reached. Say \"continue\" to keep going, or change the limit in Settings → AI & Models → Time limit per request.",
       debug: "deadline_exceeded: interactive operation exceeded maxWallTimeMs=7200000",
       firedBy: "wall-clock",
     });
@@ -239,7 +239,7 @@ describe("chat event pump — wall-clock deadline UX", () => {
     expect(pulled.events.some((e) => e.type === "error")).toBe(false);
     expect(pulled.events).toContainEqual({
       type: "stopped",
-      reason: "Stopped — time limit for one request reached. Say \"continue\" to keep going.",
+      reason: "Stopped — time limit for one request reached. Say \"continue\" to keep going, or change the limit in Settings → AI & Models → Time limit per request.",
       debug: "deadline_exceeded: interactive operation exceeded maxWallTimeMs=100",
       firedBy: "wall-clock",
     });

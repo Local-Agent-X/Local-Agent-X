@@ -129,6 +129,7 @@ function viewers(sessionId: string, later = false) {
   };
 }
 const wordsOf = (text: string): string[] => text.match(/\bw\d+\b/g) ?? [];
+const paragraphs = (text: string): string[] => text.split("\n\n").map((p) => p.trim());
 /** The words and error lines of a page's reply, in order. */
 const linesOf = (text: string): string[] => text.match(/\bw\d+\b|Error: \w+/g) ?? [];
 
@@ -190,7 +191,7 @@ async function turn(script: TurnPlan[], how: { stopWhenShown?: string; limitMs?:
   const rows = session.messages as Array<{ role: string; content?: unknown; _interrupted?: true; _error?: { code: string } }>;
   const spoken = rows.filter((m) => m.role === "assistant" && typeof m.content === "string" && !m._interrupted && !m._error).map((m) => m.content as string);
   /** The reply as a page draws it from the saved chat, opened again. */
-  const reopened = () => projectSessionForUI(session).messages.at(-1) as { _turnEnd?: string; _stopNote?: unknown };
+  const reopened = () => projectSessionForUI(session).messages.at(-1) as { content: string; _turnEnd?: string; _stopNote?: unknown };
   return { ...view, again, late, after: viewers(sessionId, true), events, reader: reader.value, saved: spoken.join("\n"), learned: learned.mock.calls.map(([t]) => t.agentResponse).join("\n"), end: rows.at(-1)!, reopened };
 }
 
@@ -227,15 +228,26 @@ describe("the words shown of a turn are the words saved of it", () => {
     ["a later step", [step("w1 w2"), hangs("w3 w4")], "w1 w2 w3 w4"],
     ["a later step, after an error the turn got past", [step("w1"), throws("w8", dropped()), step("w2"), hangs("w3 w4")], "w1 w2 w3 w4"],
   ])("the time limit in %s", async (_name, script, words) => {
-    const t = await turn(script, { limitMs: 2_500 });
-    expect(t.page()).toContain("the time limit for a single request");
+    const t = await turn(script, { limitMs: 2_500, linkWhenShown: words.split(" ").at(-1) });
+    t.after.link();
     holds(t, words);
+    // The page says it once, in the notice, whenever it linked. A reader that draws
+    // no notice still has the app's line, at the end of the reply it is about.
+    const line = /I stopped here after .* the time limit for a single request\..*Time limit per request\.$/;
+    expect(t.reader).toMatch(line);
+    for (const [device, view] of Object.entries({ live: t, relinked: t.again, late: t.late, after: t.after })) {
+      expect([device, view.page()]).toEqual([device, t.page()]);
+      expect(view.page(), device).not.toContain("I stopped here");
+      expect(view.pageStopNote(), device).toEqual(t.pageStopNote());
+      expect(view.phoneBlocks().at(-1)!.at(-1), device).toMatch(line);
+    }
     // A limit stops a turn; it did not fail on the error before it.
     expect(t.end._interrupted).toBe(true);
     // Why it stopped is saved with it: the chat opened again draws the notice the
     // page drew, not a turn that reads as stopped by hand.
     expect(t.pageStopNote()).toMatchObject({ reason: expect.stringContaining("time limit for one request reached"), firedBy: "wall-clock" });
     expect(t.reopened()).toMatchObject({ _turnEnd: "stopped", _stopNote: t.pageStopNote() });
+    if (!t.page().includes("Error:")) expect(paragraphs(t.reopened().content)).toEqual(paragraphs(t.page()));
   });
 
   it("an error that ends the turn in a later step", async () => {
@@ -384,6 +396,10 @@ describe("a reply cleaned as it closes reads the same on every device", () => {
     for (const view of [t, t.after]) {
       expect(view.phoneBlocks()).toHaveLength(1);
       expect(view.phoneBlocks()[0]).toEqual(["One w1.", "tool", expect.stringMatching(/^Two w2 w3\.(\n\nI stopped here.*)?$/)]);
+      if (how.limitMs) {
+        expect(view.phoneBlocks()[0][2]).toContain("I stopped here");
+        expect(view.page()).toBe("One w1.\n\nTwo w2 w3.");
+      }
       expect(view.page()).toMatch(/^One w1\.\n\nTwo w2 w3\./);
       expect(view.page()).toBe(t.page());
     }

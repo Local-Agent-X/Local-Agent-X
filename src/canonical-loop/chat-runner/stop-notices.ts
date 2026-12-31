@@ -78,6 +78,9 @@ export function maxTurnsStopNotice(message: string): StopNotice {
   };
 }
 
+/** Where the user sets the chat's wall clock, by the names on the page (public/app.html). */
+const TIME_LIMIT_SETTING = "Settings → AI & Models → Time limit per request";
+
 /** The notice for a `deadline_exceeded` error. */
 export function deadlineStopNotice(body: Record<string, unknown>, message: string): StopNotice {
   // The interactive wall-clock backstop. With no turn wall this is what
@@ -88,10 +91,10 @@ export function deadlineStopNotice(body: Record<string, unknown>, message: strin
   const elapsedMs = typeof body.elapsedMs === "number" ? body.elapsedMs : null;
   const ranFor = elapsedMs !== null ? ` after ${humanDuration(elapsedMs)}` : "";
   return {
-    delta: `\n\nI stopped here${ranFor} — that's the time limit for a single request. The work so far is saved; say "continue" and I'll pick it up from there. You can change or turn off this limit in Settings → AI & Models → Time limit per request.`,
+    delta: `\n\nI stopped here${ranFor} — that's the time limit for a single request. The work so far is saved; say "continue" and I'll pick it up from there. You can change or turn off this limit in ${TIME_LIMIT_SETTING}.`,
     stopped: {
       type: "stopped",
-      reason: `Stopped${ranFor} — time limit for one request reached. Say "continue" to keep going.`,
+      reason: `Stopped${ranFor} — time limit for one request reached. Say "continue" to keep going, or change the limit in ${TIME_LIMIT_SETTING}.`,
       debug: `deadline_exceeded: ${message.slice(0, 240)}`,
       firedBy: "wall-clock",
     },

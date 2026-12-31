@@ -150,10 +150,10 @@ export function buildManager(): ChatWsManager {
           }
 
           // Delta-shaped stream/reasoning events are accumulated at once and
-          // held (held-text.ts). Everything else (replaces, tool_*,
+          // held (held-text.ts). Everything else (replaces, a stop's line, tool_*,
           // approval_*, done, error, stopped) goes out at once, after them.
           const isDelta =
-            (event.type === "stream" || event.type === "reasoning") && !("replace" in event);
+            (event.type === "stream" || event.type === "reasoning") && !("replace" in event) && !("stopLine" in event);
 
           if (event.type === "stream") {
             // Fold stream text into the ActiveChat accumulator instead of
@@ -175,7 +175,7 @@ export function buildManager(): ChatWsManager {
               const paragraph = chat.toolsSinceText && !!chat.streamText && !chat.streamText.endsWith("\n") && !event.delta.startsWith("\n");
               chat.streamText += paragraph ? "\n\n" + event.delta : event.delta;
               chat.toolsSinceText = false;
-              appendRun(chat, "stream", event.delta, paragraph);
+              appendRun(chat, "stream", event.delta, paragraph, event.stopLine);
             }
           } else if (event.type === "reasoning") {
             // Reasoning lane's twin of the stream fold above. Per-token

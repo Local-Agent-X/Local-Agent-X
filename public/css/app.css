@@ -524,11 +524,12 @@ button.send-now:hover,button.send-now:focus-visible{text-decoration:underline}
 .inline-inject-bubble{background:var(--surface-2);border:1px solid var(--border);border-radius:18px;padding:8px 16px;max-width:85%;white-space:pre-wrap;word-break:break-word;font-size:.92rem}
 .inline-inject.queued .inline-inject-bubble{opacity:.55;border-style:dashed}
 
-/* Inline notice rendered when the agent's turn stops early (middleware
-   abort, ceiling, stale evidence). Small, muted, italic — distinct from
-   message body text and never persisted into chat history. The full
-   technical reason lives in the title attribute (hover) and console. */
-.stop-notice{margin:8px 0 4px;padding:6px 10px;border-left:2px solid var(--border);font-size:.74rem;font-style:italic;color:var(--muted);opacity:.85}
+/* Stop notice: why the turn stopped early and what to do about it, live and in
+   a reopened chat. It is what the reader must act on, so it reads at the
+   reply's own size (inherited from .msg-body) and color, on a surface that
+   holds over a chat picture; as a small muted footnote it was missed
+   (2026-12-30). The technical reason is in the title attribute (hover). */
+.stop-notice{margin:8px 0;padding:8px 12px;border-radius:8px;border:1px solid var(--border);border-left:3px solid var(--accent);background:color-mix(in srgb, var(--accent) 8%, var(--surface));color:var(--text)}
 /* Completed tool cards (have an allowed/blocked indicator) fade to a compact
    1-line form. Latest in-progress card stays prominent. Click to expand. */
 .tool-card:has(.indicator.allowed),.tool-card:has(.indicator.blocked){opacity:.55}

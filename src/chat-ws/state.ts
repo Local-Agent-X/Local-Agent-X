@@ -19,9 +19,10 @@ import { replaceLane } from "../broker-transport/vendor/protocol.js";
  *  followed a tool call — the client splits its timeline there. A tool's own
  *  events (the buffered ones, not copies) stand where it started and ended,
  *  and what ends a phone's reply (endsReply) where it came.
- *  `paragraph`: the page opens one before the text, since a tool ran. */
+ *  `paragraph`: the page opens one before the text, since a tool ran.
+ *  `stopLine`: the stop's own line, a run of its own so a page can leave it out. */
 export type TurnRun =
-  | { lane: "stream" | "reasoning"; text: string; boundary?: boolean; paragraph?: boolean }
+  | { lane: "stream" | "reasoning"; text: string; boundary?: boolean; paragraph?: boolean; stopLine?: true }
   | { lane: "inject"; injectId: string; text: string }
   | { lane: "tool"; event: ServerEvent }
   | { lane: "end"; event: ServerEvent };
@@ -112,14 +113,14 @@ export interface ActiveChat {
 
 /** Fold one delta, as it was sent, into the ordered run list. `paragraph`: the
  *  flat accumulator got a paragraph break before it. */
-export function appendRun(chat: ActiveChat, lane: "stream" | "reasoning", s: string, paragraph = false): void {
+export function appendRun(chat: ActiveChat, lane: "stream" | "reasoning", s: string, paragraph = false, stopLine?: true): void {
   if (!s) return;
   const tail = chat.runs[chat.runs.length - 1];
-  if (tail && tail.lane === lane && !chat.runBoundary) {
+  if (tail && tail.lane === lane && !chat.runBoundary && tail.stopLine === stopLine) {
     tail.text += s;
     return;
   }
-  chat.runs.push({ lane, text: s, ...(chat.runBoundary ? { boundary: true } : {}), ...(paragraph ? { paragraph } : {}) });
+  chat.runs.push({ lane, text: s, ...(chat.runBoundary ? { boundary: true } : {}), ...(paragraph ? { paragraph } : {}), ...(stopLine ? { stopLine } : {}) });
   chat.runBoundary = false;
 }
 

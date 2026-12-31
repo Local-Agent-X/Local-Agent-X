@@ -10,6 +10,7 @@
 
 import { turnHistory } from "./prepare-request/turn-history.js";
 import { summariesMakeWay } from "./prepare-request/summary-while-idle.js";
+import { openingsMakeWay } from "./prepare-request/opening-while-idle.js";
 import { processAttachments } from "./attachments.js";
 import type { AgentRequestInput, ForcedToolChoice, PreparedAgentRequest } from "./types.js";
 import { resolveProvider } from "./resolve-provider.js";
@@ -206,24 +207,35 @@ export function prepareAgentRequest(input: AgentRequestInput): Promise<PreparedA
   return runForSession(input.sessionId, () => buildAgentRequest(input));
 }
 
-async function buildAgentRequest(input: AgentRequestInput): Promise<PreparedAgentRequest> {
-  summariesMakeWay();
-  const stepStart = stepTimer(input.sessionId);
-
-  // 1. Resolve provider + keys
-  let end = stepStart("resolveProvider");
+/** The provider and model this turn runs on, and what follows at once from
+ *  knowing them. */
+async function resolveTurnTarget(input: AgentRequestInput, stepStart: ReturnType<typeof stepTimer>): Promise<Awaited<ReturnType<typeof resolveProvider>>> {
+  const end = stepStart("resolveProvider");
   const resolved = await resolveProvider(
     input.config, input.secretsStore, input.dataDir,
     input.providerOverride,
     input.modelOverride,
   );
   end();
+  // A local model's GPU, and the prompt in its runtime, are this turn's now
+  // (prepare-request/opening-while-idle.ts).
+  openingsMakeWay(resolved);
   // Record the resolved billing mode + model process-wide so the spend cap can
   // tell a flat-rate subscription (oauth) from a real per-call API key (it must
   // not block a subscriber whose per-call cost is zero) and apply a per-model
   // cap to the model actually in use.
   noteResolvedAuthSource(resolved.authSource);
   noteResolvedModel(resolved.model);
+  return resolved;
+}
+
+async function buildAgentRequest(input: AgentRequestInput): Promise<PreparedAgentRequest> {
+  summariesMakeWay();
+  const stepStart = stepTimer(input.sessionId);
+
+  // 1. Resolve provider + keys
+  const resolved = await resolveTurnTarget(input, stepStart);
+  let end: () => void;
 
   // 2. Sanitize, then apply the session's compaction checkpoint.
   //

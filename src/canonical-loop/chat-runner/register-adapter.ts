@@ -20,6 +20,7 @@ import { isReasoningModel } from "../../providers/registry.js";
 import { effortForAnthropic } from "../../providers/reasoning-effort.js";
 import { anthropicEffortLevels } from "../../anthropic-models.js";
 import { localPromptSplit } from "./local-prompt-split.js";
+import { checkOpeningReadAhead, keepOpeningBuilder, readsOpeningAhead } from "./opening-read.js";
 
 export async function registerAdapterForChat(
   opId: string,
@@ -180,7 +181,7 @@ export async function registerAdapterForChat(
     // renders the tool schemas after the system text, can reuse the tools and
     // the history across user messages. The per-op sections are a history row
     // create-op seeded after the user's message.
-    return createOpenAICompatAdapter({
+    const adapter = createOpenAICompatAdapter({
       systemPrompt: stableSystemText(prepared, sessionId),
       model: prepared.model,
       baseURL: finalTarget.baseURL,
@@ -189,7 +190,12 @@ export async function registerAdapterForChat(
       reasoningEffort: prepared.reasoningEffort,
       sessionId,
       forcedToolChoice,
+      onFirstRequest: (req) => { checkOpeningReadAhead(sessionId, req); },
     });
+    // A model on this machine reads the chat's next opening while it is idle
+    // (opening-read.ts, which says why no cloud provider does).
+    if (readsOpeningAhead(prepared.provider, finalTarget.baseURL)) keepOpeningBuilder(sessionId, adapter);
+    return adapter;
   });
 }
 

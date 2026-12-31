@@ -4,7 +4,7 @@
 
 import type { TurnInput } from "../adapter-contract.js";
 import type { CanonicalMessage } from "../contract-types.js";
-import type { ProviderStateEnvelope, RedirectInstruction } from "../types.js";
+import type { OpMessageRow, ProviderStateEnvelope, RedirectInstruction } from "../types.js";
 import type { Op } from "../../ops/types.js";
 import { readLatestOpTurn, readOpMessages } from "../store.js";
 import { lastTurnUsage } from "../op-usage.js";
@@ -30,13 +30,14 @@ import { dropWithRewrite, recallScreenshotRewrite, screenshotBatch, screenshotsL
 import { settledRows } from "./settled-rows.js";
 import { withSearchRecords } from "./search-record-rows.js";
 
-export async function buildTurnInput(
-  op: Op,
-  turnIdx: number,
-  pendingRedirect: RedirectInstruction | null,
-): Promise<TurnInput> {
-  const history = readOpMessages(op.id);
-  let messages: CanonicalMessage[] = collapseAdjacentUserMessages(
+/**
+ * An op's stored rows as the conversation the model is sent, before anything
+ * sized to the window (compaction, old screenshots) is applied. Also how the
+ * conversation a chat's next message will replay is worked out ahead of it
+ * (chat-runner/next-opening.ts).
+ */
+export function conversationRows(history: OpMessageRow[]): CanonicalMessage[] {
+  return collapseAdjacentUserMessages(
     withSearchRecords(dropStrandedToolResults(history).map(m => ({
       messageId: m.messageId,
       role: modelRoleOfRow(m.role, m.content),
@@ -46,6 +47,14 @@ export async function buildTurnInput(
       createdAt: m.createdAt,
     }))),
   );
+}
+
+export async function buildTurnInput(
+  op: Op,
+  turnIdx: number,
+  pendingRedirect: RedirectInstruction | null,
+): Promise<TurnInput> {
+  let messages: CanonicalMessage[] = conversationRows(readOpMessages(op.id));
   // Compact older history when near the model's context window, before any
   // adapter sees it. Ephemeral (never persisted to op_messages), recomputed each
   // turn, and a no-op under threshold. Runs on every lane — long background /

@@ -117,6 +117,8 @@ export class OpenAICompatAdapter implements Adapter {
   private aborted = false;
   private aborter: AbortController = new AbortController();
   private inflight: Promise<StreamOnceResult> | null = null;
+  /** The tools the last round sent. */
+  private lastTools: TurnInput["tools"] | null = null;
   /** Images the provider refused, and what is sent instead (image-repair/),
    *  within the limits of the provider this base URL is. */
   private readonly images: ImageRepair<ChatCompletionMessageParam>;
@@ -209,7 +211,23 @@ export class OpenAICompatAdapter implements Adapter {
     };
   }
 
+  /**
+   * The request this chat's next message will open with, less the message:
+   * `messages` is the conversation it will replay. Sent for one token, it
+   * leaves the runtime's cache holding the prompt the message extends
+   * (chat-runner/next-opening.ts). Null before the adapter has run a turn:
+   * the tool list is the one its last round sent, which is the list the next
+   * turn starts with (agent-request/prepare-request/session-tool-memory.ts).
+   */
+  openingRequest(messages: CanonicalMessage[], signal: AbortSignal): ProviderRequest | null {
+    if (!this.lastTools) return null;
+    // Not a first round: tool choice is forced there, and it is not part of the prompt.
+    const input: TurnInput = { opId: "", turnIdx: 1, messages, tools: this.lastTools };
+    return { ...this.turnRequest(input, this.stepReasoning(input).reasoningEffort), maxTokens: 1, signal };
+  }
+
   async runTurn(input: TurnInput, report: (r: AdapterReport) => void): Promise<TurnResult> {
+    this.lastTools = input.tools;
     if (this.aborted) {
       report({ kind: "error", code: "aborted", message: "adapter aborted before runTurn", retryable: false });
       return { providerState: this.buildProviderState(input, {}), terminalReason: "error" };
@@ -221,6 +239,7 @@ export class OpenAICompatAdapter implements Adapter {
 
     const { thinking, reasoningEffort } = this.stepReasoning(input);
     const req = this.turnRequest(input, reasoningEffort);
+    if (input.turnIdx === 0) this.opts.onFirstRequest?.(req);
 
     // Request-fit preflight (see request-preflight.ts). Invariant: a tool
     // loop never sends a step without the tools it started with — if the

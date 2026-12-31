@@ -2,6 +2,7 @@
 // so submodules import a single source-of-truth for adapter name/version and
 // the option/result shapes.
 
+import type { ProviderRequest } from "../../../providers/adapter/types.js";
 import type { ReasoningEffort } from "../../../providers/reasoning-effort.js";
 import type { LocalModelCapabilityProfile } from "../../../local-runtimes/index.js";
 
@@ -44,6 +45,9 @@ export interface OpenAICompatAdapterOptions {
    * only; the pin releases afterward. No-op when the agent has no tools.
    */
   requireToolOnFirstTurn?: boolean;
+  /** Told the request a turn's first round sends, before it goes out
+   *  (chat-runner/opening-read.ts checks it against what was read ahead). */
+  onFirstRequest?: (req: ProviderRequest) => void;
 }
 
 export interface StreamOnceResult {

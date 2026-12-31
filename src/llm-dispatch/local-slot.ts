@@ -15,7 +15,7 @@
 import { createLogger } from "../logger.js";
 import { getRuntimeConfig } from "../config.js";
 import { slotsForModel, takeSlotForModel } from "../local-runtimes/local-runtime-slots.js";
-import { whenConversationQuiet } from "../local-runtimes/conversation-quiet.js";
+import { sideCallEnded, whenConversationQuiet } from "../local-runtimes/conversation-quiet.js";
 
 const logger = createLogger("llm-dispatch.local-slot");
 
@@ -37,5 +37,6 @@ export async function onLocalModelSlot(
     return await run(Math.max(1_000, timeoutMs - (Date.now() - started)));
   } finally {
     release();
+    sideCallEnded(model);
   }
 }

@@ -239,6 +239,8 @@ export async function commitVoiceTurn(input: {
   if (input.ranOn) {
     const { writeSummaryWhileIdle } = await import("../agent-request/prepare-request/summary-while-idle.js");
     writeSummaryWhileIdle(session, input.ranOn);
+    const { readOpeningWhileIdle } = await import("../agent-request/prepare-request/opening-while-idle.js");
+    readOpeningWhileIdle(session, input.ranOn);
   }
   return true;
 }

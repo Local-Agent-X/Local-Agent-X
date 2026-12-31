@@ -15,7 +15,7 @@
 import type { ChatCompletionMessageParam } from "openai/resources/chat/completions.js";
 import type { AgentRequestInput } from "../types.js";
 import type { CheckpointedHistory, CheckpointSizing } from "../../context-manager/checkpoint-history.js";
-import { checkpointedHistory, rowsSinceCheckpoint } from "../../context-manager/checkpoint-history.js";
+import { checkpointedHistory, rowsSinceCheckpoint, standingHistory } from "../../context-manager/checkpoint-history.js";
 import { effectiveContextWindow } from "../../context-manager/effective-window.js";
 import { resolveContextWindow } from "../../context-manager/model-windows.js";
 import { cutOpeningRow, DEFAULT_CARRY_CHARS, leadingSystemRows } from "../../context-manager/opening-rows.js";
@@ -53,6 +53,19 @@ export async function turnHistory(
   if (input.maxHistory) return { messages: lastRows(rowsSinceCheckpoint(sanitized, input.compactionCheckpoint), input.maxHistory) };
   const { windowTokens, ...sizing } = await conversationSizing(input.sessionId, resolved);
   return checkpointedHistory(sanitized, { compactionCheckpoint: input.compactionCheckpoint }, windowTokens, { ...sizing, sessionId: input.sessionId });
+}
+
+/**
+ * The conversation a chat's next message will replay, worked out before the
+ * message comes; null when that message will fold the chat under a new
+ * summary first, which this never writes.
+ */
+export async function nextTurnHistory(
+  input: Pick<AgentRequestInput, "sessionMessages" | "compactionCheckpoint"> & { sessionId?: string },
+  resolved: { provider: string; model: string },
+): Promise<ChatCompletionMessageParam[] | null> {
+  const { windowTokens, ...sizing } = await conversationSizing(input.sessionId, resolved);
+  return standingHistory(sanitizeHistory(input.sessionMessages), { compactionCheckpoint: input.compactionCheckpoint }, windowTokens, sizing);
 }
 
 /** The last `max` rows (and the call their first results answer), behind the system rows the chat opens on: those are the

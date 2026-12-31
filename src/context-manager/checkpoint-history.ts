@@ -203,6 +203,23 @@ function nextCut(
 }
 
 /**
+ * The view a message sends when it needs no new checkpoint, or null when it
+ * does. Never summarizes: it is how the conversation a chat's next message
+ * will replay is known before the message comes
+ * (agent-request/prepare-request/opening-while-idle.ts).
+ */
+export function standingHistory(
+  messages: ChatCompletionMessageParam[],
+  session: Pick<Session, "compactionCheckpoint">,
+  modelWindowTokens: number,
+  opts: CheckpointSizing = {},
+): ChatCompletionMessageParam[] | null {
+  const applied = applyCheckpoint(messages, session.compactionCheckpoint, modelWindowTokens);
+  const budget = foldBudget(modelWindowTokens, opts.overheadTokens);
+  return budget <= 0 || totalTokens(applied) <= budget ? applied : null;
+}
+
+/**
  * The view to send, plus a checkpoint to persist when one was just made.
  *
  * Pure w.r.t. the session: it never writes. The caller owns persistence, so a

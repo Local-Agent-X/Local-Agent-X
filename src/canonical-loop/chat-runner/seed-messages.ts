@@ -33,23 +33,23 @@ export { REVIVED_HISTORY_IMAGE_MAX_COUNT, REVIVED_HISTORY_IMAGE_MAX_BYTES } from
 export type SeededConversation = Pick<PreparedAgentRequest, "cleanHistory"> & { images?: PreparedAgentRequest["images"] };
 
 /**
- * `recalledContext`: the prompt's per-op sections as a row of their own, right
- * after the current message (local-prompt-split.ts recalledContextText) — a
- * harness row, so the turn's save keeps it and later messages replay it here.
- * `sentIds`: the ids the current message was sent under, kept on its row.
- * `sentBy`: who wrote it, kept there too; a history row brings its own.
+ * A prepared history as the rows an op starts from, in order. Pure: the rows
+ * are returned, not stored, so the conversation a chat's next message will
+ * replay can be worked out ahead of it (next-opening.ts) by the code that
+ * seeds the op.
  */
-export function seedOpMessages(opId: string, prepared: SeededConversation, currentMessage: string, recalledContext: string | null = null, sentIds?: SentMessageIds, sentBy?: SentBy): void {
+export function historySeedRows(opId: string, cleanHistory: SeededConversation["cleanHistory"]): OpMessageRow[] {
+  const rows: OpMessageRow[] = [];
   let seqInTurn = 0;
   const turnIdx = 0;
-  const revivalPlan = buildRevivalPlan(prepared.cleanHistory);
+  const revivalPlan = buildRevivalPlan(cleanHistory);
 
   // Canonical op_messages has no system role, so the loop below drops every
   // `role:"system"` row in cleanHistory. Those rows carry the /api/compact
   // summary and truncateHistory's digest — real prior context that is NOT in
   // prepared.systemPrompt when request preparation returns. createChatOp folds
   // them before telemetry persistence; seeding must not mutate the prompt.
-  for (const [rowIdx, msg] of prepared.cleanHistory.entries()) {
+  for (const [rowIdx, msg] of cleanHistory.entries()) {
     const role = messageRoleToCanonicalRole(msg.role);
     if (!role) continue;
     const text = extractTextContent(msg.content);
@@ -144,9 +144,24 @@ export function seedOpMessages(opId: string, prepared: SeededConversation, curre
       ...(isAppWritten(msg) ? { appWritten: true as const } : {}),
       ...(rowSentBy ? { sentBy: rowSentBy } : {}),
     };
-    appendOpMessage(row);
+    rows.push(row);
     seqInTurn += 1;
   }
+  return rows;
+}
+
+/**
+ * `recalledContext`: the prompt's per-op sections as a row of their own, right
+ * after the current message (local-prompt-split.ts recalledContextText) — a
+ * harness row, so the turn's save keeps it and later messages replay it here.
+ * `sentIds`: the ids the current message was sent under, kept on its row.
+ * `sentBy`: who wrote it, kept there too; a history row brings its own.
+ */
+export function seedOpMessages(opId: string, prepared: SeededConversation, currentMessage: string, recalledContext: string | null = null, sentIds?: SentMessageIds, sentBy?: SentBy): void {
+  const turnIdx = 0;
+  const history = historySeedRows(opId, prepared.cleanHistory);
+  for (const row of history) appendOpMessage(row);
+  let seqInTurn = history.length;
 
   // Current user message — last in the seed so the model sees it as the
   // "ask". seedInitialUserMessage is a no-op when op_messages is non-empty,

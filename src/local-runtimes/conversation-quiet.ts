@@ -35,6 +35,26 @@ export function runAsSideWork<T>(fn: () => T): T {
   return sideWorkScope.run(true, fn);
 }
 
+/** Told each time a one-shot call to a local model ends. */
+const sideCallListeners: Array<(model: string) => void> = [];
+
+/**
+ * Hear of every one-shot call to a local model as it ends. On a runtime with
+ * one slot such a call has replaced the conversation's prompt, so whoever
+ * keeps that prompt ready puts it back
+ * (agent-request/prepare-request/opening-while-idle.ts).
+ */
+export function onSideCallEnded(listener: (model: string) => void): void {
+  sideCallListeners.push(listener);
+}
+
+/** A one-shot call to `model` has ended (llm-dispatch/local-slot.ts). */
+export function sideCallEnded(model: string): void {
+  for (const listener of sideCallListeners) {
+    try { listener(model); } catch (e) { logger.warn(`${model}: a listener for the end of a side call threw: ${(e as Error).message}`); }
+  }
+}
+
 /** How long a model must go without a chat request before side work runs on
  *  it. A voice reply is spoken and answered within this; a typed one, mostly. */
 export const CONVERSATION_QUIET_MS = 3 * 60_000;

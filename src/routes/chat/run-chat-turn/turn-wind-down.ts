@@ -38,13 +38,18 @@ interface EndedTurn {
 }
 
 /** The chat is idle now: the summary its next messages will need is written
- *  while nobody waits for it (agent-request/prepare-request/summary-while-idle.ts). */
+ *  while nobody waits for it (agent-request/prepare-request/summary-while-idle.ts),
+ *  and a local model reads the opening of the next message (opening-while-idle.ts). */
 async function summarizeAhead({ sessionId, session, lockHeld, ranOn }: EndedTurn): Promise<void> {
   if (!ranOn || !lockHeld || hasActiveTurn(sessionId)) return;
   try {
     const { writeSummaryWhileIdle } = await import("../../../agent-request/prepare-request/summary-while-idle.js");
     writeSummaryWhileIdle(session, ranOn);
   } catch (e) { logger.warn(`[chat] summary not started ahead: ${(e as Error).message}`); }
+  try {
+    const { readOpeningWhileIdle } = await import("../../../agent-request/prepare-request/opening-while-idle.js");
+    readOpeningWhileIdle(session, ranOn);
+  } catch (e) { logger.warn(`[chat] next opening not read ahead: ${(e as Error).message}`); }
 }
 
 /** Give back what the turn held, however it ended, and leave no client waiting on it. */

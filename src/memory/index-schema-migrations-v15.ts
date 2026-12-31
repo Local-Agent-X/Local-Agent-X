@@ -118,4 +118,11 @@ export function migrateRetrievalAndProvenance(db: InstanceType<typeof Database>,
     // theirs (fact-provenance-label.ts FactSource). NULL: its source says it.
     try { db.exec(`ALTER TABLE facts ADD COLUMN label_source TEXT`); } catch { /* column may already exist */ }
   }
+
+  if (fromVersion < 26) {
+    // v26: from when a fact is proven to stand among the user's others, where that it is the
+    // newest was only judged (owner-judged.ts, index-facts-invalidate.ts orderProvenAt).
+    // NULL: since it was said.
+    try { db.exec(`ALTER TABLE facts ADD COLUMN order_proven_at INTEGER`); } catch { /* column may already exist */ }
+  }
 }

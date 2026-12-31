@@ -19,7 +19,7 @@ import type { EarlierMessage } from "../classifiers/owner-now-says.js";
 import { isAppWritten, isHarnessRow } from "../harness-rows.js";
 import { sentByOf } from "../sent-by.js";
 import { outsidePastes, wordsIn } from "../session/typed-parts.js";
-import { ownerLastSpokeAt, turnWasHeard, typedMidTurnOf } from "../session/turn-starter.js";
+import { answeredOwnerMessage, newestOwnerMessage, ownerLastSpokeAt, turnWasHeard, typedMidTurnOf } from "../session/turn-starter.js";
 import type { ToolCallContext } from "./context.js";
 import { ownerTypedSpans } from "./unnamed-delete-gate.js";
 
@@ -86,10 +86,10 @@ function newestOf(ctx: ToolCallContext, { turn, onRecord }: ReturnType<typeof ow
   if (!message || !whole || !isWholeMessage(ctx, message) || onRecord.messages.at(-1)?.text.trim() !== message) return {};
   // The turn's start: one typed since has no time on record, and was sent later than that.
   const at = ownerLastSpokeAt(ctx.sessionId);
-  const midTurn = typedMidTurnOf(ctx.operationId).length;
+  const number = answeredOwnerMessage(ctx.sessionId, ctx.operationId);
   return { newest: {
     message, name: userNameIn(join(getLaxDir(), "memory")), earlier: earlierThan(ctx.priorMessages ?? [], message), chat: ctx.sessionId, ...(at > 0 ? { at } : {}),
-    isNewest: () => ownerLastSpokeAt(ctx.sessionId) === at && typedMidTurnOf(ctx.operationId).length === midTurn,
+    isNewest: () => newestOwnerMessage() === number,
   } };
 }
 

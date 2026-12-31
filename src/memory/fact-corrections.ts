@@ -93,6 +93,17 @@ export function saidAgain(db: Db, hasFts: boolean, copy: RetainedFact, statement
 /** When the user last stood by `fact`: said it, saved it, or undid its end. */
 export const lastSaidAt = (db: Db, fact: RetainedFact): number => Math.max(factSaidAt(db, fact), fact.timestamp, undoneEndAt(db, fact.id!) ?? 0);
 
+/** The user said a current fact again, word for word, at `at`, with nothing said since it that
+ *  it would have to take the place of: that is when it was last said. */
+export function noteSaidAgain(db: Db, fact: RetainedFact, at: number | undefined): void {
+  if (at === undefined) return;
+  db.prepare("UPDATE facts SET timestamp = ?, last_updated = MAX(?, last_updated + 1), order_proven_at = NULL WHERE id = ? AND valid_to IS NULL AND timestamp < ?").run(at, at, fact.id, at);
+}
+
+/** From when a statement that takes the place of `copies` on a model's reading is proven to
+ *  stand among the others: just before the last of them was said. */
+export const provenBefore = (db: Db, copies: RetainedFact[]): number => Math.max(...copies.map((copy) => copy.orderProvenAt ?? factSaidAt(db, copy) - 1));
+
 export interface SaidAgain {
   /** The current copies the statement is to replace. */
   replace: RetainedFact[];
@@ -182,7 +193,8 @@ export function copiesOfText(db: Db, hasFts: boolean, content: string, old: Reta
 
 /** Save a statement in place of its current `copies`. One current row may hold a text, so
  *  they end first, naming the row `insert` is about to write, which keeps what they knew
- *  (inheritKnown); all of it or none. */
+ *  (inheritKnown); all of it or none. `judged`: that they say it again is a model's reading,
+ *  so what was said since the copies stays the user's to end (orderProvenAt). */
 export function replaceCopies<T extends RetainedFact>(
   db: Db, copies: RetainedFact[], { judged, ...by }: { by: InvalidationActor; replacing?: ReplacingStatement; judged?: boolean }, insert: () => T | undefined,
 ): T | undefined {
@@ -195,7 +207,11 @@ export function replaceCopies<T extends RetainedFact>(
       }
       const saved = insert();
       if (saved?.id !== next) throw refused;
-      return inheritKnown(db, saved, copies);
+      const known = inheritKnown(db, saved, copies);
+      if (!judged) return known;
+      const orderProvenAt = provenBefore(db, copies);
+      db.prepare("UPDATE facts SET order_proven_at = ? WHERE id = ?").run(orderProvenAt, next);
+      return { ...known, orderProvenAt };
     })();
   } catch (e) {
     if (e === refused) return undefined;

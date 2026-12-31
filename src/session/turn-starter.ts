@@ -74,9 +74,11 @@ const live = new Map<string, TurnStarter>();
  *  that came in on one: its bridge sends on the pictures the turn's tools make
  *  or look at. The session's id does not say (a linked chat has its own). */
 const bridged = new Map<string, MessagingChannelId>();
-/** When the owner last sent each chat a message; kept for the chat's life,
- *  as its outside reads are (data-lineage/external.ts). */
-const ownerSpoke = new Map<string, number>();
+/** When the owner last sent each chat a message, and its number (noteOwnerMessage);
+ *  kept for the chat's life, as its outside reads are (data-lineage/external.ts). */
+const ownerSpoke = new Map<string, { at: number; number: number }>();
+/** How many messages the owner has sent, in all chats: each is numbered as it arrives. */
+let ownerMessages = 0;
 /** Chats whose latest turn answered a spoken message; kept past the turn, until
  *  the next one starts, for a call that lands after a stop released it. */
 const heardLatest = new Set<string>();
@@ -88,7 +90,7 @@ export function recordTurnStarter(sessionId: string, starter: TurnStarter, bridg
   if (!hasActiveTurn(sessionId)) return;
   live.set(sessionId, starter);
   if (bridge) bridged.set(sessionId, bridge); else bridged.delete(sessionId);
-  if (starter.who === "owner") ownerSpoke.set(sessionId, Date.now());
+  if (starter.who === "owner") ownerSpoke.set(sessionId, { at: Date.now(), number: noteOwnerMessage() });
   if (starter.who === "owner" && starter.heard) heardLatest.add(sessionId); else heardLatest.delete(sessionId);
   // After the owner's mark, so the caller's rows count as read since then.
   if (holdsCallerWrittenText(sessionId)) recordExternalIngestion(sessionId);
@@ -97,6 +99,20 @@ export function recordTurnStarter(sessionId: string, starter: TurnStarter, bridg
     live.delete(sessionId);
     bridged.delete(sessionId);
   });
+}
+
+/** The owner sent a message just now, in any chat: its number. For one that waits for a
+ *  running turn, on its arrival (chat-ws/inject-router.ts); one that starts a turn is
+ *  numbered here, when the turn starts. */
+export function noteOwnerMessage(): number { return ++ownerMessages; }
+
+/** The number of the owner's newest message, in any chat; 0 before the first of this run. */
+export function newestOwnerMessage(): number { return ownerMessages; }
+
+/** The number of the owner's message that `sessionId`'s latest turn answers: the last one it
+ *  read while op `opId` ran, else the one it started from; 0 when none is on record. */
+export function answeredOwnerMessage(sessionId: string | undefined, opId?: string): number {
+  return typedMidTurnOf(opId).at(-1)?.number ?? ((sessionId && ownerSpoke.get(sessionId)?.number) || 0);
 }
 
 /** The messaging channel the session's running turn answers over, or null. */
@@ -151,8 +167,8 @@ export function turnWasHeard(sessionId: string | undefined): boolean {
 
 /** A message the owner sent while a turn ran. `text` is all of it, as its row
  *  holds it; `parts` the pieces they typed, all of `text` when the page wrote
- *  nothing around them (`named` when it did). */
-export interface TypedMidTurn { text: string; parts: readonly string[]; named: boolean }
+ *  nothing around them (`named` when it did). `number`: noteOwnerMessage's, from its arrival. */
+export interface TypedMidTurn { text: string; parts: readonly string[]; named: boolean; number: number }
 
 /** What the owner typed while a turn ran, by the turn's op, from the step that
  *  read it (turn-loop/inject-drain.ts) to the save (canonical-run.ts) and the gates (typedMidTurnOf). Kept by
@@ -161,10 +177,11 @@ const typedMidTurn = new Map<string, TypedMidTurn[]>();
 const TYPED_MID_TURN_OPS_MAX = 64;
 
 /** Keep a message the owner typed that op `opId` has just read. `typedParts`: the
- *  pieces of it they typed, when that is not all of it. */
-export function noteTypedMidTurn(opId: string, text: string, typedParts?: readonly string[]): void {
+ *  pieces of it they typed, when that is not all of it. `number`: what it was given when it
+ *  arrived; without one it is taken to arrive now. */
+export function noteTypedMidTurn(opId: string, text: string, typedParts?: readonly string[], number = noteOwnerMessage()): void {
   if (!text.trim()) return;
-  const messages = [...typedMidTurn.get(opId) ?? [], { text, parts: typedParts ?? [text], named: typedParts !== undefined }];
+  const messages = [...typedMidTurn.get(opId) ?? [], { text, parts: typedParts ?? [text], named: typedParts !== undefined, number }];
   typedMidTurn.delete(opId);
   typedMidTurn.set(opId, messages);
   // An op no live request saves (one resumed after a restart) never takes its
@@ -190,7 +207,7 @@ export function takeTypedMidTurn(opId: string): string[] {
 /** When the owner last sent this chat a message, as epoch ms; 0 when never
  *  (in this run of the server), so everything the chat has read counts. */
 export function ownerLastSpokeAt(sessionId: string | undefined): number {
-  return (sessionId && ownerSpoke.get(sessionId)) || 0;
+  return (sessionId && ownerSpoke.get(sessionId)?.at) || 0;
 }
 
 /** Who started a turn that arrived on the chat route, by the credential the

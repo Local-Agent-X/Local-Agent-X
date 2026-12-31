@@ -13,8 +13,8 @@ import { invalidateFact, resolverMayEnd, savedFromMessage } from "./index-facts-
 import { sameTextBacked, sourceToStore } from "./index-facts.js";
 import { findResolverCandidates } from "./resolver-candidates.js";
 import { findRepeatOf } from "./fact-repeats.js";
-import { confidenceOfReplacing, copiesToReplace, endCorrected, kindOfReplacing, replaceCopies, type OwnerSays, type SaidAgain } from "./fact-corrections.js";
-import { ownerNowSays } from "./owner-proof.js";
+import { confidenceOfReplacing, copiesToReplace, endCorrected, kindOfReplacing, noteSaidAgain, provenBefore, replaceCopies, type OwnerSays, type SaidAgain } from "./fact-corrections.js";
+import { ownerNowSays, ownerSaidAt } from "./owner-proof.js";
 import { assertMemoryPromotionAllowed, keptQuoteOf, type MemoryPromotionContext } from "./promotion-gate.js";
 
 const logger = createLogger("memory.retain-smart");
@@ -77,7 +77,12 @@ function smartSave(
     userQuote: quote?.text ?? null, userQuoteHeard: quote?.heard ?? false,
   });
   return {
-    replacing, same, said,
+    /** What a resolver's end of another fact is judged by, and when it was said: where a model
+     *  alone read it as said again, it ends nothing said since (fact-corrections.ts provenBefore). */
+    replacing: ({ replace: copies, judged }: SaidAgain) => (judged ? { ...replacing, occurredAt: null, savedAt: provenBefore(db, copies) } : replacing),
+    same, said,
+    /** When the user said just this, if they did: all there is to save of one that stands. */
+    ownerSaid: () => ownerSaidAt(opts?.promotion, parsed.content),
     /** The current copies it takes the place of. */
     repeats: (): SaidAgain => (said && at !== undefined ? copiesToReplace(db, hasFts, { ...replacing, at, sourceMessageId: opts?.sourceMessageId }, said, ownerSays) : { replace: [] }),
     save: ({ replace: copies, judged }: SaidAgain) => (copies.length > 0
@@ -117,16 +122,18 @@ export async function retainSmart(
   const decisions: Array<{ content: string; op: string; targetId?: number; reason: string }> = [];
 
   for (const { parsed, entities, line } of statementsIn(db, text)) {
-    const { replacing, same, said, repeats, save, correct } = smartSave(db, hasFts, parsed, entities, { sourceFile, sourceLine: sourceLine + line }, opts);
+    const { replacing: judgedBy, same, said, ownerSaid, repeats, save, correct } = smartSave(db, hasFts, parsed, entities, { sourceFile, sourceLine: sourceLine + line }, opts);
     const again = repeats();
-    const copies = again.replace;
+    const [copies, replacing] = [again.replace, judgedBy(again)];
     if (same && copies.length === 0) {
-      same.gain?.();
+      same.gain?.(ownerSaid());
+      noteSaidAgain(db, same.fact, ownerSaid());
       logger.info(`[memory] nothing saved — fact #${same.fact.id} has this text${same.gain ? ", and now the user's words for it" : ""}`);
       decisions.push({ content: parsed.content, op: "NOOP", reason: "a fact has this text" });
       continue;
     }
     if (said && copies.length === 0) {
+      noteSaidAgain(db, said, ownerSaid());
       decisions.push({ content: parsed.content, op: "NOOP", reason: `fact #${said.id} says this` });
       continue;
     }

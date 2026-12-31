@@ -27,7 +27,7 @@ export function sourceToStore(declared: string, promotion: MemoryPromotionContex
  * theirs with nothing found of them, `gain` gives it the words and the protection in
  * place, once the save is allowed. `content` is the text as it would be stored.
  */
-export function sameTextBacked(db: InstanceType<typeof Database>, content: string, source: FactSource, promotion: MemoryPromotionContext | undefined): { fact: RetainedFact; gain?: () => RetainedFact } | undefined {
+export function sameTextBacked(db: InstanceType<typeof Database>, content: string, source: FactSource, promotion: MemoryPromotionContext | undefined): { fact: RetainedFact; gain?: (saidAt?: number) => RetainedFact } | undefined {
   if (!hasFoundQuote(promotion) || fromUntrustedSource(source.sourceFile)) return undefined;
   const same = (db.prepare("SELECT * FROM facts WHERE valid_to IS NULL").all() as Array<Record<string, unknown>>)
     .filter((row) => sameWords(row.content as string, content)).map(rowToFact);
@@ -35,17 +35,18 @@ export function sameTextBacked(db: InstanceType<typeof Database>, content: strin
   if (theirs) return { fact: theirs };
   const bare = same.find((fact) => isUnbacked(fact.sourceFile));
   if (!bare) return undefined;
-  return { fact: bare, gain: () => {
+  return { fact: bare, gain: (saidAt) => {
     const quote = keptQuoteOf(promotion);
-    gainTheirWords(db, bare.id!, { ...source, provenance: promotion!.origin, quote: quote?.text ?? null, heard: quote?.heard ?? false });
+    gainTheirWords(db, bare.id!, { ...source, provenance: promotion!.origin, quote: quote?.text ?? null, heard: quote?.heard ?? false, saidAt });
     return rowToFact(db.prepare("SELECT * FROM facts WHERE id = ?").get(bare.id) as Record<string, unknown>);
   } };
 }
 
-/** Everything a fact gains with the user's words, in one change of its log. */
-export function gainTheirWords(db: InstanceType<typeof Database>, id: number, from: FactSource & { provenance: string | null; quote: string | null; heard: boolean }): void {
-  db.prepare("UPDATE facts SET source_file = ?, label_source = ?, provenance = ?, user_quote = ?, user_quote_heard = ? WHERE id = ?")
-    .run(from.sourceFile, from.labelSource ?? null, from.provenance, from.quote, from.heard ? 1 : null, id);
+/** Everything a fact gains with the user's words, in one change of its log. `saidAt`: when they
+ *  said just this. */
+export function gainTheirWords(db: InstanceType<typeof Database>, id: number, from: FactSource & { provenance: string | null; quote: string | null; heard: boolean; saidAt?: number }): void {
+  db.prepare("UPDATE facts SET source_file = ?, label_source = ?, provenance = ?, user_quote = ?, user_quote_heard = ?, timestamp = MAX(timestamp, ?) WHERE id = ?")
+    .run(from.sourceFile, from.labelSource ?? null, from.provenance, from.quote, from.heard ? 1 : null, from.saidAt ?? 0, id);
 }
 
 export function retain(

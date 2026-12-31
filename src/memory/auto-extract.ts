@@ -19,7 +19,7 @@ import { outsidePastes, pastesIn, wordsIn } from "../session/typed-parts.js";
 import type { ChatCompletionMessageParam } from "openai/resources/chat/completions.js";
 import { isHarnessRow } from "../harness-rows.js";
 import { sentByOf } from "../sent-by.js";
-import { ownerLastSpokeAt } from "../session/turn-starter.js";
+import { answeredOwnerMessage, newestOwnerMessage } from "../session/turn-starter.js";
 import type { NewestMessage } from "./owner-judged.js";
 import { quoteMatcher, type OwnerQuote } from "./owner-quote.js";
 import { supportedBy } from "./span-support.js";
@@ -155,14 +155,14 @@ function asTheySaidIt(fact: string, span: string, message: string): { content: s
 /** The message of the turn's rows, when it is all the user said in the turn, `typed` is all
  *  of it, and its row's record says they wrote it. Then it may prove a change of mind as the
  *  one a tool's save quotes does (owner-proof.ts). */
-function newestIn(turnRows: readonly unknown[] | null | undefined, typed: string, of: { memoryDir: string; chat?: string; at: number }): NewestMessage | undefined {
+function newestIn(turnRows: readonly unknown[] | null | undefined, typed: string, of: { memoryDir: string; chat?: string; at: number; number: number }): NewestMessage | undefined {
   const [row, ...more] = ((turnRows ?? []) as ChatCompletionMessageParam[]).filter((each) => each.role === "user" && !isHarnessRow(each));
   const by = sentByOf(row);
   const message = typed.trim();
   const whole = typeof row?.content === "string" && row.content.trim() === message && wordsIn(typed) === typed && pastesIn(typed).length === 0;
   const theirs = by?.who === "owner" && !by.unproven && (by.parts ?? [message]).join("").trim() === message;
   return more.length === 0 && whole && theirs 
-    ? { message, name: userNameIn(of.memoryDir), chat: of.chat, at: of.at, isNewest: () => ownerLastSpokeAt(of.chat) <= of.at } : undefined;
+    ? { message, name: userNameIn(of.memoryDir), chat: of.chat, at: of.at, isNewest: () => newestOwnerMessage() === of.number } : undefined;
 }
 
 /** A fact to save, and the kind of thing the classifier found it as. */
@@ -202,6 +202,7 @@ export async function autoExtractAndSave(
 ): Promise<void> {
   // The turn has just ended; the classifier's call below takes its time.
   const saidAt = Date.now();
+  const number = answeredOwnerMessage(sessionId);
   // Session-level external-content gate (D6), decided PER FACT. When the
   // SESSION ingested external content (web/http/browser/MCP; see
   // data-lineage/external.ts), a fact whose text carries bytes of that content
@@ -272,7 +273,7 @@ export async function autoExtractAndSave(
   }
   if (!facts) return;
 
-  const newest = newestIn(turnRows, userMessage, { memoryDir: memory["memoryDir"], chat: sessionId, at: saidAt });
+  const newest = newestIn(turnRows, userMessage, { memoryDir: memory["memoryDir"], chat: sessionId, at: saidAt, number });
   const promotionFor = (
     fact: string,
     target: string,

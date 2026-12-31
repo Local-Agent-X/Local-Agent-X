@@ -337,22 +337,27 @@ describe("a fact saved with nothing found of the user, said again with their wor
   it.each<[string, Record<string, unknown>, Record<string, unknown>, string]>([
     ["the same text", BARE, QUOTED, "I live in Delhi"], ["other case and spacing", BARE, { ...QUOTED, content: "user lives  in DELHI" }, "I live in Delhi"],
     ["a name tagged", { content: "@Odalys keeps a boat" }, { content: "@Odalys keeps a boat", quote: "Odalys has a boat" }, "Odalys has a boat"],
-  ])("gains them where it stands: %s", async (_what, bare, again, typed) => {
+  ])("gains them where it stands: %s", async (what, bare, again, typed) => {
     await call("remember", { ...bare, kind: "opinion", confidence: 0.8, _userMessageId: "um-1" }, [said(typed)]);
     db().exec("UPDATE facts SET timestamp = 1000, evidence_for = '[\"x#L1\"]'");
     const read = () => { const all = db().prepare("SELECT * FROM facts").all() as Array<Record<string, unknown>>; expect(all).toHaveLength(1); const { last_updated: _at, ...row } = all[0]; return row; };
     const before = read();
+    const started = Date.now();
     const logged = memory.memoryChanges({}).length;
     const result = await call("remember", again, [said(typed)]);
     expect(result.content).toMatch(/^Already saved as #1; their words are now kept with it: /);
     expect(result.isError).toBeFalsy();
-    expect(read()).toEqual({ ...before, source_file: BEFORE, user_quote: typed });
+    // Said again word for word, it was last said now, and an undo leaves that.
+    const timestamp = read().timestamp;
+    if (what === "a name tagged") expect(timestamp).toBe(1000);
+    else expect(timestamp).toBeGreaterThanOrEqual(started - 1000);
+    expect(read()).toEqual({ ...before, timestamp, source_file: BEFORE, user_quote: typed });
     // One change in the log, and one undo gives the fact as it was.
     const changes = memory.memoryChanges({});
     expect(changes).toHaveLength(logged + 1);
     expect(changes[0]).toMatchObject({ op: "change", actor: "agent" });
     expect(memory.undoMemoryChange(changes[0].id, "user:undo").ok).toBe(true);
-    expect(read()).toEqual(before);
+    expect(read()).toEqual({ ...before, timestamp });
   });
 
   it("with what the words are: their own statement, heard, an inference, or a quote that is not kept", async () => {
@@ -429,12 +434,17 @@ describe("a fact saved with nothing found of the user, said again with their wor
     ["agent-tool:user-statement", "user_statement"], [BEFORE, "assistant"], ["agent-tool:model-declared-tool-observation", "assistant"], ["consolidation:session/abc.jsonl", "durable_memory"],
     ["agent-tool", null], ["consolidation:import-derived:UNTRUSTED:x", "import"], ["agent-tool:tainted-external-user-statement", "assistant"],
   ])("a row saved another way is not touched: %s", async (source, provenance) => {
+    const standsForThem = ["agent-tool:user-statement", BEFORE].includes(source);
     db().prepare("INSERT INTO facts (kind, content, entities, source_file, source_line, timestamp, last_updated, provenance) VALUES ('observation', 'User lives in Delhi', '[]', ?, 7, 1000, 1000, ?)").run(source, provenance);
     memory.rebuildFtsIndex();
     const read = () => { const { last_updated: _at, ...row } = db().prepare("SELECT * FROM facts WHERE id = 1").get() as Record<string, unknown>; return row; };
     const before = read();
+    const started = Date.now();
     expect((await call("remember", QUOTED, DELHI)).isError).toBeFalsy();
-    expect(read()).toEqual(before);
+    // But for when it was last said, where it stands as the answer to this save.
+    const timestamp = read().timestamp;
+    if (standsForThem) expect(timestamp).toBeGreaterThanOrEqual(started - 1000); else expect(timestamp).toBe(1000);
+    expect(read()).toEqual({ ...before, timestamp });
   });
 
   it("an ended one stays ended, and a save from a chat that read outside content gives nothing", async () => {

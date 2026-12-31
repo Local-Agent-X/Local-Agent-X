@@ -20,6 +20,11 @@ export function ownerSaysWordForWord(context: MemoryPromotionContext | undefined
   return !!newest && saysOnly(newest.message, statement, newest.name, wholeRule);
 }
 
+/** When the user said `statement` word for word in the message this save answers, if they did. */
+export function ownerSaidAt(context: MemoryPromotionContext | undefined, statement: string): number | undefined {
+  return ownerSaysWordForWord(context, statement) ? quotedMessageOf(context)?.at : undefined;
+}
+
 /** How a save proves that a statement is the user's own newest word: `true`, word for
  *  word; "judged", their message says it in other words and a model read it so. */
 export type OwnerProof = boolean | "judged";

@@ -23,7 +23,7 @@ import type { RetainedFact } from "./types.js";
 import type { ResolverDecision } from "./resolver.js";
 import { rowToFact } from "./utils.js";
 import { findResolverCandidates, type ResolverCandidateRow } from "./resolver-candidates.js";
-import { invalidateFact, factSaidAt } from "./index-facts-invalidate.js";
+import { invalidateFact, factSaidAt, orderProvenAt } from "./index-facts-invalidate.js";
 import { withFactActor } from "./fact-events.js";
 import { findRepeatOf } from "./fact-repeats.js";
 import { endCorrected, saidAgain } from "./fact-corrections.js";
@@ -93,7 +93,7 @@ export async function sweepSupersededFacts(
     if (stillCurrent) {
       result.examined++;
       const replacing = {
-        provenance: fact.provenance ?? null, sourceFile: fact.sourceFile, occurredAt: null, savedAt: factSaidAt(db, fact),
+        provenance: fact.provenance ?? null, sourceFile: fact.sourceFile, occurredAt: null, savedAt: orderProvenAt(db, fact),
         content: fact.content, entities: fact.entities, userNames,
       };
       // What a model wrote and the user's own statement denies needs no model to say so

@@ -66,7 +66,7 @@ describe("a message with a photo", () => {
   it("is queued with its photo while a turn runs", () => {
     expect(getTurnRegistry().acquireTurn(CHAT, new AbortController(), "running")).toBe(true);
     handleInject(CHAT, "what breed?", "inj-a", [photo]);
-    expect(drainInjects(CHAT)).toEqual([{ id: "inj-a", text: "what breed?", attachments: [photo], typed: true }]);
+    expect(drainInjects(CHAT)).toEqual([{ id: "inj-a", text: "what breed?", attachments: [photo], typed: true, ownerMessage: expect.any(Number) }]);
   });
 
   it("is queued even with no words, and is never taken for a double-send of the same text", () => {

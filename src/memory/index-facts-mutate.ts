@@ -8,13 +8,13 @@ import { endUndone } from "./fact-events.js";
 import { isUserReported } from "./fact-provenance-label.js";
 import { findContradictions } from "./contradiction-sweep.js";
 import { findRepeatOf } from "./fact-repeats.js";
-import { areRuleAndBan, confidenceOfReplacing, copiesOfText, copiesToReplace, endCorrected, inheritEntities, kindOfReplacing, lastSaidAt, mayBeTheirs, mayTakePlaceOf, replaceCopies, type OwnerSays, type SaidAgain } from "./fact-corrections.js";
+import { areRuleAndBan, confidenceOfReplacing, copiesOfText, copiesToReplace, endCorrected, inheritEntities, kindOfReplacing, lastSaidAt, mayBeTheirs, mayTakePlaceOf, noteSaidAgain, replaceCopies, type OwnerSays, type SaidAgain } from "./fact-corrections.js";
 import { deriveEntitySlugs, loadKnownEntitySlugs } from "./entity-derive.js";
 
 import { createLogger } from "../logger.js";
 import { wordsApart } from "./owner-clause.js";
 import { JUDGED } from "./owner-judged.js";
-import { ownerNowSays } from "./owner-proof.js";
+import { ownerNowSays, ownerSaidAt } from "./owner-proof.js";
 import { assertMemoryPromotionAllowed, type MemoryPromotionContext } from "./promotion-gate.js";
 const contradictionLogger = createLogger("memory.contradiction");
 
@@ -115,8 +115,10 @@ export function rememberFact(
     // The save was asked for and answered: its capability is checked and spent
     // here exactly as retain() would, so a replay is refused the same way.
     assertMemoryPromotionAllowed(bullet, opts?.promotion?.target ?? "memory:retain", opts?.promotion);
-    const gained = same?.gain?.();
+    const saidAt = ownerSaidAt(opts?.promotion, asStored);
+    const gained = same?.gain?.(saidAt);
     reinforceFacts(db, [said.id]);
+    noteSaidAgain(db, said, saidAt);
     const fact = gained ?? said;
     const ended = opts?.by === "background" ? [] : endCorrected(db, hasFts, fact, { by: "agent", ownerSays, sourceMessageId: opts?.sourceMessageId });
     return { ok: true, fact, alreadySaved: true, ended, ...(gained ? { gained: true } : {}) };

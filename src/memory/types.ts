@@ -337,6 +337,9 @@ export interface RetainedFact {
   sourceLine: number;
   /** WRITE time — when this fact was indexed, not when the thing happened. */
   timestamp: number;
+  /** Said again after others by a model's reading alone: when it was last proven to be said.
+   *  Nothing of the user's from after that is ended for it (orderProvenAt, schema v26). */
+  orderProvenAt?: number | null;
   lastUpdated: number;
   /**
    * EVENT time — when the thing this fact describes actually happened, epoch ms.

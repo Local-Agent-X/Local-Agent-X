@@ -30,8 +30,9 @@ import { messageIdsOf, parseSentMessageIds, type SentMessageIds } from "../broke
  *  wrote; memory does not learn them as the owner's, and no gate reads it.
  *  `typedParts`: the pieces of a `typed` message the owner typed, when the page
  *  wrote the rest (session/typed-parts.ts).
- *  `channel`: where it was sent from, when not the desktop app. */
-export interface InjectItem { id: string; text: string; attachments?: RawAttachment[]; clientMessageId?: string; typed?: true; composedByApp?: true; typedParts?: string[]; channel?: ChannelId }
+ *  `channel`: where it was sent from, when not the desktop app.
+ *  `ownerMessage`: its place among all the owner sent (session/turn-starter.ts). */
+export interface InjectItem { id: string; text: string; attachments?: RawAttachment[]; clientMessageId?: string; typed?: true; composedByApp?: true; typedParts?: string[]; channel?: ChannelId; ownerMessage?: number }
 
 /** A message that is a turn of its own and waits for its move among the others
  *  (session/turn-order.ts): the messages behind it are not read before it ran. */
@@ -54,13 +55,13 @@ const held = new Map<string, Array<InjectItem | WaitingTurn>>();
 const allIn = (sessionId: string): Array<InjectItem | WaitingTurn> => [...held.get(sessionId) ?? [], ...queues.get(sessionId) ?? []];
 const messagesIn = (sessionId: string): InjectItem[] => allIn(sessionId).filter((waiting) => !isTurn(waiting)) as InjectItem[];
 
-export function pushInject(sessionId: string, message: string, injectId?: string, attachments?: RawAttachment[], clientMessageId?: string, typed?: true, composedByApp?: true, typedParts?: string[], channel?: ChannelId): string {
+export function pushInject(sessionId: string, message: string, injectId?: string, attachments?: RawAttachment[], clientMessageId?: string, typed?: true, composedByApp?: true, typedParts?: string[], channel?: ChannelId, ownerMessage?: number): string {
   const id = injectId || randomUUID();
   const files = attachments && attachments.length > 0 ? attachments : undefined;
   if (!sessionId || (!message && !files)) return id;
   let q = queues.get(sessionId);
   if (!q) { q = []; queues.set(sessionId, q); }
-  q.push({ id, text: message, ...(files ? { attachments: files } : {}), ...(clientMessageId ? { clientMessageId } : {}), ...(typed ? { typed } : {}), ...(composedByApp ? { composedByApp } : {}), ...(typedParts ? { typedParts } : {}), ...(channel ? { channel } : {}) });
+  q.push({ id, text: message, ...(files ? { attachments: files } : {}), ...(clientMessageId ? { clientMessageId } : {}), ...(typed ? { typed } : {}), ...(composedByApp ? { composedByApp } : {}), ...(typedParts ? { typedParts } : {}), ...(channel ? { channel } : {}), ...(ownerMessage ? { ownerMessage } : {}) });
   return id;
 }
 

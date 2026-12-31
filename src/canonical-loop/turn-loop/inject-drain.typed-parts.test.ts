@@ -12,7 +12,7 @@ vi.mock("../../ops/session-bridge.js", async (importOriginal) => ({ ...await imp
 import { drainInjectsIntoTurn } from "./inject-drain.js";
 import { MID_TURN_TEXT_PREFIX } from "../public/message-ids.js";
 import { pushInject } from "../../agent-loop/inject-queue.js";
-import { takeTypedMidTurn } from "../../session/turn-starter.js";
+import { answeredOwnerMessage, newestOwnerMessage, noteOwnerMessage, takeTypedMidTurn } from "../../session/turn-starter.js";
 import { ownerTyped, ownerTypedPieces } from "../../tool-execution/unnamed-delete-gate.js";
 import type { Op } from "../../ops/types.js";
 
@@ -35,4 +35,11 @@ it.each<[string, string, string[] | undefined, string[]]>([
   expect(ownerTypedPieces(ctx, "chat")).toEqual(["opener", ...typed]);
   expect(ownerTyped(ctx)).toBe(["opener", ...typed].join("\n"));
   expect(takeTypedMidTurn(op.id)).toEqual(typed);
+});
+
+it("a message keeps its place among the owner's from when it arrived, not from when it is read", () => {
+  pushInject("sess-parts", "back to tea", "inj-2", undefined, undefined, true, undefined, undefined, undefined, noteOwnerMessage());
+  noteOwnerMessage(); // Meanwhile, in another chat.
+  drainInjectsIntoTurn(op, 1);
+  expect(answeredOwnerMessage("sess-parts", op.id)).toBe(newestOwnerMessage() - 1);
 });

@@ -30,6 +30,7 @@ import { listOpsForSession, hasChatHandlerPending } from "../ops/session-bridge.
 import { hasActiveTurn, isStopping } from "../session/turn-lock.js";
 import { drainsQueue, isLineBusy, ownerWrites, setQueuedMessageStarter, startNextWhenFree } from "../session/turn-order.js";
 import { pushInject, queuedInjectWithText, sentIdsOfInject } from "../agent-loop/inject-queue.js";
+import { noteOwnerMessage } from "../session/turn-starter.js";
 import { isDriveSession, newestMessageFromOrb } from "../drive-mode/turn-surface.js";
 import { spokenYes } from "../drive-mode/confirm.js";
 import type { RawAttachment } from "../agent-request/attachments.js";
@@ -147,7 +148,7 @@ export function handleInject(sessionId: string, text: string, clientInjectId?: s
       messageIsCopy(sessionId, sent, sentIdsOfInject(first));
       return;
     }
-    const injectId = pushInject(sessionId, text, clientInjectId, attachments, clientMessageId, true, composedByApp, typedParts, channel);
+    const injectId = pushInject(sessionId, text, clientInjectId, attachments, clientMessageId, true, composedByApp, typedParts, channel, noteOwnerMessage());
     // A queued message is read at the agent's next step, and a shell command
     // holds that step until it returns. So every command the chat waits on
     // moves to the background now (it keeps running; the agent reaches it with

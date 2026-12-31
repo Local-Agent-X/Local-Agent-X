@@ -53,6 +53,7 @@ interface FactRow {
   source_message_id: string | null;
   user_quote?: string | null;
   user_quote_heard?: number | null;
+  order_proven_at?: number | null;
   label_source?: string | null;
 }
 
@@ -86,6 +87,9 @@ interface ExportedFact {
   user_quote_heard?: true;
   /** What a fact protected as the user's was declared as (fact-provenance-label.ts). */
   label_source?: string;
+  /** That it is the newest was only judged: when it was last proven to be said
+   *  (index-facts-invalidate.ts orderProvenAt). Absent when it was proven. */
+  order_proven_at?: number;
   // `invalidated_by` is encoded as the natural identity of the
   // replacement fact, not a local row ID — IDs differ per machine. The
   // import resolves this to a local row ID in a second pass.
@@ -155,6 +159,7 @@ export function exportFactsForSync(dataDir: string, syncDir: string): { exported
         occurred_at: f.occurred_at,
         source_message_id: f.source_message_id,
         ...(f.label_source ? { label_source: f.label_source } : {}),
+        ...(f.order_proven_at ? { order_proven_at: f.order_proven_at } : {}),
         ...(f.user_quote ? { user_quote: f.user_quote, ...(f.user_quote_heard === 1 ? { user_quote_heard: true as const } : {}) } : {}),
         invalidated_by_key: invalidatedByKey,
       };
@@ -274,15 +279,15 @@ export function importFactsFromSync(dataDir: string, syncDir: string): { inserte
         `INSERT INTO facts (kind, content, entities, confidence, evidence_for, evidence_against,
                             source_file, source_line, timestamp, last_updated,
                             valid_from, valid_to, invalidation_reason,
-                            provenance, occurred_at, source_message_id, user_quote, user_quote_heard, label_source)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+                            provenance, occurred_at, source_message_id, user_quote, user_quote_heard, label_source, order_proven_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
       );
       const updateStmt = db.prepare(
         `UPDATE facts SET valid_to = ?, invalidation_reason = ?, last_updated = ?
          WHERE id = ? AND last_updated <= ?`
       );
       // The sweeps judge which of two facts is newer by this time.
-      const sayLaterStmt = db.prepare("UPDATE facts SET timestamp = ? WHERE id = ?");
+      const sayLaterStmt = db.prepare("UPDATE facts SET timestamp = ?, order_proven_at = ? WHERE id = ?");
 
       for (const r of inOrderOfChange(remote)) {
         const key = identityKey(r);
@@ -301,7 +306,7 @@ export function importFactsFromSync(dataDir: string, syncDir: string): { inserte
               r.source_file, r.source_line, r.timestamp, r.last_updated,
               r.valid_from, r.valid_to, r.invalidation_reason,
               r.provenance ?? null, r.occurred_at ?? null, r.source_message_id ?? null,
-              quote?.text ?? null, quote?.heard ? 1 : null, labelSourceOf(r)
+              quote?.text ?? null, quote?.heard ? 1 : null, labelSourceOf(r), r.order_proven_at ?? null
             );
             const newId = res.lastInsertRowid as number;
             idForKey.set(key, newId);
@@ -353,7 +358,7 @@ export function importFactsFromSync(dataDir: string, syncDir: string): { inserte
           skipped++;
         }
         if (later && existing.valid_to === null) {
-          sayLaterStmt.run(r.timestamp, existing.id);
+          sayLaterStmt.run(r.timestamp, r.order_proven_at ?? null, existing.id);
           existing.timestamp = r.timestamp;
         }
       }

@@ -74,7 +74,7 @@ describe("schema v12 fact provenance migration", () => {
       const rows = db.prepare("SELECT provenance FROM facts ORDER BY id").all() as Array<{ provenance: string | null }>;
       expect(rows).toEqual([{ provenance: null }, { provenance: null }]);
       expect(schemaVersion(db)).toBe(CURRENT_SCHEMA_VERSION);
-      expect(CURRENT_SCHEMA_VERSION).toBe(25);
+      expect(CURRENT_SCHEMA_VERSION).toBe(26);
     } finally {
       db.close();
     }
@@ -310,7 +310,7 @@ describe("schema v24 keeps the user's words beside a fact", () => {
     try {
       initSchema(db);
       db.exec(`DROP TRIGGER fact_events_insert; DROP TRIGGER fact_events_update; DROP TRIGGER fact_events_delete;
-        ALTER TABLE facts DROP COLUMN user_quote; ALTER TABLE facts DROP COLUMN user_quote_heard; ALTER TABLE facts DROP COLUMN label_source; UPDATE meta SET value = '23' WHERE key = 'schema_version'`);
+        ALTER TABLE facts DROP COLUMN user_quote; ALTER TABLE facts DROP COLUMN user_quote_heard; ALTER TABLE facts DROP COLUMN label_source; ALTER TABLE facts DROP COLUMN order_proven_at; UPDATE meta SET value = '23' WHERE key = 'schema_version'`);
       installFactEvents(db);
       db.exec(`INSERT INTO facts (kind, content, source_file, timestamp, last_updated, provenance)
         VALUES ('world', 'one', 'a.md', 1, 2, 'assistant'), ('opinion', 'two', 'agent-tool:user-statement', 3, 4, NULL)`);
@@ -318,7 +318,7 @@ describe("schema v24 keeps the user's words beside a fact", () => {
       const log = db.prepare("SELECT * FROM fact_events ORDER BY id").all();
       initSchema(db);
       expect(schemaVersion(db)).toBe(CURRENT_SCHEMA_VERSION);
-      expect(db.prepare("SELECT * FROM facts ORDER BY id").all()).toEqual(rows.map((r) => ({ ...r, user_quote: null, user_quote_heard: null, label_source: null })));
+      expect(db.prepare("SELECT * FROM facts ORDER BY id").all()).toEqual(rows.map((r) => ({ ...r, user_quote: null, user_quote_heard: null, label_source: null, order_proven_at: null })));
       expect(db.prepare("SELECT * FROM fact_events ORDER BY id").all()).toEqual(log);
       db.exec("UPDATE facts SET user_quote = 'mine' WHERE id = 1");
       expect(db.prepare("SELECT json_extract(after, '$.user_quote') AS q FROM fact_events ORDER BY id DESC LIMIT 1").get()).toEqual({ q: "mine" });

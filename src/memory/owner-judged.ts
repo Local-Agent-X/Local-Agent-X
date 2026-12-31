@@ -16,15 +16,15 @@
  * (tool-execution/memory-promotion-request.ts newestOf, auto-extract.ts).
  *
  * An answer counts only when all of it is clear (classifiers/owner-now-says.ts) and code
- * sees the message say it too (owner-clause.ts, which says what that misses): much closer to
- * word for word for what ends something the user said than for which of two things they
- * said last. Anything else, an error, a timeout and a model that is not trusted with it
+ * sees the message say it too, and nothing beside it (owner-clause.ts, which says what that
+ * misses). What it says of which of two things the user said last ends neither, then or
+ * later (index-facts-invalidate.ts orderProvenAt). Anything else, an error, a timeout and a model that is not trusted with it
  * leave the save as it would be without this. Everything ended on it says so (JUDGED) and
  * can be undone like any other.
  *
  * It counts as of the message's own time. The save proper runs after the wait and reads
  * the facts afresh; what was said after the message is not ended or outranked by it, and
- * once the user has sent another message it proves nothing.
+ * once the user has sent another message, in any chat, it proves nothing.
  *
  * The wait is at most the classifier's 15 s. A profile, notes or brief save holds that
  * file's write queue meanwhile (profile-write-queue.ts): it has to settle the file it read.
@@ -38,7 +38,7 @@ import { readsAsSaid, type Wanted } from "./owner-clause.js";
 const logger = createLogger("memory.owner-judged");
 
 /** All of the user's newest message, and what stood before it. `chat`: where they sent it.
- *  `at`: when, or a time before that. `isNewest`: whether they have sent no other since. */
+ *  `at`: when, or a time before that. `isNewest`: whether they have sent no other since, in any chat. */
 export interface NewestMessage { message: string; name: string; earlier?: readonly EarlierMessage[]; chat?: string; at?: number; isNewest?: () => boolean }
 
 /** What a save asks of a message. `latest`: the time of the newest thing the user said that
@@ -54,8 +54,10 @@ const judgings = new WeakMap<NewestMessage, Judging>();
 /** In the reason of an end that rests on a model's reading, after the fact it names. */
 export const JUDGED = " (judged from the user's message)";
 
-function counts(newest: NewestMessage, answers: Answers, { statement, latest, ...wanted }: Ask): boolean {
+function counts(newest: NewestMessage, { asks, answers = new Map() }: Judging, { statement, latest, wholeRule, apart }: Ask): boolean {
   const answer = answers.get(statement);
+  // On record against one line of a save, it is so for the others.
+  const wanted = { apart, wholeRule: wholeRule || (!apart && asks.some((ask) => ask.statement === statement && ask.wholeRule)) };
   return !!answer?.clear && (latest === undefined || (newest.at !== undefined && latest <= newest.at)) && newest.isNewest?.() !== false
     && readsAsSaid(redactKnownSecrets(newest.message), answer.quote, statement, newest.name, wanted);
 }
@@ -67,7 +69,7 @@ export function judgedToSay(newest: NewestMessage, statement: string, hangs: Han
   if (!judging) return false;
   const ask = { statement, ...hangs };
   judging.asks.push(ask);
-  return !!judging.answers && counts(newest, judging.answers, ask);
+  return !!judging.answers && counts(newest, judging, ask);
 }
 
 async function answersOn(newest: NewestMessage, asks: readonly Ask[]): Promise<Answers> {
@@ -109,8 +111,8 @@ export function undone(db: InstanceType<typeof Database>, fn: () => unknown): vo
 
 /** What the agent is told of a save a model was asked about, "" of any other. */
 export function ownerJudgedNote(newest: NewestMessage | undefined): string {
-  const { asks = [], answers = undefined } = (newest && judgings.get(newest)) ?? {};
-  return [...(answers ?? [])].map(([statement, answer]) => (asks.every((ask) => ask.statement !== statement || counts(newest!, answers!, ask))
+  const judging: Judging = (newest && judgings.get(newest)) ?? { asks: [] };
+  return [...(judging.answers ?? [])].map(([statement, answer]) => (judging.asks.every((ask) => ask.statement !== statement || counts(newest!, judging, ask))
     ? `\nThe user's newest message was judged to say "${statement}", so it counts as their newest word on it.`
     : `\nWhat the user said before stays: their newest message is not "${statement}" word for word, and ${answer
       ? "was not judged to say it" : "whether it says it could not be judged"}. Ask the user which one stands.`)).join("");

@@ -477,7 +477,7 @@ describe("CT-8 — a chat re-send during a live turn is absorbed as an inject", 
     const r = subscribedRouter();
     await r.dispatch({ type: "inject", sessionId, message: "", injectId: "inj-photo", attachments: [photo] });
     await r.dispatch({ type: "inject", sessionId, message: "   ", injectId: "inj-empty" });
-    expect(drainInjects(sessionId)).toEqual([{ id: "inj-photo", text: "", attachments: [photo], typed: true }]);
+    expect(drainInjects(sessionId)).toEqual([{ id: "inj-photo", text: "", attachments: [photo], typed: true, ownerMessage: expect.any(Number) }]);
   });
 
   it("dedupes an identical re-send to a no-op ack, not a second queued message", async () => {

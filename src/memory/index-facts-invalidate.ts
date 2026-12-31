@@ -45,6 +45,13 @@ export function factSaidAt(db: InstanceType<typeof Database>, fact: { id?: numbe
   return again ? fact.timestamp : fact.occurredAt;
 }
 
+/** From when `fact` is proven to stand among the others: when it was said, or, where only a
+ *  model read the user's message as saying it again (owner-judged.ts), just before the copy
+ *  whose place it took was. A resolver may end nothing later for it: which of two of the
+ *  user's own statements is the newest is judged, that the other is over is not. */
+export const orderProvenAt = (db: InstanceType<typeof Database>, fact: { id?: number; occurredAt?: number | null; timestamp: number; orderProvenAt?: number | null }): number =>
+  fact.orderProvenAt ?? factSaidAt(db, fact);
+
 /**
  * Whether a resolver (a model's off-turn judgement) may end fact `id` in
  * favour of `replacing`. Two rules, both on code facts, never on the model's

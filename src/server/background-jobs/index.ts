@@ -150,8 +150,10 @@ export type RegisteredJobName =
  *     Deletes the records of upkeep runs that finished over a week ago
  *     (ops/op-retention.ts), drops every finished run's copy of the chat
  *     (canonical-loop/finished-op-history.ts) and the media queues no bridge
- *     will send (server/bridge-media-forward.ts). A second pass would only
- *     find them gone; a dropped tick costs a day.
+ *     will send (server/bridge-media-forward.ts), and deletes the pictures
+ *     kept for the chat's thumbnails once they are 15 days unseen
+ *     (tool-execution/shown-pictures.ts). A second pass would only find them
+ *     gone; a dropped tick costs a day.
  *
  *   audit-retention (skip)
  *     Clears the days of the signed trail older than the ones kept

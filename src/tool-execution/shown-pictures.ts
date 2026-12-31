@@ -17,10 +17,15 @@
  * A picture the chat already shows whole is not kept a second time: a result
  * that delivers an image file (`_media`: generate_image, edit_image,
  * send_image) has its own preview.
+ *
+ * A copy goes 15 days after it was last looked at (`pruneShownPictures`, run by
+ * the daily upkeep job): it answers "what was the agent looking at?", which is
+ * asked during a run or in the days after, and each is about a megabyte. The
+ * chat stays as it was; a thumbnail whose copy is gone is not drawn.
  */
 import { createHash } from "node:crypto";
 import { existsSync } from "node:fs";
-import { mkdir, writeFile } from "node:fs/promises";
+import { mkdir, readdir, stat, unlink, utimes, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { uploadsDir } from "../config.js";
 import { createLogger } from "../logger.js";
@@ -57,7 +62,12 @@ export async function keepShownPictures(result: ToolResult, dir: string = upload
     const name = `shown-${createHash("sha256").update(bytes).digest("hex").slice(0, 32)}.${ending}`;
     try {
       const file = join(dir, name);
-      if (!existsSync(file)) {
+      if (existsSync(file)) {
+        // Looked at again: its days start over, so a new chat's thumbnail is
+        // never deleted for the picture having first been seen long ago.
+        const now = new Date();
+        await utimes(file, now, now);
+      } else {
         await mkdir(dir, { recursive: true });
         await writeFile(file, bytes);
       }
@@ -67,4 +77,52 @@ export async function keepShownPictures(result: ToolResult, dir: string = upload
     }
   }
   return names;
+}
+
+/** How long a kept picture stays after it was last looked at (owner's call,
+ *  2026-12-30: "might as well go 15 days then if the agents just looking at it
+ *  one time"). */
+export const SHOWN_PICTURE_RETENTION_MS = 15 * 24 * 60 * 60 * 1000;
+
+export interface ShownPicturePruneResult {
+  deleted: number;
+  bytes: number;
+  failed: number;
+}
+
+/**
+ * Delete the kept pictures last looked at more than `maxAgeMs` ago. Only a file
+ * with a kept picture's name goes: the uploads folder also holds what the user
+ * attached and the screenshots a tool saved by path, and none of those is
+ * touched.
+ */
+export async function pruneShownPictures(
+  now: number = Date.now(),
+  maxAgeMs: number = SHOWN_PICTURE_RETENTION_MS,
+  dir: string = uploadsDir(),
+): Promise<ShownPicturePruneResult> {
+  const result: ShownPicturePruneResult = { deleted: 0, bytes: 0, failed: 0 };
+  let names: string[];
+  try {
+    names = await readdir(dir);
+  } catch {
+    // No uploads folder yet: nothing was ever kept.
+    return result;
+  }
+  const cutoff = now - maxAgeMs;
+  for (const name of names) {
+    if (!SHOWN_PICTURE_NAME.test(name)) continue;
+    const file = join(dir, name);
+    try {
+      const info = await stat(file);
+      if (!info.isFile() || info.mtimeMs >= cutoff) continue;
+      await unlink(file);
+      result.deleted++;
+      result.bytes += info.size;
+    } catch (e) {
+      result.failed++;
+      logger.warn(`[shown-pictures] could not delete ${name}: ${(e as Error).message}`);
+    }
+  }
+  return result;
 }

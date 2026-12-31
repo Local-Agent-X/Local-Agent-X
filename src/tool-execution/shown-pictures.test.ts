@@ -3,7 +3,7 @@
 // chat that we can click on and make big"). The copy kept is the one the model
 // saw; its name reaches the chat on the live event and on the saved row, and
 // the model's own text is unchanged.
-import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -11,7 +11,7 @@ import { uploadsDir } from "../config.js";
 import { SecurityLayer } from "../security/index.js";
 import type { ServerEvent, ToolDefinition, ToolResult } from "../types.js";
 import { executeToolCalls } from "./execute-tool.js";
-import { MAX_SHOWN_PICTURES, SHOWN_PICTURE_NAME, keepShownPictures } from "./shown-pictures.js";
+import { MAX_SHOWN_PICTURES, SHOWN_PICTURE_NAME, SHOWN_PICTURE_RETENTION_MS, keepShownPictures, pruneShownPictures } from "./shown-pictures.js";
 import { withStubTools } from "./stub-tool-policy.test-helper.js";
 import { toolMessage, toolMessageMetadata } from "./tool-message-carry.js";
 
@@ -68,6 +68,57 @@ describe("keeping what a result showed the model", () => {
     const notAFolder = join(dir, "taken");
     writeFileSync(notAFolder, "a file where the folder should be");
     expect(await keepShownPictures({ content: "", _image: picture("unsaved") }, notAFolder)).toEqual([]);
+  });
+});
+
+// The owner, 2026-12-30: "might as well go 15 days then if the agents just
+// looking at it one time".
+describe("a kept picture's 15 days", () => {
+  const NOW = Date.parse("2027-01-20T12:00:00.000Z");
+  const DAY = 24 * 60 * 60 * 1000;
+  const lastSeen = (name: string, daysAgo: number) => utimesSync(join(dir, name), new Date(NOW - daysAgo * DAY), new Date(NOW - daysAgo * DAY));
+  const kept = async (text: string, daysAgo: number): Promise<string> => {
+    const [name] = await keepShownPictures({ content: "", _image: picture(text) }, dir);
+    lastSeen(name, daysAgo);
+    return name;
+  };
+
+  it("is fifteen days", () => {
+    expect(SHOWN_PICTURE_RETENTION_MS).toBe(15 * DAY);
+  });
+
+  it("ends for one last looked at more than 15 days ago, and not for one looked at since", async () => {
+    const old = await kept("three weeks old", 21);
+    const edge = await kept("fourteen days old", 14);
+    const fresh = await kept("from today", 0);
+    const result = await pruneShownPictures(NOW, SHOWN_PICTURE_RETENTION_MS, dir);
+    expect(result).toEqual({ deleted: 1, bytes: "three weeks old".length, failed: 0 });
+    expect(existsSync(join(dir, old))).toBe(false);
+    expect(existsSync(join(dir, edge))).toBe(true);
+    expect(existsSync(join(dir, fresh))).toBe(true);
+  });
+
+  it("starts over when the picture is looked at again", async () => {
+    const name = await kept("seen twice", 40);
+    const [again] = await keepShownPictures({ content: "", _image: picture("seen twice") }, dir);
+    expect(again).toBe(name);
+    expect(statSync(join(dir, name)).mtimeMs).toBeGreaterThan(NOW - 40 * DAY);
+    expect((await pruneShownPictures(Date.now(), SHOWN_PICTURE_RETENTION_MS, dir)).deleted).toBe(0);
+    expect(readFileSync(join(dir, name), "utf8")).toBe("seen twice");
+  });
+
+  it("never takes anything else from the uploads folder, however old", async () => {
+    // What the user attached, a screenshot a tool saved by path, and a name that only looks close.
+    const others = ["photo-from-the-user.png", "screenshot-1798000000000.png", "shown-notes.png", "shown-" + "a".repeat(32) + ".png.bak", "shown-" + "A".repeat(32) + ".png"];
+    for (const name of others) { writeFileSync(join(dir, name), "not a kept picture"); lastSeen(name, 400); }
+    await kept("the only one to go", 400);
+    const result = await pruneShownPictures(NOW, SHOWN_PICTURE_RETENTION_MS, dir);
+    expect(result.deleted).toBe(1);
+    expect(readdirSync(dir).sort()).toEqual([...others].sort());
+  });
+
+  it("finds nothing to do where nothing was ever kept", async () => {
+    expect(await pruneShownPictures(NOW, SHOWN_PICTURE_RETENTION_MS, join(dir, "no-such-folder"))).toEqual({ deleted: 0, bytes: 0, failed: 0 });
   });
 });
 

@@ -1033,6 +1033,9 @@ describe("completion-gate table — single ordering source", () => {
   it("evaluates the gates in the exact documented order", async () => {
     const { COMPLETION_GATE_ORDER, COMPLETION_GATES } = await import("./decide-outcome-gates.js");
     expect(COMPLETION_GATE_ORDER).toEqual([
+      // A reply to a message that interrupted work, with nothing changed since:
+      // first, so unfinished work is not audited as finished (interrupted-work.ts).
+      "interrupted-work",
       "render-verify",
       "build-verify",
       "spec-probe",

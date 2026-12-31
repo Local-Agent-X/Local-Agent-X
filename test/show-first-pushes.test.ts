@@ -77,7 +77,7 @@ describe("a nudge closes with what it asks for", () => {
     "turn-loop/adapter-throw-recovery.ts": ["carry-on"],
     "turn-loop/cut-off-turn.ts": ["carry-on"],
     "turn-loop/decide-outcome-gate-evidence.ts": ["either"],
-    "turn-loop/decide-outcome-gates.ts": ["carry-on", "either", "either", "either"],
+    "turn-loop/decide-outcome-gates.ts": ["carry-on", "either", "either", "either", "either"],
     "turn-loop/decide-outcome-verify-gates.ts": ["either", "either"],
     "turn-loop/empty-turn-termination.ts": ["either", "either", "either", "either"],
     "turn-loop/malformed-tool-call.ts": ["carry-on"],

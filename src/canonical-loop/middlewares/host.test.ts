@@ -20,6 +20,7 @@ vi.mock("../op-model.js", () => ({ resolveOpModel: vi.fn(() => "test-model") }))
 import { buildCanonicalLoopContext } from "./host.js";
 import { readOpTurns } from "../store.js";
 import type { Op } from "../../ops/types.js";
+import { toolsTagged } from "../../tool-registry.js";
 
 const mockOpTurns = vi.mocked(readOpTurns);
 
@@ -91,6 +92,44 @@ describe("substantiveCommittingToolsThisOp — the arg-aware projection", () => 
   it("walks op_turns exactly ONCE per context build", () => {
     ctxOver({ tool: "write", resultStatus: "ok" });
     expect(mockOpTurns).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("ownCommitsSinceHandOff: work the op landed itself after starting a worker", () => {
+  const ok = (tool: string, committing?: boolean) => ({ tool, resultStatus: "ok", ...(committing === undefined ? {} : { committing }) });
+
+  it("is null for an op that handed nothing off, however much it changed", () => {
+    expect(ctxOver(ok("write", true), ok("edit", true)).ownCommitsSinceHandOff).toBeNull();
+  });
+
+  it("is zero when the hand-off is the last thing the op did, and work before it does not count", () => {
+    expect(ctxOver(ok("write", true), ok("agent_spawn", true)).ownCommitsSinceHandOff).toBe(0);
+  });
+
+  it("counts changes landed after it, not lookups, refused calls or the step list", () => {
+    const ctx = ctxOver(
+      ok("agent_spawn", true),
+      ok("read", false),
+      { tool: "write", resultStatus: "blocked", committing: true },
+      ok("update_plan", true),
+      ok("write", true),
+      ok("bash", true),
+    );
+    expect(ctx.ownCommitsSinceHandOff).toBe(2);
+  });
+
+  it("starts over at each hand-off, and another hand-off is not work of the op's own", () => {
+    expect(ctxOver(ok("agent_spawn", true), ok("write", true), ok("op_submit_async", true)).ownCommitsSinceHandOff).toBe(0);
+  });
+
+  it("a hand-off that was refused started no worker", () => {
+    expect(ctxOver({ tool: "agent_spawn", resultStatus: "blocked", committing: true }, ok("write", true)).ownCommitsSinceHandOff).toBeNull();
+  });
+
+  // The set comes from the policy rows, so a tool that starts another run is
+  // covered when it is tagged, with no list here to keep.
+  it.each(toolsTagged("delegation"))("%s is a hand-off", (tool) => {
+    expect(ctxOver(ok(tool, true)).ownCommitsSinceHandOff).toBe(0);
   });
 });
 

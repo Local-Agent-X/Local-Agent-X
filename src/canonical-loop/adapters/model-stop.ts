@@ -83,10 +83,11 @@ export function classifyModelStop(stop: string | undefined | null, toolCalls: nu
  * The `cutOffByUser` a TurnResult carries when the stream was stopped for a
  * mid-turn user message: what the model had reasoned so far, for the next
  * call to pick up from (adapter-contract.ts). Every adapter that interrupts
- * on an inject returns this, so no provider drops it.
+ * on an inject returns this, so no provider drops it. Present on every such
+ * stop, with empty `thinking` when nothing had been reasoned: that the reply
+ * was stopped is a fact of its own, which the loop reads to know the model had
+ * not finished (turn-loop/interrupted-work.ts).
  */
 export function userCutOff(interruptedByInject: boolean, thinking: string): { thinking: string } | undefined {
-  if (!interruptedByInject) return undefined;
-  const kept = thinking.trim();
-  return kept.length > 0 ? { thinking: kept } : undefined;
+  return interruptedByInject ? { thinking: thinking.trim() } : undefined;
 }

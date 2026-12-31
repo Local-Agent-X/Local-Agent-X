@@ -124,6 +124,34 @@ describe("open-steps gate", () => {
     }
   });
 
+  // Live 2026-12-30: a chat handed the page redesign to a worker, went on
+  // with the artwork and a test copy itself, and ended with all three of its
+  // steps open while that worker still had five minutes to run.
+  it("pushes while a worker is running when the op started it and then landed work of its own", async () => {
+    mockSession.mockReturnValue("sess-alongside");
+    mockOpenTasks.mockReturnValue([{ id: "1", description: "Screenshot the test copy" }]);
+    registerRunningWorkersProbe(() => true);
+    try {
+      // Handed off and has only waited since: the steps may be the worker's.
+      expect((await fire(worked({ ownCommitsSinceHandOff: 0 }))).kind).toBe("continue");
+      // Started no worker itself (woken by a report, other workers still out).
+      expect((await fire(worked({ ownCommitsSinceHandOff: null }))).kind).toBe("continue");
+      const res = await fire(worked({ ownCommitsSinceHandOff: 2 }));
+      if (res.kind !== "nudge") throw new Error("expected a push");
+      expect(res.message).toContain("A worker you started is still running and will report to you: leave a step that needs its result, and do the ones that do not.");
+    } finally {
+      registerRunningWorkersProbe(() => false);
+    }
+  });
+
+  it("says nothing about workers when none is running", async () => {
+    mockSession.mockReturnValue("sess-no-workers");
+    mockOpenTasks.mockReturnValue([{ id: "1", description: "Step one" }]);
+    const res = await fire(worked({ ownCommitsSinceHandOff: 2 }));
+    if (res.kind !== "nudge") throw new Error("expected a push");
+    expect(res.message).not.toContain("worker");
+  });
+
   it("does not re-nudge the same open set twice (no-progress guard)", async () => {
     mockSession.mockReturnValue("sess-b");
     mockOpenTasks.mockReturnValue([{ id: "1", description: "Step one" }]);

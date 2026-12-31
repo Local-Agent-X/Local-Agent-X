@@ -118,7 +118,17 @@ export const openStepsMiddleware: CanonicalMiddleware = {
     // steps named (ops/op-report-wake.ts). Pushed here, a chat with four
     // workers running spent a turn explaining that neither step could move
     // yet (2026-12-11).
-    if (chatHasRunningWorkers(sessionId)) return { kind: "continue" };
+    //
+    // A worker still running is not that wait when the op started one and then
+    // went on to land work of its own: it is on a track of its own beside the
+    // worker's, and the steps it is leaving open may be its own. Live
+    // 2026-12-30: a chat handed the page redesign to a worker, kept on with
+    // the artwork and the screenshot itself, and ended with all three steps
+    // open and five minutes of that worker's run still to go. An op that
+    // started no worker (one woken by a report, reviewing one branch while the
+    // others run) is still read as waiting.
+    const workersRunning = chatHasRunningWorkers(sessionId);
+    if (workersRunning && !ctx.ownCommitsSinceHandOff) return { kind: "continue" };
 
     if (openSetAlreadyPushed(sessionId, open)) return { kind: "continue" };
     // Push again only after NEW work. A model that answered the last push by
@@ -139,6 +149,7 @@ export const openStepsMiddleware: CanonicalMiddleware = {
       "done. If the user's own words rule out any of these steps, don't do those: quote those words and list the steps as not done. " +
       `${ctx.toolNames.has("update_plan") ? "If a step is already finished, mark it complete with update_plan. " : ""}If you ` +
       "are genuinely blocked on one, state the specific blocker instead of stopping silently. " +
+      (workersRunning ? "A worker you started is still running and will report to you: leave a step that needs its result, and do the ones that do not. " : "") +
       "If you are waiting on the user's answer, do not repeat your question (it is already on their " +
       "screen): finish every step that does not depend on it, then stop. A step you told the user " +
       "you would leave to them is theirs: do not do it.";

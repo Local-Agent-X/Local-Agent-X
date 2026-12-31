@@ -6,7 +6,8 @@
  * on a real terminal.
  *
  * Once the turn is provisionally "done", walk the single ordered gate table
- * (COMPLETION_GATES in decide-outcome-gates.ts) — render-verify → build-verify
+ * (COMPLETION_GATES in decide-outcome-gates.ts) — interrupted-work →
+ * render-verify → build-verify
  * → spec-probe → spec-audit → design-verify → unresolved-tool-intent →
  * earned-done → late-inject → framework-serve. Each gate runs ONLY while still
  * "done" and may veto the terminal by re-opening it (terminalReason → null),

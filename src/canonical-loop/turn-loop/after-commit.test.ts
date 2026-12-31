@@ -8,9 +8,25 @@ import { runAfterCommit, type CommittedTurn } from "./after-commit.js";
 import { emit } from "../event-emitter.js";
 import { TROUBLE_TO_OTHERS } from "../public/others-words.js";
 import type { Op } from "../../ops/types.js";
-import type { CanonicalEvent } from "../types.js";
+import type { CanonicalEvent, OpTurnRow } from "../types.js";
+import { insertOpTurn } from "../store.js";
+import { INTERRUPTED_WORK_NOTE, interruptedWorkNote, noteMessageRead } from "./interrupted-work.js";
 
 const op = { id: "op-after-commit" } as unknown as Op;
+
+/** A stored step with one change landed (HOME is a throwaway, test/setup/test-env.ts). */
+function step(opId: string, turnIdx: number, tool: string): void {
+  const row: OpTurnRow = {
+    opId,
+    turnIdx,
+    providerState: { adapterName: "test", adapterVersion: "1", providerPayload: {} },
+    toolCallSummary: [{ tool, argsHash: "h", resultStatus: "ok", durationMs: 1, committing: true }],
+    terminalReason: null,
+    redirectConsumed: false,
+    createdAt: new Date().toISOString(),
+  };
+  insertOpTurn(row);
+}
 
 function makeDeps() {
   return {
@@ -51,6 +67,33 @@ describe("runAfterCommit", () => {
       deps.appendNudgeAsUserMessage.mock.invocationCallOrder[0],
     ];
     expect(order).toEqual([...order].sort((a, b) => a - b));
+  });
+
+  // interrupted-work.ts reads this to tell a message that follows a finished
+  // reply from one that interrupts work: only the first leaves the run be.
+  describe("records whether the model ended its reply on the step", () => {
+    const EDIT = [{ toolCallId: "c1", tool: "edit", args: {} }];
+    /** Step 0 changed a file, step 1 is `over`, and a message is read on step 2. */
+    function noteAfter(label: string, over: Partial<CommittedTurn>): string | null {
+      const interrupted = { id: `op-after-commit-${label}` } as unknown as Op;
+      step(interrupted.id, 0, "edit");
+      runAfterCommit(turn({ op: interrupted, turnIdx: 1, ...over }), makeDeps());
+      noteMessageRead(interrupted.id, 2);
+      return interruptedWorkNote(interrupted, [], () => false);
+    }
+
+    it("a reply with no tool call ended, whatever kept the run open after it", () => {
+      expect(noteAfter("text-only", { toolCalls: [] })).toBeNull();
+    });
+
+    it("a reply that called a tool and said done, kept open only for a waiting message, ended", () => {
+      expect(noteAfter("reopened", { toolCalls: EDIT, earnedFires: [{ name: "late-inject", reason: "late-inject", outcome: "reopen" }] })).toBeNull();
+    });
+
+    it("a reply that called a tool was still working", () => {
+      expect(noteAfter("working", { toolCalls: EDIT })).toBe(INTERRUPTED_WORK_NOTE);
+      expect(noteAfter("working-fired", { toolCalls: EDIT, earnedFires: [{ name: "build-verify", reason: "verified-clean", outcome: "honest-terminal" }] })).toBe(INTERRUPTED_WORK_NOTE);
+    });
   });
 
   it("asks for no skill review without a terminal outcome's learning session", () => {

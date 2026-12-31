@@ -34,6 +34,7 @@ import { isExternalIngestingTool, recordExternalIngestion } from "../../data-lin
 import { PROVIDER_SEARCH_TOOL } from "../../providers/provider-web-search.js";
 import { providerSearchChunk, providerSearchOf, withProviderSearches, type ProviderSearch } from "./provider-search-record.js";
 import { holdCutOffThinking } from "./inject-drain.js";
+import { noteStepCutOff } from "./interrupted-work.js";
 import { ClosingWords } from "./closing-words.js";
 import { wellFormedTurnInput } from "./well-formed-input.js";
 
@@ -249,7 +250,10 @@ export async function runModelCall(
   if (recoveredReport) return { kind: "ended", turnResult: recoveredReport };
   // A reply the user's mid-turn message stopped: its reasoning goes to the
   // drain that delivers that message on the next turn (inject-drain.ts).
-  if (result.cutOffByUser) holdCutOffThinking(op.id, result.cutOffByUser.thinking);
+  if (result.cutOffByUser) {
+    noteStepCutOff(op.id, turnIdx);
+    if (result.cutOffByUser.thinking) holdCutOffThinking(op.id, result.cutOffByUser.thinking);
+  }
   const modelMs = elapsedMs(modelStart);
   const kept = withProviderSearches(finalized, providerSearches);
   const assistantText = kept

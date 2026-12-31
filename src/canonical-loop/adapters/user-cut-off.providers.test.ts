@@ -3,6 +3,9 @@
 // is read at once (stream-consume.ts); no provider can resume a half-written
 // reasoning block, so each adapter returns what was reasoned as
 // `cutOffByUser`, and the next turn's drain hands it back (inject-drain.ts).
+// A reply stopped before it had reasoned anything is reported stopped all the
+// same, with empty reasoning: the loop reads that to know the model had not
+// finished when the message arrived (turn-loop/interrupted-work.ts).
 // Every provider is listed with the adapter that serves it, so a new provider
 // fails here until its adapter is covered.
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -44,13 +47,17 @@ const input: TurnInput = {
   tools: [{ name: "process_restart", description: "restart", inputSchema: { type: "object" } }],
 };
 
-/** A stream that reasons, then the user sends a message, then would have
- *  called a tool: the call must never be reached. */
-function interruptedTransport<T>(): T {
+const REASONED = "The old sample is gone, so I'll restore server.js and restart it on 3210.";
+
+/** A stream that reasons (or not), then the user sends a message, then would
+ *  have called a tool: the call must never be reached. */
+function interruptedTransport<T>(reasons: boolean): T {
   return {
     async *stream() {
-      yield { type: "thinking", delta: "The old sample is gone, so " };
-      yield { type: "thinking", delta: "I'll restore server.js and restart it on 3210." };
+      if (reasons) {
+        yield { type: "thinking", delta: "The old sample is gone, so " };
+        yield { type: "thinking", delta: "I'll restore server.js and restart it on 3210." };
+      }
       pushInject(SESSION, "start the server then keep going");
       yield { type: "tool_call", id: "t1", name: "process_restart", arguments: "{}" };
       yield { type: "done", stopReason: "tool_use" };
@@ -65,17 +72,14 @@ function openAiReply(over: Partial<StreamOnceResult>): StreamOnceResult {
   };
 }
 
-const ADAPTERS: Record<Site, () => Adapter> = {
-  anthropic: () => new AnthropicAdapter({ transport: interruptedTransport(), model: "claude-opus-5-5", systemPrompt: "s", sessionId: SESSION }),
-  codex: () => new CodexAdapter({ transport: interruptedTransport(), model: "gpt-5.5", systemPrompt: "s", sessionId: SESSION }),
-  gemini: () => new GeminiNativeAdapter({ transport: interruptedTransport(), model: "gemini-3-pro", apiKey: "k", systemPrompt: "s", sessionId: SESSION }),
+const ADAPTERS: Record<Site, (reasons: boolean) => Adapter> = {
+  anthropic: (reasons) => new AnthropicAdapter({ transport: interruptedTransport(reasons), model: "claude-opus-5-5", systemPrompt: "s", sessionId: SESSION }),
+  codex: (reasons) => new CodexAdapter({ transport: interruptedTransport(reasons), model: "gpt-5.5", systemPrompt: "s", sessionId: SESSION }),
+  gemini: (reasons) => new GeminiNativeAdapter({ transport: interruptedTransport(reasons), model: "gemini-3-pro", apiKey: "k", systemPrompt: "s", sessionId: SESSION }),
   // streamOnce is where this adapter stops for an inject; its result is what
   // the adapter turns into the TurnResult.
-  "openai-compat": () => {
-    vi.mocked(streamOnce).mockResolvedValueOnce(openAiReply({
-      assembledThinking: "The old sample is gone, so I'll restore server.js and restart it on 3210.",
-      interruptedByInject: true,
-    }));
+  "openai-compat": (reasons) => {
+    vi.mocked(streamOnce).mockResolvedValueOnce(openAiReply({ assembledThinking: reasons ? REASONED : "", interruptedByInject: true }));
     return createOpenAICompatAdapter({ model: "grok-5", baseURL: "https://api.x.ai/v1", apiKey: "k", systemPrompt: "s", sessionId: SESSION });
   },
 };
@@ -89,17 +93,23 @@ describe("a reply the user's mid-turn message stopped", () => {
 
   describe.each(Object.keys(ADAPTERS) as Site[])("on %s", (site) => {
     it("returns the reasoning it had streamed and ends the turn cleanly", async () => {
-      const result: TurnResult = await ADAPTERS[site]().runTurn(input, () => {});
-      expect(result.cutOffByUser?.thinking).toBe("The old sample is gone, so I'll restore server.js and restart it on 3210.");
+      const result: TurnResult = await ADAPTERS[site](true).runTurn(input, () => {});
+      expect(result.cutOffByUser?.thinking).toBe(REASONED);
+      expect(result.terminalReason).toBe("done");
+    });
+
+    it("says it was stopped even when it had reasoned nothing", async () => {
+      const result: TurnResult = await ADAPTERS[site](false).runTurn(input, () => {});
+      expect(result.cutOffByUser).toEqual({ thinking: "" });
       expect(result.terminalReason).toBe("done");
     });
   });
 });
 
 describe("userCutOff", () => {
-  it("is absent when the stream was not stopped by the user, or had reasoned nothing", () => {
+  it("is absent only when the stream was not stopped by the user", () => {
     expect(userCutOff(false, "a plan")).toBeUndefined();
-    expect(userCutOff(true, "  \n")).toBeUndefined();
+    expect(userCutOff(true, "  \n")).toEqual({ thinking: "" });
     expect(userCutOff(true, " a plan \n")).toEqual({ thinking: "a plan" });
   });
 });

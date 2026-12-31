@@ -23,6 +23,7 @@ import { getDefaultMiddlewareStack } from "./registry.js";
 import { readOpMessages, readOpTurns } from "../store.js";
 import { isCommittingTool, rowCommittedSubstantiveWork } from "../../committing-tool-check.js";
 import { resolveOpModel } from "../op-model.js";
+import { toolsTagged } from "../../tool-registry.js";
 import { userAuthoredRequest } from "../../slash-commands.js";
 
 export type PhaseName = "beforeTurn" | "afterModelCall" | "afterToolExecution";
@@ -110,6 +111,8 @@ export function buildCanonicalLoopContext(args: BuildContextArgs): CanonicalLoop
   const committingToolsThisOp = new Set<string>();
   const substantiveCommittingToolsThisOp = new Set<string>();
   let substantiveCommitCountThisOp = 0;
+  let ownCommitsSinceHandOff: number | null = null;
+  const handsWorkOff = new Set(toolsTagged("delegation"));
   const attemptedToolsThisOp = new Set<string>();
   for (const turn of readOpTurns(op.id)) {
     for (const s of turn.toolCallSummary ?? []) {
@@ -117,12 +120,15 @@ export function buildCanonicalLoopContext(args: BuildContextArgs): CanonicalLoop
       if (s.resultStatus !== "ok") continue;
       toolsCalledThisOp.add(s.tool);
       if (isCommittingTool(s.tool)) committingToolsThisOp.add(s.tool);
+      // A hand-off starts the count whatever its own verdict as a commit.
+      if (handsWorkOff.has(s.tool)) ownCommitsSinceHandOff = 0;
       // The row reader re-checks resultStatus itself — that gate is
       // deliberately inside the shared reader so no caller can read a
       // `committing: true` stamped on a call policy blocked before it ran.
       if (rowCommittedSubstantiveWork(s)) {
         substantiveCommittingToolsThisOp.add(s.tool);
         substantiveCommitCountThisOp++;
+        if (ownCommitsSinceHandOff !== null && !handsWorkOff.has(s.tool)) ownCommitsSinceHandOff++;
       }
     }
   }
@@ -182,6 +188,7 @@ export function buildCanonicalLoopContext(args: BuildContextArgs): CanonicalLoop
     committingToolsThisOp,
     substantiveCommittingToolsThisOp,
     substantiveCommitCountThisOp,
+    ownCommitsSinceHandOff,
     attemptedToolsThisOp,
     evidenceHistory: args.evidenceHistory,
     onEvent: args.onEvent,

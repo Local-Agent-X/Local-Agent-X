@@ -28,7 +28,8 @@
  * hold up?" by running an external check on what the turn produced — live in
  * decide-outcome-verify-gates.ts. What stays here is this file's own
  * responsibility: the ORDER, plus the gates that answer "is this turn OVER?"
- * from state already in hand (unresolved-tool-intent reads the final text,
+ * from state already in hand (interrupted-work reads the op's own steps,
+ * unresolved-tool-intent the final text,
  * earned-done the open-steps list, late-inject the inject queue) and the one
  * that finishes the terminal (framework-serve). Behavior is unchanged: the
  * gate objects, their bodies, and COMPLETION_GATES' order are identical.
@@ -51,7 +52,8 @@ import {
 import { runToolIntentGate } from "./tool-intent-gate.js";
 import { runFailedCallGate } from "./failed-call-gate.js";
 import { orphanedModulesGate } from "../middlewares/orphaned-modules.js";
-import { earnedDoneNudge } from "../middlewares/open-steps.js";
+import { earnedDoneNudge, endsWithOpenSteps } from "../middlewares/open-steps.js";
+import { interruptedWorkNote } from "./interrupted-work.js";
 import { OP_TYPE } from "../../ops/op-types.js";
 import { selfPort } from "../../security/layer/loopback-grant.js";
 
@@ -141,6 +143,19 @@ const failedCallGate = observedGate("failed-call", "tool-results", (ctx) => {
 const orphanedModulesGateDef = observedGate("orphaned-modules", "import-graph", async ({ op }) => {
   const nudge = await orphanedModulesGate(op.id);
   return nudge ? { note: nudge, next: "either" } : CONTINUE;
+});
+
+/**
+ * Interrupted-work gate. A "done" that is the reply to a message which arrived
+ * while the run was working, with nothing changed since, reopens once with a
+ * note that says so and leaves the model to carry on or to stop as the message
+ * asked. Runs FIRST: whether this reply ends the work at all comes before
+ * whether the work holds up, so a half-done change is not audited as finished
+ * on the way to answering a question. Contract in interrupted-work.ts.
+ */
+const interruptedWorkGate = observedGate("interrupted-work", "step-record", ({ op, toolSummary }) => {
+  const note = interruptedWorkNote(op, toolSummary ?? [], () => endsWithOpenSteps(op));
+  return note ? { note, next: "either" } : CONTINUE;
 });
 
 const earnedDoneGate = observedGate("earned-done", "step-list", ({ op }) => {
@@ -251,12 +266,15 @@ const frameworkServeGate = observedGate(
 /**
  * The single ordering source for the completion gates. Evaluated top to bottom
  * by decide-outcome.ts; the chain short-circuits on the first gate that
- * re-opens the turn. This order is load-bearing (build must clear before the
- * spec probe runs; the late-inject re-check must run AFTER the awaiting gates;
+ * re-opens the turn. This order is load-bearing (interrupted-work asks whether
+ * the reply ends the work at all, before any gate that checks the work; build
+ * must clear before the spec probe runs; the late-inject re-check must run
+ * AFTER the awaiting gates;
  * framework-serve runs LAST so it registers only on a real terminal) and MUST
  * match the sequence documented in decide-outcome.ts.
  */
 export const COMPLETION_GATES = gateTable([
+  interruptedWorkGate,
   renderVerifyGate,
   buildVerifyGate,
   specProbeGate,

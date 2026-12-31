@@ -70,7 +70,8 @@ import { runRenderVerifyGate } from "./render-verify.js";
 import { officeThemeGuardMiddleware } from "../middlewares/office-theme-guard.js";
 import { makeCanonicalLoopContext } from "../middlewares/ctx.test-helper.js";
 import { emitErrorOnce } from "../event-emitter.js";
-import { insertOpTurn, readCanonicalEvents } from "../store.js";
+import { insertOpTurn, readCanonicalEvents, readOpMessages } from "../store.js";
+import { INTERRUPTED_WORK_NOTE, noteMessageRead } from "./interrupted-work.js";
 import { applyTerminalEpilogue } from "./terminal-epilogue.js";
 import { endsWithOpenSteps } from "../middlewares/open-steps.js";
 import { finalizeFrameworkBuild } from "../adapters/app-build-finalize.js";
@@ -312,6 +313,7 @@ describe("middleware_fired — a suspending middleware is counted in every phase
 
 describe("middleware_fired — a completion gate is counted too", () => {
   const renderVerify = COMPLETION_GATES.find(g => g.name === "render-verify")!;
+  const interruptedWork = COMPLETION_GATES.find(g => g.name === "interrupted-work")!;
   const APP_WRITE: ToolCall[] = [
     { toolCallId: "t1", tool: "write", args: { path: "workspace/apps/todo/index.html" } },
   ];
@@ -333,6 +335,40 @@ describe("middleware_fired — a completion gate is counted too", () => {
     // Gates carry no separate reason string, so the gate name is both halves.
     const expected: MiddlewareFiredBody = { name: "render-verify", reason: "render-verify", outcome: "nudge", turnIdx: 5 };
     expect(fires[0]!.body).toEqual(expected);
+  });
+
+  // The one gate that sends a finished-looking reply back for work it left
+  // behind: a message read mid-run, answered, nothing changed since.
+  it("interrupted-work sends the reply back once, under its own name, and is silent after", async () => {
+    const worked: OpTurnRow = {
+      opId,
+      turnIdx: 0,
+      providerState: { adapterName: "test", adapterVersion: "1", providerPayload: {} },
+      toolCallSummary: [{ tool: "edit", argsHash: "h", resultStatus: "ok", durationMs: 1, committing: true }],
+      terminalReason: null,
+      redirectConsumed: false,
+      createdAt: new Date().toISOString(),
+    };
+    expect(insertOpTurn(worked)).toBe(true);
+    noteMessageRead(opId, 1);
+
+    const answer = { op: op(), turnIdx: 1, toolCalls: [], assistantText: "No, that is fine.", toolSummary: [] };
+    expect((await interruptedWork.evaluate(answer)).reopen).toBe(true);
+    expect(firesOnDisk(opId).map(f => f.body)).toEqual([
+      { name: "interrupted-work", reason: "interrupted-work", outcome: "nudge", turnIdx: 2 },
+    ]);
+    const note = readOpMessages(opId).find(row => row.turnIdx === 2);
+    expect((note?.content as { text: string; kind: string }).kind).toBe("nudge");
+    expect((note?.content as { text: string }).text.startsWith(INTERRUPTED_WORK_NOTE)).toBe(true);
+
+    expect((await interruptedWork.evaluate({ ...answer, turnIdx: 2 })).reopen).toBe(false);
+    expect(firesOnDisk(opId)).toHaveLength(1);
+  });
+
+  it("interrupted-work is silent on a run no message interrupted", async () => {
+    const out = await interruptedWork.evaluate({ op: op(), turnIdx: 1, toolCalls: [], assistantText: "Done.", toolSummary: [] });
+    expect(out.reopen).toBe(false);
+    expect(firesOnDisk(opId)).toHaveLength(0);
   });
 
   it("a gate that does NOT nudge emits nothing", async () => {

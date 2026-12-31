@@ -22,6 +22,7 @@ import { recordInjectRun } from "../../chat-ws/state.js";
 import { broadcastToSession } from "../../chat-ws/broadcast.js";
 import { createLogger } from "../../logger.js";
 import { MID_TURN_MESSAGE_PREFIX, MID_TURN_TEXT_PREFIX } from "../public/message-ids.js";
+import { noteMessageRead } from "./interrupted-work.js";
 import { processAttachments } from "../../agent-request/attachments.js";
 import { uploadsDir } from "../../config.js";
 
@@ -87,6 +88,7 @@ export function drainInjectsIntoTurn(op: Op, turnIdx: number): void {
   if (!sessionId || hasGivenChatBack(op.id)) return;
   const injects = drainInjects(sessionId);
   if (injects.length === 0) return;
+  noteMessageRead(op.id, turnIdx);
   // Pair this with chat-ws's `[ws-chat] inject queued sess=… id=…` enqueue
   // line for end-to-end visibility — until this log existed there was no
   // way to confirm an inject ever made it into an iteration vs sat in the

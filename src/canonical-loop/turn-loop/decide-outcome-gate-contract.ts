@@ -132,6 +132,7 @@ export const OBSERVED = {
   "tool-results": "the status of the turn's tool calls",
   "step-list": "the op's own list of open steps",
   "inject-queue": "the session's queue of user follow-ups",
+  "step-record": "the op's own steps: which one read a mid-turn message, how the one before it ended, and what each changed",
   "app-files": "the app's files on disk and the dev-server registry",
 } as const;
 export type Observed = keyof typeof OBSERVED;

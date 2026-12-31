@@ -19,12 +19,12 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 
 | Directory | Importers | Files | Size | Oversized |
 |---|--:|--:|:--:|--:|
-| `src/ops/` | 272 | 41 | XL |  |
+| `src/ops/` | 273 | 41 | XL |  |
 | `src/security/` | 259 | 97 | XL | 2 |
 | `src/session/` | 235 | 32 | L |  |
 | `src/tools/` | 228 | 336 | XL | 3 |
 | `src/tool-execution/` | 174 | 138 | XL | 1 |
-| `src/canonical-loop/` | 131 | 376 | XL |  |
+| `src/canonical-loop/` | 131 | 377 | XL |  |
 | `src/providers/` | 124 | 33 | L |  |
 | `src/util/` | 118 | 6 | S |  |
 | `src/workspace/` | 116 | 4 | M |  |
@@ -546,6 +546,7 @@ job. Comments are free: never cut them to fit.
 - `src/canonical-loop/chat-tool-dispatcher.ts#shapeCallResult` — 70+ own code lines (cap 100)
 - `src/canonical-loop/container-execution-backend.ts#ContainerExecutionBackend.launchOrReattach` — 70+ own code lines (cap 100)
 - `src/canonical-loop/initial-prompt.ts#buildInitialUserContent` — 70+ own code lines (cap 100)
+- `src/canonical-loop/middlewares/host.ts#buildCanonicalLoopContext` — 70+ own code lines (cap 100)
 - `src/canonical-loop/session-bridge-observer.ts#recordCanonicalEventWithSink` — 70+ own code lines (cap 100)
 - `src/canonical-loop/soak-metrics.ts#recordSoakEvent` — 70+ own code lines (cap 100)
 - `src/codex-client/stream-parse.ts#finalizeCompleted` — 70+ own code lines (cap 100)
@@ -618,7 +619,6 @@ job. Comments are free: never cut them to fit.
 - `src/canonical-loop/adapters/gemini-native.ts#consume` — 60+ own code lines (cap 100)
 - `src/canonical-loop/chat-runner/message-convert.ts#opMessageRowToChatParam` — 60+ own code lines (cap 100)
 - `src/canonical-loop/chat-runner/register-adapter.ts#registerAdapterForChat` — 60+ own code lines (cap 100)
-- `src/canonical-loop/middlewares/host.ts#buildCanonicalLoopContext` — 60+ own code lines (cap 100)
 - `src/canonical-loop/recovery.ts#finishRecoveredOp` — 60+ own code lines (cap 100)
 - `src/canonical-loop/turn-loop/build-verify.ts#runBuildVerifyGate` — 60+ own code lines (cap 100)
 - `src/canonical-loop/turn-loop/compact-history.ts#compactHistory` — 60+ own code lines (cap 100)

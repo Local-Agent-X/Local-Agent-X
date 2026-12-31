@@ -211,7 +211,8 @@ export interface TurnResult {
    * streamed before the cut: no provider can replay a half-finished reasoning
    * block, so without this the next call starts its thinking from nothing
    * (inject-drain.ts hands it back beside the user's message). Absent when the
-   * stream was not cut by the user or had streamed no reasoning.
+   * stream was not cut by the user; empty `thinking` when it was and had
+   * streamed no reasoning.
    */
   cutOffByUser?: { thinking: string };
   /**

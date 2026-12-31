@@ -110,6 +110,7 @@ export function makeCanonicalLoopContext(
     committingToolsThisOp: new Set<string>(),
     substantiveCommittingToolsThisOp: new Set<string>(),
     substantiveCommitCountThisOp: 0,
+    ownCommitsSinceHandOff: null,
     attemptedToolsThisOp: new Set<string>(),
     evidenceHistory: [],
   };

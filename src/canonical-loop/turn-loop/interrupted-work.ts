@@ -1,0 +1,119 @@
+/**
+ * A run that ends on its reply to a message it was interrupted by.
+ *
+ * A message sent while a run is working is read at the run's next step
+ * (inject-drain.ts), and the model's answer to it looks to the loop like any
+ * reply that ends a run: text and no tool call. A model that answers and goes
+ * back to work in the same reply never gets here. One that answers and stops
+ * leaves the work it was interrupted in where it stood. Live 2026-12-30:
+ * gpt-6.2-sol was two minutes into a website redesign, was asked whether a
+ * loading screen could draw a legal claim, answered, and the run ended with
+ * all three of its plan steps open until the user wrote "ok well keep working".
+ *
+ * Nothing here reads the message or the reply. The note goes out on what the
+ * loop itself recorded:
+ *   1. the run was still going when the message was read: the step before
+ *      called a tool, or its reply was stopped for the message. A reply that
+ *      ran to its end with no tool call is the model stopping by its own
+ *      account, whatever kept the run open after it, and a message read next
+ *      follows that reply rather than interrupting work;
+ *   2. it was doing work, not writing an answer: it had landed a change before
+ *      the message, or holds open steps it laid out itself;
+ *   3. nothing has been changed since, so it neither went back to that work
+ *      nor took the message as new work;
+ *   4. the app has sent it no note since, and this is the first reply that
+ *      would end the run.
+ * Whether the message asked for the work to stop is the model's to read: the
+ * note says what happened and leaves both ways open. Without (2), a question
+ * the user sharpened while the answer was being looked up drew the note at the
+ * end of every such answer.
+ *
+ * Kept in memory per op (middlewares/state.ts, dropped when the op ends). A run
+ * resumed after a restart has no record and gets no note.
+ */
+import type { Op } from "../../ops/types.js";
+import type { ToolCallSummary } from "../types.js";
+import { readOpMessages, readOpTurns } from "../store.js";
+import { getMiddlewareState } from "../middlewares/state.js";
+import { rowCommittedSubstantiveWork, type OpTurnToolSummary } from "../../committing-tool-check.js";
+import { isMemoryWrite } from "../../tool-registry.js";
+
+interface StepRecord {
+  /** The step whose reply was stopped for a waiting message. */
+  cutOffAt: number;
+  /** The step whose reply the model ended itself. */
+  replyEndedAt: number;
+  /** The step a message was read on while the run was still going; null once
+   *  a reply after it has been judged, or when none was. */
+  readAt: number | null;
+}
+
+const NONE = -1;
+
+function recordOf(opId: string): StepRecord {
+  return getMiddlewareState<StepRecord>(opId, "interrupted-work", () => ({ cutOffAt: NONE, replyEndedAt: NONE, readAt: null }));
+}
+
+/** This step's reply was stopped so a waiting message could be read
+ *  (TurnResult.cutOffByUser). Whatever it had written, it had not finished. */
+export function noteStepCutOff(opId: string, turnIdx: number): void {
+  recordOf(opId).cutOffAt = turnIdx;
+}
+
+/** The model ended its reply on this step: it called no tool, or it said it
+ *  was done and only a waiting message kept the run open (after-commit.ts). */
+export function noteReplyEnded(opId: string, turnIdx: number): void {
+  recordOf(opId).replyEndedAt = turnIdx;
+}
+
+/**
+ * A message is being read at the top of this step. The run was still going
+ * unless nothing had run yet, or the model had ended its reply on the step
+ * before. A message that follows a finished reply interrupts nothing, and
+ * leaves an earlier interruption as it stood. A reply stopped for the message
+ * had not finished, whatever it had written.
+ */
+export function noteMessageRead(opId: string, turnIdx: number): void {
+  if (turnIdx === 0) return;
+  const record = recordOf(opId);
+  const before = turnIdx - 1;
+  const replyHadEnded = record.replyEndedAt === before && record.cutOffAt !== before;
+  if (!replyHadEnded) record.readAt = turnIdx;
+}
+
+export const INTERRUPTED_WORK_NOTE =
+  "A message arrived while this run was still working, and the reply you just wrote would end the run. " +
+  "Nothing has been changed since that message was read, so the work it interrupted stands where it was. " +
+  "If the message asked you to stop, wait or change direction, do as it says and end here. " +
+  "If it did not, that work is still yours to finish: carry on with it now, and do not repeat your reply.";
+
+/** A change to the user's work. The agent's own memory is not: an answer often
+ *  saves something it learned, and that is not going back to work. */
+const landed = (call: OpTurnToolSummary): boolean => rowCommittedSubstantiveWork(call) && !isMemoryWrite(call.tool);
+
+/**
+ * The note for a reply that would end the run, or null. Asked once per
+ * interruption: the first such reply after the message settles it either way,
+ * so a model told once is not told again. `holdsOpenSteps` is the step list's
+ * answer (middlewares/open-steps.ts endsWithOpenSteps), asked only when the
+ * run had landed nothing before the message.
+ */
+export function interruptedWorkNote(
+  op: Pick<Op, "id">,
+  toolSummary: readonly ToolCallSummary[],
+  holdsOpenSteps: () => boolean,
+): string | null {
+  const record = recordOf(op.id);
+  const readAt = record.readAt;
+  if (readAt === null) return null;
+  record.readAt = null;
+
+  const turns = readOpTurns(op.id);
+  const landedIn = (from: number, to: number): boolean =>
+    turns.some((turn) => turn.turnIdx >= from && turn.turnIdx < to && (turn.toolCallSummary ?? []).some(landed));
+  if (landedIn(readAt, Infinity) || toolSummary.some(landed)) return null;
+  if (!landedIn(0, readAt) && !holdsOpenSteps()) return null;
+  const notedSince = readOpMessages(op.id).some((row) =>
+    row.turnIdx > readAt && (row.content as { kind?: unknown } | null)?.kind === "nudge");
+  return notedSince ? null : INTERRUPTED_WORK_NOTE;
+}

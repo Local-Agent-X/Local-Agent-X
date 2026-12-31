@@ -21,6 +21,7 @@ import type { ResolvedTurnLoopDeps } from "./turn-deps.js";
 import type { MiddlewareDirective } from "./types.js";
 import { bankEarnedFires, type GuardFire } from "./guard-fire.js";
 import { applyCommittedDirective } from "./apply-directive.js";
+import { noteReplyEnded } from "./interrupted-work.js";
 
 export interface CommittedTurn {
   op: Op;
@@ -50,6 +51,10 @@ export function runAfterCommit(turn: CommittedTurn, deps: AfterCommitDeps): void
   // describes lived only in `allMessages` until commitTurn, with the cancel
   // bail in between — same ordering contract as the directive records below.
   bankEarnedFires(op.id, turnIdx, turn.earnedFires);
+  // The model ended its reply here: no tool call, or a "done" that only a
+  // waiting message kept open (`reopen`, both its producers in guard-fire.ts).
+  // A message read on the next step follows that reply; it interrupts nothing.
+  if (turn.toolCalls.length === 0 || turn.earnedFires.some((fire) => fire.outcome === "reopen")) noteReplyEnded(op.id, turnIdx);
 
   // Nudge materialization, the abort bubble and the abort/suspend fire records
   // all wait for the durable turn — see apply-directive.ts for that ordering

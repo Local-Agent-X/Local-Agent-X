@@ -64,6 +64,7 @@ beforeEach(() => {
 describe("the gate table: what each finding rests on, and what the gate has to show for it", () => {
   it("observed names what the harness read; inferred names the model whose reading it is", () => {
     expect(Object.fromEntries(COMPLETION_GATES.map((g) => [g.name, `${g.evidence}: ${g.rests}`]))).toEqual({
+      "interrupted-work": "observed: step-record",
       "render-verify": "observed: page-errors",
       "build-verify": "observed: command-exit",
       "spec-probe": "inferred: check-author",

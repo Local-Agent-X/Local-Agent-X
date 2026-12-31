@@ -6,6 +6,11 @@ import type { Adapter, AdapterReport, TurnInput, TurnResult } from "../adapter-c
 import type { Op } from "../../ops/types.js";
 import { clearExternalIngestion, externalSourcesOf, hasExternalIngestion, isExternalIngestingTool } from "../../data-lineage/external.js";
 import { PROVIDER_SEARCH_TOOL } from "../../providers/provider-web-search.js";
+import { drainInjectsIntoTurn } from "./inject-drain.js";
+import { INTERRUPTED_WORK_NOTE, interruptedWorkNote, noteReplyEnded } from "./interrupted-work.js";
+import { drainInjects, pushInject } from "../../agent-loop/inject-queue.js";
+import { trackOpForSession } from "../../ops/session-bridge.js";
+import { insertOpTurn, readOpMessages } from "../store.js";
 
 let seq = 0;
 const freshOp = (): Op => ({ id: `op-model-call-${seq++}`, type: "chat_turn", lane: "interactive" }) as unknown as Op;
@@ -179,6 +184,61 @@ describe("runModelCall — folding the report stream", () => {
     await returned(scriptedAdapter([{ kind: "heartbeat" }, { kind: "stream_chunk", body: {} }] as AdapterReport[]), deps);
     expect(watchdog.noteActivity).toHaveBeenCalledTimes(2);
     expect(watchdog.disarm).toHaveBeenCalledTimes(1);
+  });
+});
+
+// What an adapter says about a reply the user's message stopped
+// (cutOffByUser, pinned per provider in adapters/user-cut-off.providers.test.ts)
+// reaches the two things that use it: the reasoning goes back to the model, and
+// the loop knows the step had not finished (interrupted-work.ts).
+describe("runModelCall — a reply the user's message stopped", () => {
+  const SESSION = "sess-model-call-cut";
+  const stopped = (thinking: string) => scriptedAdapter([], { cutOffByUser: { thinking }, terminalReason: "done" });
+  /** Step 0 changed a file, step 1 is the stopped reply, step 2 reads the message. */
+  async function runStoppedStep(thinking: string): Promise<Op> {
+    const op = freshOp();
+    trackOpForSession(op.id, SESSION);
+    insertOpTurn({
+      opId: op.id,
+      turnIdx: 0,
+      providerState: { adapterName: "test", adapterVersion: "1", providerPayload: {} },
+      toolCallSummary: [{ tool: "edit", argsHash: "h", resultStatus: "ok", durationMs: 1, committing: true }],
+      terminalReason: null,
+      redirectConsumed: false,
+      createdAt: new Date().toISOString(),
+    });
+    await runModelCall(op, stopped(thinking), { ...input(op), turnIdx: 1 }, 1, makeDeps());
+    // The stopped reply ends its step "done", and the waiting message is what
+    // keeps the run open: without the stop on record this reads as finished.
+    noteReplyEnded(op.id, 1);
+    pushInject(SESSION, "quick question");
+    drainInjectsIntoTurn(op, 2);
+    return op;
+  }
+  const kinds = (op: Op) => readOpMessages(op.id).map(row => (row.content as { kind?: string }).kind ?? "user");
+
+  afterEach(() => { drainInjects(SESSION); });
+
+  it("with reasoning: hands it back ahead of the message, and the step counts as unfinished", async () => {
+    const op = await runStoppedStep("Restore server.js next.");
+    expect(kinds(op)).toEqual(["cutoff", "user"]);
+    expect(interruptedWorkNote(op, [], () => false)).toBe(INTERRUPTED_WORK_NOTE);
+  });
+
+  it("with none: writes no empty reasoning row, and the step still counts as unfinished", async () => {
+    const op = await runStoppedStep("");
+    expect(kinds(op)).toEqual(["user"]);
+    expect(interruptedWorkNote(op, [], () => false)).toBe(INTERRUPTED_WORK_NOTE);
+  });
+
+  it("a reply that ran to its end is a finished step when a message follows it", async () => {
+    const op = freshOp();
+    trackOpForSession(op.id, SESSION);
+    await runModelCall(op, scriptedAdapter([], { terminalReason: "done" }), { ...input(op), turnIdx: 1 }, 1, makeDeps());
+    noteReplyEnded(op.id, 1);
+    pushInject(SESSION, "one more thing");
+    drainInjectsIntoTurn(op, 2);
+    expect(interruptedWorkNote(op, [], () => true)).toBeNull();
   });
 });
 

@@ -181,6 +181,12 @@ export interface CanonicalLoopContext {
    *  above). A set of tool names cannot say whether NEW work happened since a
    *  given moment; a second write has the same name as the first. */
   substantiveCommitCountThisOp: number;
+  /** How many of those calls landed after the op last handed work to another
+   *  run (an ok call of a `delegation`-tagged tool: agent_spawn, op_submit),
+   *  the hand-off itself not counted. Null when this op handed none off. Above
+   *  zero, the op started a worker and then went on with work of its own, so
+   *  a worker still running does not mean the op is waiting on it. */
+  ownCommitsSinceHandOff: number | null;
   /** Every tool the op has ATTEMPTED across turns — incl. ones that errored or
    *  were cancelled. The counterpart to the ok-only set above: a browser that
    *  crashed mid-op is absent from toolsCalledThisOp but present here, which is

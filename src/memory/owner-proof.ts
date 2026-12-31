@@ -8,6 +8,7 @@
  * Either proves it as of when that message arrived, however late the save runs: what the
  * user said after it, in any chat, is not ended or outranked by it. A message with no
  * time on record is not known to be the later, and proves nothing against what has one.
+ * The fact update_fact names is not among this: it is replaced without a proof.
  */
 import { isExactOpposite } from "./fact-opposites.js";
 import { judgedToSay, saidBy, type Hangs } from "./owner-judged.js";

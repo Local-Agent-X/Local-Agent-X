@@ -117,10 +117,13 @@ export function undone(db: InstanceType<typeof Database>, fn: () => unknown): vo
 
 const ASK = "Ask the user which one stands.";
 
+const countsWhole = (newest: NewestMessage, judging: Judging, statement: string): boolean =>
+  judging.asks.every((ask) => ask.statement !== statement || counts(newest, judging, ask));
+
 function judgedLine(newest: NewestMessage, judging: Judging, statement: string): string {
   const asks = judging.asks.filter((ask) => ask.statement === statement);
   const counted = asks.filter((ask) => counts(newest, judging, ask)).length;
-  if (counted === asks.length) return `\nThe user's newest message was judged to say "${statement}", so it counts as their newest word on it.`;
+  if (countsWhole(newest, judging, statement)) return `\nThe user's newest message was judged to say "${statement}", so it counts as their newest word on it.`;
   if (asks.some(({ latest }) => !saidBy(newest, latest))) return `\nWhat the user said stays: it came after the message this save of "${statement}" answers, or is not for it to replace. ${ASK}`;
   return `\nWhat the user said before stays: their newest message is not "${statement}" word for word, and ${counted > 0
     ? "was judged to go back to it, which does not say that the rest is over" : judging.answers?.get(statement)
@@ -128,11 +131,14 @@ function judgedLine(newest: NewestMessage, judging: Judging, statement: string):
 }
 
 /** What the agent is told of a save that hung on the user saying something: that a model
- *  read it so, or that it was not proven and they are to be asked. "" of any other. */
-export function ownerJudgedNote(context: MemoryPromotionContext | undefined): string {
+ *  read it so, or that it was not proven and they are to be asked. "" of any other.
+ *  `outcome` "replaced": the save took the place of the fact it names, proven or not
+ *  (update_fact), so that what they said before stays would be untrue. */
+export function ownerJudgedNote(context: MemoryPromotionContext | undefined, outcome?: "replaced"): string {
   const newest = newestMessageOf(context);
   const judging = newest && judgings.get(newest);
   const judged = new Set(judging?.asks.map(({ statement }) => statement));
+  if (outcome === "replaced") return [...judged].filter((statement) => countsWhole(newest!, judging!, statement)).map((statement) => judgedLine(newest!, judging!, statement)).join("");
   const unproven = [...unprovenOf(context)].filter((statement) => !judged.has(statement));
   return [
     ...[...judged].map((statement) => judgedLine(newest!, judging!, statement)),

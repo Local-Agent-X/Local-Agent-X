@@ -3,8 +3,9 @@ import type { FactKind, RetainedFact } from "./types.js";
 import { DEFAULT_MEMORY_CONFIG } from "./types.js";
 import { escapeLike, parseFactLine, rowToFact, slugify } from "./utils.js";
 import { retain, invalidateFact, sameTextBacked, sourceToStore } from "./index-facts.js";
-import { backgroundMayEnd, repeatsFact } from "./index-facts-invalidate.js";
+import { backgroundMayEnd } from "./index-facts-invalidate.js";
 import { endUndone } from "./fact-events.js";
+import { isUserReported } from "./fact-provenance-label.js";
 import { findContradictions } from "./contradiction-sweep.js";
 import { findRepeatOf } from "./fact-repeats.js";
 import { areRuleAndBan, confidenceOfReplacing, copiesOfText, copiesToReplace, endCorrected, inheritEntities, kindOfReplacing, lastSaidAt, mayBeTheirs, mayTakePlaceOf, noteSaidAgain, replaceCopies, type OwnerSays, type SaidAgain } from "./fact-corrections.js";
@@ -57,8 +58,6 @@ export interface OneFactResult {
   gained?: boolean;
   newFactId?: number;
   oldFactId?: number;
-  /** update_fact: the user said the old one and is not proven to say the new one, so it was not ended. */
-  stays?: RetainedFact;
   /** The facts this one corrected and ended (fact-corrections.ts), beside `oldFactId`. */
   ended?: RetainedFact[];
   indexFailed?: boolean;
@@ -276,42 +275,38 @@ export function updateFact(
     return { ok: false, error: "corrected fact must be a single line" };
   }
   const source = opts?.sourceFile ?? "agent-tool";
-  const content = parseFactLine(bullet.slice(2))?.content ?? trimmed;
-  const ownerSays: OwnerSays = (wholeRule, hangs) => ownerNowSays(opts?.promotion, content, wholeRule, hangs);
-  // What the user said is ended by an edit no more easily than by a save (fact-corrections.ts):
-  // only when they are proven to say the new statement. Else both stay.
-  const ban = areRuleAndBan(content, oldFact.content);
-  const latest = lastSaidAt(db, oldFact);
-  const told = mayBeTheirs(oldFact);
-  const ends = !told || repeatsFact(content, oldFact) || ownerSays(ban, { latest });
+  const told = oldFact.provenance == null || isUserReported(oldFact);
   const insert = () => {
     if (copies.length > 0 && replacesAll) bullet = formatBullet(trimmed, kindOfReplacing(copies, kind), confidenceOfReplacing(copies, confidence));
-    const fact = retain(db, hasFts, bullet, source, 0, opts?.promotion, undefined, told && !!ends)[0] as RetainedFact | undefined;
+    const fact = retain(db, hasFts, bullet, source, 0, opts?.promotion, undefined, told)[0] as RetainedFact | undefined;
     return fact && inheritEntities(db, fact, oldFact.entities);
   };
+  const content = parseFactLine(bullet.slice(2))?.content ?? trimmed;
+  const ownerSays: OwnerSays = (wholeRule, hangs) => ownerNowSays(opts?.promotion, content, wholeRule, hangs);
   // The corrected text may already be a fact of its own (said before the one it
   // corrects, or saved beside it): then this statement replaces that copy too, or,
   // where that is the user's and the save does not prove they say exactly this,
   // the copy stays and takes the corrected fact's place.
   const copies = copiesOfText(db, hasFts, content, oldFact);
-  const stored = { sourceFile: sourceToStore(source, opts?.promotion, told && !!ends).sourceFile, provenance: opts?.promotion?.origin ?? null };
+  const stored = { sourceFile: sourceToStore(source, opts?.promotion, told).sourceFile, provenance: opts?.promotion?.origin ?? null };
   const replacesAll = by !== "background" && copies.every((copy) => mayTakePlaceOf(stored, copy));
   const own = replacesAll ? copies.find(mayBeTheirs) : undefined;
-  const apart = ban ? undefined : wordsApart(content, [oldFact.content]);
-  const proof = own && ((told && ends) || ownerSays(false, { apart, latest }));
+  // The corrected fact ends by this call; what hangs on the proof is which copy stands.
+  const apart = areRuleAndBan(content, oldFact.content) ? undefined : wordsApart(content, [oldFact.content]);
+  const proof = own && ownerSays(false, { apart, latest: lastSaidAt(db, oldFact) });
   const theirs = proof ? undefined : own;
   if (theirs) assertMemoryPromotionAllowed(bullet, opts?.promotion?.target ?? "memory:retain", opts?.promotion);
   const newFact = theirs ?? (copies.length > 0 && replacesAll ? replaceCopies(db, copies, { by, judged: proof === "judged" }, insert) : insert());
   if (!newFact) {
     return { ok: false, error: "new content is duplicate of an existing fact" };
   }
-  if (ends) invalidateFact(db, oldFact.id!, {
+  invalidateFact(db, oldFact.id!, {
     by,
-    reason: `superseded by ${newFact.id}${ends === "judged" ? JUDGED : ""}: agent update_fact`,
+    reason: `superseded by ${newFact.id}: agent update_fact`,
     replacedBy: newFact.id,
   });
   const ended = by === "background" ? [] : endCorrected(db, hasFts, newFact, { by, ownerSays, sourceMessageId: opts?.sourceMessageId });
-  return { ok: true, fact: newFact, ...(theirs ? { alreadySaved: true } : {}), newFactId: newFact.id, oldFactId: oldFact.id, ended, ...(ends ? {} : { stays: oldFact }) };
+  return { ok: true, fact: newFact, ...(theirs ? { alreadySaved: true } : {}), newFactId: newFact.id, oldFactId: oldFact.id, ended };
 }
 
 export function forgetFact(

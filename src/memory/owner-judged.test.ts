@@ -150,8 +150,8 @@ async function teaThenCoffee(): Promise<void> {
   expect(asked).toEqual([]);
 }
 const BACK = "actually, back to tea";
-const update = (content: string, message: string, quote = message, query = "coffee", more = {}) =>
-  call("update_fact", { query, content, quote, provenance: "user_statement", ...more }, [said(message)]);
+const update = (content: string, message: string, quote = message, query = "coffee") =>
+  call("update_fact", { query, content, quote, provenance: "user_statement" }, [said(message)]);
 
 describe("a fact the user goes back to in loose words", () => {
   it.each([
@@ -179,14 +179,13 @@ describe("a fact the user goes back to in loose words", () => {
     expect(chats).toEqual([session]);
   });
 
-  it("through update_fact, which ends the other no more than a save does", async () => {
+  it("through update_fact", async () => {
     await teaThenCoffee();
     reply = yes("I went back to tea");
-    const told = await update(TEA, "I went back to tea, can you update that?", "I went back to tea");
-    expect(current()).toEqual([COFFEE, TEA]);
-    expect(rows()).toHaveLength(3);
-    expect(told).toMatch(/^Saved #3 beside #2: .*Ask the user which one stands\./s);
-    expect(told).toContain("judged to go back to");
+    const told = await call("update_fact", { query: "coffee", content: TEA, quote: "I went back to tea", provenance: "user_statement" }, [said("I went back to tea, can you update that?")]);
+    expect(current()).toEqual([TEA]);
+    expect(rows().at(-1)).toMatchObject({ content: TEA, valid_to: null });
+    expect(told).toContain("was judged to say");
     expect(asked).toHaveLength(1);
   });
 
@@ -474,53 +473,28 @@ it("a statement that stands, said again word for word, was last said then", asyn
   expect(at()[0]).toBeGreaterThan(first);
 });
 
-// An edit the agent makes by name is no way round the proof.
+// A correction runs without a proof (owner, 2026-12-26), and its reply says what it did.
 describe("update_fact on something the user said", () => {
-  it("keeps it and saves the new one beside it, where nobody can judge their words", async () => {
+  const replaced = (told: string, ids: string) => { expect(told).toMatch(new RegExp(`^Updated fact ${ids}`)); expect(told).not.toMatch(/stays|Ask the user/); };
+
+  it.each(["none", "claude-opus-5-6"])("replaces it with one that was there before, though nothing proves which is the newest: %s", async (by) => {
     await teaThenCoffee();
-    model = "none";
-    const told = await update(TEA, BACK, "back to tea");
-    expect(current()).toEqual([TEA, COFFEE]);
-    expect(told).toMatch(/^Kept both: #2 .*"User prefers coffee".*Ask the user which one stands\./s);
-    expect(told).not.toContain("Updated");
+    model = by;
+    replaced(await update(TEA, BACK, "back to tea"), "#2 → #1");
+    expect(current()).toEqual([TEA]);
   });
 
-  it.each([["slip 31", "it's at slip 31 now"], ["slip 31", "slip 31"]])("keeps it on a correction that is not the statement: %s, %s", async (quote, message) => {
+  it.each([["slip 31", "it's at slip 31 now"], ["slip 31", "slip 31"], ["", "It's at slip 31 now"]])("replaces it on an ordinary correction: %s, %s", async (quote, message) => {
     await call("remember", { content: "User keeps the boat at slip 14", quote: "I keep the boat at slip 14", provenance: "user_statement" }, [said("I keep the boat at slip 14")]);
-    const told = await update("User keeps the boat at slip 31", message, quote, "slip 14");
-    expect(current()).toEqual(["User keeps the boat at slip 14", "User keeps the boat at slip 31"]);
-    expect(told).toMatch(/^Saved #2 beside #1: .*"User keeps the boat at slip 14".*Ask the user which one stands\./s);
-  });
-
-  it("ends it when they say the new one word for word", async () => {
-    await teaThenCoffee();
-    expect(await update(TEA, "I prefer tea")).toMatch(/^Updated fact #2 → #3/);
-    expect(current()).toEqual([TEA]);
-    expect(await update("User prefers cocoa", "I prefer cocoa", undefined, "tea")).not.toContain("Ask the user");
-    expect(current()).toEqual(["User prefers cocoa"]);
+    replaced(await update("User keeps the boat at slip 31", message, quote, "slip 14"), "#1 → #2");
+    expect(current()).toEqual(["User keeps the boat at slip 31"]);
     expect(asked).toEqual([]);
   });
 
-  it("ends it when they are judged to say all of the new one, and the record says so", async () => {
-    await teaThenCoffee();
-    reply = yes("I prefer tea");
-    expect(await update(TEA, "I changed my mind, I prefer tea", "I prefer tea")).toMatch(/^Updated fact #2 → #3/);
-    expect(current()).toEqual([TEA]);
-    expect(rows()[1].invalidation_reason).toBe("superseded by 3 (judged from the user's message): agent update_fact");
-    expect(asked).toHaveLength(1);
-  });
-
-  it("ends it when only its marks or case change", async () => {
-    await remember(COFFEE, "I prefer coffee");
-    expect(await update("user prefers Coffee.", "write it properly")).toMatch(/^Updated fact #1/);
-    expect(current()).toHaveLength(1);
-  });
-
-  it("ends what a model wrote on its own account, as before", async () => {
-    await call("remember", { content: COFFEE, provenance: "inference" }, [said("hm")]);
-    expect(await update(TEA, "make that tea", "tea")).toMatch(/^Updated fact #1 → #2/);
-    expect(current()).toEqual([TEA]);
-    expect(asked).toEqual([]);
+  it("replaces a prohibition with its opposite too", async () => {
+    await remember("Never greet Peter in Spanish", "Never greet me in Spanish");
+    replaced(await update("Greet Peter in Spanish", "Spanish is fine again", "Spanish is fine", "Never greet"), "#1 → #2");
+    expect(current()).toEqual(["Greet Peter in Spanish"]);
   });
 });
 
@@ -573,12 +547,12 @@ describe("a save that runs after the user said something else in another chat", 
     expect(current().sort()).toEqual([COFFEE, TEA]);
   });
 
-  it("does not end it through update_fact", async () => {
+  it("but a correction by update_fact runs, whenever what it names was said", async () => {
     await remember(TEA, "I prefer tea");
     const late = await begun("update_fact", { query: "User prefers", content: "User prefers cocoa", quote: "I prefer cocoa", provenance: "user_statement" }, [said("I prefer cocoa")]);
     await elsewhere(() => remember(TEA, "I prefer tea"));
-    expect(await late()).toMatch(/^Saved #2 beside #1.*Ask the user which one stands\./s);
-    expect(current()).toEqual([TEA, "User prefers cocoa"]);
+    expect(await late()).toMatch(/^Updated fact #1 → #2/);
+    expect(current()).toEqual(["User prefers cocoa"]);
   });
 
   it.each([["new", false], ["said again", true]])("does not retire a prohibition of a profile, %s", async (_what, there) => {
@@ -641,7 +615,6 @@ it.each([
   const ask = (told: string) => { expect(told.match(/Ask the user which one stands\./g)).toHaveLength(1); expect(current()).toContain(NEVER); };
   ask(await remember(GREET, quote, [said(message)]));
   ask(await call("remember", { facts: [GREET, "User likes jazz"], quotes: [quote, quote], kind: "opinion", provenance: "user_statement" }, [said(message)]));
-  ask(await call("update_fact", { query: NEVER, content: GREET, quote, provenance: "user_statement" }, [said(message)]));
   expect(asked).toEqual([]);
 });
 
@@ -686,6 +659,8 @@ describe("nobody is asked", () => {
     await remember(TEA, "tea, mostly", [said("tea, mostly")]);
     // Said again, with nothing said since.
     await remember(TEA, "tea it is", [said("tea it is")]);
+    await call("update_fact", { query: "tea", content: "User prefers tea at noon", quote: "tea at noon", provenance: "user_statement" }, [said("make that tea at noon")]);
+    expect(current()).toEqual(["User prefers tea at noon"]);
     expect(asked).toEqual([]);
   });
 });

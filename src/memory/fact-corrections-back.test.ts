@@ -243,11 +243,11 @@ describe("a fact the user gave, where the save does not prove they say exactly t
     expect(db().prepare("SELECT kind FROM facts WHERE valid_to IS NULL AND content LIKE '%never%'").pluck().all()).toEqual(["opinion"]);
   });
 
-  it("stays, and so does another of theirs that is updated to its text", async () => {
+  it("takes the place of a fact that is updated to its text", async () => {
     await owner("remember", { content: "User prefers tea" });
     await owner("remember", { content: "User prefers coffee" });
     await weak("update_fact", { query: "prefers coffee", content: "User prefers tea" });
-    expect([row(1), row(2)]).toEqual([{ current: 1, invalidated_by: null }, { current: 1, invalidated_by: null }]);
+    expect([row(1), row(2)]).toEqual([{ current: 1, invalidated_by: null }, { current: 0, invalidated_by: 1 }]);
   });
 });
 

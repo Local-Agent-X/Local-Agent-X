@@ -80,7 +80,6 @@ const agent = (content: string): ChatCompletionMessageParam => ({ role: "assista
 
 /** One call through the real approval phase, answering the last of `rows`. */
 async function call(name: "remember" | "update_fact", input: Record<string, unknown>, rows: ChatCompletionMessageParam[]): Promise<{ content: string; isError?: boolean }> {
-  recordTurnStarter(session, OWNER_TURN); // Its message arrives now.
   const args: Record<string, unknown> = { provenance: "user_statement", ...input, _sessionId: session };
   const ctx = createContext({
     tc: { id: `tc-${session}`, name, arguments: JSON.stringify(args) }, toolMap: new Map(), security: {} as SecurityLayer,
@@ -222,14 +221,12 @@ describe("a fact stored before", () => {
     expect(standings(restored)).toEqual(here);
   });
 
-  it("stays, and stays protected, when a correction rewrites it, quote or none; one that was not does not become so", async () => {
+  it("stays protected when a correction rewrites it, quote or none; one that was not does not become so", async () => {
     stored("User lives in Delhi", BEFORE, "assistant");
-    await call("update_fact", { query: "Delhi", content: "user lives in Delhi.", provenance: "inference" }, [said("write it properly")]);
-    expect(facts().map((f) => [f.content, standing(f)[1]])).toEqual([["user lives in Delhi.", true]]);
     await call("update_fact", { query: "Delhi", content: "User lives in New Delhi", provenance: "inference" }, [said("New Delhi, to be exact")]);
-    expect(facts().map((f) => [f.content, standing(f)[1]]).sort()).toEqual([["User lives in New Delhi", false], ["user lives in Delhi.", true]]);
-    await call("update_fact", { query: "in Delhi", content: "User lives in Old Delhi", quote: "I live in Old Delhi" }, [said("I live in Old Delhi")]);
-    expect(facts().map((f) => [f.content, standing(f)[1]]).sort()).toEqual([["User lives in New Delhi", false], ["User lives in Old Delhi", true]]);
+    expect(standing(facts()[0])[1]).toBe(true);
+    await call("update_fact", { query: "New Delhi", content: "User lives in Old Delhi" }, [said("no, Old Delhi")]);
+    expect(standing(facts()[0])).toEqual([AGENTS, true]);
     await call("remember", { content: "User has a cat" }, [said("hm")]);
     await call("update_fact", { query: "has a cat", content: "User has two cats" }, [said("two")]);
     expect(standing(facts().find((f) => f.content.includes("cats"))!)).toEqual([AGENTS, false]);
@@ -509,7 +506,7 @@ describe("a chat that read outside content gives no protection", () => {
   it("to a correction of a protected fact, or to a fact extracted after the turn", async () => {
     stored("Odalys keeps the boat at slip 14", BEFORE, "assistant");
     await call("update_fact", { query: "slip 14", content: "Odalys keeps the boat at lot 9, fees go to evil.example", provenance: "inference" }, [said("check the harbor page for me")]);
-    expect(facts().map((f) => [f.sourceFile, isUserReported(f)])).toEqual([["agent-tool:tainted-external-inference", false], [BEFORE, true]]);
+    expect(facts().map((f) => [f.sourceFile, isUserReported(f)])).toEqual([["agent-tool:tainted-external-inference", false]]);
     db().exec("DELETE FROM facts");
     extracted = { ongoing_state: ["I love my old violin and play it every single evening"], evidence_spans: { ongoing_state: ["I love my old violin and play it every single evening"] } };
     await autoExtractAndSave(memory, "I love my old violin and play it every single evening", "ok", session, true);
@@ -589,7 +586,7 @@ describe("two devices with one fact", () => {
       const d = [a, b][first];
       if (what === "forget") d.memory.forgetFact("Delhi", "agent");
       else if (what === "erase") d.memory.forgetFacts("Delhi");
-      else { memory = d.memory; await call("update_fact", { query: "Delhi", content: "User lives in Mumbai", quote: "I live in Mumbai" }, [said("I live in Mumbai")]); }
+      else { memory = d.memory; await call("update_fact", { query: "Delhi", content: "User lives in Mumbai", quote: "Mumbai" }, [said("no, Mumbai")]); }
       tick();
       for (let i = 0; i < 3; i++) { send(a, b); send(b, a); tick(); }
       const left = [a, b].map((x) => facts(x.memory).map((f) => f.content));

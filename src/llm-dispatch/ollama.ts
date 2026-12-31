@@ -84,6 +84,8 @@ export async function callOllama(
   think?: boolean,
   /** Stream, and stop only when the model stops producing (stream-liveness.ts). */
   liveness?: StreamLiveness,
+  /** The caller giving the call up. */
+  signal?: AbortSignal,
 ): Promise<string | null> {
   try {
     const base = (exactBaseUrl ?? getRuntimeConfig().ollamaUrl).replace(/\/+$/, "");
@@ -96,6 +98,7 @@ export async function callOllama(
       exactBaseUrl ? "manual" : undefined,
     );
     const live = liveness ? new AbortController() : undefined;
+    const limit = live ? live.signal : AbortSignal.timeout(timeoutMs);
     const res = await fetch(`${base}/api/generate`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -112,7 +115,7 @@ export async function callOllama(
         ...(think !== undefined ? { think } : {}),
         options: { temperature, num_predict: maxTokens, ...(numCtx !== undefined ? { num_ctx: numCtx } : {}) },
       }),
-      signal: live ? live.signal : AbortSignal.timeout(timeoutMs),
+      signal: signal ? AbortSignal.any([limit, signal]) : limit,
       ...(exactBaseUrl ? { redirect: "manual" as const } : {}),
     });
     if (!res.ok) {

@@ -242,6 +242,7 @@ async function runTurnInLine(args: RunChatTurnArgs, line: PlaceInLine): Promise<
   let onEventInstalled = false;
   let runtimeInstalled = false;
   let retryCtxAttached = false;
+  let ranOn: { provider: string; model: string } | undefined;
 
   const ZERO_USAGE = { promptTokens: 0, completionTokens: 0, totalTokens: 0 };
   // Deliver a terminal failure to the client on whatever transport is live.
@@ -361,6 +362,7 @@ async function runTurnInLine(args: RunChatTurnArgs, line: PlaceInLine): Promise<
     // stoppability) is left untouched.
     if ("message" in decision) { line.stillWanted(); return emitTurnError(decision); }
     lockHeld = true;
+    if (!args.maxHistory) ranOn = { provider: prepared.provider, model: prepared.model };
     line.tookSlot();
     line.stillWanted();
     // Committed: the lock is ours and the model turn below is going to run.
@@ -399,7 +401,7 @@ async function runTurnInLine(args: RunChatTurnArgs, line: PlaceInLine): Promise<
   } finally {
     await windDownTurn({
       sessionId, session, ctx, emitSse, releaseTurnLock: () => releaseTurnLock(sessionId, turnAbort.signal),
-      lockHeld, onEventInstalled, runtimeInstalled, retryCtxAttached, doneEmitted, chatToken,
+      lockHeld, onEventInstalled, runtimeInstalled, retryCtxAttached, doneEmitted, chatToken, ranOn,
     });
   }
 }

@@ -23,7 +23,12 @@
  * The user's Compact button cuts the same checkpoint now instead of when the
  * conversation is over its budget (checkpointByHand). Either way a new cut reads
  * the summary before it and the rows since, so nothing that summary says goes.
+ *
+ * The next cut's summary is written ahead, after the turn that brings the
+ * conversation near its budget (prepareCheckpoint), so the turn that crosses it
+ * does not wait for one.
  */
+import { createHash } from "node:crypto";
 import type { ChatCompletionMessageParam } from "openai/resources/chat/completions.js";
 import type { Session } from "../types.js";
 import { totalTokens } from "./token-estimation.js";
@@ -41,8 +46,10 @@ import {
   conversationBudgetShare,
   finishedTurnPruneAtTokens,
   MANUAL_COMPACT_KEEP_RECENT,
+  prepareSummaryAtTokens,
 } from "./compaction-policy.js";
 import { CHAT_ROW_PAIRING, wholeCallCut } from "./whole-calls.js";
+import { PreparedSummaries, type PreparedSummary } from "./prepared-summary.js";
 import { createLogger } from "../logger.js";
 import { whileCompacting } from "../session/compaction-hold.js";
 
@@ -147,34 +154,28 @@ function finishedTurnsPruned(
   return due ? pruneFinishedTurnToolResults(messages) : messages;
 }
 
-/**
- * The view to send, plus a checkpoint to persist when one was just made.
- *
- * Pure w.r.t. the session: it never writes. The caller owns persistence, so a
- * failed summarize simply sends more history rather than corrupting a log.
- *
- * `windowIsGuess`: the window is a stand-in for a local model not measured yet
- * (resolveContextWindow's "floor" / "declared"). A cut made against it still
- * bounds THIS request, but is never offered for persistence: a saved
- * checkpoint is reused verbatim on every later turn, so one cut against the
- * 8,192 floor would outlive the guess (2026-12-11: 254 messages summarized to
- * a tail of 8 for a model serving 253,952).
- */
-export async function checkpointedHistory(
-  messages: ChatCompletionMessageParam[],
-  session: Pick<Session, "compactionCheckpoint">,
-  modelWindowTokens: number,
-  opts: { windowIsGuess?: boolean; overheadTokens?: number; sessionId?: string } = {},
-): Promise<CheckpointedHistory> {
-  const existing = session.compactionCheckpoint;
-  const applied = applyCheckpoint(messages, existing, modelWindowTokens);
-  // The request carries the system prompt and tool schemas besides the
-  // conversation (overheadTokens, when the session has measured them), so the
-  // conversation's budget is the fold line less that.
-  const budget = Math.floor(modelWindowTokens * conversationBudgetShare(modelWindowTokens)) - (opts.overheadTokens ?? 0);
-  if (budget <= 0 || totalTokens(applied) <= budget) return { messages: applied };
+/** What a window leaves the conversation, and what else is known of the request. */
+export interface CheckpointSizing {
+  /** The window is a stand-in for one not measured yet (checkpointedHistory). */
+  windowIsGuess?: boolean;
+  /** What the request carries besides the conversation: the system prompt and
+   *  tool schemas, when the session has measured them. */
+  overheadTokens?: number;
+}
 
-  // Over budget. Re-cut only if the tail has actually grown since the last cut;
+/** The conversation's budget: the fold line less the request's other parts. */
+const foldBudget = (modelWindowTokens: number, overheadTokens = 0): number =>
+  Math.floor(modelWindowTokens * conversationBudgetShare(modelWindowTokens)) - overheadTokens;
+
+/** Where the next checkpoint cuts, and how long a brief it may carry; null when
+ *  too little is new since the last one to be worth another. */
+function nextCut(
+  messages: ChatCompletionMessageParam[],
+  existing: Checkpoint | undefined,
+  modelWindowTokens: number,
+  budget: number,
+): { coversThrough: number; carryChars: number } | null {
+  // Re-cut only if the tail has actually grown since the last cut;
   // otherwise there is nothing new to fold in and re-summarizing would only
   // churn the prefix.
   const from = existing?.coversThrough ?? 0;
@@ -194,10 +195,59 @@ export async function checkpointedHistory(
     && existing.summary.length > carryChars + 2 * LOCAL_SUMMARY_BUDGET.replyChars;
   // Nor does a stored cut that split a call wait: whole again, it is what no longer fits.
   if (!outgrown) {
-    if (existing && start === from && tailSinceCheckpoint < CHECKPOINT_REFRESH_MIN_GROWTH) return { messages: applied };
-    if (coversThrough <= from) return { messages: applied };
+    if (existing && start === from && tailSinceCheckpoint < CHECKPOINT_REFRESH_MIN_GROWTH) return null;
+    if (coversThrough <= from) return null;
+  }
+  return { coversThrough, carryChars };
+}
+
+/**
+ * The view to send, plus a checkpoint to persist when one was just made.
+ *
+ * Pure w.r.t. the session: it never writes. The caller owns persistence, so a
+ * failed summarize simply sends more history rather than corrupting a log.
+ *
+ * `windowIsGuess`: the window is a stand-in for a local model not measured yet
+ * (resolveContextWindow's "floor" / "declared"). A cut made against it still
+ * bounds THIS request, but is never offered for persistence: a saved
+ * checkpoint is reused verbatim on every later turn, so one cut against the
+ * 8,192 floor would outlive the guess (2026-12-11: 254 messages summarized to
+ * a tail of 8 for a model serving 253,952).
+ */
+export async function checkpointedHistory(
+  messages: ChatCompletionMessageParam[],
+  session: Pick<Session, "compactionCheckpoint">,
+  modelWindowTokens: number,
+  opts: CheckpointSizing & { sessionId?: string } = {},
+): Promise<CheckpointedHistory> {
+  const existing = session.compactionCheckpoint;
+  const applied = applyCheckpoint(messages, existing, modelWindowTokens);
+  const budget = foldBudget(modelWindowTokens, opts.overheadTokens);
+  if (budget <= 0 || totalTokens(applied) <= budget) return { messages: applied };
+
+  const fold = (checkpoint: Checkpoint): CheckpointedHistory => {
+    const { coversThrough } = checkpoint;
+    const view = applyCheckpoint(messages, checkpoint, modelWindowTokens);
+    if (opts.windowIsGuess) {
+      logger.info(`summarized ${coversThrough} messages for this request only (tail ${messages.length - coversThrough}): the window is a guess, so nothing is saved`);
+      return { messages: view };
+    }
+    logger.info(`checkpointed ${coversThrough} messages (tail ${messages.length - coversThrough})`);
+    return { messages: view, newCheckpoint: checkpoint };
+  };
+  // Written ahead: used as it is, or, when it is still being written, waited
+  // for, which is shorter than starting another.
+  const ahead = opts.sessionId ? preparedFor(opts.sessionId, messages, existing) : null;
+  if (ahead) {
+    const summary = ahead.text ?? await whileCompacting(opts.sessionId, () => ahead.written);
+    if (!summary) return { messages: applied }; // this turn's one attempt, as below
+    const checkpoint = { summary, coversThrough: ahead.cut.coversThrough };
+    if (fitsFolded(messages, checkpoint, modelWindowTokens, budget)) return fold(checkpoint);
   }
 
+  const cut = nextCut(messages, existing, modelWindowTokens, budget);
+  if (!cut) return { messages: applied };
+  const { coversThrough, carryChars } = cut;
   const summary = await whileCompacting(opts.sessionId, () =>
     summarizeOldMessages(rowsToFold(messages, existing, coversThrough), { sessionId: opts.sessionId ?? null, carryChars }));
   if (!summary) {
@@ -206,13 +256,81 @@ export async function checkpointedHistory(
     logger.info("summarize returned null — sending the un-checkpointed view");
     return { messages: applied };
   }
-  const checkpoint = { summary, coversThrough };
-  if (opts.windowIsGuess) {
-    logger.info(`summarized ${coversThrough} messages for this request only (tail ${messages.length - coversThrough}): the window is a guess, so nothing is saved`);
-    return { messages: applyCheckpoint(messages, checkpoint, modelWindowTokens) };
+  return fold({ summary, coversThrough });
+}
+
+/** What a summary written ahead was made from. */
+interface CheckpointCut {
+  coversThrough: number;
+  /** The covered rows' content: a turn taken back or a message changed since
+   *  leaves the count right and the rows wrong. */
+  rows: string;
+  existing: Checkpoint | undefined;
+}
+
+/** Each chat's next checkpoint, written ahead. It stays until the chat's own
+ *  checkpoint moves on: a caller that saves none (a spoken turn) reads it again. */
+const prepared = new PreparedSummaries<CheckpointCut>();
+
+function rowsHash(messages: ChatCompletionMessageParam[], count: number): string {
+  const hash = createHash("sha256");
+  for (const m of messages.slice(0, count)) hash.update(JSON.stringify(m)).update("\n");
+  return hash.digest("hex");
+}
+
+/** The chat's prepared summary, when it still stands for the head of `messages`
+ *  and was made from the checkpoint the chat has now. */
+function preparedFor(sessionId: string, messages: ChatCompletionMessageParam[], existing: Checkpoint | undefined): PreparedSummary<CheckpointCut> | null {
+  const ahead = prepared.get(sessionId);
+  if (!ahead) return null;
+  const { coversThrough, rows, existing: from } = ahead.cut;
+  if (from?.summary !== existing?.summary || from?.coversThrough !== existing?.coversThrough) return null;
+  if (coversThrough > messages.length || rowsHash(messages, coversThrough) !== rows) return null;
+  return ahead;
+}
+
+const fitsFolded = (messages: ChatCompletionMessageParam[], checkpoint: Checkpoint, modelWindowTokens: number, budget: number): boolean =>
+  totalTokens(applyCheckpoint(messages, checkpoint, modelWindowTokens)) <= budget;
+
+/**
+ * Write the summary the chat's next checkpoint will need, once the conversation
+ * is near its budget (prepareSummaryAtTokens): the cut checkpointedHistory would
+ * make now. Nothing changes until that is over budget and takes it. Resolves
+ * when it is written, given up or not due; never rejects over a failed summary.
+ *
+ * Not against a guessed window: the cut would be the guess's.
+ */
+export async function prepareCheckpoint(
+  messages: ChatCompletionMessageParam[],
+  session: Pick<Session, "compactionCheckpoint">,
+  modelWindowTokens: number,
+  opts: CheckpointSizing & {
+    sessionId: string;
+    /** Gives the summary up while it is unwritten. */
+    signal?: AbortSignal;
+    /** Awaited before the model is asked: a local model's quiet moment. */
+    holdUntil?: (signal: AbortSignal) => Promise<unknown>;
+  },
+): Promise<void> {
+  const { sessionId, holdUntil } = opts;
+  const existing = session.compactionCheckpoint;
+  const budget = foldBudget(modelWindowTokens, opts.overheadTokens);
+  if (opts.windowIsGuess || budget <= 0) return;
+  const used = totalTokens(applyCheckpoint(messages, existing, modelWindowTokens)) + (opts.overheadTokens ?? 0);
+  if (used < prepareSummaryAtTokens(modelWindowTokens).betweenMessages) return;
+  const held = preparedFor(sessionId, messages, existing);
+  if (held && (!held.text || fitsFolded(messages, { summary: held.text, coversThrough: held.cut.coversThrough }, modelWindowTokens, budget))) {
+    await held.written;
+    return;
   }
-  logger.info(`checkpointed ${coversThrough} messages (tail ${messages.length - coversThrough})`);
-  return { messages: applyCheckpoint(messages, checkpoint, modelWindowTokens), newCheckpoint: checkpoint };
+  const cut = nextCut(messages, existing, modelWindowTokens, budget);
+  if (!cut) return;
+  const { coversThrough, carryChars } = cut;
+  await prepared.start(sessionId, { coversThrough, rows: rowsHash(messages, coversThrough), existing }, async (signal) => {
+    await holdUntil?.(signal);
+    if (signal.aborted) return null;
+    return summarizeOldMessages(rowsToFold(messages, existing, coversThrough), { sessionId, carryChars, signal });
+  }, { signal: opts.signal })?.written;
 }
 
 /**

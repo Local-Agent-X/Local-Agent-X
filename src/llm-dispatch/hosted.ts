@@ -130,6 +130,8 @@ export async function callOpenAICompatible(
   /** A local runtime only: stream, and stop only when the model stops
    *  producing (stream-liveness.ts). */
   liveness?: StreamLiveness,
+  /** The caller giving the call up. */
+  signal?: AbortSignal,
 ): Promise<string | null> {
   try {
     const live = liveness ? new AbortController() : undefined;
@@ -146,8 +148,9 @@ export async function callOpenAICompatible(
         ]
       : prompt;
     refuseCloudModelSend("Side work", { provider: credentialProvider ?? "local", baseUrl: baseURL, model });
-    const send = (rf: ProviderRequest["responseFormat"], withMaxTokens = true) =>
-      fetch(`${baseURL}/chat/completions`, {
+    const send = (rf: ProviderRequest["responseFormat"], withMaxTokens = true) => {
+      const limit = live ? live.signal : AbortSignal.timeout(timeoutMs);
+      return fetch(`${baseURL}/chat/completions`, {
         method: "POST",
         headers: { "Content-Type": "application/json", Authorization: `Bearer ${apiKey}` },
         body: JSON.stringify({
@@ -172,9 +175,10 @@ export async function callOpenAICompatible(
               }
             : {}),
         }),
-        signal: live ? live.signal : AbortSignal.timeout(timeoutMs),
+        signal: signal ? AbortSignal.any([limit, signal]) : limit,
         ...(credentialProvider === null ? { redirect: "manual" as const } : {}),
       });
+    };
     let res = await send(responseFormat);
     if (!res.ok && res.status === 400 && isMaxTokensRejection(await res.clone().text().catch(() => ""))) {
       // Newer OpenAI models take max_completion_tokens and 400 the whole request

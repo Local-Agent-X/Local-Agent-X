@@ -94,6 +94,9 @@ export interface DispatchOptions {
   /** A local model only: stream, and stop only when it stops producing
    *  (llm-dispatch/stream-liveness.ts). Hosted providers ignore it. */
   liveness?: StreamLiveness;
+  /** A local model only: the caller gives the call up, waiting or running.
+   *  Hosted providers ignore it. */
+  signal?: AbortSignal;
   /** Reject Anthropic OAuth tokens — bulk workloads can't use CLI subscriptions. */
   rejectOAuth?: boolean;
   /**
@@ -223,17 +226,17 @@ async function localBackgroundModel(): Promise<{ model: string; localTarget?: Lo
 function callLocalRuntime(
   runtime: LocalRuntimeRoute | undefined, prompt: string, model: string,
   temperature: number, maxTokens: number, timeoutMs: number, think: boolean | undefined,
-  liveness?: StreamLiveness,
+  liveness?: StreamLiveness, signal?: AbortSignal,
 ): Promise<string | null> {
   return onLocalModelSlot(model, runtime?.chatBaseUrl ?? runtime?.endpointBaseUrl, timeoutMs, (ms) => {
     if (runtime && runtime.kind !== "ollama") {
       return callOpenAICompatible(
         "local", null, runtime.chatBaseUrl, prompt, model, temperature, maxTokens, ms,
-        undefined, runtime.apiKey, undefined, think === false ? "none" : undefined, liveness,
+        undefined, runtime.apiKey, undefined, think === false ? "none" : undefined, liveness, signal,
       );
     }
-    return callOllama(prompt, model, temperature, maxTokens, ms, runtime?.endpointBaseUrl, think, liveness);
-  });
+    return callOllama(prompt, model, temperature, maxTokens, ms, runtime?.endpointBaseUrl, think, liveness, signal);
+  }, signal);
 }
 
 /** Single-shot text completion. Returns null on any failure. */
@@ -250,7 +253,7 @@ export async function dispatch(opts: DispatchOptions): Promise<string | null> {
 
   if (provider === "ollama") {
     if (opts.ollamaModel) {
-      return callLocalRuntime(opts.localRuntime, opts.prompt, opts.ollamaModel, temp, maxTokens, timeout, opts.think, opts.liveness);
+      return callLocalRuntime(opts.localRuntime, opts.prompt, opts.ollamaModel, temp, maxTokens, timeout, opts.think, opts.liveness, opts.signal);
     }
     const background = await localBackgroundModel();
     if (!background) {
@@ -266,7 +269,7 @@ export async function dispatch(opts: DispatchOptions): Promise<string | null> {
     if (background.localTarget) {
       return dispatch({ ...opts, think, provider: "local", ollamaModel: background.model, localTarget: background.localTarget });
     }
-    return callLocalRuntime(background.localRuntime, opts.prompt, background.model, temp, maxTokens, timeout, think, opts.liveness);
+    return callLocalRuntime(background.localRuntime, opts.prompt, background.model, temp, maxTokens, timeout, think, opts.liveness, opts.signal);
   }
   if (provider === "local") {
     const target = opts.localTarget;
@@ -275,11 +278,11 @@ export async function dispatch(opts: DispatchOptions): Promise<string | null> {
     if (!isCertifiedLocalClassifierTargetCurrent(target)) return null;
     const model = opts.ollamaModel;
     return onLocalModelSlot(model, target.chatBaseUrl, timeout, (ms) => target.kind === "ollama"
-      ? callOllama(opts.prompt, model, temp, maxTokens, ms, target.endpointBaseUrl, opts.think, opts.liveness)
+      ? callOllama(opts.prompt, model, temp, maxTokens, ms, target.endpointBaseUrl, opts.think, opts.liveness, opts.signal)
       : callOpenAICompatible(
         "local", null, target.chatBaseUrl, opts.prompt, model,
-        temp, maxTokens, ms, undefined, target.apiKey, undefined, opts.think === false ? "none" : undefined, opts.liveness,
-      ));
+        temp, maxTokens, ms, undefined, target.apiKey, undefined, opts.think === false ? "none" : undefined, opts.liveness, opts.signal,
+      ), opts.signal);
   }
   // The caller's model, else the user's (dispatchModel). A screenshot riding
   // along (vision) is fine either way: the chat model sees images.

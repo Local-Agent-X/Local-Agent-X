@@ -3,6 +3,7 @@ import type { ServerEvent, Session } from "../../../types.js";
 import { createLogger } from "../../../logger.js";
 import { detachRetryContext } from "../../../retry-context.js";
 import { takeBoundFolder } from "../../../session/project-folder.js";
+import { hasActiveTurn } from "../../../session/turn-lock.js";
 
 const logger = createLogger("routes.chat.run-turn");
 
@@ -31,6 +32,19 @@ interface EndedTurn {
   doneEmitted: boolean;
   /** This turn's own ActiveChat entry; undefined when it never registered one. */
   chatToken: AbortController | undefined;
+  /** The model the turn was sent to, when it was sent the whole chat (not a
+   *  capped number of messages); undefined when it never got that far. */
+  ranOn?: { provider: string; model: string };
+}
+
+/** The chat is idle now: the summary its next messages will need is written
+ *  while nobody waits for it (agent-request/prepare-request/summary-while-idle.ts). */
+async function summarizeAhead({ sessionId, session, lockHeld, ranOn }: EndedTurn): Promise<void> {
+  if (!ranOn || !lockHeld || hasActiveTurn(sessionId)) return;
+  try {
+    const { writeSummaryWhileIdle } = await import("../../../agent-request/prepare-request/summary-while-idle.js");
+    writeSummaryWhileIdle(session, ranOn);
+  } catch (e) { logger.warn(`[chat] summary not started ahead: ${(e as Error).message}`); }
 }
 
 /** Give back what the turn held, however it ended, and leave no client waiting on it. */
@@ -78,4 +92,5 @@ export async function windDownTurn(turn: EndedTurn): Promise<void> {
     // still this turn's own.
     try { ctx.chatWs.failChatIfCurrent(sessionId, chatToken, ""); } catch {}
   }
+  await summarizeAhead(turn);
 }

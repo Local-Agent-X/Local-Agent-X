@@ -18,6 +18,8 @@ import { opMessageRowToChatParam } from "../chat-runner/message-convert.js";
 import { setModelView } from "../../tool-execution/model-view.js";
 import { getSessionBaselineTokens } from "../session-baseline.js";
 import { resolveContextWindow } from "../../context-manager/model-windows.js";
+import { writesAheadMidTask } from "../../context-manager/prepared-summary.js";
+import { providerRunning } from "./unreachable-provider.js";
 import { opAnthropicTransport } from "../../context-manager/resolve-transport.js";
 import { isRuntimeFailoverBoundary } from "../../ops/target-identity.js";
 import { dropStrandedToolResults } from "./orphan-tool-results.js";
@@ -111,7 +113,7 @@ export async function buildTurnInput(
     // Only the chat's own turn holds the chat; a worker that carries its id doesn't.
     const compacted = await whileCompacting(op.type === OP_TYPE.chatTurn ? op.canonical?.sessionId : null, () => compactHistory(
       messages, model, lastTurnUsage(op.id, transport), op.id, baselineTokens,
-      Boolean(op.canonical?.sessionId), transport, screenshots,
+      Boolean(op.canonical?.sessionId), transport, screenshots, writesAheadMidTask(providerRunning(op)),
     ));
     messages = compacted.messages;
     viewCompacted = compacted.compacted;

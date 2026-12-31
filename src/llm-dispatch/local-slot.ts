@@ -21,10 +21,14 @@ const logger = createLogger("llm-dispatch.local-slot");
 
 export async function onLocalModelSlot(
   model: string, baseUrl: string | undefined, timeoutMs: number, run: (remainingMs: number) => Promise<string | null>,
+  /** The caller giving the call up, held or waiting for a slot. */
+  signal?: AbortSignal,
 ): Promise<string | null> {
-  await whenConversationQuiet(model, await slotsForModel(model));
+  await whenConversationQuiet(model, await slotsForModel(model), signal);
   const started = Date.now();
-  const release = await takeSlotForModel({ baseUrl: baseUrl ?? getRuntimeConfig().ollamaUrl, model, signal: AbortSignal.timeout(timeoutMs) });
+  const limit = AbortSignal.timeout(timeoutMs);
+  const release = await takeSlotForModel({ baseUrl: baseUrl ?? getRuntimeConfig().ollamaUrl, model, signal: signal ? AbortSignal.any([limit, signal]) : limit });
+  if (signal?.aborted) { release?.(); return null; }
   if (!release) {
     logger.info(`${model}: no free GPU slot within ${timeoutMs} ms, call skipped`);
     return null;

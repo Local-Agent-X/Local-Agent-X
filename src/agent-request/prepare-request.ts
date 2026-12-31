@@ -9,6 +9,7 @@
 // make Codex perform on long tasks. Workers + fresh context IS the fix.
 
 import { turnHistory } from "./prepare-request/turn-history.js";
+import { summariesMakeWay } from "./prepare-request/summary-while-idle.js";
 import { processAttachments } from "./attachments.js";
 import type { AgentRequestInput, ForcedToolChoice, PreparedAgentRequest } from "./types.js";
 import { resolveProvider } from "./resolve-provider.js";
@@ -206,6 +207,7 @@ export function prepareAgentRequest(input: AgentRequestInput): Promise<PreparedA
 }
 
 async function buildAgentRequest(input: AgentRequestInput): Promise<PreparedAgentRequest> {
+  summariesMakeWay();
   const stepStart = stepTimer(input.sessionId);
 
   // 1. Resolve provider + keys

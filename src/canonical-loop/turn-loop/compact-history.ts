@@ -15,13 +15,15 @@ import type { ChatCompletionMessageParam } from "openai/resources/chat/completio
 import type { CanonicalMessage } from "../contract-types.js";
 import type { LastTurnUsage } from "../op-usage.js";
 import { contextStatusForTokens, getContextStatus } from "../../context-manager/status.js";
-import { compactionTriggers, PRUNE_BATCH_MIN_RECLAIM_TOKENS, toolRoundPruneAtPercent, turnCompactionKeepLast, turnTailBudgetTokens } from "../../context-manager/compaction-policy.js";
+import { compactionTriggers, prepareSummaryAtTokens, PRUNE_BATCH_MIN_RECLAIM_TOKENS, toolRoundPruneAtPercent, turnCompactionKeepLast, turnTailBudgetTokens } from "../../context-manager/compaction-policy.js";
 import { wholeCallCut, type ToolPairing } from "../../context-manager/whole-calls.js";
 import { messageTokens } from "../../context-manager/token-estimation.js";
 import type { AnthropicBillingLane } from "../../context-manager/effective-window.js";
 import type { TokenAnchor } from "../../context-manager/token-estimation.js";
+import { locateAnchor, withoutPicturesGone } from "./usage-anchor.js";
 import { summarizeOldMessages } from "../../context-manager/compaction.js";
 import { clearSummaryCache, pinSummary, pinnedSummary, type PinnedSummary } from "./compact-summary-cache.js";
+import { dropHeadSummary, headSummaryAhead, startHeadSummary } from "./compact-summary-ahead.js";
 import { isSummaryRow, summaryBlock, withSummaryBlock } from "./summary-row.js";
 import { changedFilesCarry } from "./changed-files-line.js";
 import {
@@ -108,58 +110,9 @@ export function safeSplitIndex(messages: CanonicalMessage[], keepLast: number): 
   return messages.length <= keepLast + 2 ? 0 : safeSplitIndexUnbounded(messages, keepLast);
 }
 
-// Map a real-usage reading (from op_turns) onto the current message view: find
-// the first row appended AFTER the anchoring response, so everything before it
-// is covered by the provider's own token count and only the tail is estimated.
-// Rows are ordered by (turnIdx, seqInTurn); within the anchor turn the response
-// is the assistant row, so post-response rows are everything after it. A
-// tool-only turn finalizes NO assistant row — there its tool_results (and
-// anything appended after them, e.g. nudges) are the post-response tail.
-// The view may open with the op's summary row: the anchoring response counted
-// it, so it sits before the split like any earlier row (the caller checks the
-// usage was measured on a view of this shape before asking).
-// Honesty rule: if the view can't be mapped reliably — a row without turnIdx
-// (synthetic/reshaped view), a summary row anywhere but first, or rows that
-// don't cleanly split around the anchor turn — return null and let the caller
-// use the pure estimate for the whole view. Never guess a slice point.
-export function locateAnchor(
-  messages: CanonicalMessage[],
-  usage: LastTurnUsage,
-): TokenAnchor | null {
-  const from = messages.length > 0 && isSummaryRow(messages[0]) ? 1 : 0;
-  for (let i = from; i < messages.length; i++) {
-    if (typeof messages[i].turnIdx !== "number" || isSummaryRow(messages[i])) return null;
-  }
-
-  let lastAssistant = -1; // last assistant row of the anchor turn (the response)
-  let firstToolResult = -1; // first tool_result of the anchor turn (tool-only turns)
-  let firstLater = messages.length; // first row of any later turn
-  for (let i = from; i < messages.length; i++) {
-    const t = messages[i].turnIdx as number;
-    if (t === usage.turnIdx) {
-      if (messages[i].role === "assistant") lastAssistant = i;
-      if (messages[i].role === "tool_result" && firstToolResult === -1) firstToolResult = i;
-    } else if (t > usage.turnIdx && i < firstLater) {
-      firstLater = i;
-    }
-  }
-
-  let estimateFrom: number;
-  if (lastAssistant >= 0) estimateFrom = lastAssistant + 1;
-  else if (firstToolResult >= 0) estimateFrom = firstToolResult;
-  else estimateFrom = firstLater;
-
-  // The anchored/estimated split must be a clean suffix: no later-turn row
-  // before it, no earlier-turn row after it. Anything else means the view was
-  // reordered or collapsed across the boundary — not mappable.
-  for (let i = from; i < messages.length; i++) {
-    const t = messages[i].turnIdx as number;
-    if (i < estimateFrom && t > usage.turnIdx) return null;
-    if (i >= estimateFrom && t < usage.turnIdx) return null;
-  }
-
-  return { anchorTokens: usage.contextTokens, estimateFrom };
-}
+// Where a turn's real usage sits on a view is usage-anchor.ts's; re-exported so
+// callers keep importing it from here.
+export { locateAnchor } from "./usage-anchor.js";
 
 // The compaction circuit breaker and the forced-compaction marker live in
 // compact-breaker.ts; re-exported so callers keep importing
@@ -238,18 +191,6 @@ function statusOfView(
   const pictures = pictureTokens(anchor ? view.slice(anchor.estimateFrom) : view, leftOut);
   return getContextStatus(
     toChatParams(view), model, anchor ? { ...anchor, anchorTokens: anchor.anchorTokens + pictures } : undefined, transport, baselineTokens + pictures);
-}
-
-/**
- * The last turn's measured size, less the pictures it was sent and this view
- * leaves out: those its rows let go of after the response it measured.
- */
-function withoutPicturesGone(anchor: TokenAnchor | null, view: CanonicalMessage[], stored: CanonicalMessage[], leftOut: ScreenshotsLeftOut["leftOut"]): TokenAnchor | null {
-  if (!anchor || anchor.estimateFrom >= view.length) return anchor;
-  const next = view[anchor.estimateFrom].messageId;
-  const from = stored.findIndex((m) => m.messageId === next);
-  const gone = view.slice(0, anchor.estimateFrom).filter((m) => (leftOut.get(m.messageId) ?? -1) >= from);
-  return { ...anchor, anchorTokens: Math.max(0, anchor.anchorTokens - pictureTokens(gone)) };
 }
 
 /** The shape of an op's view as its pins stand (CompactHistoryResult.viewShape),
@@ -354,6 +295,10 @@ export async function compactHistory(
   // Their pictures are still on the rows here and the caller takes them off
   // the result, so a stub says the same size of a row on every step.
   screenshots: ScreenshotsLeftOut = NO_SCREENSHOTS,
+  // The op's provider takes a second request beside the op's own
+  // (prepared-summary.ts writesAheadMidTask): the next summary may be written
+  // ahead of the line.
+  mayWriteAhead = false,
 ): Promise<CompactHistoryResult> {
   // Consume the overflow-recovery marker (set once per provider overflow), then
   // the breaker gate: while tripped it short-circuits, except on every
@@ -368,7 +313,7 @@ export async function compactHistory(
   // the retry deliberately appends nothing — so the pinned view is the exact
   // view that just overflowed, and the retry cap would exhaust on identical
   // payloads. Dropped, the pass below summarizes from the smaller keep tier.
-  if (forced && opId) clearSummaryCache(opId);
+  if (forced && opId) { clearSummaryCache(opId); dropHeadSummary(opId); }
   const pin = opId ? pinnedSummary(opId, messages) : null;
   let leftOut: ReadonlySet<string> = new Set(screenshots.leftOut.keys());
   const shape = shapeWithScreenshots(viewShape(opId, pin), screenshots.rewrittenThrough);
@@ -414,7 +359,12 @@ export async function compactHistory(
     const reshaped = pin !== null || pruned.changed || messages !== stored;
     return done(view, reshaped, opId || !reshaped ? viewShape(opId, pin) : undefined);
   };
-  if (!forced && !status.shouldCompact) return asItStands();
+  const summarize = (at: SummarizeRequest["status"]): SummarizeRequest =>
+    ({ rows: pruned.messages, view, pin, status: at, forced, gate, model, opId, baselineTokens, sessionBacked, transport, leftOut: withWaiting });
+  if (!forced && !status.shouldCompact) {
+    if (mayWriteAhead && status.usedTokens >= prepareSummaryAtTokens(status.maxTokens).midTask) writeHeadAhead(summarize(status));
+    return asItStands();
+  }
   // A tripped breaker skips the SUMMARIZER, never the fit. Past the critical
   // band the view must shrink with or without a summary; returning it whole
   // guaranteed a refused send and a forced retry every time the breaker was
@@ -424,7 +374,7 @@ export async function compactHistory(
   status = { ...lean, forceCompact: status.forceCompact };
   const sent = leftOut;
   leftOut = withWaiting;
-  const next = await summarizeHead({ rows: pruned.messages, view, pin, status, forced, gate, model, opId, baselineTokens, sessionBacked, transport, leftOut });
+  const next = await summarizeHead(summarize(status));
   // Dropping history is not always enough: one step's results can outgrow the
   // window alone, and then the view is still refused whatever was summarized.
   const mustFit = forcing?.refused !== undefined || status.forceCompact;
@@ -461,6 +411,57 @@ interface SummarizeRequest {
 /** What opens the segment handed to the summarizer when the op already has a summary. */
 const PRIOR_SUMMARY_LEAD = "Summary of the conversation before this segment. Carry forward everything in it that still matters:\n";
 
+/** Where the head to summarize ends, and what the summarizer reads of it. Null
+ *  when there is no safe split past what is already summarized. */
+function headToSummarize({ rows, view, pin, status, forced, leftOut }: SummarizeRequest): { splitIdx: number; segment: ChatCompletionMessageParam[] } | null {
+  // Keep tiers (incl. the forced/overflow aggressive minimum) are policy —
+  // context-manager/compaction-policy.ts owns the values.
+  const keepLast = turnCompactionKeepLast(status.percentage, forced);
+  const inView = estimateView(view, leftOut);
+  const tailBudget = turnTailBudgetTokens(status.percentage, forced, status.maxTokens, inView);
+  const splitIdx = Math.min(safeSplitIndex(rows, keepLast), tailBudgetSplit(rows, toChatParams(rows), tailBudget, leftOut));
+  const covered = pin?.covered ?? 0;
+  if (splitIdx <= covered) return null;
+  const since = toChatParams(rows.slice(covered, splitIdx));
+  return { splitIdx, segment: pin ? [{ role: "user", content: PRIOR_SUMMARY_LEAD + pin.summary }, ...since] : since };
+}
+
+const askForSummary = (segment: ChatCompletionMessageParam[], { status }: SummarizeRequest, signal?: AbortSignal): Promise<string | null> =>
+  summarizeOldMessages(segment, { sessionId: null /* the op's launch runs it as its chat's work (scheduler.ts) */, windowTokens: status.maxTokens, ...(signal ? { signal } : {}) });
+
+/** Start the summary the op will need at "Compact at", unless one that still
+ *  fits is there or on its way. Not while the breaker is tripped. */
+function writeHeadAhead(req: SummarizeRequest): void {
+  const { opId, rows, pin, gate } = req;
+  if (!opId || gate.tripped || headSummaryAhead(opId, rows, pin)) return;
+  const head = headToSummarize(req);
+  if (head) startHeadSummary(opId, rows, pin, head.splitIdx, (signal) => askForSummary(head.segment, req, signal));
+}
+
+/**
+ * The view with the summary written ahead in front, pinned: at once when it is
+ * finished, and when it is still being written, as soon as it is. "failed" when
+ * it came to nothing while this round waited (the breaker has counted it). Null
+ * when there is none to use: none was started, the head is another one, the
+ * breaker is probing, or the view would still be over the line with it.
+ */
+async function headFromAhead(req: SummarizeRequest): Promise<{ messages: CanonicalMessage[]; pinned: boolean } | "failed" | null> {
+  const { opId, rows, pin, forced, gate, leftOut } = req;
+  const ahead = opId && !forced && !gate.tripped ? headSummaryAhead(opId, rows, pin) : null;
+  if (!opId || !ahead) return null;
+  const summary = ahead.text ?? await ahead.written;
+  if (!summary) return "failed";
+  dropHeadSummary(opId);
+  const { covered } = ahead.cut;
+  const recent = rows.slice(covered);
+  const block = summaryBlock(rows.slice(0, covered), recent, summary, changedFilesCarry(opId), req.sessionBacked);
+  const messages = withSummaryBlock(recent, block);
+  if (statusOfView(messages, leftOut, req.model, null, req.transport, req.baselineTokens).shouldCompact) return null;
+  recordBreakerSuccess(opId, false);
+  pinSummary(opId, rows, covered, summary, block);
+  return { messages, pinned: true };
+}
+
 /**
  * A new summary of the head, or, when none can be had and the view must
  * shrink, the head dropped with a notice. Null when there is nothing to take:
@@ -473,19 +474,14 @@ const PRIOR_SUMMARY_LEAD = "Summary of the conversation before this segment. Car
  * a little more at every pass.
  */
 async function summarizeHead(req: SummarizeRequest): Promise<{ messages: CanonicalMessage[]; pinned: boolean } | null> {
-  const { rows, view, pin, status, forced, gate, opId, leftOut } = req;
-  // Keep tiers (incl. the forced/overflow aggressive minimum) are policy —
-  // context-manager/compaction-policy.ts owns the values.
-  const keepLast = turnCompactionKeepLast(status.percentage, forced);
-  const inView = estimateView(view, leftOut);
-  const tailBudget = turnTailBudgetTokens(status.percentage, forced, status.maxTokens, inView);
-  const splitIdx = Math.min(safeSplitIndex(rows, keepLast), tailBudgetSplit(rows, toChatParams(rows), tailBudget, leftOut));
-  const covered = pin?.covered ?? 0;
-  if (splitIdx <= covered) return null;
-
-  const since = toChatParams(rows.slice(covered, splitIdx));
-  const segment: ChatCompletionMessageParam[] = pin ? [{ role: "user", content: PRIOR_SUMMARY_LEAD + pin.summary }, ...since] : since;
-  const summary = gate.skip ? null : await summarizeOldMessages(segment, { sessionId: null /* the op's launch runs it as its chat's work (scheduler.ts) */, windowTokens: status.maxTokens });
+  const { rows, status, forced, gate, opId, leftOut } = req;
+  const ahead = await headFromAhead(req);
+  if (ahead && ahead !== "failed") return ahead;
+  const cut = headToSummarize(req);
+  if (!cut) return null;
+  const { splitIdx } = cut;
+  const attempt = !gate.skip && ahead !== "failed";
+  const summary = attempt ? await askForSummary(cut.segment, req) : null;
   // The view MUST shrink when the request cannot fit as-is: the provider (or
   // the adapter's own preflight) already refused it, or the estimate is past
   // the critical band.
@@ -506,7 +502,7 @@ async function summarizeHead(req: SummarizeRequest): Promise<{ messages: Canonic
   // exclusion reads the env at the counting site (same check classify-with-llm.ts
   // makes): disabled-by-switch is intentional, not a failed attempt.
   if (!summary) {
-    if (opId && !gate.skip && process.env.LAX_LLM_COMPACTION !== "0") recordBreakerFailure(opId);
+    if (opId && attempt && process.env.LAX_LLM_COMPACTION !== "0") recordBreakerFailure(opId);
     if (!mustFit) return null;
     // With no summary, the kept tail IS the model's memory of this op, so keep
     // as much of it as fits under the compaction band, not the keep tier's

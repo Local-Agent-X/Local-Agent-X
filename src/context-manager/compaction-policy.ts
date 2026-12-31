@@ -97,6 +97,21 @@ export function compactionTriggers(windowTokens = 0): CompactionTriggers {
 	return { warningAt, compactAt, criticalAt: Math.min(97, compactAt + 5) };
 }
 
+/** How far toward a fold line a conversation is when its summary is started
+ *  ahead of it (prepared-summary.ts). The line itself does not move: this only
+ *  gives the summarizer the last 15% of the way to finish in. */
+const PREPARE_AT_SHARE_OF_LINE = 0.85;
+
+/** The sizes, in tokens, at which the next summary is written ahead, for a
+ *  window: `midTask` under "Compact at", `betweenMessages` under the line the
+ *  conversation is folded at between messages. 340K and 255K on a 1M window;
+ *  on a small one the percentage binds, as it does for the lines. */
+export function prepareSummaryAtTokens(windowTokens: number): { midTask: number; betweenMessages: number } {
+	const { warningAt, compactAt } = compactionTriggers(windowTokens);
+	const under = (percent: number) => Math.floor((windowTokens * percent * PREPARE_AT_SHARE_OF_LINE) / 100);
+	return { midTask: under(compactAt), betweenMessages: under(warningAt) };
+}
+
 // ─── Turn-loop keep tiers (consumed by turn-loop/compact-history.ts) ────────
 
 /**

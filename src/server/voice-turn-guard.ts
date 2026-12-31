@@ -209,6 +209,9 @@ export async function commitVoiceTurn(input: {
   /** The background results `rows` records (completion-carry.ts): they leave
    *  their queue once the thread holding the record is saved. */
   recorded?: readonly PendingNotification[];
+  /** The model the thread is sized for: its next summary is written while the
+   *  call is quiet (agent-request/prepare-request/summary-while-idle.ts). */
+  ranOn?: { provider: string; model: string };
 }): Promise<boolean> {
   const { session, sessionId } = input;
   if (!isCurrentTurnWriter(sessionId, input.turnSignal)) {
@@ -233,5 +236,9 @@ export async function commitVoiceTurn(input: {
     }
   }
   settleWhenSaved(sessionId, input.recorded, input.saveSession(session));
+  if (input.ranOn) {
+    const { writeSummaryWhileIdle } = await import("../agent-request/prepare-request/summary-while-idle.js");
+    writeSummaryWhileIdle(session, input.ranOn);
+  }
   return true;
 }

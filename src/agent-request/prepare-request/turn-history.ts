@@ -14,7 +14,7 @@
  */
 import type { ChatCompletionMessageParam } from "openai/resources/chat/completions.js";
 import type { AgentRequestInput } from "../types.js";
-import type { CheckpointedHistory } from "../../context-manager/checkpoint-history.js";
+import type { CheckpointedHistory, CheckpointSizing } from "../../context-manager/checkpoint-history.js";
 import { checkpointedHistory, rowsSinceCheckpoint } from "../../context-manager/checkpoint-history.js";
 import { effectiveContextWindow } from "../../context-manager/effective-window.js";
 import { resolveContextWindow } from "../../context-manager/model-windows.js";
@@ -22,6 +22,25 @@ import { cutOpeningRow, DEFAULT_CARRY_CHARS, leadingSystemRows } from "../../con
 import { lastWholeRows } from "../../context-manager/whole-calls.js";
 import { sanitizeHistory } from "../../providers/sanitize.js";
 import { settleLocalModelWindow } from "../../local-runtimes/window-settle.js";
+
+/** The window a conversation on this model is sized against, once a local
+ *  model's is settled, and what its requests carry besides it. */
+export async function conversationSizing(
+  sessionId: string | undefined,
+  resolved: { provider: string; model: string },
+): Promise<CheckpointSizing & { windowTokens: number }> {
+  if (resolved.provider === "local") await settleLocalModelWindow(resolved.model);
+  const { provenance } = resolveContextWindow(resolved.model);
+  // The system prompt and tools this session's requests were measured to
+  // carry (Anthropic sessions; none measured yet → 0). Imported on use: the
+  // module pulls in the turn loop.
+  const { getSessionBaselineTokens } = await import("../../canonical-loop/index.js");
+  return {
+    windowTokens: effectiveContextWindow(resolved.model),
+    windowIsGuess: provenance === "floor" || provenance === "declared",
+    overheadTokens: getSessionBaselineTokens(sessionId, resolved.model) ?? 0,
+  };
+}
 
 export async function turnHistory(
   input: Pick<AgentRequestInput, "sessionMessages" | "maxHistory" | "compactionCheckpoint"> & { sessionId?: string },
@@ -32,22 +51,8 @@ export async function turnHistory(
   // involved. What a checkpoint says of the older rows opens the view, as an
   // opening row does.
   if (input.maxHistory) return { messages: lastRows(rowsSinceCheckpoint(sanitized, input.compactionCheckpoint), input.maxHistory) };
-  if (resolved.provider === "local") await settleLocalModelWindow(resolved.model);
-  const { provenance } = resolveContextWindow(resolved.model);
-  // The system prompt and tools this session's requests were measured to
-  // carry (Anthropic sessions; none measured yet → 0). Imported on use: the
-  // module pulls in the turn loop.
-  const { getSessionBaselineTokens } = await import("../../canonical-loop/index.js");
-  return checkpointedHistory(
-    sanitized,
-    { compactionCheckpoint: input.compactionCheckpoint },
-    effectiveContextWindow(resolved.model),
-    {
-      sessionId: input.sessionId,
-      windowIsGuess: provenance === "floor" || provenance === "declared",
-      overheadTokens: getSessionBaselineTokens(input.sessionId, resolved.model) ?? 0,
-    },
-  );
+  const { windowTokens, ...sizing } = await conversationSizing(input.sessionId, resolved);
+  return checkpointedHistory(sanitized, { compactionCheckpoint: input.compactionCheckpoint }, windowTokens, { ...sizing, sessionId: input.sessionId });
 }
 
 /** The last `max` rows (and the call their first results answer), behind the system rows the chat opens on: those are the

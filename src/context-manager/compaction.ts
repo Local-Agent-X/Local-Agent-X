@@ -55,12 +55,15 @@ export function summarizeOldMessages(
     /** How long a carried brief may be, from a caller that knows the room the
      *  chat has. Absent → DEFAULT_CARRY_CHARS. */
     carryChars?: number;
+    /** Gives the call up: a summary written ahead makes way for a turn
+     *  (prepared-summary.ts). The answer is then null. */
+    signal?: AbortSignal;
   },
 ): Promise<string | null> {
-  return runForSession(opts.sessionId ?? undefined, () => writeSummary(oldMessages, opts.windowTokens, opts.carryChars));
+  return runForSession(opts.sessionId ?? undefined, () => writeSummary(oldMessages, opts.windowTokens, opts.carryChars, opts.signal));
 }
 
-async function writeSummary(oldMessages: ChatCompletionMessageParam[], windowTokens: number | undefined, carryChars = DEFAULT_CARRY_CHARS): Promise<string | null> {
+async function writeSummary(oldMessages: ChatCompletionMessageParam[], windowTokens: number | undefined, carryChars = DEFAULT_CARRY_CHARS, signal?: AbortSignal): Promise<string | null> {
   const budget = await currentSummaryBudget(windowTokens);
   const { briefs, rest } = splitOpeningBriefs(oldMessages);
   const each = Math.floor(carryChars / Math.max(1, briefs.length));
@@ -70,7 +73,7 @@ async function writeSummary(oldMessages: ChatCompletionMessageParam[], windowTok
   const carried = briefs.map((m) => cutOpeningRow(messageText(m), carries ? each : 0));
   const segment = carries ? rest : oldMessages;
   if (segment.length === 0) return carried.join("\n\n") || null;
-  let summary = await summarizeSegment(segment, budget);
+  let summary = await summarizeSegment(segment, budget, signal);
   // Nothing to add to what the segment opened on: that still stands.
   if (summary && isNothingNotable(summary)) summary = earlierWords(segment, budget.replyChars) || summary;
   return summary && [...carried, summary].join("\n\n");
@@ -82,7 +85,7 @@ function earlierWords(segment: ChatCompletionMessageParam[], maxChars: number): 
   return cutOpeningRow(said.filter((text) => !isNothingNotable(text)).join("\n\n"), maxChars);
 }
 
-async function summarizeSegment(segment: ChatCompletionMessageParam[], budget: SummaryBudget): Promise<string | null> {
+async function summarizeSegment(segment: ChatCompletionMessageParam[], budget: SummaryBudget, signal?: AbortSignal): Promise<string | null> {
   const transcript = buildSummaryTranscript(segment, budget);
 
   const basePrompt = `Conversation segment to summarize (${segment.length} messages):\n\n${transcript}`;
@@ -118,6 +121,7 @@ async function summarizeSegment(segment: ChatCompletionMessageParam[], budget: S
           timeoutMs: budget.timeoutMs,
           maxResponseChars: budget.replyChars,
           envDisableVar: "LAX_LLM_COMPACTION",
+          signal,
           parse: (raw) => {
             const trimmed = raw.trim();
             return trimmed.length > 0 ? trimmed : null;

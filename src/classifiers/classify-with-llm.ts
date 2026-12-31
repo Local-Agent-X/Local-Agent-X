@@ -92,12 +92,13 @@ export interface ClassifyOptions<T> {
   maxResponseChars?: number;
   /** Disable via env var — caller's choice of name (e.g. "LAX_CLAIM_CLASSIFIER"). Set to "0" to skip. */
   envDisableVar?: string;
-  /** Optional cancellation. */
   /** A build's judgment (advisor, chunk review, scenario judge, step
    *  planner). On a local model it waits for the model instead of skipping,
    *  and streams: stopped when tokens stop, not at `timeoutMs`, which then
    *  holds for hosted providers only (llm-dispatch/stream-liveness.ts). */
   buildJudgment?: boolean;
+  /** The caller's own cancellation. A call it gave up says nothing about the
+   *  classifier, so it never counts toward the breaker below. */
   signal?: AbortSignal;
   /**
    * Explicit escape hatch from the "never cross-provider" policy documented
@@ -240,6 +241,12 @@ export async function classifyWithLLM<T>(opts: ClassifyOptions<T>): Promise<T | 
   const timeoutMs = opts.timeoutMs ?? DEFAULT_TIMEOUT_MS;
   // The build's boss got no answer back: the build checks whether it is down.
   const silent = (): null => { if (boss) noteJudgmentSilence({ ...boss, model }); return null; };
+  const noVerdict = (): null => {
+    if (opts.signal?.aborted) return null;
+    noteClassifierFailure(provider, model, logger);
+    return silent();
+  };
+  if (opts.signal?.aborted) return null;
   if (breakerIsOpen(provider, model, logger)) return silent();
   const maxChars = opts.maxResponseChars ?? DEFAULT_MAX_RESPONSE_CHARS;
   // Server-side output budget for the dispatch()-based providers, derived from
@@ -284,7 +291,7 @@ export async function classifyWithLLM<T>(opts: ClassifyOptions<T>): Promise<T | 
       provider, apiKey, model,
       systemPrompt: opts.systemPrompt, userPrompt: opts.userPrompt, role: opts.role,
       maxChars, maxTokens, timeoutMs, defaultTimeoutMs: DEFAULT_TIMEOUT_MS,
-      linkedSignal, certifiedLocalTarget, chatRuntime, logger, buildJudgment: opts.buildJudgment,
+      linkedSignal, callerSignal: opts.signal, certifiedLocalTarget, chatRuntime, logger, buildJudgment: opts.buildJudgment,
     });
     if (resolved.kind === "skip") return null;
     const providerCall = resolved.promise;
@@ -301,15 +308,13 @@ export async function classifyWithLLM<T>(opts: ClassifyOptions<T>): Promise<T | 
       // Best-effort: drop the orphan promise rejection if the provider call
       // eventually fails. We don't want it to surface as an unhandled rejection.
       providerCall.catch(() => {});
-      noteClassifierFailure(provider, model, logger);
-      return silent();
+      return noVerdict();
     }
     response = raced;
 
     if (!response || !response.trim()) {
-      logger.warn(`empty response`);
-      noteClassifierFailure(provider, model, logger);
-      return silent();
+      if (!opts.signal?.aborted) logger.warn(`empty response`);
+      return noVerdict();
     }
 
     const parsed = opts.parse(response);
@@ -326,8 +331,7 @@ export async function classifyWithLLM<T>(opts: ClassifyOptions<T>): Promise<T | 
     } else {
       logger.warn(`call failed (provider=${provider}): ${msg}`);
     }
-    noteClassifierFailure(provider, model, logger);
-    return silent();
+    return noVerdict();
   } finally {
     clearTimeout(timer);
   }

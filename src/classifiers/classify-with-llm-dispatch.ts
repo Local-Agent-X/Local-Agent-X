@@ -68,6 +68,9 @@ export interface ProviderCallInput {
   timeoutMs: number;
   defaultTimeoutMs: number;
   linkedSignal: AbortSignal;
+  /** The caller's own cancellation, when it gave one: a call to a local model
+   *  is dropped at the runtime too, so what comes next does not wait behind it. */
+  callerSignal?: AbortSignal;
   certifiedLocalTarget: Awaited<ReturnType<typeof import("../providers/background-model.js").resolveBackgroundModel>>["certifiedLocalTarget"];
   /** The runtime serving the local chat model, when the classifier runs on it. */
   chatRuntime?: Awaited<ReturnType<typeof import("../providers/background-model.js").resolveBackgroundModel>>["chatRuntime"];
@@ -89,6 +92,7 @@ export async function resolveProviderCall(input: ProviderCallInput): Promise<Pro
     provider, apiKey, model, systemPrompt, userPrompt, role,
     maxChars, maxTokens, timeoutMs, defaultTimeoutMs, linkedSignal, certifiedLocalTarget, chatRuntime, logger,
   } = input;
+  const givenUpBy = input.callerSignal ? { signal: input.callerSignal } : {};
   const liveness = input.buildJudgment && JUDGMENT_STREAMS[provider as LLMProvider] ? JUDGMENT_LIVENESS : undefined;
 
   // Per-provider call. Each branch uses the same client the main chat
@@ -212,7 +216,7 @@ export async function resolveProviderCall(input: ProviderCallInput): Promise<Pro
         return await dispatch({
           prompt: `${systemPrompt}\n\n---\n\n${userPrompt}`,
           provider: "ollama", ollamaModel: model, localRuntime,
-          temperature: 0, maxTokens, timeoutMs, think: false, liveness,
+          temperature: 0, maxTokens, timeoutMs, think: false, liveness, ...givenUpBy,
         });
       })());
     }
@@ -252,7 +256,7 @@ export async function resolveProviderCall(input: ProviderCallInput): Promise<Pro
         ...(certifiedLocalTarget
           ? { localTarget: { ...certifiedLocalTarget, apiKey } }
           : localRuntime ? { localRuntime } : {}),
-        temperature: 0, maxTokens, timeoutMs, liveness,
+        temperature: 0, maxTokens, timeoutMs, liveness, ...givenUpBy,
         // A classifier wants the answer; a thinking pass spent a review
         // gate's whole budget and returned nothing (muse, 2026-09-17). A
         // judgment too: no local runtime caps reasoning tokens (Ollama's

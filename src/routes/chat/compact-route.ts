@@ -1,5 +1,6 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 
+import { summariesMakeWay } from "../../agent-request/prepare-request/summary-while-idle.js";
 import { checkpointByHand } from "../../context-manager/checkpoint-history.js";
 import { sanitizeHistory } from "../../providers/sanitize.js";
 import { messageProvenance } from "../../memory/session-message-provenance.js";
@@ -41,6 +42,7 @@ export async function handleCompactRoute(
   await ctx.flushSession(sessionId);
   const refusal = compactRefusal(sessionId, ctx.getOrCreateSession(sessionId));
   if (refusal) { json(200, { ok: false, reason: refusal }); return true; }
+  summariesMakeWay(); // the user waits for this one
   json(200, await holdTurnsDuring(sessionId, () => compactSession(ctx, sessionId)));
   return true;
 }

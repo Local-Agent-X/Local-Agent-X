@@ -383,6 +383,7 @@ describe("one wait, parked by the worker", () => {
     const r = ladder.recoverProviderOutage(op, overloaded, nothing, () => 0.5)!;
     const before = Date.now();
     expect(await handleAdapterRetry(op, r.retryCode!, r.retryMessage, r.providerWait)).toBe("retrying");
+    const after = Date.now();
     off();
     resetScheduler();
     const parked = readOp(op.id)!;
@@ -394,7 +395,8 @@ describe("one wait, parked by the worker", () => {
     // The notice is read back from what the op carries, a moment after it was written.
     const notice = (chunks as Array<{ providerRetry?: { waitMs: number } }>).find((c) => c.providerRetry)?.providerRetry;
     expect(notice).toEqual({ attempt: 1, of: 3, waitMs: expect.any(Number), retryAt: Date.parse(parked.canonical!.retryNotBefore!), reason: "overload", durable: true });
-    expect(notice!.waitMs).toBeGreaterThan(15_000 - 200);
+    // What was left of the wait when it was read, however slow the machine.
+    expect(notice!.waitMs).toBeGreaterThanOrEqual(Date.parse(parked.canonical!.retryNotBefore!) - after);
     expect(notice!.waitMs).toBeLessThanOrEqual(15_000);
   });
 

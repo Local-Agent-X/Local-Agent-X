@@ -4,6 +4,7 @@ import {
   chooseContext,
   declaredContextLength,
   findPsRow,
+  estimateResidentBytes,
   nativeContextLength,
   parsePsRows,
   spillBytes,
@@ -55,10 +56,21 @@ describe("chooseContext", () => {
     const { bytesPerToken, fixedBytes } = kvCacheCost(MUSE_GLIMMER_30B_INFO)!;
     const muse = { ...base, nativeMax: 1_048_576, weightsBytes: WEIGHTS_MUSE_30B, kvBytesPerToken: bytesPerToken };
     const choice = chooseContext({ ...muse, kvFixedBytes: fixedBytes });
-    expect(choice).toMatchObject({ numCtx: 688_128, reason: "fits_gpu" });
+    expect(choice).toMatchObject({ numCtx: 630_784, reason: "fits_gpu" });
     expect(choice.estimatedBytes!).toBeLessThanOrEqual(choice.budgetBytes!);
     // What the windows hold is part of the estimate, not a rounding error.
-    expect(choice.estimatedBytes! - chooseContext({ ...muse, nativeMax: 688_128 }).estimatedBytes!).toBe(fixedBytes);
+    expect(choice.estimatedBytes! - chooseContext({ ...muse, nativeMax: 630_784 }).estimatedBytes!).toBe(fixedBytes);
+  });
+
+  // Ollama's log for muse-glimmer-1.5:30b, MiB: the KV cache of its full
+  // layers, and the compute buffer each of its two contexts holds.
+  it.each([
+    [376_832, 4_784, 521.52], [483_328, 6_136, 625.52], [532_480, 6_760, 673.52], [630_784, 8_008, 769.52], [688_128, 8_736, 825.52],
+  ])("covers what growing from 368,640 to %i tokens really took (2026-12-28)", (ctx, kvMib, computeMib) => {
+    const { bytesPerToken, fixedBytes } = kvCacheCost(MUSE_GLIMMER_30B_INFO)!;
+    const estimated = (n: number) => estimateResidentBytes(WEIGHTS_MUSE_30B, bytesPerToken, n, fixedBytes);
+    const real = (kvMib - 4_680 + 2 * (computeMib - 513.52)) * 1024 ** 2;
+    expect(estimated(ctx) - estimated(368_640)).toBeGreaterThanOrEqual(real);
   });
 
   it("leaves room for the background models LAX keeps loaded", () => {

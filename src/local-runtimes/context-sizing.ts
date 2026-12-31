@@ -41,8 +41,9 @@ const BACKGROUND_NUM_CTX = 16_384;
 /** Bumped when the sizing rule changes, so persisted decisions re-decide.
  *  3: a declared window keeps the safety margin (context-sizing-core.ts).
  *  4: a model that cannot stay on the GPU is sized over GPU + system memory.
- *  5: sliding-window, shared and index-keeping layers cost what they allocate. */
-const SIZING_POLICY = 5;
+ *  5: sliding-window, shared and index-keeping layers cost what they allocate.
+ *  6: compute buffers are costed per token, not as a share of the KV cache. */
+const SIZING_POLICY = 6;
 
 export interface SizingDeps {
   fetchJson: (url: string, init?: RequestInit) => Promise<Record<string, unknown> | null>;

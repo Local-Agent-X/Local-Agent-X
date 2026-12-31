@@ -12,7 +12,7 @@ import { EMBEDDER_VRAM, fakeFetchJson, MUSE_GLIMMER_30B_INFO, referenceRuntime, 
 
 const ROOT = "http://127.0.0.1:11434";
 const MUSE = "muse-glimmer-1.5:30b";
-const DECIDED = 688_128;
+const DECIDED = 630_784;
 const MIN = 60_000;
 /** The runner's own host buffers per Ollama's log: 67.5 MiB + 1 KiB a token,
  *  for the model and again for its draft, plus the embedder's. */
@@ -99,9 +99,15 @@ afterEach(() => {
 
 describe("the runner's own host buffers are not paging (live 2026-12-30/31)", () => {
   it("keeps the decided window through a night of replies at 1.6 GB in system memory, each faster than the last", async () => {
-    expect(hostBuffers(DECIDED)).toBeGreaterThan(1.5 * 1024 ** 3); // what the flat line read as paging
+    // It was 688,128 tokens on the 32 GB card then; a card with room for them.
+    rmSync(file);
+    restart();
+    await decide({ gpu: async () => ({ ...RTX_5090, totalBytes: 48e9 }) });
+    const large = appliedContext(ROOT, MUSE)!;
+    expect(large).toBeGreaterThanOrEqual(688_128);
+    expect(hostBuffers(large)).toBeGreaterThan(1.5 * 1024 ** 3); // what the flat line read as paging
     for (let i = 0; i < 40; i++) await turn({ tokPerSec: 150 + i * 2, depth: 175_000 });
-    expect(loads).toEqual([DECIDED]);
+    expect(loads).toEqual([large]);
     expect(contextSizingRecord(ROOT, MUSE)).toMatchObject({ verification: "verified" });
   });
 

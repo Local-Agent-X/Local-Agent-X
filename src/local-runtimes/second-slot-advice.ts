@@ -14,7 +14,7 @@
  */
 
 import { contextSizingRecord, sizingRoot } from "./context-sizing.js";
-import { findPsRow, KV_OVERHEAD_FACTOR, parsePsRows, safetyMarginBytes } from "./context-sizing-core.js";
+import { contextBytesPerToken, findPsRow, parsePsRows, safetyMarginBytes } from "./context-sizing-core.js";
 import { readPs } from "./context-sizing-adapt.js";
 import { readGpuUsedBytes } from "./gpu-memory.js";
 import { ollamaParallelFromEnv, runtimeProduct } from "./local-runtime-slots.js";
@@ -44,7 +44,7 @@ export async function secondSlotAdvice(rt: LocalRuntimeInfo, model: string, deps
     const used = await (deps.gpuUsed ?? readGpuUsedBytes)();
     if (used === null) return null;
     const free = record.gpu.totalBytes - used;
-    const secondContext = (record.kvFixedBytes ?? 0) + record.kvBytesPerToken * ctx * KV_OVERHEAD_FACTOR;
+    const secondContext = (record.kvFixedBytes ?? 0) + ctx * contextBytesPerToken(record.kvBytesPerToken);
     if (free < secondContext + safetyMarginBytes(record.gpu.totalBytes)) return null;
     said.add(key);
     return `Your GPU has room for a second ${model} context of ${ctx.toLocaleString("en-US")} tokens ` +

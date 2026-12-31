@@ -30,9 +30,22 @@ export const CONTEXT_FLOOR = 32_768;
  *  131k 24.8) extrapolates to ~16.2 GB at zero context against a ~17 GB
  *  weights file, so weights + this is already on the safe side. */
 export const COMPUTE_RESERVE_BYTES = 1 * GIB;
-/** The measured KV slope runs 1-3% above the formula (67,584 B/token on the
- *  27B against 65,536 computed), from compute buffers that grow with ctx. */
-export const KV_OVERHEAD_FACTOR = 1.05;
+/** What the runner's compute buffers take in VRAM per token on top of the KV
+ *  cache: 1,024 bytes for each context it holds, and a model with a draft (its
+ *  own head or a second model) holds two. Read off Ollama's log for
+ *  muse-glimmer-1.5:30b from 368,640 to 688,128 tokens (2026-12-30), and the
+ *  2,048 between the 27B's measured slope (67,584) and its KV formula
+ *  (65,536). Counted as 5% of the cache it was 665 for muse-glimmer, whose
+ *  cache is small: 0.9 GB short at 688,128. */
+const BUFFER_BYTES_PER_TOKEN = 2_048;
+/** Never less than this over the KV formula: for a model with a large cache,
+ *  a share of it covers more than the buffers do. */
+const KV_OVERHEAD_FACTOR = 1.05;
+
+/** What each token of context takes in VRAM, compute buffers included. */
+export function contextBytesPerToken(kvPerToken: number): number {
+  return kvPerToken > 0 ? Math.max(kvPerToken * KV_OVERHEAD_FACTOR, kvPerToken + BUFFER_BYTES_PER_TOKEN) : 0;
+}
 /** VRAM kept free for everything that is not a model: the desktop compositor,
  *  browsers, CUDA context, Ollama's own per-GPU minimum. On the 32 GB box the
  *  27B spill run found ~29 GB usable by Ollama of 34.2e9 bytes. */
@@ -65,12 +78,12 @@ export function nativeContextLength(info: Record<string, unknown>): number | nul
 /** Estimated resident bytes of `weightsBytes` + a `ctx`-token KV cache, whose
  *  sliding-window layers hold `kvFixedBytes` at any `ctx`. */
 export function estimateResidentBytes(weightsBytes: number, kvPerToken: number, ctx: number, kvFixedBytes: number): number {
-  return weightsBytes + COMPUTE_RESERVE_BYTES + kvFixedBytes + Math.ceil(ctx * kvPerToken * KV_OVERHEAD_FACTOR);
+  return weightsBytes + COMPUTE_RESERVE_BYTES + kvFixedBytes + Math.ceil(ctx * contextBytesPerToken(kvPerToken));
 }
 
 /** VRAM a model loaded at `fromCtx` needs more to run at its decided window. */
 export function regrowBytes(decided: { numCtx: number | null; kvBytesPerToken: number | null }, fromCtx: number): number {
-  return Math.ceil(Math.max(0, (decided.numCtx ?? fromCtx) - fromCtx) * (decided.kvBytesPerToken ?? 0) * KV_OVERHEAD_FACTOR);
+  return Math.ceil(Math.max(0, (decided.numCtx ?? fromCtx) - fromCtx) * contextBytesPerToken(decided.kvBytesPerToken ?? 0));
 }
 
 export interface GpuMemory {
@@ -158,7 +171,7 @@ export function chooseContext(input: SizingInput): SizingChoice {
     if (estimated <= budget) return { numCtx: declared, reason: "declared_fits", estimatedBytes: estimated, budgetBytes: budget };
   }
   const forKv = budget - input.weightsBytes - COMPUTE_RESERVE_BYTES - kvFixedBytes;
-  const kvToken = input.kvBytesPerToken * KV_OVERHEAD_FACTOR;
+  const kvToken = contextBytesPerToken(input.kvBytesPerToken);
   const fitting = kvToken > 0 ? Math.floor(forKv / kvToken) : forKv >= 0 ? Infinity : -1;
   const atNative = fitting >= input.nativeMax;
   const numCtx = atNative ? input.nativeMax : roundDownToNotch(fitting);
@@ -198,7 +211,7 @@ function chooseWithRam(
 ): SizingChoice | null {
   const ramBudget = ramTotalBytes - ramMarginBytes(ramTotalBytes);
   const budget = gpuBudget + ramBudget;
-  const kvToken = m.kvBytesPerToken * KV_OVERHEAD_FACTOR;
+  const kvToken = contextBytesPerToken(m.kvBytesPerToken);
   const free = budget - m.weightsBytes - COMPUTE_RESERVE_BYTES - m.kvFixedBytes;
   if (free <= 0) return null;
   const memoryHolds = kvToken > 0 ? Math.floor(free / kvToken) : Infinity;
@@ -263,7 +276,7 @@ export function spillBytes(row: PsRow): number {
  * notch, at least one notch below `ctx`. Null when that is under the floor.
  */
 export function steppedDownContext(ctx: number, spill: number, kvPerToken: number): number | null {
-  const shed = kvPerToken > 0 ? Math.ceil(spill / (kvPerToken * KV_OVERHEAD_FACTOR)) : CONTEXT_NOTCH;
+  const shed = kvPerToken > 0 ? Math.ceil(spill / contextBytesPerToken(kvPerToken)) : CONTEXT_NOTCH;
   const next = Math.min(roundDownToNotch(ctx - shed), roundDownToNotch(ctx) - CONTEXT_NOTCH);
   return next >= CONTEXT_FLOOR ? next : null;
 }

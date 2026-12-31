@@ -209,7 +209,7 @@ export async function retainSmart(
     const at = opts?.occurredAt ?? opts?.saidAt;
     const same = sameTextBacked(db, parsed.content, stored, opts?.promotion);
     const said = at === undefined ? undefined : same?.fact ?? findRepeatOf(db, hasFts, replacing);
-    const ownerSays = () => ownerSaysExactly(opts?.promotion, parsed.content);
+    const ownerSays = (wholeRule?: boolean) => ownerSaysExactly(opts?.promotion, parsed.content, wholeRule);
     const { replace: copies } = said && at !== undefined ? copiesToReplace(db, hasFts, { ...replacing, at, sourceMessageId: opts?.sourceMessageId }, said, ownerSays) : { replace: [] };
     if (same && copies.length === 0) {
       same.gain?.();

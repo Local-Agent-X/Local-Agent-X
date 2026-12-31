@@ -14,6 +14,7 @@ import { findContradictions, type ContradictionPair } from "./contradiction-swee
 import { stripHtmlComments } from "../sanitize.js";
 import { dedupeProfileLines, profileText, ruleBulletOf } from "./profile-text.js";
 import { nameLineIndex } from "./profile-name.js";
+import type { SettledRule } from "./settled-rules.js";
 
 import { createLogger } from "../logger.js";
 const logger = createLogger("memory.personality");
@@ -158,7 +159,12 @@ export async function readPersonalityFile(
 // doesn't wipe a real earlier one), and `##` subsections latest-wins.
 // Insertion order is preserved by the first occurrence of each heading.
 export function dedupeProfileMarkdown(content: string, overrules?: RuleOverrules): string {
-  if (!content || !content.trim()) return content;
+  return settleMarkdown(content, overrules).content;
+}
+
+/** dedupeProfileMarkdown, with what it decided between lines, for a caller that tells somebody. */
+export function settleMarkdown(content: string, overrules?: RuleOverrules): { content: string; settled: SettledRule[] } {
+  if (!content || !content.trim()) return { content, settled: [] };
   const out = dedupeProfileLines(content);
   // Cross-section contradiction sweep. The block-level dedupe merges
   // duplicate headings and overwrites scalar fields, but it can't catch a
@@ -176,8 +182,8 @@ export function dedupeProfileMarkdown(content: string, overrules?: RuleOverrules
   // durable profile-save funnels use dedupeProfileMarkdownConfirmed
   // (personality-confirmed.ts), which LLM-vets each pair before deleting.
   // Rules are noted for the profiles only, so `overrules` is never "noted" here.
-  const finalLines = applyProfileDrops(out, findProfileBulletPairs(out, overrules));
-  return finalLines.join("\n") + "\n";
+  const pairs = findProfileBulletPairs(out, overrules);
+  return { content: applyProfileDrops(out, pairs).join("\n") + "\n", settled: pairs.map((pair) => droppedLine(out, pair)) };
 }
 
 /** What the record says of `rule` against an older `prohibition` (profile-sources.ts
@@ -195,6 +201,11 @@ export function findProfileBulletPairs(lines: string[], overrules?: RuleOverrule
   });
   if (bullets.length < 2) return [];
   return findContradictions(bullets);
+}
+
+/** The losing line of a pair, as it is told. */
+export function droppedLine(lines: string[], { keep, drop, overruled }: ContradictionPair<number>): SettledRule {
+  return { line: ruleBulletOf(lines[drop]) ?? "", other: ruleBulletOf(lines[keep]) ?? "", outcome: overruled ? "retired" : "dropped" };
 }
 
 /** Drop the losing line of each pair, with the audit log line. */

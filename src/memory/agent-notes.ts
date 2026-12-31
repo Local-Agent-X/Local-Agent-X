@@ -24,8 +24,9 @@ import { dirname, join } from "node:path";
 import { getLaxDir } from "../lax-data-dir.js";
 import { safeReadTextFile } from "./utils.js";
 import { writeMemorySafely } from "./write-safely.js";
-import { dedupeProfileMarkdown } from "./personality.js";
+import { settleMarkdown } from "./personality.js";
 import { ownersRuleOver } from "./profile-sources.js";
+import type { SettledRule } from "./settled-rules.js";
 import { withProfileWrite } from "./profile-write-queue.js";
 import { checkMemoryTaint, stripHtmlComments } from "../sanitize.js";
 import { createInternalMemoryContext, type MemoryPromotionContext } from "./promotion-gate.js";
@@ -95,9 +96,10 @@ function write(path: string, content: string, promotion: MemoryPromotionContext)
  * corrected line. A repeated heading replaces its earlier version, so the
  * notes move toward how things are now. `promotion` is the write's standing:
  * the agent's own tool call carries the one the pipeline stamped; the app's
- * own notes omit it and are written as internal memory. Returns the notes.
+ * own notes omit it and are written as internal memory. `onSettled` hears which
+ * lines were not kept, once the notes are written. Returns the notes.
  */
-export async function addAgentNote(agentId: string, change: string, opts: { title: string; promotion?: MemoryPromotionContext; source?: string }): Promise<string> {
+export async function addAgentNote(agentId: string, change: string, opts: { title: string; promotion?: MemoryPromotionContext; source?: string; onSettled?: (settled: SettledRule[]) => void }): Promise<string> {
   const path = agentNotesPath(agentId);
   if (!path) throw new Error(`Invalid agent id: ${agentId}`);
   const addition = (change || "").trim();
@@ -107,8 +109,9 @@ export async function addAgentNote(agentId: string, change: string, opts: { titl
     let combined = current ? `${current}\n\n${addition}` : addition;
     // A top-level heading, so `##` sections group and replace under it.
     if (!/^#\s+/m.test(combined)) combined = `# ${opts.title.trim()}'s notes\n\n${combined}`;
-    const merged = dedupeProfileMarkdown(combined, ownersRuleOver({ target: path, before: current, promotion: opts.promotion }));
+    const { content: merged, settled } = settleMarkdown(combined, ownersRuleOver({ target: path, before: current, promotion: opts.promotion }));
     write(path, merged, opts.promotion ?? createInternalMemoryContext(addition, AGENT_NOTES_TARGET, opts.source ?? "app:agent-notes"));
+    opts.onSettled?.(settled);
     return merged;
   });
 }

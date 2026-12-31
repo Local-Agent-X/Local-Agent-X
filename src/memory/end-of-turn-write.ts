@@ -33,6 +33,7 @@ import { PERSONALITY_FILES } from "./personality.js";
 import { dedupeProfileMarkdownConfirmed, compactProfileIfOverCap } from "./personality-confirmed.js";
 import { writeMemorySafely, appendProfileOverflow, MemoryWriteBlocked, MAX_PROFILE_CHARS } from "./write-safely.js";
 import { ownersRuleOver } from "./profile-sources.js";
+import { settledRulesNote } from "./settled-rules.js";
 import { withProfileWrite } from "./profile-write-queue.js";
 import { PROMOTION_SOURCE, unattendedPromotionBlocker, mintCleanSelfPromotion } from "./end-of-turn-promotion.js";
 import type { MemoryIndex } from "./index-core.js";
@@ -272,6 +273,7 @@ export async function applyWrite(d: WriteDecisionPayload, ctx: EndOfTurnContext)
     const existing = existsSync(filePath) ? readFileSync(filePath, "utf-8") : "";
 
     let updated: string;
+    let notKept = "";
     if (d.action === "append") {
       updated = existing + (existing.endsWith("\n") ? "" : "\n") + "\n" + d.content + "\n";
     } else {
@@ -296,7 +298,9 @@ export async function applyWrite(d: WriteDecisionPayload, ctx: EndOfTurnContext)
     if (filename === "USER.md" || filename === "IDENTITY.md" || filename === "HEART.md") {
       // The classifier's text is its own, so it overrules nothing; a rule the user
       // set beside an older prohibition stays beside it.
-      updated = await dedupeProfileMarkdownConfirmed(updated, undefined, ownersRuleOver({ target: filePath, before: existing, saved: d.content }));
+      // Nobody is there to be told what was not kept, so it is logged, once written.
+      updated = await dedupeProfileMarkdownConfirmed(updated, undefined, ownersRuleOver({ target: filePath, before: existing, saved: d.content }),
+        (settled) => { notKept = settledRulesNote(settled, d.content); });
     }
 
     // Char-limit: structural dedupe above already ran and wasn't enough. Try
@@ -333,6 +337,7 @@ export async function applyWrite(d: WriteDecisionPayload, ctx: EndOfTurnContext)
         mode: "overwrite",
         promotion: mintCleanSelfPromotion(d, ctx.sessionId),
       });
+      if (notKept) logger.warn(`[end-of-turn] ${filename} sess=${ctx.sessionId}:${notKept.replace(/\n/g, " ")}`);
       return { ok: true };
     } catch (e) {
       if (e instanceof MemoryWriteBlocked) {

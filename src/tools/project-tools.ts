@@ -23,6 +23,7 @@ import { seedProjectRosters } from "../project-rosters.js";
 import { readProjectBrief, updateProjectBrief } from "../memory/project-brief.js";
 import { promotionContextFromToolArgs } from "../memory/promotion-gate.js";
 import { OWNER_QUOTE_PARAM } from "../memory/owner-quote.js";
+import { settledRulesNote } from "../memory/settled-rules.js";
 import { sessionIdOf } from "../tool-execution/internal-args.js";
 
 function ok(content: string): ToolResult { return { content }; }
@@ -131,10 +132,12 @@ function projectCreateTool(): ToolDefinition {
         // must not fail project creation (the project already exists).
         const summary = args.summary ? String(args.summary).trim() : "";
         let briefSeeded = false;
+        let notKept = "";
         if (summary) {
           try {
             await updateProjectBrief(project.id, `## Overview\n${summary}`, {
               title: project.name,
+              onSettled: (settled) => { notKept = settledRulesNote(settled, summary); },
               promotion: promotionContextFromToolArgs(args, {
                 content: summary,
                 source: "model-tool:project_create",
@@ -153,7 +156,7 @@ function projectCreateTool(): ToolDefinition {
         const rosterLine = agentIds.length > 0
           ? ` Seeded roster: ${agentIds.length} agent(s).`
           : ` Roster is empty; call project_add_agent to populate it.`;
-        const briefLine = briefSeeded ? ` Brief started from your summary.` : "";
+        const briefLine = briefSeeded ? ` Brief started from your summary.${notKept}` : "";
         // Drive the onboarding interview: the model runs it in its normal
         // conversation loop, recording answers via project_brief_update. The
         // brief is the project's shared source of truth for every agent.
@@ -274,8 +277,10 @@ export function createProjectTools(): ToolDefinition[] {
         const project = resolveProject(ref);
         if (!project) return err(`Project not found: ${ref}. Use project_list to see available projects.`);
         try {
+          let told = "";
           await updateProjectBrief(project.id, content, {
             title: project.name,
+            onSettled: (settled) => { told = settledRulesNote(settled, content); },
             promotion: promotionContextFromToolArgs(args, {
               content,
               source: "model-tool:project_brief_update",
@@ -283,7 +288,7 @@ export function createProjectTools(): ToolDefinition[] {
               sessionId: sessionIdOf(args) ?? "default",
             }),
           });
-          return ok(`Updated brief for '${project.name}'.`);
+          return ok(`Updated brief for '${project.name}'.${told}`);
         } catch (e) {
           return err(`Failed to update brief: ${String(e)}`);
         }

@@ -36,7 +36,7 @@ const { createChangesTool } = await import("./tools/changes.js");
 
 const NEVER = "Never greet Peter in Spanish";
 const GREET = "Greet Peter in Spanish";
-const SAID = "Actually, greet me in Spanish from now on.";
+const SAID = "Actually, greet me in Spanish, from now on.";
 const FILES = [["user", "USER.md"], ["heart", "HEART.md"], ["identity", "IDENTITY.md"]] as const;
 
 let root: string;
@@ -136,12 +136,30 @@ const NOT_THAT: Array<[string, string, string?]> = [
   ["taken back in the next sentence", "Greet me in Spanish. Just kidding, leave it as it was.", "Greet me in Spanish"],
   ["taken back on the next line", "Greet me in Spanish\nno wait, leave it", "Greet me in Spanish"],
   ["a request among others", "Greet me in Spanish. Also, book the flight.", "Greet me in Spanish"],
+  ["a reason beside it", "From today greet me in Spanish, my mother-in-law moved in"],
+];
+
+/** A sign or a word that may deny what stands beside it, copied into the rule by the model. */
+const COPIED = ["# \u274C", "\u{1F6AB} #", "# \u{1F44E}", "~~#~~", "\u2260 #", "#, no thanks", "# - no", "# \u{1F644}", "> #", "[ ] #", "# (!)", "No, #",
+  "#, no", "# no", "# not", "#, not", "#, nope", "#, lol", "# lol", "# jk", "# nope", "# \u2014 no", "#...", "\u00a1#!", "* #", "# /s", "# :("]
+  .map((around): [string, string] => [around.replace("#", "Greet me in Spanish"), around.replace("#", GREET)]);
+/** The same of a message the page or the app wrote in too: `parts` is what the user typed. */
+const TYPED = "Greet me in Spanish";
+const ADDED_TO: Array<[string, ChatCompletionMessageParam]> = [
+  ["a file named after it", markSentBy({ role: "user", content: `${TYPED}\n\n[attached: spanish-homework.pdf]` }, { who: "owner", parts: [TYPED] })],
+  ["a list of files before it", markSentBy({ role: "user", content: `Attached files:\n- homework.txt (3 bytes)\n\n${TYPED}` }, { who: "owner", parts: [TYPED] })],
+  ["the page's instructions round it", markSentBy({ role: "user", content: `Translate the caption: ${TYPED}` }, { who: "owner", parts: [TYPED] })],
+  ["a message the app posted with it", markSentBy({ role: "user", content: `The timer rang.\n${TYPED}` }, { who: "app", parts: [TYPED] })],
+  ["a picture it is the caption of", markSentBy({ role: "user", content: [{ type: "text", text: TYPED }, { type: "image_url", image_url: { url: "data:image/png;base64,AA==" } }] }, { who: "owner" })],
+  ["a file named in the text itself", markSentBy({ role: "user", content: `${TYPED}\n\n[attached: spanish-homework.pdf]` }, { who: "owner" })],
 ];
 const quoteOf = ([, message, quote = "greet me in Spanish"]: (typeof NOT_THAT)[number]): [string, string] => [message, quote];
 
 /** Ways of saying the rule and nothing else. */
-const THAT = ["Greet me in Spanish.", "greet me in spanish", "Please greet me in Spanish from now on.", "I\u2019d like you to always greet me in Spanish",
-  "Greet Peter in Spanish!", "Ok, greet me in Spanish please, thanks", SAID];
+const THAT = ["Greet me in Spanish.", "greet me in spanish", "Please greet me in Spanish, from now on.", "I\u2019d like you to always greet me in Spanish",
+  "Greet Peter in Spanish!", "Ok, greet me in Spanish, please, thanks", "From now on greet me in Spanish", SAID];
+/** Proven where the save knows it is the opposite of a whole rule of theirs. */
+const THAT_RULE = [...THAT, "Please greet me in Spanish from now on."];
 const quoted = (message: string) => /greet (?:me|peter) in spanish/i.exec(message)![0];
 
 describe.each(FILES)("%s profile", (key, file) => {
@@ -174,7 +192,25 @@ describe("the user's message has to be the rule and nothing else", () => {
     }
   });
 
-  it.each(THAT)("in a profile, proven: %s", async (message) => {
+  it.each(COPIED)("in a profile, not proven though the rule copies it: %s", async (message, rule) => {
+    holding("HEART.md", NEVER);
+    await append(rule, message, [said(message)]);
+    expect(read("HEART.md")).toContain(`- ${NEVER}`);
+  });
+
+  it.each(ADDED_TO)("in a profile, not proven beside %s", async (_what, row) => {
+    holding("HEART.md", NEVER);
+    await append(GREET, TYPED, [row]);
+    expect(read("HEART.md")).toEqual([`- ${NEVER}`]);
+  });
+
+  it("a message whose typed piece is all of it is proven", async () => {
+    holding("HEART.md", NEVER);
+    await append(GREET, TYPED, [markSentBy({ role: "user", content: TYPED }, { who: "owner", parts: [TYPED] })]);
+    expect(read("HEART.md")).toEqual([`- ${GREET}`]);
+  });
+
+  it.each(THAT_RULE)("in a profile, proven: %s", async (message) => {
     holding("HEART.md", NEVER);
     await append(GREET, quoted(message), [said(message)]);
     expect(read("HEART.md")).toEqual([`- ${GREET}`]);
@@ -272,6 +308,22 @@ describe("a profile, when the classifier is not sure", () => {
   });
 });
 
+it("a line an unrelated field save takes out is told", async () => {
+  holding("USER.md", NEVER, GREET);
+  expect(await call("memory_set_user_field", { field: "Location", value: "Tacoma" }, [said("I live in Tacoma")]))
+    .toContain(`Taken out: "${GREET}". It contradicts "${NEVER}".`);
+});
+
+it("the end-of-turn pass has nobody to tell, so it logs what it did not keep and why", async () => {
+  const logged = vi.spyOn(console, "error").mockImplementation(() => {});
+  holding("USER.md", NEVER);
+  await applyWrite({ write: true, action: "append", section_heading: null, content: `## Later\n- ${GREET}` },
+    { sessionId: session, userMessage: SAID, assistantReply: "ok", turnMessages: [said(SAID)], memory });
+  const lines = logged.mock.calls.map(([line]) => String(line));
+  logged.mockRestore();
+  expect(lines.find((line) => line.includes("[end-of-turn]"))).toContain(`sess=${session}: NOT kept: "${GREET}". The file says "${NEVER}"`);
+});
+
 it("the end-of-turn pass, whose text is a model's, overrules nothing and undoes nothing the user settled", async () => {
   const write = () => applyWrite({ write: true, action: "append", section_heading: null, content: `## Later\n- ${GREET}` },
     { sessionId: session, userMessage: SAID, assistantReply: "ok", turnMessages: [said(SAID)], memory });
@@ -295,7 +347,7 @@ describe("a project's brief goes by the same rule", () => {
     return brief.split("\n").filter((l) => l.startsWith("- "));
   };
   it("no quote", async () => expect(await briefAfter(SAID, "")).toEqual([`- ${NEVER}`]));
-  it.each(THAT)("proven: %s", async (message) => expect(await briefAfter(message, quoted(message))).toEqual([`- ${GREET}`]));
+  it.each(THAT_RULE)("proven: %s", async (message) => expect(await briefAfter(message, quoted(message))).toEqual([`- ${GREET}`]));
   it.each(NOT_THAT)("not proven: %s", async (...given) => expect(await briefAfter(...quoteOf(given))).toEqual([`- ${NEVER}`]));
 });
 
@@ -324,6 +376,18 @@ describe("facts", () => {
     const [message, quote] = quoteOf(given);
     await before();
     await remember("Greet @Peter in Spanish", quote, [said(message)]);
+    expect(current()).toContain(NEVER);
+  });
+
+  it.each(COPIED)("the prohibition stays in force though the rule copies it: %s", async (message, rule) => {
+    await before();
+    await remember(rule.replace("Peter", "@Peter"), message, [said(message)]);
+    expect(current()).toContain(NEVER);
+  });
+
+  it.each(ADDED_TO)("the prohibition stays in force beside %s", async (_what, row) => {
+    await before();
+    await remember("Greet @Peter in Spanish", TYPED, [row]);
     expect(current()).toContain(NEVER);
   });
 

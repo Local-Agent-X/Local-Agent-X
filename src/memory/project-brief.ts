@@ -23,8 +23,9 @@ import { dirname, join } from "node:path";
 import { getLaxDir } from "../lax-data-dir.js";
 import { safeReadTextFile } from "./utils.js";
 import { writeMemorySafely } from "./write-safely.js";
-import { dedupeProfileMarkdown } from "./personality.js";
+import { settleMarkdown } from "./personality.js";
 import { ownersRuleOver } from "./profile-sources.js";
+import type { SettledRule } from "./settled-rules.js";
 import { withProfileWrite } from "./profile-write-queue.js";
 import { stripHtmlComments } from "../sanitize.js";
 import { createLogger } from "../logger.js";
@@ -115,6 +116,8 @@ export interface UpdateBriefOpts {
    *  live under a top-level `#`, so without a root heading a re-recorded
    *  section would stack instead of replace. */
   title?: string;
+  /** Hears which lines were not kept, once the brief is written. */
+  onSettled?: (settled: SettledRule[]) => void;
 }
 
 /**
@@ -144,7 +147,7 @@ export async function updateProjectBrief(
     if (!/^#\s+/m.test(combined) && opts.title) {
       combined = `# ${opts.title.trim()}\n\n${combined}`;
     }
-    const merged = dedupeProfileMarkdown(combined, ownersRuleOver({ target: path, before: current, promotion: opts.promotion }));
+    const { content: merged, settled } = settleMarkdown(combined, ownersRuleOver({ target: path, before: current, promotion: opts.promotion }));
 
     const dir = dirname(path);
     if (!existsSync(dir)) mkdirSync(dir, { recursive: true });
@@ -156,6 +159,7 @@ export async function updateProjectBrief(
       promotion: opts.promotion,
       assistantRules: true, // a project's conventions, not a stance on the user
     });
+    opts.onSettled?.(settled);
     return merged;
   });
 }

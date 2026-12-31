@@ -3,7 +3,8 @@ import { withProfileWrite } from "../profile-write-queue.js";
 import { join } from "node:path";
 import type { MemoryIndex } from "../../memory/index.js";
 import { PERSONALITY_FILES, setUserScalarField } from "../personality.js";
-import { dedupeProfileMarkdownConfirmed, settledRulesNote, settleProfile } from "../personality-confirmed.js";
+import { settleProfile } from "../personality-confirmed.js";
+import { settledRulesNote } from "../settled-rules.js";
 import { ownersRuleOver } from "../profile-sources.js";
 import {
   writeMemorySafely,
@@ -132,7 +133,7 @@ export function createSaveTools(memory: MemoryIndex) {
           const existing = existsSync(filePath) ? readFileSync(filePath, "utf-8") : "";
           const updated = setUserScalarField(existing, field, value, args.profile === "identity" ? "identity" : "user");
           // Funnel through the same dedupe + safety gate every other write uses.
-          const safe = await dedupeProfileMarkdownConfirmed(updated, undefined, ownersRuleOver({ target: filePath, before: existing }));
+          const { content: safe, settled } = await settleProfile(updated, ownersRuleOver({ target: filePath, before: existing }));
           try {
             const target = profileFieldTarget(args);
             writeMemorySafely({
@@ -154,7 +155,7 @@ export function createSaveTools(memory: MemoryIndex) {
             throw e;
           }
           memory.markDirty();
-          return { content: `${fileName}: ${field} = ${value || "(cleared)"}` };
+          return { content: `${fileName}: ${field} = ${value || "(cleared)"}${settledRulesNote(settled, "")}` };
         });
       },
     },

@@ -5,50 +5,74 @@
  *
  * The whole message is the statement. No other sentence can be shown to be unrelated
  * ("Just kidding, leave it as it was" shares no word with what it takes back), so a
- * message that says anything more proves nothing. Nor does one with a question mark or
- * quotation marks anywhere: they may be asking, or repeating somebody.
+ * message that says anything more proves nothing.
+ *
+ * What the message may be made of (PLAIN): letters with the marks of their own script,
+ * digits, spaces and line breaks, and right after a word one "." or "," or any "!"
+ * (their full-width forms too); inside a word an apostrophe between letters, or a "."
+ * or "," between digits. Any other character anywhere (an emoji, a dash or hyphen, a
+ * bracket, a quotation or question mark, a markdown mark, "...", a strike-through) may
+ * deny, quote or limit the words, and means not proven, whatever the statement holds.
  *
  * Everything that is forgiven, in full:
- * - Letter case, spacing, how letters are composed and curly apostrophes; one "." or
- *   any "!" ending the message or parting it from the words below; "@" before a name.
+ * - Letter case, spacing, how letters are composed, curly apostrophes, the marks the
+ *   message ends in, and in the statement "@" before a name.
  * - A contraction and its long form: n't (can't, won't), I'm, I've.
- * - Who is meant: I / me is "User", "the user" or the name USER.md gives (whole, or its
- *   first word), and "my" the same with 's; "you" is "agent", "the agent", "assistant"
- *   or "the assistant", and "your" the same with 's.
+ * - Who is meant: I / me is "User", "the user" or the whole name USER.md gives, and "my"
+ *   the same with 's. Not a first name alone, which somebody else may have, and not
+ *   "you", which may be anybody.
  * - After an "I" so read, the verb as it goes with "User": am / is, have / has, do /
  *   does, else with s, es or ies added ("I eat meat", "User eats meat").
- * - Before it (LEADING) and after it (TRAILING), words that cannot deny, limit or
- *   attribute what they stand beside.
- * Each is one way only: what the statement has and the message lacks is never forgiven,
- * "always" included. Any word not listed is unknown, and an unknown word ("nunca",
- * "if", "today", "said", another name) means not proven.
+ * - Set off by a comma, a stop or a line break, before it: hi, hello, hey, ok, okay,
+ *   actually, please, from now on; after it: please, thanks, thank you, from now on.
+ * - With no mark, before it: "please", "from now on", and "I want you to", "I would like
+ *   you to", "I'd like you to", each of these three with an "always" after it. Where one
+ *   of these is no such opening ("Please is a word I use"), what is left is no statement.
+ * - With no mark, after it: "from now on", and only when the user is known to have said
+ *   the same words as a whole rule before (`wholeRule`): in "Never say from now on" it
+ *   is what is not to be said.
+ * Any other word counts, and so does a comma left between words: "No, greet me", "greet
+ * me, not". A message ending in a bare "no" or "not" is never proven: with nothing after
+ * it to deny, it denies what stands before.
+ * Each is one way only: what the statement has and the message lacks is never forgiven.
+ * Another word at either end ("greet me in Spanish lol") is part of what they said: a
+ * statement without it is not proven, one with it is no exact opposite of anything.
  *
- * Misses, all to the safe side: other wordings ("Spanish greetings, please"), a request
- * among others in one message, commas the model left out, "his" or "her" for the user.
+ * Misses, all to the safe side: other wordings, a request among others in one message, a
+ * list with commas, hyphened words, a first name in the statement where USER.md has more,
+ * "greet me in Spanish please" with no comma, "his" or "her" for the user.
  * It cannot tell a joke or sarcasm said with nothing else, nor "I read" now from "I
  * read" then, nor what the words answer: "Greet me in Spanish" after "What should I
  * stop doing?" reads as the rule. An answer is not refused, because "Which one stands?"
  * is what the agent is told to ask.
  */
-import { asks, comparable } from "./owner-quote.js";
+import { comparable } from "./owner-quote.js";
 
 const phrases = (...all: string[]) => all.map((phrase) => phrase.split(" "));
-const LEADING = phrases("hi", "hello", "hey", "ok", "okay", "actually", "please", "always", "from now on",
-  "i want you to", "i would like you to", "i'd like you to");
-const TRAILING = phrases("please", "thanks", "thank you", "from now on");
+const REQUEST = phrases("i want you to", "i would like you to", "i'd like you to");
+const OPENING = [...phrases("please", "from now on"), ...REQUEST.map((words) => [...words, "always"]), ...REQUEST];
+const SET_OFF_BEFORE = phrases("hi", "hello", "hey", "ok", "okay", "actually", "please", "from now on");
+const SET_OFF_AFTER = phrases("please", "thanks", "thank you", "from now on");
+const FROM_NOW_ON = phrases("from now on");
 
-const PAUSE = ",";
-const STOP = ".";
-const isMark = (word: string | undefined) => word === PAUSE || word === STOP;
+/** A mark of no one script (a strike-through, a variation selector) belongs to no word. */
+const LETTERS = String.raw`(?:[\p{L}\p{Nd}]|(?!\p{Script=Inherited})\p{M})+`;
+const WORD = String.raw`${LETTERS}(?:(?:(?<=[\p{L}\p{M}])['\u2018\u2019](?=\p{L})|(?<=\p{Nd})[.,](?=\p{Nd}))${LETTERS})*`;
+const MARK = String.raw`(?:[.,\u3002\uFF0C]|[!\uFF01]+)`;
+const PLAIN = new RegExp(String.raw`^\p{White_Space}*${WORD}(?:${MARK}?\p{White_Space}+${WORD})*${MARK}?\p{White_Space}*$`, "u");
+/** Longer than any rule; what follows reads it at every start and end. */
+const LONGEST = 1000;
 
-/** The words of `text`, and the marks and line breaks between them. A mark this does
- *  not know stays on its word, so it is compared like a letter. */
+/** Stands between two words for the mark or line break there. */
+const CUT = "";
+
+/** The words of `text`, with a CUT where a mark or a line break parts them. */
 function wordsOf(text: string): string[] {
   const words = text.trim().split(/[\r\n\u0085\u2028\u2029]+/).flatMap((line, i) => [
-    ...(i > 0 ? [STOP] : []),
-    ...comparable(line).split(" ").filter(Boolean).flatMap((given) => {
-      const [, word, mark] = /^(.*?)((?<![.!])\.|!+|,|\u3002|\uFF01+|\uFF0C)?$/su.exec(given)!;
-      return [word.replace(/^@/, ""), ...(mark ? [/[,\uFF0C]/.test(mark) ? PAUSE : STOP] : [])].filter(Boolean);
+    ...(i > 0 ? [CUT] : []),
+    ...comparable(line).split(" ").flatMap((given) => {
+      const word = given.replace(/(?:[.,\u3002\uFF0C]|[!\uFF01]+)$/u, "");
+      return word === given ? [word] : [word, CUT];
     }),
   ]);
   return words.flatMap((word) => {
@@ -57,34 +81,30 @@ function wordsOf(text: string): string[] {
     if (word === "cannot" || word === "can't") return ["can", "not"];
     if (word === "won't") return ["will", "not"];
     return /.n't$/.test(word) ? [word.slice(0, -3), "not"] : [word];
-  });
+  }).filter((word, i, all) => word !== CUT || all[i - 1] !== CUT);
 }
 
 /** `words` without the marks they end in. */
-function unended(words: string[]): string[] {
-  const end = words.findLastIndex((word) => !isMark(word));
-  return words.slice(0, end + 1);
+const unended = (words: string[]): string[] => words.slice(0, words.findLastIndex((word) => word !== CUT) + 1);
+
+const startsWith = (words: string[], phrase: string[]) => words.length > phrase.length && phrase.every((word, i) => words[i] === word);
+const endsWith = (words: string[], phrase: string[]) => words.length > phrase.length && phrase.every((word, i) => words[words.length - phrase.length + i] === word);
+
+/** `words`, and what is left of them as each opening that adds nothing is taken off. */
+function withoutOpenings(words: string[]): string[][] {
+  const setOff = SET_OFF_BEFORE.find((phrase) => startsWith(words, [...phrase, CUT]));
+  const opening = setOff ? [...setOff, CUT] : OPENING.find((phrase) => startsWith(words, phrase));
+  return [words, ...(opening ? withoutOpenings(words.slice(opening.length)) : [])];
 }
 
-/** `words`, and what is left of them as each phrase that adds nothing is taken off. */
-function* readingsOf(words: string[]): Generator<string[]> {
-  const left = [unended(words)];
-  for (let at = left.pop(); at; at = left.pop()) {
-    if (at.length === 0) continue;
-    yield at;
-    for (const phrase of LEADING) {
-      if (!phrase.every((word, i) => at![i] === word)) continue;
-      const rest = at.slice(phrase.length);
-      left.push(rest.slice(Math.max(0, rest.findIndex((word) => !isMark(word)))));
-      break;
-    }
-    const phrase = TRAILING.find((words) => words.every((word, i) => at![at!.length - words.length + i] === word));
-    if (phrase) left.push(unended(at.slice(0, -phrase.length)));
-  }
+/** `words`, and what is left of them as each closing that adds nothing is taken off. */
+function withoutClosings(words: string[], wholeRule: boolean): string[][] {
+  const setOff = SET_OFF_AFTER.find((phrase) => endsWith(words, [CUT, ...phrase]));
+  const closing = setOff ? [CUT, ...setOff] : wholeRule ? FROM_NOW_ON.find((phrase) => endsWith(words, phrase)) : undefined;
+  return [words, ...(closing ? withoutClosings(words.slice(0, -closing.length), wholeRule) : [])];
 }
 
 const possessive = (who: string[]) => [...who.slice(0, -1), `${who.at(-1)}'s`];
-const AGENT = phrases("agent", "the agent", "assistant", "the assistant");
 
 /** The verb after "User", as it stands after "I". */
 function withUser(verb: string): string[] {
@@ -96,8 +116,8 @@ function withUser(verb: string): string[] {
 function isSame(said: string[], stated: string[], user: string[][], i = 0, j = 0, afterUser = false): boolean {
   if (i === said.length) return j === stated.length;
   const word = said[i];
-  const who = word === "i" || word === "me" ? user : word === "my" ? user.map(possessive)
-    : word === "you" ? AGENT : word === "your" ? AGENT.map(possessive) : [];
+  if (word === CUT) return false;
+  const who = word === "i" || word === "me" ? user : word === "my" ? user.map(possessive) : [];
   const stands = (words: string[]) => words.every((each, n) => stated[j + n] === each);
   return (stated[j] === word && isSame(said, stated, user, i + 1, j + 1))
     || (afterUser && withUser(word).includes(stated[j]) && isSame(said, stated, user, i + 1, j + 1))
@@ -105,13 +125,14 @@ function isSame(said: string[], stated: string[], user: string[][], i = 0, j = 0
 }
 
 /** Whether `message`, all the user wrote or said in it, is `statement` and nothing else.
- *  `name`: what USER.md calls them, "" when it does not say. */
-export function saysOnly(message: string, statement: string, name: string): boolean {
-  if (asks(message) || /[\p{Quotation_Mark}`]/u.test(message.replace(/['\u2018\u2019]/g, ""))) return false;
-  const stated = unended(wordsOf(statement));
-  if (stated.length === 0 || stated.includes(STOP)) return false;
-  const named = wordsOf(name).filter((word) => !isMark(word));
-  const user = [...phrases("user", "the user"), ...(named.length > 0 ? [named, named.slice(0, 1)] : [])];
-  for (const said of readingsOf(wordsOf(message))) if (isSame(said, stated, user)) return true;
-  return false;
+ *  `name`: what USER.md calls them, "" when it does not say. `wholeRule`: the user is on
+ *  record with the statement's words as a rule of their own, for or against. */
+export function saysOnly(message: string, statement: string, name: string, wholeRule = false): boolean {
+  if (message.length > LONGEST || !PLAIN.test(message.normalize("NFC"))) return false;
+  const words = unended(wordsOf(message));
+  if (["no", "not"].includes(words.at(-1)!)) return false;
+  const stated = unended(wordsOf(statement.replace(/(?<![^\p{White_Space}])@(?=\p{L})/gu, "")));
+  if (stated.length === 0) return false;
+  const user = [...phrases("user", "the user"), ...(name.trim() ? [comparable(name).split(" ")] : [])];
+  return withoutOpenings(words).some((left) => withoutClosings(left, wholeRule).some((said) => isSame(said, stated, user)));
 }

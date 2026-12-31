@@ -103,7 +103,7 @@ export interface SaidAgain {
  */
 export function copiesToReplace(
   db: Db, hasFts: boolean, statement: Statement & { kind?: FactKind; at: number; sourceMessageId?: string }, said: RetainedFact | undefined,
-  ownerSays?: () => boolean,
+  ownerSays?: OwnerSays,
 ): SaidAgain {
   const near = findResolverCandidates(db, hasFts, statement.content, statement.entities, POOL);
   const copies = factsById(db, near.filter((c) => c.id !== said?.id && repeatsFact(c.content, statement)).map((c) => c.id));
@@ -146,6 +146,10 @@ export function replaceCopies<T extends { id?: number }>(
   }
 }
 
+/** Whether the user is proven to say the new statement (promotion-gate.ts
+ *  ownerSaysExactly). `wholeRule`: what it would end is its exact opposite. */
+export type OwnerSays = (wholeRule?: boolean) => boolean;
+
 /** The words a fact with the opposite of `fact` may be found by: its verb may have
  *  another ending ("smokes", "doesn't smoke"). */
 function searchWords(fact: RetainedFact): string {
@@ -153,13 +157,13 @@ function searchWords(fact: RetainedFact): string {
   return [...deniedBy(fact), ...bare, fact.content].join(" ");
 }
 
-function oppositesOf(db: Db, hasFts: boolean, fact: RetainedFact, ownerSays?: () => boolean): RetainedFact[] {
+function oppositesOf(db: Db, hasFts: boolean, fact: RetainedFact, ownerSays?: OwnerSays): RetainedFact[] {
   const near = findResolverCandidates(db, hasFts, searchWords(fact), fact.entities, POOL, { excludeId: fact.id });
   return factsById(db, near.map((c) => c.id)).filter((other) => {
     const events = [fact, other].filter((one) => one.kind === "experience").length;
     // What happened once is not undone by what happened another time.
     if (events === 0 && areOpposites(fact, other)) return true;
-    return events < 2 && (isExactOpposite(fact.content, other.content) || isExactOpposite(other.content, fact.content)) && !!ownerSays?.();
+    return events < 2 && (isExactOpposite(fact.content, other.content) || isExactOpposite(other.content, fact.content)) && !!ownerSays?.(true);
   });
 }
 
@@ -193,7 +197,7 @@ export interface EndCorrectedBy {
   by: InvalidationActor;
   replacing?: ReplacingStatement;
   /** Whether the save proves the user says exactly `fact`. Absent: not proven. */
-  ownerSays?: () => boolean;
+  ownerSays?: OwnerSays;
   /** The message `fact` is saved from, where its row does not say yet. */
   sourceMessageId?: string;
 }

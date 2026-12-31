@@ -143,7 +143,7 @@ const SINGLE_MARK = /^['\u2018-\u201B\uFF07]$/;
 const OPENING_DOTS = /^(?:\.{2,}|[\u2026\u22EF])(?![.\u2026\u22EF\p{N}])/u;
 
 /** Whether a question mark of any script stands anywhere in `message`. */
-export const asks = (message: string): boolean => QUESTION.test(message) || (message.includes(";") && /\p{Script=Greek}/u.test(message));
+const asks = (message: string): boolean => QUESTION.test(message) || (message.includes(";") && /\p{Script=Greek}/u.test(message));
 
 /** `text` without the quotation marks round it, or the one a cut left on one side. After
  *  a digit a closing one may be a unit (6'2"). */

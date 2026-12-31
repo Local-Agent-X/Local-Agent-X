@@ -23,9 +23,9 @@
  * the network. A confirmer throw counts as null.
  */
 
-import { findProfileBulletPairs, applyProfileDrops, type RuleOverrules } from "./personality.js";
-import { hasNegation } from "./contradiction-sweep.js";
-import { dedupeProfileLines, ruleBulletOf } from "./profile-text.js";
+import { findProfileBulletPairs, applyProfileDrops, droppedLine, type RuleOverrules } from "./personality.js";
+import { dedupeProfileLines } from "./profile-text.js";
+import type { SettledRule } from "./settled-rules.js";
 import { confirmContradictionPair } from "../classifiers/contradiction-confirm.js";
 import { classifyJson } from "../classifiers/classify-with-llm.js";
 import { createLogger } from "../logger.js";
@@ -39,13 +39,12 @@ export async function dedupeProfileMarkdownConfirmed(
   content: string,
   confirm: ConfirmPairFn = confirmContradictionPair,
   overrules?: RuleOverrules,
+  onSettled?: (settled: SettledRule[]) => void,
 ): Promise<string> {
-  return (await settleProfile(content, overrules, confirm)).content;
+  const { content: kept, settled } = await settleProfile(content, overrules, confirm);
+  onSettled?.(settled);
+  return kept;
 }
-
-/** A rule and a prohibition that contradict, and what became of them: the rule was not
- *  kept, the prohibition was retired, or both stand. */
-export interface SettledRule { rule: string; prohibition: string; outcome: "held" | "retired" | "both" }
 
 /** dedupeProfileMarkdownConfirmed, with what it decided between rules, for a caller that tells somebody. */
 export async function settleProfile(
@@ -56,7 +55,6 @@ export async function settleProfile(
   if (!content || !content.trim()) return { content, settled: [] };
   const lines = dedupeProfileLines(content);
   const pairs = findProfileBulletPairs(lines, overrules);
-  const bullet = (at: number) => ruleBulletOf(lines[at]) ?? "";
   const settled: SettledRule[] = [];
 
   const verdicts = await Promise.all(
@@ -66,14 +64,13 @@ export async function settleProfile(
   );
   const confirmed = pairs.filter((p, i) => {
     if (p.overruled) {
-      const pair = { rule: bullet(p.keep), prohibition: bullet(p.drop) };
-      const retired = overrules?.(pair.rule, pair.prohibition) === "said" && verdicts[i] !== false;
-      settled.push({ ...pair, outcome: retired ? "retired" : "both" });
-      return retired;
+      const retired = droppedLine(lines, p);
+      const goes = overrules?.(retired.other, retired.line) === "said" && verdicts[i] !== false;
+      settled.push(goes ? retired : { line: retired.other, other: retired.line, outcome: "both" });
+      return goes;
     }
     if (verdicts[i] !== false) {
-      const pair = { rule: bullet(p.drop), prohibition: bullet(p.keep) };
-      if (hasNegation(pair.prohibition) && !hasNegation(pair.rule)) settled.push({ ...pair, outcome: "held" });
+      settled.push(droppedLine(lines, p));
       return true;
     }
     logger.info(
@@ -83,19 +80,6 @@ export async function settleProfile(
     return false;
   });
   return { content: applyProfileDrops(lines, confirmed).join("\n") + "\n", settled };
-}
-
-/** What the agent is told of the rules in `written`, the text it saved, that met a
- *  prohibition: one not kept, or left beside it, is the user's to decide. */
-export function settledRulesNote(settled: readonly SettledRule[], written: string): string {
-  const own = new Set(written.split("\n").map(ruleBulletOf));
-  return settled.filter(({ rule }) => own.has(rule)).map(({ rule, prohibition, outcome }) => {
-    if (outcome === "retired") return `\nRetired "${prohibition}": the user has now said the opposite.`;
-    const what = outcome === "held"
-      ? `NOT kept: "${rule}". The file says "${prohibition}", and the user's newest message is not that rule, word for word and nothing else.`
-      : `Both kept: "${rule}" and "${prohibition}" may contradict.`;
-    return `\n${what} Ask the user which one stands.`;
-  }).join("");
 }
 
 /**

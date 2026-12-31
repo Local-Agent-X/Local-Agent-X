@@ -70,3 +70,22 @@ describe("project_create — onboarding", () => {
     expect(String(res.content)).not.toContain("Brief started from your summary");
   });
 });
+
+describe("a brief that does not keep a line says so", () => {
+  const RULES = "- Never greet Peter in Spanish\n- Greet Peter in Spanish";
+  const NOT_KEPT = /NOT kept: "Greet Peter in Spanish"\. The file says "Never greet Peter in Spanish".*Ask the user which one stands/;
+
+  it("on an update, and says nothing of it when all was kept", async () => {
+    const { createProjectTools } = await import("./project-tools.js");
+    const run = async (name: string, args: Record<string, unknown>) => String((await createProjectTools().find((t) => t.name === name)!.execute(args)).content);
+    await run("project_create", { name: "Greetings" });
+    expect(await run("project_brief_update", { project: "Greetings", content: "## Rules\n- Never greet Peter in Spanish" })).toBe("Updated brief for 'Greetings'.");
+    expect(await run("project_brief_update", { project: "Greetings", content: "## More\n- Greet Peter in Spanish" })).toMatch(NOT_KEPT);
+  });
+
+  it("when a new project's summary holds both", async () => {
+    const { createProjectTools } = await import("./project-tools.js");
+    const created = await createProjectTools().find((t) => t.name === "project_create")!.execute({ name: "Both Ways", summary: RULES });
+    expect(String(created.content)).toMatch(NOT_KEPT);
+  });
+});

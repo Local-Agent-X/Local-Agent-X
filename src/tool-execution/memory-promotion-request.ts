@@ -14,7 +14,8 @@ import { isQuote, quotedWords, quoteMatcher, sameWords, sameWordsInOtherMarks, t
 import { describeMemoryPromotionRequest, rememberRequestOf, type MemoryPromotionRequest } from "../memory/promotion-gate.js";
 import { userNameIn } from "../memory/profile-text.js";
 import { quotesToKeep } from "../memory/stored-user-quote.js";
-import { turnWasHeard } from "../session/turn-starter.js";
+import { isHarnessRow } from "../harness-rows.js";
+import { turnWasHeard, typedMidTurnOf } from "../session/turn-starter.js";
 import type { ToolCallContext } from "./context.js";
 import { ownerTypedSpans } from "./unnamed-delete-gate.js";
 
@@ -38,12 +39,23 @@ function quotesGiven(toolName: string, args: Record<string, unknown>, saved: str
   return pairs.flatMap(([fact, quote]) => (fact && isQuote(quote) ? [{ fact, quote }] : []));
 }
 
+/** Whether `typed`, the user's words, is all the newest message holds: the page, the app or
+ *  an attachment may add to it, and so may a row that came after it. */
+function isWholeMessage(ctx: ToolCallContext, typed: string): boolean {
+  const newest = (ctx.priorMessages ?? []).findLast((row) => row.role === "user" && !isHarnessRow(row))?.content;
+  const midTurn = typedMidTurnOf(ctx.operationId).at(-1)?.text;
+  // Files sent with a message typed mid-turn are named after it, on its row only.
+  const addedTo = typeof newest === "string" && newest.trim() !== typed && newest.trimStart().startsWith(typed);
+  const whole = midTurn ?? newest;
+  return typeof whole === "string" && whole.trim() === typed && !addedTo;
+}
+
 /** The newest message, when the user wrote all of it and it is on record as theirs:
  *  one with a paste or the page's own text in it may go on in what is not. */
-function newestOf({ turn, onRecord }: ReturnType<typeof ownerTypedSpans>): Pick<MemoryPromotionRequest, "newest"> {
+function newestOf(ctx: ToolCallContext, { turn, onRecord }: ReturnType<typeof ownerTypedSpans>): Pick<MemoryPromotionRequest, "newest"> {
   const [message, piece] = [turn.messages[0]?.text.trim(), turn.pieces[0]?.trim()];
   const whole = turn.messages.length === 1 && turn.pieces.length === 1 && message === piece;
-  if (!message || !whole || onRecord.messages.at(-1)?.text.trim() !== message) return {};
+  if (!message || !whole || !isWholeMessage(ctx, message) || onRecord.messages.at(-1)?.text.trim() !== message) return {};
   return { newest: { message, name: userNameIn(join(getLaxDir(), "memory")) } };
 }
 
@@ -63,7 +75,9 @@ export function memoryPromotionRequestOf(ctx: ToolCallContext): MemoryPromotionR
   if (given.length === 0) return { ...request, ...typedRules };
   // The target names the fact a correction replaces.
   const saved = `${request.target}\n${request.content}`;
-  return { ...request, ...typedRules, ...newestOf(typed), quotes, keptQuotes: quotesToKeep(quotes, { saved, message: typed.turn.pieces, heard: turnWasHeard(ctx.sessionId), wordsOf: inTurn }) };
+  // Only a save that quotes the newest message may prove anything by it (promotion-gate.ts ownerSaysExactly).
+  const newest = quotes.some(({ found }) => found === "turn") ? newestOf(ctx, typed) : {};
+  return { ...request, ...typedRules, ...newest, quotes, keptQuotes: quotesToKeep(quotes, { saved, message: typed.turn.pieces, heard: turnWasHeard(ctx.sessionId), wordsOf: inTurn }) };
 }
 
 /** The request as its approval card carries it: what will be saved, not the quotes. */

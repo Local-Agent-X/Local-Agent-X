@@ -104,6 +104,20 @@ describe("agent_note", () => {
     expect(notes.agentNotesText(steveId)).toBe("");
   });
 
+  it("says which line was not kept, and does not call it noted", async () => {
+    const save = async (text: string) => {
+      const args = as(STEVE_CHAT, { note: text });
+      stampCleanModelPromotion(args, describeMemoryPromotionRequest("agent_note", args, STEVE_CHAT)!);
+      return String((await tool("agent_note").execute(args)).content);
+    };
+    expect(await save("## Rules\n- Never greet Peter in Spanish")).toMatch(/^Noted\./);
+    const told = await save("## Greeting\n- Greet Peter in Spanish\n- Sign off with Cheers");
+    expect(told).toMatch(/NOT kept: "Greet Peter in Spanish"\. The file says "Never greet Peter in Spanish".*Ask the user which one stands/);
+    expect(told).not.toMatch(/Noted/);
+    expect(notes.agentNotesText(steveId)).toContain("- Sign off with Cheers");
+    expect(notes.agentNotesText(steveId)).not.toContain("- Greet Peter in Spanish");
+  });
+
   it("the gate is asked about this tool's note, for the agent's notes", () => {
     expect(describeMemoryPromotionRequest("agent_note", { note }, STEVE_CHAT)).toMatchObject({ content: note, target: "memory:agent-notes", source: "model-tool:agent_note" });
   });

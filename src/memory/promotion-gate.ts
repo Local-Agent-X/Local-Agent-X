@@ -531,16 +531,17 @@ export const typedRulesOf = (context?: MemoryPromotionContext): readonly string[
  *  and nothing else: the one proof a save has that a statement is the user's own
  *  newest word, which is what lets it end a fact the user gave before. The save must
  *  quote that message, but a quote found somewhere in it is no such proof: the message
- *  has to be the statement (owner-statement.ts lists all that is forgiven). */
-export function ownerSaysExactly(context: MemoryPromotionContext | undefined, statement: string): boolean {
+ *  has to be the statement (owner-statement.ts lists all that is forgiven). `wholeRule`:
+ *  what it would end is the statement's exact opposite, so its words are a whole rule. */
+export function ownerSaysExactly(context: MemoryPromotionContext | undefined, statement: string, wholeRule = false): boolean {
   const claims = claimsOf(context);
-  return !!claims?.newest && !!claims.quotes?.some((q) => q.found === "turn") && saysOnly(claims.newest.message, statement, claims.newest.name);
+  return !!claims?.newest && !!claims.quotes?.some((q) => q.found === "turn") && saysOnly(claims.newest.message, statement, claims.newest.name, wholeRule);
 }
 
 /** Whether the user themselves says `rule` against an older `prohibition`: exactly it, and
  *  it is the exact opposite. What the model declares or infers is never read for it. */
 export function saidAgainst(context: MemoryPromotionContext | undefined, rule: string, prohibition: string): boolean {
-  return isExactOpposite(rule, prohibition) && ownerSaysExactly(context, rule);
+  return isExactOpposite(rule, prohibition) && ownerSaysExactly(context, rule, true);
 }
 
 export function assertMemoryPromotionAllowed(content: string, target: string, context?: MemoryPromotionContext, consume = true): void {

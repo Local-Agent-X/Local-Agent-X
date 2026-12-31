@@ -5,18 +5,12 @@ import { linkFact } from "./fact-links.js";
 import { deriveEntitySlugs, loadKnownEntitySlugs } from "./entity-derive.js";
 
 // Ending a fact's validity, and who may: index-facts-invalidate.ts.
-import { invalidateFact, resolverMayEnd, savedFromMessage } from "./index-facts-invalidate.js";
 import { backedSource, fromUntrustedSource, isUnbacked, isUserReported, unbackedSource, type FactSource } from "./fact-provenance-label.js";
 import { sameWords } from "./owner-quote.js";
-import { findResolverCandidates } from "./resolver-candidates.js";
-import { findRepeatOf } from "./fact-repeats.js";
-import { confidenceOfReplacing, copiesToReplace, endCorrected, kindOfReplacing, replaceCopies, type SaidAgain } from "./fact-corrections.js";
 export { invalidateFact, validityStats, type InvalidationActor } from "./index-facts-invalidate.js";
 
 import { createLogger } from "../logger.js";
-import { assertMemoryPromotionAllowed, hasFoundQuote, keptQuoteOf, newestMessageOf, type MemoryPromotionContext } from "./promotion-gate.js";
-import { askOwnerJudge, undone } from "./owner-judged.js";
-import { ownerNowSays } from "./owner-proof.js";
+import { assertMemoryPromotionAllowed, hasFoundQuote, keptQuoteOf, type MemoryPromotionContext } from "./promotion-gate.js";
 const logger = createLogger("memory.index-facts");
 
 /** The source a save is stored with. `declared`: what the call says it is. `corrects`:
@@ -159,139 +153,6 @@ export function retain(
 
   return facts;
 }
-
-/** Write the row of a statement retainSmart keeps. */
-function insertStatement(db: InstanceType<typeof Database>, fact: RetainedFact): RetainedFact {
-  const id = db.prepare(
-    `INSERT INTO facts (kind, content, entities, confidence, evidence_for, evidence_against,
-       source_file, source_line, timestamp, last_updated, valid_from, provenance, occurred_at, user_quote, user_quote_heard, label_source)
-     VALUES (?, ?, ?, ?, '[]', '[]', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
-  ).run(fact.kind, fact.content, JSON.stringify(fact.entities), fact.confidence,
-        fact.sourceFile, fact.sourceLine, fact.timestamp, fact.lastUpdated, fact.validFrom, fact.provenance ?? null,
-        fact.occurredAt ?? null, fact.userQuote ?? null, fact.userQuoteHeard ? 1 : null, fact.labelSource ?? null).lastInsertRowid as number;
-  return { ...fact, id };
-}
-
-export async function retainSmart(
-  db: InstanceType<typeof Database>,
-  hasFts: boolean,
-  text: string,
-  sourceFile: string,
-  sourceLine = 0,
-  opts?: { candidateLimit?: number; resolverOpts?: { provider?: "ollama" | "anthropic" | "openai" | "auto"; model?: string }; promotion?: MemoryPromotionContext; occurredAt?: number | null; sourceMessageId?: string; userNames?: string[];
-    /** When the message the facts are taken from was sent, if known: the pass runs later. */
-    saidAt?: number }
-): Promise<{ facts: RetainedFact[]; ended: RetainedFact[]; decisions: Array<{ content: string; op: string; targetId?: number; reason: string }> }> {
-  assertMemoryPromotionAllowed(text, opts?.promotion?.target ?? "memory:retain", opts?.promotion);
-  const { resolveFact } = await import("./resolver.js");
-  const candidateLimit = opts?.candidateLimit ?? 5;
-  const facts: RetainedFact[] = [];
-  const ended: RetainedFact[] = [];
-  const decisions: Array<{ content: string; op: string; targetId?: number; reason: string }> = [];
-  const quote = keptQuoteOf(opts?.promotion);
-  const stored = sourceToStore(sourceFile, opts?.promotion);
-  const lines = text.split("\n");
-  const knownSlugs = loadKnownEntitySlugs(db);
-
-  for (let i = 0; i < lines.length; i++) {
-    const line = lines[i].trim();
-    if (!line.startsWith("- ")) continue;
-    const bullet = line.slice(2).trim();
-    const parsed = parseFactLine(bullet);
-    if (!parsed || parsed.content.length < 3) continue;
-    // Same code-derived entity contract as retain() above.
-    const validEntities = deriveEntitySlugs(parsed.content, parsed.entities, knownSlugs);
-    for (const s of validEntities) knownSlugs.add(s);
-
-    const replacing = {
-      provenance: opts?.promotion?.origin ?? null, sourceFile: stored.sourceFile, occurredAt: opts?.occurredAt ?? null, savedAt: Date.now(),
-      content: parsed.content, entities: validEntities, userNames: opts?.userNames ?? [],
-    };
-    // Only a statement whose time is known can be newer than another (fact-corrections.ts).
-    const at = opts?.occurredAt ?? opts?.saidAt;
-    const same = sameTextBacked(db, parsed.content, stored, opts?.promotion);
-    const said = at === undefined ? undefined : same?.fact ?? findRepeatOf(db, hasFts, replacing);
-    const ownerSays = (wholeRule?: boolean) => ownerNowSays(opts?.promotion, parsed.content, wholeRule);
-    const newest = newestMessageOf(opts?.promotion);
-    const repeats = (): SaidAgain => (said && at !== undefined ? copiesToReplace(db, hasFts, { ...replacing, at, sourceMessageId: opts?.sourceMessageId }, said, ownerSays) : { replace: [] });
-    await askOwnerJudge(newest, repeats);
-    const { replace: copies, judged } = repeats();
-    if (same && copies.length === 0) {
-      same.gain?.();
-      logger.info(`[memory] nothing saved — fact #${same.fact.id} has this text${same.gain ? ", and now the user's words for it" : ""}`);
-      decisions.push({ content: parsed.content, op: "NOOP", reason: "a fact has this text" });
-      continue;
-    }
-    if (said && copies.length === 0) {
-      decisions.push({ content: parsed.content, op: "NOOP", reason: `fact #${said.id} says this` });
-      continue;
-    }
-    if (opts?.sourceMessageId && savedFromMessage(db, parsed.content, opts.sourceMessageId)) {
-      logger.info(`[memory] nothing saved — the agent already saved this from the same message: ${parsed.content.slice(0, 80)}`);
-      decisions.push({ content: parsed.content, op: "NOOP", reason: "already saved from the same message" });
-      continue;
-    }
-    const candidates = findResolverCandidates(db, hasFts, parsed.content, validEntities, candidateLimit).filter((c) => !copies.some((copy) => copy.id === c.id));
-    const decision = await resolveFact(parsed.content, candidates, opts?.resolverOpts);
-    decisions.push({ content: parsed.content, op: decision.op, targetId: decision.targetId, reason: decision.reason });
-
-    if (decision.op === "NOOP" && copies.length === 0) continue;
-    // A change the resolver may not make (index-facts-invalidate.ts) ends
-    // nothing. The new statement is kept as a fact of its own unless a current
-    // fact it may trust as much is a copy of it (fact-repeats.ts): kept unconditionally, a background copy of what
-    // the agent had just saved ("User's cousin Odalys keeps her sailboat …
-    // slip 14") became a duplicate that update_fact matched twice or half
-    // (fd10f5a4); dropped unconditionally, a sailboat fact the resolver
-    // misjudged as an update of the cousin fact was lost, with the agent
-    // claiming it saved (9115bd39).
-    let op = decision.op;
-    if ((op === "UPDATE" || op === "DELETE") && decision.targetId !== undefined
-      && !resolverMayEnd(db, decision.targetId, replacing)) {
-      if (copies.length === 0 && findRepeatOf(db, hasFts, replacing)) {
-        logger.info(`[memory] resolver may not end fact #${decision.targetId}; nothing saved — already stored: ${decision.reason}`);
-        continue;
-      }
-      logger.info(`[memory] resolver may not end fact #${decision.targetId}; saved as a new fact: ${decision.reason}`);
-      op = "ADD";
-    }
-
-    const now = Date.now();
-    const insert = () => insertStatement(db, {
-      kind: kindOfReplacing(copies, parsed.kind), content: parsed.content, entities: validEntities,
-      confidence: copies.length > 0 ? confidenceOfReplacing(copies, parsed.confidence) : parsed.confidence, evidenceFor: [], evidenceAgainst: [],
-      sourceFile: stored.sourceFile, labelSource: stored.labelSource ?? null, sourceLine: sourceLine + i + 1, timestamp: now, lastUpdated: now,
-      occurredAt: opts?.occurredAt ?? null,
-      validFrom: now, validTo: null, provenance: opts?.promotion?.origin ?? null,
-      userQuote: quote?.text ?? null, userQuoteHeard: quote?.heard ?? false,
-    });
-    const save = () => (copies.length > 0 ? replaceCopies(db, copies, { by: "resolver", replacing, judged }, insert) : insert());
-    const correct = (saved: RetainedFact) => (at === undefined ? []
-      : endCorrected(db, hasFts, saved, { by: "resolver", ownerSays, sourceMessageId: opts?.sourceMessageId, replacing: { ...replacing, savedAt: at } }));
-    await askOwnerJudge(newest, () => undone(db, () => { const saved = save(); if (saved) correct(saved); }));
-    try {
-      const saved = save();
-      if (!saved) continue;
-      const factId = saved.id!;
-
-      // UPDATE or DELETE, the old one stale or false: either way what the new
-      // statement says is the reason, so it is stored and named as such.
-      if ((op === "UPDATE" || op === "DELETE") && decision.targetId !== undefined) {
-        invalidateFact(db, decision.targetId, { by: "resolver", reason: `superseded by ${factId}: ${op === "DELETE" ? "said to be false: " : ""}${decision.reason}`, replacedBy: factId, replacing });
-        logger.info(`[memory] fact #${decision.targetId} replaced by #${factId}: ${decision.reason}`);
-      }
-
-      linkFact(db, hasFts, factId, parsed.content, saved.entities);
-      facts.push(saved);
-      ended.push(...correct(saved));
-    } catch (e) {
-      const msg = (e as Error).message;
-      logger.warn(`[memory] retainSmart failed on "${parsed.content.slice(0, 60)}": ${msg}`);
-    }
-  }
-
-  return { facts, ended, decisions };
-}
-
 
 export function recallByEntity(
   db: InstanceType<typeof Database>,

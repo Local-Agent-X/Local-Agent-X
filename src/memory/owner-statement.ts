@@ -54,11 +54,11 @@
  */
 import { comparable } from "./owner-quote.js";
 
-const phrases = (...all: string[]) => all.map((phrase) => phrase.split(" "));
+export const phrases = (...all: string[]) => all.map((phrase) => phrase.split(" "));
 const REQUEST = phrases("i want you to", "i would like you to", "i'd like you to");
 const OPENING = [...phrases("please", "from now on"), ...REQUEST.map((words) => [...words, "always"]), ...REQUEST];
-const SET_OFF_BEFORE = phrases("hi", "hello", "hey", "ok", "okay", "actually", "please", "from now on");
-const SET_OFF_AFTER = phrases("please", "thanks", "thank you", "from now on");
+export const SET_OFF_BEFORE = phrases("hi", "hello", "hey", "ok", "okay", "actually", "please", "from now on");
+export const SET_OFF_AFTER = phrases("please", "thanks", "thank you", "from now on");
 const FROM_NOW_ON = phrases("from now on");
 
 /** A mark of no one script (a strike-through, a variation selector) belongs to no word. */
@@ -67,13 +67,13 @@ const WORD = String.raw`${LETTERS}(?:(?:(?<=[\p{L}\p{M}])['\u2018\u2019](?=\p{L}
 const MARK = String.raw`(?:[.,\u3002\uFF0C]|[!\uFF01]+)`;
 const PLAIN = new RegExp(String.raw`^\p{White_Space}*${WORD}(?:${MARK}?\p{White_Space}+${WORD})*${MARK}?\p{White_Space}*$`, "u");
 /** Longer than any rule; what follows reads it at every start and end. */
-const LONGEST = 1000;
+export const LONGEST = 1000;
 
 /** Stands between two words for the mark or line break there. */
-const CUT = "";
+export const CUT = "";
 
 /** The words of `text`, with a CUT where a mark or a line break parts them. */
-function wordsOf(text: string): string[] {
+export function wordsOf(text: string): string[] {
   const words = text.trim().split(/[\r\n\u0085\u2028\u2029]+/).flatMap((line, i) => [
     ...(i > 0 ? [CUT] : []),
     ...comparable(line).split(" ").flatMap((given) => {
@@ -96,24 +96,28 @@ const unended = (words: string[]): string[] => words.slice(0, words.findLastInde
 const startsWith = (words: string[], phrase: string[]) => words.length > phrase.length && phrase.every((word, i) => words[i] === word);
 const endsWith = (words: string[], phrase: string[]) => words.length > phrase.length && phrase.every((word, i) => words[words.length - phrase.length + i] === word);
 
+/** Phrases a caller forgives beside those above, before and after, with no mark. */
+export interface AlsoForgiven { before: string[][]; after: string[][] }
+const NOTHING_MORE: AlsoForgiven = { before: [], after: [] };
+
 /** `words`, and what is left of them as each opening that adds nothing is taken off. */
-function withoutOpenings(words: string[]): string[][] {
+function withoutOpenings(words: string[], also: string[][]): string[][] {
   const setOff = SET_OFF_BEFORE.find((phrase) => startsWith(words, [...phrase, CUT]));
-  const opening = setOff ? [...setOff, CUT] : OPENING.find((phrase) => startsWith(words, phrase));
-  return [words, ...(opening ? withoutOpenings(words.slice(opening.length)) : [])];
+  const opening = setOff ? [...setOff, CUT] : [...OPENING, ...also].find((phrase) => startsWith(words, phrase));
+  return [words, ...(opening ? withoutOpenings(words.slice(opening.length), also) : [])];
 }
 
 /** `words`, and what is left of them as each closing that adds nothing is taken off. */
-function withoutClosings(words: string[], wholeRule: boolean): string[][] {
+function withoutClosings(words: string[], wholeRule: boolean, also: string[][]): string[][] {
   const setOff = SET_OFF_AFTER.find((phrase) => endsWith(words, [CUT, ...phrase]));
-  const closing = setOff ? [CUT, ...setOff] : wholeRule ? FROM_NOW_ON.find((phrase) => endsWith(words, phrase)) : undefined;
-  return [words, ...(closing ? withoutClosings(words.slice(0, -closing.length), wholeRule) : [])];
+  const closing = setOff ? [CUT, ...setOff] : [...(wholeRule ? FROM_NOW_ON : []), ...also].find((phrase) => endsWith(words, phrase));
+  return [words, ...(closing ? withoutClosings(words.slice(0, -closing.length), wholeRule, also) : [])];
 }
 
 const possessive = (who: string[]) => [...who.slice(0, -1), `${who.at(-1)}'s`];
 
 /** The verb after "User", as it stands after "I". */
-function withUser(verb: string): string[] {
+export function withUser(verb: string): string[] {
   const irregular = new Map([["am", "is"], ["have", "has"], ["do", "does"]]).get(verb);
   return irregular ? [irregular] : [`${verb}s`, `${verb}es`, ...(verb.endsWith("y") ? [`${verb.slice(0, -1)}ies`] : [])];
 }
@@ -141,8 +145,9 @@ function namesUnclearly(said: string[], name: string[]): boolean {
 
 /** Whether `message`, all the user wrote or said in it, is `statement` and nothing else.
  *  `name`: what USER.md calls them, "" when it does not say. `wholeRule`: the user is on
- *  record with the statement's words as a rule of their own, for or against. */
-export function saysOnly(message: string, statement: string, name: string, wholeRule = false): boolean {
+ *  record with the statement's words as a rule of their own, for or against. `also`: for one
+ *  clause of a message, whose other parts are looked at too (owner-clause.ts). */
+export function saysOnly(message: string, statement: string, name: string, wholeRule = false, also = NOTHING_MORE): boolean {
   if (message.length > LONGEST || !PLAIN.test(message.normalize("NFC"))) return false;
   const words = unended(wordsOf(message));
   if (["no", "not"].includes(words.at(-1)!)) return false;
@@ -151,5 +156,5 @@ export function saysOnly(message: string, statement: string, name: string, whole
   const named = name.trim() ? comparable(name).split(" ") : [];
   if (namesUnclearly(words, named)) return false;
   const user = [...phrases("user", "the user"), ...(named.length > 0 ? [named] : [])];
-  return withoutOpenings(words).some((left) => withoutClosings(left, wholeRule).some((said) => isSame(said, stated, user)));
+  return withoutOpenings(words, also.before).some((left) => withoutClosings(left, wholeRule, also.after).some((said) => isSame(said, stated, user)));
 }

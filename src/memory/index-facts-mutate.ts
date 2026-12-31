@@ -8,10 +8,11 @@ import { endUndone } from "./fact-events.js";
 import { isUserReported } from "./fact-provenance-label.js";
 import { findContradictions } from "./contradiction-sweep.js";
 import { findRepeatOf } from "./fact-repeats.js";
-import { confidenceOfReplacing, copiesOfText, copiesToReplace, endCorrected, inheritEntities, kindOfReplacing, mayBeTheirs, mayTakePlaceOf, replaceCopies, type OwnerSays, type SaidAgain } from "./fact-corrections.js";
+import { areRuleAndBan, confidenceOfReplacing, copiesOfText, copiesToReplace, endCorrected, inheritEntities, kindOfReplacing, lastSaidAt, mayBeTheirs, mayTakePlaceOf, replaceCopies, type OwnerSays, type SaidAgain } from "./fact-corrections.js";
 import { deriveEntitySlugs, loadKnownEntitySlugs } from "./entity-derive.js";
 
 import { createLogger } from "../logger.js";
+import { wordsApart } from "./owner-clause.js";
 import { JUDGED } from "./owner-judged.js";
 import { ownerNowSays } from "./owner-proof.js";
 import { assertMemoryPromotionAllowed, type MemoryPromotionContext } from "./promotion-gate.js";
@@ -106,7 +107,7 @@ export function rememberFact(
   const same = sameTextBacked(db, asStored, source, opts?.promotion);
   const statement = { content: asStored, entities, provenance: opts?.promotion?.origin ?? null, sourceFile: source.sourceFile };
   const repeated = same?.fact ?? findRepeatOf(db, hasFts, statement);
-  const ownerSays = (wholeRule?: boolean) => ownerNowSays(opts?.promotion, asStored, wholeRule);
+  const ownerSays: OwnerSays = (wholeRule, hangs) => ownerNowSays(opts?.promotion, asStored, wholeRule, hangs);
   const { replace: copies, kept, judged }: SaidAgain = opts?.by === "background" ? { replace: [] }
     : copiesToReplace(db, hasFts, { ...statement, kind: opts?.kind ?? "observation", at: Date.now(), sourceMessageId: opts?.sourceMessageId }, repeated, ownerSays);
   const said = repeated ?? kept;
@@ -180,7 +181,7 @@ function autoInvalidateContradicting(
     // never explained" ended "Odalys is Sam's cousin." (overlap 0.67) in two
     // qwen3.6:27b runs at 9115bd39 — "never" read as a negation of the other.
     const dropped = candidates.find((c) => c.id === p.drop);
-    const proof = !(dropped && mayBeTheirs(dropped)) || (dropped.kind === "opinion" && newFact.kind === "opinion" && ownerSays());
+    const proof = !(dropped && mayBeTheirs(dropped)) || (dropped.kind === "opinion" && newFact.kind === "opinion" && ownerSays(false, { latest: lastSaidAt(db, dropped) }));
     if (!proof) continue;
     if (!invalidateFact(db, p.drop, {
       by,
@@ -279,7 +280,7 @@ export function updateFact(
     return fact && inheritEntities(db, fact, oldFact.entities);
   };
   const content = parseFactLine(bullet.slice(2))?.content ?? trimmed;
-  const ownerSays = (wholeRule?: boolean) => ownerNowSays(opts?.promotion, content, wholeRule);
+  const ownerSays: OwnerSays = (wholeRule, hangs) => ownerNowSays(opts?.promotion, content, wholeRule, hangs);
   // The corrected text may already be a fact of its own (said before the one it
   // corrects, or saved beside it): then this statement replaces that copy too, or,
   // where that is the user's and the save does not prove they say exactly this,
@@ -288,7 +289,9 @@ export function updateFact(
   const stored = { sourceFile: sourceToStore(source, opts?.promotion, told).sourceFile, provenance: opts?.promotion?.origin ?? null };
   const replacesAll = by !== "background" && copies.every((copy) => mayTakePlaceOf(stored, copy));
   const own = replacesAll ? copies.find(mayBeTheirs) : undefined;
-  const proof = own && ownerSays();
+  // The corrected fact ends by this call; what hangs on the proof is which copy stands.
+  const apart = areRuleAndBan(content, oldFact.content) ? undefined : wordsApart(content, [oldFact.content]);
+  const proof = own && ownerSays(false, { apart, latest: lastSaidAt(db, oldFact) });
   const theirs = proof ? undefined : own;
   if (theirs) assertMemoryPromotionAllowed(bullet, opts?.promotion?.target ?? "memory:retain", opts?.promotion);
   const newFact = theirs ?? (copies.length > 0 && replacesAll ? replaceCopies(db, copies, { by, judged: proof === "judged" }, insert) : insert());

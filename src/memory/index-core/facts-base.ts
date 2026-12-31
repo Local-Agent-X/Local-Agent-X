@@ -22,6 +22,7 @@ import { rowToFact, slugify } from "../utils.js";
 import { scoreFact, type ImportanceScore } from "../cognitive/importance/index.js";
 import { newestMessageOf, unspent, type MemoryPromotionContext } from "../promotion-gate.js";
 import { askOwnerJudge, undone } from "../owner-judged.js";
+import { retainSmart, tryRetainSmart, type SmartSaveOptions } from "../retain-smart.js";
 import { join } from "node:path";
 import { userNameIn } from "../profile-text.js";
 
@@ -59,9 +60,17 @@ export abstract class MemoryFactsBase {
     sourceLine = 0,
     opts?: { candidateLimit?: number; resolverOpts?: { provider?: "ollama" | "anthropic" | "openai" | "auto"; model?: string }; promotion?: MemoryPromotionContext; occurredAt?: number | null; sourceMessageId?: string; saidAt?: number }
   ): Promise<{ facts: RetainedFact[]; decisions: Array<{ content: string; op: string; targetId?: number; reason: string }> }> {
-    const result = await Facts.retainSmart(this.db, this.hasFts, text, sourceFile, sourceLine, { ...opts, userNames: this.userNames() });
+    const result = await retainSmart(this.db, this.hasFts, text, sourceFile, sourceLine, { ...opts, userNames: this.userNames() });
     this.refreshEntityPages([...result.facts, ...result.ended]);
     return result;
+  }
+
+  /** askOwnerFirst for facts taken from one message, each to be saved with retainSmart. */
+  async askOwnerOfRetained(saves: ReadonlyArray<{ text: string; sourceFile: string; opts: SmartSaveOptions }>): Promise<void> {
+    const userNames = this.userNames();
+    await askOwnerJudge(newestMessageOf(saves[0]?.opts.promotion), () => undone(this.db, () => {
+      for (const { text, sourceFile, opts } of saves) tryRetainSmart(this.db, this.hasFts, text, sourceFile, { ...opts, userNames });
+    }));
   }
 
   /** The names the user goes by in facts, for the resolver's same-subject rule:

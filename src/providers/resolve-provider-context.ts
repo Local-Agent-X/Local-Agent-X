@@ -43,7 +43,7 @@ import { PROVIDER_IDS, canonicalProviderId, unavailableProviderMessage, type Pro
 import { PROVIDERS } from "./registry.js";
 import { rerouteToCredentialedProvider } from "./credential-reroute.js";
 import { privateSessionInScope } from "../session/private-session.js";
-import { sessionModelPins } from "../session/model-pin.js";
+import { pinnedRequestOverrides, sessionModelPins } from "../session/model-pin.js";
 
 const logger = createLogger("providers.resolve-provider-context");
 
@@ -66,14 +66,17 @@ const isProviderId = (s: string): s is ProviderId =>
  * provider. Returns null when no usable credential is configured — callers
  * treat that as "no provider available" and fall back (regex/heuristic for
  * classifiers). Re-reads settings on every call so a provider switch in the
- * UI takes effect on the next invocation.
+ * UI takes effect on the next invocation. `chat`: resolve what that chat runs
+ * on instead, its own pinned model where it has one (session/model-pin.ts).
  */
-export async function resolveProviderContext(): Promise<ProviderContext | null> {
+export async function resolveProviderContext(chat?: string): Promise<ProviderContext | null> {
   let provider = "anthropic";
   let model = "";
   const s = loadSettings() as { provider?: string; model?: string };
   if (s.provider) provider = canonicalProviderId(String(s.provider).toLowerCase());
   if (s.model) model = String(s.model);
+  const { providerOverride: pinned, modelOverride } = chat ? pinnedRequestOverrides(chat) : {};
+  if (pinned) { provider = pinned; model = modelOverride ?? PROVIDERS[pinned].defaultModel; }
   // A private chat's side work runs on the chat's own model, and only when
   // that is on this machine: no fallback to a cloud one (session/private-session.ts).
   const privateId = privateSessionInScope();

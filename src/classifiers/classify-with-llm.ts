@@ -109,7 +109,9 @@ export interface ClassifyOptions<T> {
    * chat provider. When set, THIS call alone skips that resolution and runs
    * against the given provider/credential/model instead — for the one
    * deliberately opt-in caller (the regression-audit gate) that a user has
-   * explicitly configured a second, independent audit provider for. Never set
+   * explicitly configured a second, independent audit provider for, and for
+   * one that must run on a given chat's own model where that chat is pinned to
+   * another than the settings name (owner-now-says.ts). Never set
    * this to silently route around a provider failure; that is exactly the
    * dark-mode-freeze class of bug this file's policy exists to prevent.
    */

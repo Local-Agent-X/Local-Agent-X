@@ -19,6 +19,7 @@ import { outsidePastes, pastesIn, wordsIn } from "../session/typed-parts.js";
 import type { ChatCompletionMessageParam } from "openai/resources/chat/completions.js";
 import { isHarnessRow } from "../harness-rows.js";
 import { sentByOf } from "../sent-by.js";
+import { ownerLastSpokeAt } from "../session/turn-starter.js";
 import type { NewestMessage } from "./owner-judged.js";
 import { quoteMatcher, type OwnerQuote } from "./owner-quote.js";
 import { supportedBy } from "./span-support.js";
@@ -154,14 +155,18 @@ function asTheySaidIt(fact: string, span: string, message: string): { content: s
 /** The message of the turn's rows, when it is all the user said in the turn, `typed` is all
  *  of it, and its row's record says they wrote it. Then it may prove a change of mind as the
  *  one a tool's save quotes does (owner-proof.ts). */
-function newestIn(turnRows: readonly unknown[] | null | undefined, typed: string, memoryDir: string): NewestMessage | undefined {
+function newestIn(turnRows: readonly unknown[] | null | undefined, typed: string, of: { memoryDir: string; chat?: string; at: number }): NewestMessage | undefined {
   const [row, ...more] = ((turnRows ?? []) as ChatCompletionMessageParam[]).filter((each) => each.role === "user" && !isHarnessRow(each));
   const by = sentByOf(row);
   const message = typed.trim();
   const whole = typeof row?.content === "string" && row.content.trim() === message && wordsIn(typed) === typed && pastesIn(typed).length === 0;
   const theirs = by?.who === "owner" && !by.unproven && (by.parts ?? [message]).join("").trim() === message;
-  return more.length === 0 && whole && theirs ? { message, name: userNameIn(memoryDir) } : undefined;
+  return more.length === 0 && whole && theirs 
+    ? { message, name: userNameIn(of.memoryDir), chat: of.chat, at: of.at, isNewest: () => ownerLastSpokeAt(of.chat) <= of.at } : undefined;
 }
+
+/** A fact to save, and the kind of thing the classifier found it as. */
+interface Extracted { content: string; what: string; kind: FactKind; confidence: number; promotion: MemoryPromotionContext }
 
 /** The audit label an extracted fact is declared under (what is stored:
  *  index-facts.ts sourceToStore): the user's own statement, or theirs in the pass's words. */
@@ -267,7 +272,7 @@ export async function autoExtractAndSave(
   }
   if (!facts) return;
 
-  const newest = newestIn(turnRows, userMessage, memory["memoryDir"]);
+  const newest = newestIn(turnRows, userMessage, { memoryDir: memory["memoryDir"], chat: sessionId, at: saidAt });
   const promotionFor = (
     fact: string,
     target: string,
@@ -288,8 +293,8 @@ export async function autoExtractAndSave(
         content, target, source: promotionSource, sessionId: sid,
         provenance: "user_statement", confidence, userMessage, evidenceSpan,
         ...borneOut(content, evidenceSpan, userMessage, heard),
-        // One of its own for each fact, which is a save by itself.
-        ...(newest ? { newest: { ...newest } } : {}),
+        // One for all the facts of the message, which are judged in one call.
+        ...(newest ? { newest } : {}),
       });
       return {
         origin: mintedOrigin(capability), capability, evidenceContent: content, target,
@@ -325,42 +330,29 @@ export async function autoExtractAndSave(
   // call; "my dog passed away" triggers empathy training → no `remember`
   // call. Server-side extraction makes capture model-agnostic.
   //
-  // Writes go through saveFactSmart → memory.retainSmart (NOT writeMemorySafely)
+  // Writes go through saveFactsSmart → memory.retainSmart (NOT writeMemorySafely)
   // because they target the bitemporal Facts DB, not a markdown file. The
   // UNIQUE constraint on (kind, content, entities) handles the no-double-write
   // case if the model ALSO called `remember` this turn. retainSmart adds
   // semantic dedup on top: paraphrased restatements ("likes dark mode" vs
   // "prefers dark mode") are merged/superseded by the resolver rather than
   // piling up as separate rows the way the prior exact-match rememberFact did.
-  // See saveFactSmart for the cost gate (resolver skips the LLM when there's
+  // See saveFactsSmart for the cost gate (resolver skips the LLM when there's
   // no near-duplicate candidate).
-  if (facts.preference_rule) {
-    const promotion = promotionFor(facts.preference_rule, "memory:retain", "preference_rule", 0.85);
-    if (promotion && await saveFactSmart(memory, facts.preference_rule, "opinion", 0.85, promotion, heard, saidAt, userMessageId)) {
-      logger.info(`[memory] Auto-saved preference: ${facts.preference_rule}`);
-    }
-  }
-  if (facts.biographical_event) {
-    const promotion = promotionFor(facts.biographical_event, "memory:retain", "biographical_event", 0.9);
-    if (promotion && await saveFactSmart(memory, facts.biographical_event, "experience", 0.9, promotion, heard, saidAt, userMessageId)) {
-      logger.info(`[memory] Auto-saved biographical event: ${facts.biographical_event}`);
-    }
-  }
+  const found: Extracted[] = [];
+  const add = (fact: string, key: string, kind: FactKind, confidence: number, index?: number) => {
+    const promotion = promotionFor(fact, "memory:retain", key, confidence, index);
+    if (promotion) found.push({ content: fact, what: key.replace(/_/g, " "), kind, confidence, promotion });
+  };
+  if (facts.preference_rule) add(facts.preference_rule, "preference_rule", "opinion", 0.85);
+  if (facts.biographical_event) add(facts.biographical_event, "biographical_event", "experience", 0.9);
   // Named family / close relationships. "my wife's name is X" was
   // hitting Phase 3's long-tail remember() path because the classifier
   // only knew family_count (a number), not names. Capturing relation+
   // name pairs server-side puts these durable identity facts on the
   // same silent path as user_name / user_location. Phrasing puts the
   // name as the @-entity so recallByEntity surfaces the fact later.
-  if (facts.relationships) {
-    for (const [index, rel] of facts.relationships.entries()) {
-      const content = `@${rel.name} is the user's ${rel.relation}`;
-      const promotion = promotionFor(content, "memory:retain", "relationships", 0.95, index);
-      if (promotion && await saveFactSmart(memory, content, "world", 0.95, promotion, heard, saidAt, userMessageId)) {
-        logger.info(`[memory] Auto-saved relationship: ${rel.relation} = ${rel.name}`);
-      }
-    }
-  }
+  for (const [index, rel] of (facts.relationships ?? []).entries()) add(`@${rel.name} is the user's ${rel.relation}`, "relationships", "world", 0.95, index);
   // Personal affinities — favorites, loves, hates about foods, places,
   // brands, hobbies, etc. The model on its own often skips these because
   // they don't fit the "never X / always Y / I prefer Z" instruction-
@@ -370,14 +362,7 @@ export async function autoExtractAndSave(
   // bypassing the classifier; both failures lifted now). Kind=opinion
   // because affinities are stable user preferences, conf=0.85 matches
   // preference_rule.
-  if (facts.personal_affinity) {
-    for (const [index, affinity] of facts.personal_affinity.entries()) {
-      const promotion = promotionFor(affinity, "memory:retain", "personal_affinity", 0.85, index);
-      if (promotion && await saveFactSmart(memory, affinity, "opinion", 0.85, promotion, heard, saidAt, userMessageId)) {
-        logger.info(`[memory] Auto-saved affinity: ${affinity}`);
-      }
-    }
-  }
+  for (const [index, affinity] of (facts.personal_affinity ?? []).entries()) add(affinity, "personal_affinity", "opinion", 0.85, index);
   // Ongoing states — any durable present-tense fact about the user
   // (current medications, diets, fitness routines, possessions, habits,
   // active projects, learning, living situation, etc). Distinct from
@@ -388,14 +373,8 @@ export async function autoExtractAndSave(
   // classifier closes the variance. Kind=observation because they're
   // factual statements about the user's current state, conf=0.9 (high —
   // these are explicit user claims about their own life).
-  if (facts.ongoing_state) {
-    for (const [index, state] of facts.ongoing_state.entries()) {
-      const promotion = promotionFor(state, "memory:retain", "ongoing_state", 0.9, index);
-      if (promotion && await saveFactSmart(memory, state, "observation", 0.9, promotion, heard, saidAt, userMessageId)) {
-        logger.info(`[memory] Auto-saved ongoing state: ${state}`);
-      }
-    }
-  }
+  for (const [index, state] of (facts.ongoing_state ?? []).entries()) add(state, "ongoing_state", "observation", 0.9, index);
+  await saveFactsSmart(memory, found, heard, saidAt, userMessageId);
 }
 
 // Letter prefixes parseFactLine expects (mirrors KIND_PREFIX in
@@ -410,7 +389,7 @@ const KIND_LETTER: Record<FactKind, string> = {
   observation: "S",
 };
 
-// Route a single auto-extracted fact through semantic dedup.
+// Route the facts extracted from one message through semantic dedup.
 //
 // COST: retainSmart's resolver only calls an LLM when findResolverCandidates
 // returns ≥1 near-duplicate (same entity, or FTS keyword overlap when there's
@@ -423,39 +402,40 @@ const KIND_LETTER: Record<FactKind, string> = {
 // handful of tiny local completions, not a latency cliff. No gating beyond the
 // resolver's built-in candidate check was needed.
 //
-// Returns true when the fact was written or merged (caller logs + daily-log),
-// false on failure so the caller skips its bookkeeping. Errors are logged, not
-// thrown — one bad fact must not abort the rest of the extraction pass.
+// What of the user's message they hang on and it does not say word for word is
+// judged for all of them at once, before the first is saved (owner-judged.ts).
+// Errors are logged, not thrown — one bad fact must not abort the rest.
 //
 // The persisted audit label recall keys its trust rendering off is
 // extractedSource's. `sourceMessageId` is the
 // user message extracted from: what the agent already saved from it this turn
 // is not saved a second time (savedFromMessage). `saidAt` is when it was sent.
-async function saveFactSmart(
-  memory: MemoryIndex,
-  content: string,
-  kind: FactKind,
-  confidence: number,
-  promotion: MemoryPromotionContext,
-  heard: boolean,
-  saidAt: number,
-  sourceMessageId?: string,
-): Promise<boolean> {
-  try {
-    // The fact is gated, not its bullet: the check for a rule reads how a clause opens.
-    const gated = runMemoryGate({
-      content: normalizeFactLine(promotion.evidenceContent ?? content),
-      source: "auto-extract",
-      target: "memory:retain",
-      promotion,
-    });
-    // True only when a fact was stored: the resolver may NOOP or be refused,
-    // and the callers' "Auto-saved …" line read as a save that never happened.
-    const { facts } = await memory.retainSmart(
-      `- ${KIND_LETTER[kind]}(c=${confidence.toFixed(2)}) ${gated}`, extractedSource(promotion, heard), 0, { promotion, sourceMessageId, saidAt });
-    return facts.length > 0;
-  } catch (e) {
-    logger.warn(`[memory] ${kind} write failed: ${(e as Error).message}`);
-    return false;
+async function saveFactsSmart(memory: MemoryIndex, found: readonly Extracted[], heard: boolean, saidAt: number, sourceMessageId?: string): Promise<void> {
+  const saves = found.flatMap(({ content, what, kind, confidence, promotion }) => {
+    try {
+      // The fact is gated, not its bullet: the check for a rule reads how a clause opens.
+      const gated = runMemoryGate({
+        content: normalizeFactLine(promotion.evidenceContent ?? content),
+        source: "auto-extract",
+        target: "memory:retain",
+        promotion,
+      });
+      const text = `- ${KIND_LETTER[kind]}(c=${confidence.toFixed(2)}) ${gated}`;
+      return [{ what, content, text, sourceFile: extractedSource(promotion, heard), opts: { promotion, sourceMessageId, saidAt } }];
+    } catch (e) {
+      logger.warn(`[memory] ${kind} write failed: ${(e as Error).message}`);
+      return [];
+    }
+  });
+  await memory.askOwnerOfRetained(saves);
+  for (const { what, content, text, sourceFile, opts } of saves) {
+    try {
+      // Logged only when a fact was stored: the resolver may NOOP or be refused,
+      // and an "Auto-saved" line then read as a save that never happened.
+      const { facts } = await memory.retainSmart(text, sourceFile, 0, opts);
+      if (facts.length > 0) logger.info(`[memory] Auto-saved ${what}: ${content}`);
+    } catch (e) {
+      logger.warn(`[memory] ${what} write failed: ${(e as Error).message}`);
+    }
   }
 }

@@ -79,11 +79,18 @@ const rulesIn = (md: string): Set<string> => new Set(md.split("\n").flatMap((lin
 
 type RuleNote = Pick<ProfileSource, "field" | "value" | "over" | "retired" | "judged" | "spent">;
 
+/** When `rule` was last put on record in this file, if it is; a record that cannot be read may say just now. */
+function notedAt(target: string, rule: string): number | undefined {
+  try {
+    return recordsNewestFirst(dirname(target)).find((r) => r.field === RULE && r.file === basename(target) && r.value === rule)?.at;
+  } catch { return Infinity; }
+}
+
 /** What a write says of rules: those the file had, those saved, which rule the user is
  *  proven to say, and against which older opposite, and which prohibition is said or saved again. */
-function ruleWrite({ before, promotion, saved }: { before: string; promotion?: MemoryPromotionContext; saved?: string }) {
+function ruleWrite({ target, before, promotion, saved }: { target: string; before: string; promotion?: MemoryPromotionContext; saved?: string }) {
   const [had, given] = [rulesIn(before), rulesIn(saved ?? promotion?.evidenceContent ?? "")];
-  const said = (rule: string, prohibition: string): OwnerProof => given.has(rule) && had.has(prohibition) && saidAgainst(promotion, rule, prohibition);
+  const said = (rule: string, prohibition: string): OwnerProof => given.has(rule) && had.has(prohibition) && saidAgainst(promotion, rule, prohibition, notedAt(target, prohibition));
   return {
     had, said,
     proven: (rule: string): OwnerProof => given.has(rule) && ([...had].map((prohibition) => said(rule, prohibition)).find(Boolean) || ownerNowSays(promotion, rule)),

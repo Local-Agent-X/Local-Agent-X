@@ -2,7 +2,7 @@
  * What a new statement does to the facts already stored: which copy of it is
  * said again after something else was, and which current facts it corrects.
  * One answer for every way a fact is saved: remember and update_fact
- * (index-facts-mutate.ts), background extraction (index-facts.ts retainSmart)
+ * (index-facts-mutate.ts), background extraction (retain-smart.ts)
  * and the sweeps over stored facts (supersede-sweep.ts).
  *
  * The newest statement is the current one, and which is newest is read from the
@@ -38,6 +38,7 @@ import { invalidateFact, repeatsFact, sameTextKey, factSaidAt, type Invalidation
 import { isUserReported, standsAsHigh } from "./fact-provenance-label.js";
 import { areOpposites, deniedBy, isExactOpposite } from "./fact-opposites.js";
 import { endUndone, undoneEndAt } from "./fact-events.js";
+import { wordsApart } from "./owner-clause.js";
 import { JUDGED } from "./owner-judged.js";
 import type { OwnerProof } from "./owner-proof.js";
 
@@ -89,6 +90,9 @@ export function saidAgain(db: Db, hasFts: boolean, copy: RetainedFact, statement
     && otherSaidSince(db, hasFts, copy, statement.at, statement.sourceMessageId);
 }
 
+/** When the user last stood by `fact`: said it, saved it, or undid its end. */
+export const lastSaidAt = (db: Db, fact: RetainedFact): number => Math.max(factSaidAt(db, fact), fact.timestamp, undoneEndAt(db, fact.id!) ?? 0);
+
 export interface SaidAgain {
   /** The current copies the statement is to replace. */
   replace: RetainedFact[];
@@ -117,8 +121,10 @@ export function copiesToReplace(
   if (!replaced.every((copy) => mayTakePlaceOf(statement, copy))) return { replace: [] };
   const kept = replaced.find(mayBeTheirs);
   if (!kept) return { replace: replaced };
-  const wholeRule = factsById(db, near.map((c) => c.id)).some((other) => areRuleAndBan(statement.content, other.content));
-  const proof = ownerSays?.(wholeRule);
+  const others = factsById(db, near.map((c) => c.id)).filter((other) => !repeatsFact(other.content, statement));
+  const wholeRule = others.some((other) => areRuleAndBan(statement.content, other.content));
+  const outranked = others.filter((other) => mayBeTheirs(other) && !(other.sourceMessageId && other.sourceMessageId === statement.sourceMessageId));
+  const proof = ownerSays?.(wholeRule, { apart: wordsApart(statement.content, others.map((other) => other.content)), latest: Math.max(0, ...outranked.map((other) => lastSaidAt(db, other))) });
   return proof ? { replace: replaced, judged: proof === "judged" } : { replace: [], kept };
 }
 
@@ -198,11 +204,13 @@ export function replaceCopies<T extends RetainedFact>(
 }
 
 /** Whether the user is proven to say the new statement (owner-proof.ts
- *  ownerNowSays). `wholeRule`: what it would end is its exact opposite. */
-export type OwnerSays = (wholeRule?: boolean) => OwnerProof;
+ *  ownerNowSays). `wholeRule`: what it would end is its exact opposite. `apart`: it ends
+ *  nothing, only an older copy of itself, and these words tell it from what was said since.
+ *  `latest`: when the newest fact it would end or outrank was said. */
+export type OwnerSays = (wholeRule?: boolean, hangs?: { apart?: readonly string[]; latest?: number }) => OwnerProof;
 
 /** One is the other's prohibition, word for word. */
-const areRuleAndBan = (a: string, b: string): boolean => isExactOpposite(a, b) || isExactOpposite(b, a);
+export const areRuleAndBan = (a: string, b: string): boolean => isExactOpposite(a, b) || isExactOpposite(b, a);
 
 /** The words a fact with the opposite of `fact` may be found by: its verb may have
  *  another ending ("smokes", "doesn't smoke"). */
@@ -218,7 +226,7 @@ function oppositesOf(db: Db, hasFts: boolean, fact: RetainedFact, endable: (old:
     const events = [fact, other].filter((one) => one.kind === "experience").length;
     // What happened once is not undone by what happened another time.
     if (events === 0 && areOpposites(fact, other)) return true;
-    return events < 2 && areRuleAndBan(fact.content, other.content) && endable(other) && !!ownerSays?.(true);
+    return events < 2 && areRuleAndBan(fact.content, other.content) && endable(other) && !!ownerSays?.(true, { latest: lastSaidAt(db, other) });
   });
 }
 
@@ -268,7 +276,7 @@ export function endCorrected(db: Db, hasFts: boolean, fact: RetainedFact, by: En
   const end = (facts: RetainedFact[], why: string) => factsById(db, facts.filter((old) => {
     if (!endable(old)) return false;
     const ban = areRuleAndBan(fact.content, old.content);
-    const proof = !(ban || mayBeTheirs(old)) || ownerSays?.(ban);
+    const proof = !(ban || mayBeTheirs(old)) || ownerSays?.(ban, { latest: lastSaidAt(db, old) });
     return !!proof && invalidateFact(db, old.id!, { ...ending, reason: `superseded by #${fact.id}${proof === "judged" ? JUDGED : ""}: ${why}`, replacedBy: fact.id });
   }).map((old) => old.id!));
   return [

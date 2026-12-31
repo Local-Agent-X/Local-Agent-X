@@ -1,7 +1,7 @@
 // Whether a quote is in what the user typed: exact, but for the few differences
 // a copy picks up (composition, curly quotes, line breaks, case).
 import { describe, expect, it } from "vitest";
-import { isAskedIn, isQuote, quotedWords, quoteMatcher, quotesOfSplitFact, sameWords, type OwnerQuote } from "./owner-quote.js";
+import { isQuote, quotedWords, quoteMatcher, quotesOfSplitFact, sameWords, type OwnerQuote } from "./owner-quote.js";
 import { outsidePastes, typedMessageOf } from "../session/typed-parts.js";
 
 const found = (quote: string, ...messages: string[]) => quoteMatcher(messages)(quote);
@@ -166,13 +166,3 @@ it("a fact split out of a save keeps its own quotes, or its whole text's when on
   expect(quotesOfSplitFact(quotes, "C", true)).toEqual([]);
   expect(quotesOfSplitFact([{ fact: "A. B.", quote: "a", found: "turn" }], "B.", false)).toEqual([{ fact: "B.", quote: "a", found: "turn" }]);
 });
-
-it.each<[string, string, boolean]>([
-  ["should I go back to tea?", "go back to tea", true],
-  ["\u00bfvuelvo al t\u00e9 ?", "vuelvo al t\u00e9", true],
-  ["\u6211\u53ef\u4ee5\u559d\u8336\uFF1F", "\u6211\u53ef\u4ee5\u559d\u8336", true],
-  ["go back to tea?", "tea?", true],
-  ["I went back to tea, can you update that?", "I went back to tea", false],
-  ["back to tea? yes, back to tea.", "back to tea", false],
-  ["back to tea", "back to tea", false],
-])("in %s, %s is only asked: %s", (message, words, asked) => expect(isAskedIn(message, words)).toBe(asked));

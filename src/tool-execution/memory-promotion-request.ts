@@ -7,6 +7,7 @@
  * memory/tools/facts.ts, and what a card shows without it.
  */
 import { join } from "node:path";
+import type { ChatCompletionMessageParam } from "openai/resources/chat/completions.js";
 import { getLaxDir } from "../lax-data-dir.js";
 import { conductRuleIn, typedRulesIn } from "../memory/conduct-rule.js";
 import { normalizeFactLine } from "../memory/fact-split.js";
@@ -17,7 +18,8 @@ import { quotesToKeep } from "../memory/stored-user-quote.js";
 import type { EarlierMessage } from "../classifiers/owner-now-says.js";
 import { isAppWritten, isHarnessRow } from "../harness-rows.js";
 import { sentByOf } from "../sent-by.js";
-import { turnWasHeard, typedMidTurnOf } from "../session/turn-starter.js";
+import { outsidePastes, wordsIn } from "../session/typed-parts.js";
+import { ownerLastSpokeAt, turnWasHeard, typedMidTurnOf } from "../session/turn-starter.js";
 import type { ToolCallContext } from "./context.js";
 import { ownerTypedSpans } from "./unnamed-delete-gate.js";
 
@@ -56,14 +58,23 @@ function isWholeMessage(ctx: ToolCallContext, typed: string): boolean {
 const EARLIER_MESSAGES = 4;
 const EARLIER_CHARS = 600;
 
-/** The last few messages before the newest one, each by who wrote it. Never proof of anything
- *  (memory/owner-judged.ts): the agent's words since the message are not among them. */
+/** What of `row` its record shows the user typed, without what they pasted, or the agent's
+ *  own reply; undefined for anything else, which goes to no model as theirs. */
+function writtenIn(row: ChatCompletionMessageParam): EarlierMessage | undefined {
+  if (isHarnessRow(row) || typeof row.content !== "string") return undefined;
+  if (row.role === "assistant") return isAppWritten(row) ? undefined : { from: "assistant", text: row.content.trim() };
+  const by = sentByOf(row);
+  if (by?.who !== "owner" || by.unproven) return undefined;
+  return { from: "user", text: (by.parts ?? [row.content]).flatMap((part) => outsidePastes(wordsIn(part))).join("\n").trim() };
+}
+
+/** The last few messages before the newest one, as their writers wrote them. Never proof of
+ *  anything (memory/owner-judged.ts): the agent's words since the message are not among them. */
 function earlierThan(rows: NonNullable<ToolCallContext["priorMessages"]>, message: string): EarlierMessage[] {
   const at = rows.findLastIndex((row) => row.role === "user" && !isHarnessRow(row) && typeof row.content === "string" && row.content.trim() === message);
   return rows.slice(0, at === -1 ? rows.length : at).flatMap((row): EarlierMessage[] => {
-    if ((row.role !== "user" && row.role !== "assistant") || isHarnessRow(row) || typeof row.content !== "string" || !row.content.trim()) return [];
-    const who = sentByOf(row)?.who ?? "owner";
-    return [{ from: row.role === "assistant" && !isAppWritten(row) ? "assistant" : row.role === "user" && who === "owner" ? "user" : "someone else", text: row.content.trim().slice(-EARLIER_CHARS) }];
+    const written = writtenIn(row);
+    return written?.text ? [{ ...written, text: written.text.slice(-EARLIER_CHARS) }] : [];
   }).slice(-EARLIER_MESSAGES);
 }
 
@@ -73,7 +84,13 @@ function newestOf(ctx: ToolCallContext, { turn, onRecord }: ReturnType<typeof ow
   const [message, piece] = [turn.messages[0]?.text.trim(), turn.pieces[0]?.trim()];
   const whole = turn.messages.length === 1 && turn.pieces.length === 1 && message === piece;
   if (!message || !whole || !isWholeMessage(ctx, message) || onRecord.messages.at(-1)?.text.trim() !== message) return {};
-  return { newest: { message, name: userNameIn(join(getLaxDir(), "memory")), earlier: earlierThan(ctx.priorMessages ?? [], message) } };
+  // The turn's start: one typed since has no time on record, and was sent later than that.
+  const at = ownerLastSpokeAt(ctx.sessionId);
+  const midTurn = typedMidTurnOf(ctx.operationId).length;
+  return { newest: {
+    message, name: userNameIn(join(getLaxDir(), "memory")), earlier: earlierThan(ctx.priorMessages ?? [], message), chat: ctx.sessionId, ...(at > 0 ? { at } : {}),
+    isNewest: () => ownerLastSpokeAt(ctx.sessionId) === at && typedMidTurnOf(ctx.operationId).length === midTurn,
+  } };
 }
 
 export function memoryPromotionRequestOf(ctx: ToolCallContext): MemoryPromotionRequest | null {

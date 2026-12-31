@@ -6,7 +6,7 @@
  * model judged that it says it (owner-judged.ts).
  */
 import { isExactOpposite } from "./fact-opposites.js";
-import { judgedToSay } from "./owner-judged.js";
+import { judgedToSay, type Hangs } from "./owner-judged.js";
 import { saysOnly } from "./owner-statement.js";
 import { quotedMessageOf, type MemoryPromotionContext } from "./promotion-gate.js";
 
@@ -26,15 +26,16 @@ export type OwnerProof = boolean | "judged";
 
 /** Whether it does, which is what lets it end a fact the user gave before: the one place
  *  that says so. Ask it last, once all else says the outcome hangs on it: what it cannot
- *  prove word for word is what a model is asked about (owner-judged.ts). */
-export function ownerNowSays(context: MemoryPromotionContext | undefined, statement: string, wholeRule = false): OwnerProof {
+ *  prove word for word is what a model is asked about (owner-judged.ts). `hangs`: what
+ *  the model's reading has to be good enough for. */
+export function ownerNowSays(context: MemoryPromotionContext | undefined, statement: string, wholeRule = false, hangs: Omit<Hangs, "wholeRule"> = {}): OwnerProof {
   if (ownerSaysWordForWord(context, statement, wholeRule)) return true;
   const newest = quotedMessageOf(context);
-  return !!newest && judgedToSay(newest, statement, wholeRule) && "judged";
+  return !!newest && judgedToSay(newest, statement, { wholeRule, ...hangs }) && "judged";
 }
 
 /** Whether the user themselves says `rule` against an older `prohibition`: just it, and
- *  it is the exact opposite. What the model declares or infers is never read for it. */
-export function saidAgainst(context: MemoryPromotionContext | undefined, rule: string, prohibition: string): OwnerProof {
-  return isExactOpposite(rule, prohibition) && ownerNowSays(context, rule, true);
+ *  it is the exact opposite. `prohibitedAt`: when that was last said, if known. What the model declares or infers is never read for it. */
+export function saidAgainst(context: MemoryPromotionContext | undefined, rule: string, prohibition: string, prohibitedAt?: number): OwnerProof {
+  return isExactOpposite(rule, prohibition) && ownerNowSays(context, rule, true, { latest: prohibitedAt });
 }

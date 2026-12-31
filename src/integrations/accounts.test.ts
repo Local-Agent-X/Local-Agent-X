@@ -214,6 +214,7 @@ describe("the sign-in button in the chat", () => {
     const events: Array<{ type: string; id: string; options: Array<{ id: string; checked: boolean }> }> = [];
     const result = await requestSignInTool.execute(call(events));
     expect(result.isError).toBeFalsy();
+    expect(result.content).toContain("Use its Gmail in the email tools");
     expect(events).toHaveLength(1);
     expect(events[0]).toMatchObject({ type: "sign_in_request", id: "google-workspace", name: "Google", accounts: [] });
     expect(events[0].options.filter((option) => option.checked).map((option) => option.id)).toEqual([]);

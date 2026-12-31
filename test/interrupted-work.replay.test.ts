@@ -193,6 +193,22 @@ describe("a run interrupted mid-work by a message", () => {
     expect(readOpTurns(op.id).filter(turn => turn.cutOffByUser).map(turn => turn.turnIdx)).toEqual([2]);
   }, 30_000);
 
+  // Live 2026-12-31: the work was page actions, none of them a change by the
+  // committing rule, and the run held no step list of its own.
+  it("work that lands nothing (a browser, a search): the model answers and stops, and is told once", async () => {
+    const { op, sessionId } = mkOp("lookups_then_answer");
+    const seen = await drive(op, [
+      works(lookUp(0)),
+      works(lookUp(1)),
+      stoppedByMessage(sessionId, "why are you doing it that way?"),
+      says("Because the other route needs a setting you turned down."),
+      works(lookUp(4)),
+      says("It is set up."),
+    ]);
+    expect(seen).toEqual([0, 1, 2, 3, 4, 5]);
+    expect(notesFired(op.id)).toEqual(["nudge@4"]);
+  }, 30_000);
+
   it("a model that takes the note as its cue to stop is let go: it is said once", async () => {
     const { op, sessionId } = mkOp("stops_twice");
     const seen = await drive(op, [
@@ -231,14 +247,15 @@ describe("a run interrupted mid-work by a message", () => {
 });
 
 describe("runs the note stays out of", () => {
-  it("an answer being looked up, sharpened by a second message: nothing was being built", async () => {
+  it("an answer being looked up, sharpened by a second message, that goes on looking", async () => {
     const { op, sessionId } = mkOp("question_run");
     const seen = await drive(op, [
       works(lookUp(0)),
       stoppedByMessage(sessionId, "I mean the homepage one"),
+      works(lookUp(2)),
       says("The homepage loading screen is in loader.js."),
     ]);
-    expect(seen).toEqual([0, 1, 2]);
+    expect(seen).toEqual([0, 1, 2, 3]);
     expect(notesFired(op.id)).toEqual([]);
   }, 30_000);
 

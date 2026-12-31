@@ -17,16 +17,26 @@
  *      ran to its end with no tool call is the model stopping by its own
  *      account, whatever kept the run open after it, and a message read next
  *      follows that reply rather than interrupting work;
- *   2. it was doing work, not writing an answer: it had landed a change before
- *      the message, or holds open steps it laid out itself;
- *   3. nothing has been changed since, so it neither went back to that work
- *      nor took the message as new work;
+ *   2. it was doing something before the message: it had landed a change or
+ *      holds open steps it laid out itself, or it had called a tool at all;
+ *   3. it has not gone on since, so it neither went back to that work nor took
+ *      the message as new work. After a change or with open steps, going on is
+ *      a change: a lookup made to answer the message is part of the answer.
+ *      After calls that changed nothing, going on is any call: a run that was
+ *      looking things up and looks up more is still at it;
  *   4. the app has sent it no note since, and this is the first reply that
  *      would end the run.
  * Whether the message asked for the work to stop is the model's to read: the
- * note says what happened and leaves both ways open. Without (2), a question
- * the user sharpened while the answer was being looked up drew the note at the
- * end of every such answer.
+ * note says what happened and leaves both ways open.
+ *
+ * (2) once asked for a landed change or open steps, so that a question the
+ * user sharpened while the answer was being looked up drew no note. Live
+ * 2026-12-31: gpt-6.2-sol was setting up a Google sign-in through the browser,
+ * six page actions in and none of them a change by the committing rule, was
+ * asked why it had switched routes, answered, and the run ended. Work done
+ * through calls that land nothing (a browser, a search, a read-through) is
+ * work, and the sharpened question now draws the note when the answer follows
+ * with no call in between.
  *
  * Kept in memory per op (middlewares/state.ts, dropped when the op ends), and
  * read back from the op's stored steps the first time a process asks: a run
@@ -37,7 +47,7 @@ import type { ToolCallSummary } from "../types.js";
 import { readCanonicalEvents, readOpMessages, readOpTurns } from "../store.js";
 import { isMidTurnMessageRow } from "../public/message-ids.js";
 import { getMiddlewareState } from "../middlewares/state.js";
-import { rowCommittedSubstantiveWork, type OpTurnToolSummary } from "../../committing-tool-check.js";
+import { isLedgerTool, rowCommittedSubstantiveWork, type OpTurnToolSummary } from "../../committing-tool-check.js";
 import { isMemoryWrite } from "../../tool-registry.js";
 
 interface StepRecord {
@@ -123,12 +133,18 @@ export const INTERRUPTED_WORK_NOTE =
  *  saves something it learned, and that is not going back to work. */
 const landed = (call: OpTurnToolSummary): boolean => rowCommittedSubstantiveWork(call) && !isMemoryWrite(call.tool);
 
+/** A call that ran on the request, whether or not it changed anything: not the
+ *  run's own step list, not its memory, and not one that was refused. */
+const ran = (call: OpTurnToolSummary): boolean =>
+  call.resultStatus === "ok" && !isLedgerTool(call.tool) && !isMemoryWrite(call.tool);
+
 /**
  * The note for a reply that would end the run, or null. Asked once per
  * interruption: the first such reply after the message settles it either way,
  * so a model told once is not told again. `holdsOpenSteps` is the step list's
  * answer (middlewares/open-steps.ts endsWithOpenSteps), asked only when the
- * run had landed nothing before the message.
+ * run had landed nothing before the message. Without either, the run's calls
+ * are what it was doing, and any call since the message is it going on.
  */
 export function interruptedWorkNote(
   op: Pick<Op, "id">,
@@ -141,10 +157,12 @@ export function interruptedWorkNote(
   record.readAt = null;
 
   const turns = readOpTurns(op.id);
-  const landedIn = (from: number, to: number): boolean =>
-    turns.some((turn) => turn.turnIdx >= from && turn.turnIdx < to && (turn.toolCallSummary ?? []).some(landed));
-  if (landedIn(readAt, Infinity) || toolSummary.some(landed)) return null;
-  if (!landedIn(0, readAt) && !holdsOpenSteps()) return null;
+  const within = (from: number, to: number, did: (call: OpTurnToolSummary) => boolean): boolean =>
+    turns.some((turn) => turn.turnIdx >= from && turn.turnIdx < to && (turn.toolCallSummary ?? []).some(did));
+  if (within(readAt, Infinity, landed) || toolSummary.some(landed)) return null;
+  if (!within(0, readAt, landed) && !holdsOpenSteps()) {
+    if (!within(0, readAt, ran) || within(readAt, Infinity, ran) || toolSummary.some(ran)) return null;
+  }
   const notedSince = readOpMessages(op.id).some((row) =>
     row.turnIdx > readAt && (row.content as { kind?: unknown } | null)?.kind === "nudge");
   return notedSince ? null : INTERRUPTED_WORK_NOTE;

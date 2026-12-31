@@ -79,6 +79,17 @@ describe("a reply that would end a run interrupted mid-work", () => {
     expect(note()).toBeNull();
   });
 
+  // Live 2026-12-31: gpt-6.2-sol setting up a Google sign-in through the
+  // browser. No page action it took counts as a change, and its step list
+  // belonged to an earlier run of the chat.
+  it("is sent back when the run's work was calls that land nothing, and the answer followed with no call", () => {
+    for (let turnIdx = 3; turnIdx <= 7; turnIdx++) step(turnIdx, call("browser", false));
+    noteStepCutOff(OP.id, 8);
+    step(8);
+    noteMessageRead(OP.id, 9);
+    expect(note()).toBe(INTERRUPTED_WORK_NOTE);
+  });
+
   it("holds for a run with open steps of its own that has landed nothing yet", () => {
     step(0, call("read", false));
     noteMessageRead(OP.id, 1);
@@ -135,10 +146,22 @@ describe("a reply that is left to end the run", () => {
     expect(note()).toBe(INTERRUPTED_WORK_NOTE);
   });
 
-  it("when the run was writing an answer: nothing landed before the message, and no steps of its own", () => {
+  it("when a run that had landed nothing went on calling tools after the message", () => {
     step(0, call("grep", false));
     noteMessageRead(OP.id, 1);
     step(1, call("read", false));
+    expect(note()).toBeNull();
+  });
+
+  it("when the reply's own step called a tool, for a run that had landed nothing", () => {
+    step(0, call("grep", false));
+    noteMessageRead(OP.id, 1);
+    expect(note(NO_STEPS, [call("read", false)])).toBeNull();
+  });
+
+  it("when all the run had done was keep its own step list or memory", () => {
+    step(0, call("update_plan", true), call("memory_save", true));
+    noteMessageRead(OP.id, 1);
     expect(note()).toBeNull();
   });
 

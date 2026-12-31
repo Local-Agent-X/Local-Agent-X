@@ -12,8 +12,10 @@
  * memory_changes reads it back.
  *
  * A rule ("- Greet Peter in Spanish") is noted when it is a prohibition, or when
- * the user's own words set it against one: that note is what lets it stand over
- * the prohibition in every later pass (ownersRuleOver).
+ * the user said it against one (promotion-gate.ts saidAgainst). Where both were
+ * kept, that note keeps the rule beside the prohibition in later passes until it
+ * is spent (ownersRuleOver). It never retires anything. The log only grows, so a
+ * spent note stays as history, with the line that spent it after it.
  *
  * Kept beside the profiles as `.profile-sources.jsonl`, a dot-file: the index
  * and sync skip it, and it never reaches a prompt by itself.
@@ -24,7 +26,7 @@ import { externalSourcesOf } from "../data-lineage/external.js";
 import { hasNegation } from "./contradiction-sweep.js";
 import type { RuleOverrules } from "./personality.js";
 import { ruleBulletOf } from "./profile-text.js";
-import { saidAgainst, type MemoryPromotionContext } from "./promotion-gate.js";
+import { ownerSaysExactly, saidAgainst, type MemoryPromotionContext } from "./promotion-gate.js";
 
 export const PROFILE_SOURCES_FILE = ".profile-sources.jsonl";
 
@@ -39,6 +41,8 @@ export interface ProfileSource {
   /** For a rule: the prohibition the user said the opposite of, and whether it left the file. */
   over?: string;
   retired?: boolean;
+  /** For a prohibition: what the user had said against it stopped counting here. */
+  spent?: true;
   /** The writer: "tool" (the agent in a chat), "eot" (after a turn), "sync", ... */
   writer: string;
   /** The writer's own name for itself (promotion source), when it gave one. */
@@ -70,39 +74,59 @@ export function newProfileFields(before: string, after: string): Array<{ field: 
 const RULE = "rule";
 const rulesIn = (md: string): Set<string> => new Set(md.split("\n").flatMap((line) => ruleBulletOf(line) ?? []));
 
-/** Whether the user's newest message, which this save quotes, says a rule of the save against a prohibition already there. */
-function saidOver(before: string, promotion: MemoryPromotionContext | undefined): RuleOverrules {
-  const [had, saved] = [rulesIn(before), rulesIn(promotion?.evidenceContent ?? "")];
-  return (rule, prohibition) => saved.has(rule) && had.has(prohibition) && saidAgainst(promotion, rule, prohibition);
-}
+type RuleNote = Pick<ProfileSource, "field" | "value" | "over" | "retired" | "spent">;
 
-/**
- * Which rules of `target` stand over which prohibitions because the user said so: in the
- * message this save quotes, or, for two lines the file already holds, in the one on
- * record. A prohibition saved again, or noted later than the rule, is not overruled.
- */
-export function ownersRuleOver(args: { target: string; before: string; promotion?: MemoryPromotionContext }): RuleOverrules {
-  const now = saidOver(args.before, args.promotion);
-  const [had, saved] = [rulesIn(args.before), rulesIn(args.promotion?.evidenceContent ?? "")];
-  let notes: ProfileSource[] | undefined;
-  return (rule, prohibition) => {
-    if (now(rule, prohibition)) return true;
-    if (!had.has(rule) || !had.has(prohibition) || (saved.has(prohibition) && !saved.has(rule))) return false;
-    // A record that cannot be read says nothing, so the prohibition stays.
-    try { notes ??= recordsNewestFirst(dirname(args.target)).filter((r) => r.field === RULE && r.file === basename(args.target)); } catch { notes = []; }
-    const newest = notes.find((r) => r.value === prohibition || (r.value === rule && r.over === prohibition));
-    return newest?.over === prohibition;
+/** What a write says of rules: those the file had, those saved, and which prohibition is said or saved again. */
+function ruleWrite({ before, promotion, saved }: { before: string; promotion?: MemoryPromotionContext; saved?: string }) {
+  const [had, given] = [rulesIn(before), rulesIn(saved ?? promotion?.evidenceContent ?? "")];
+  return {
+    had,
+    said: (rule: string, prohibition: string) => given.has(rule) && had.has(prohibition) && saidAgainst(promotion, rule, prohibition),
+    again: (prohibition: string) => given.has(prohibition) || ownerSaysExactly(promotion, prohibition),
   };
 }
 
-function newRules(before: string, after: string, promotion: MemoryPromotionContext | undefined): Array<Pick<ProfileSource, "field" | "value" | "over" | "retired">> {
-  const [had, has] = [rulesIn(before), rulesIn(after)];
-  const over = saidOver(before, promotion);
-  return [...has].flatMap((value) => [
-    ...(hasNegation(value) && !had.has(value) ? [{ field: RULE, value }] : []),
-    ...[...had].filter((prohibition) => over(value, prohibition))
-      .map((prohibition) => ({ field: RULE, value, over: prohibition, retired: !has.has(prohibition) })),
-  ]);
+/** The notes in force on a file: a rule the user said against a prohibition when both were
+ *  kept. The newest word on a prohibition decides, so one noted again since has none. */
+function notesInForce(target: string): Array<{ rule: string; prohibition: string }> {
+  const notes = recordsNewestFirst(dirname(target)).filter((r) => r.field === RULE && r.file === basename(target));
+  return notes.flatMap(({ value, over, retired }, i) => (over === undefined || retired !== false
+    || notes.slice(0, i).some((later) => later.value === over || (later.value === value && later.over === over)) ? [] : [{ rule: value, prohibition: over }]));
+}
+
+/**
+ * What stands for a rule of `target` against an older prohibition in it: the user says it
+ * in the message this save quotes, or a note is in force, for two lines the file holds,
+ * that they did. A note only keeps its rule beside the prohibition, never takes a line out,
+ * and is spent the moment the prohibition is said or saved again by anyone, or a write
+ * finds it gone, so that a line put back by hand is the newest. `saved`: what the write
+ * adds, when `promotion` does not say.
+ */
+export function ownersRuleOver(args: { target: string; before: string; promotion?: MemoryPromotionContext; saved?: string }): RuleOverrules {
+  const { had, said, again } = ruleWrite(args);
+  let notes: ReturnType<typeof notesInForce> | undefined;
+  return (rule, prohibition) => {
+    if (said(rule, prohibition)) return "said";
+    if (!had.has(rule) || !had.has(prohibition) || again(prohibition)) return undefined;
+    // A record that cannot be read says nothing, so the prohibition stays.
+    try { notes ??= notesInForce(args.target); } catch { notes = []; }
+    return notes.some((note) => note.rule === rule && note.prohibition === prohibition) ? "noted" : undefined;
+  };
+}
+
+/** The rule notes of a write, oldest first: the ones it spends, then what it adds. */
+function ruleNotes(args: { target: string; before: string; after: string; promotion?: MemoryPromotionContext }): RuleNote[] {
+  const { had, said, again } = ruleWrite(args);
+  const has = rulesIn(args.after);
+  const spent = new Set(notesInForce(args.target).map(({ prohibition }) => prohibition).filter((p) => !had.has(p) || !has.has(p) || again(p)));
+  return [
+    ...[...spent].map((value) => ({ field: RULE, value, spent: true as const })),
+    ...[...has].flatMap((value): RuleNote[] => [
+      ...(hasNegation(value) && !had.has(value) ? [{ field: RULE, value }] : []),
+      ...[...had].filter((prohibition) => said(value, prohibition))
+        .map((prohibition) => ({ field: RULE, value, over: prohibition, retired: !has.has(prohibition) })),
+    ]),
+  ];
 }
 
 /** Note where the fields a profile write sets came from. Never throws: a
@@ -115,7 +139,7 @@ export function noteProfileSources(args: {
   try {
     const fields = newProfileFields(args.before, args.after).filter((f) => !/^\(.*\)$/.test(f.value));
     const p = args.promotion;
-    const noted = [...fields, ...newRules(args.before, args.after, p)];
+    const noted = [...fields, ...ruleNotes(args)];
     if (noted.length === 0) return;
     const sessionId = p?.sessionId;
     const readFrom = sessionId ? externalSourcesOf(sessionId) : [];
@@ -166,5 +190,6 @@ export function describeProfileSource(r: ProfileSource, date: (ms: number) => st
   const read = r.readFrom?.length ? `; that chat had read ${r.readFrom.join(", ")} before it` : "";
   const origin = r.origin ? `; judged as ${r.origin.replace(/_/g, " ")}` : "";
   const over = r.over ? `; the user said it against "${r.over.slice(0, 120)}", which ${r.retired ? "was retired" : "was kept beside it"}` : "";
+  if (r.spent) return `${r.file}: from ${date(r.at)} on, "${r.value.slice(0, 120)}" was no longer overruled by what the user had said before`;
   return `${r.file} "${r.field}: ${r.value.slice(0, 120)}" set on ${date(r.at)}: ${how}${chat}${read}${origin}${over}`;
 }

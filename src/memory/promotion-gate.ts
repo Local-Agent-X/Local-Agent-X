@@ -2,7 +2,8 @@ import { createHash } from "node:crypto";
 import { normalizeFactLine, splitDeclaredFacts, splitMultiFactBlob } from "./fact-split.js";
 import { EXTERNAL_CONTENT_EVIDENCE_RE } from "../external-content-markers.js";
 import { sanitizeForMemory } from "../sanitize.js";
-import { deniesNothing, hasNegation, withoutPolarity } from "./contradiction-sweep.js";
+import { isExactOpposite } from "./fact-opposites.js";
+import { saysOnly } from "./owner-statement.js";
 import { supportedBy } from "./span-support.js";
 import { startOfText } from "./text-utils.js";
 import { isFoundQuote, isOwnStatement, quotesOfSplitFact, sameWords, type KeptQuote, type OwnerQuote } from "./owner-quote.js";
@@ -28,6 +29,9 @@ export interface MemoryPromotionClaims {
   /** The rules for how to treat the user in `content` whose wording they typed
    *  (conduct-rule.ts typedRulesIn). Read through typedRulesOf only. */
   typedRules?: readonly string[];
+  /** All of the newest message, when every word of it is on record as the user's own,
+   *  and the name USER.md gives them. Read through ownerSaysExactly only. */
+  newest?: { message: string; name: string };
 }
 
 export interface MemoryPromotionCapability { readonly kind: "memory-promotion" }
@@ -525,18 +529,18 @@ export const typedRulesOf = (context?: MemoryPromotionContext): readonly string[
 
 /** Whether the user themselves, in the message this save answers, says `statement`
  *  and nothing else: the one proof a save has that a statement is the user's own
- *  newest word, which is what lets it end a fact the user gave before. A quote of
- *  theirs found somewhere in the message is no such proof. */
-export function ownerSaysExactly(_context: MemoryPromotionContext | undefined, _statement: string): boolean {
-  return false;
+ *  newest word, which is what lets it end a fact the user gave before. The save must
+ *  quote that message, but a quote found somewhere in it is no such proof: the message
+ *  has to be the statement (owner-statement.ts lists all that is forgiven). */
+export function ownerSaysExactly(context: MemoryPromotionContext | undefined, statement: string): boolean {
+  const claims = claimsOf(context);
+  return !!claims?.newest && !!claims.quotes?.some((q) => q.found === "turn") && saysOnly(claims.newest.message, statement, claims.newest.name);
 }
 
-/** Whether the user themselves says `rule` against an older `prohibition`: a sentence of
- *  the message this save answers, which its quote stands in, is about both and denies
- *  nothing. What the model declares or infers is never read for it. */
+/** Whether the user themselves says `rule` against an older `prohibition`: exactly it, and
+ *  it is the exact opposite. What the model declares or infers is never read for it. */
 export function saidAgainst(context: MemoryPromotionContext | undefined, rule: string, prohibition: string): boolean {
-  return hasNegation(prohibition) && !hasNegation(rule) && (claimsOf(context)?.quotes ?? []).some(({ saidNow }) =>
-    saidNow !== undefined && deniesNothing(saidNow) && [rule, prohibition].every((text) => supportedBy(saidNow, withoutPolarity(text))));
+  return isExactOpposite(rule, prohibition) && ownerSaysExactly(context, rule);
 }
 
 export function assertMemoryPromotionAllowed(content: string, target: string, context?: MemoryPromotionContext, consume = true): void {

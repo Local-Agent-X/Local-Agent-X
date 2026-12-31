@@ -1,6 +1,7 @@
 // "Never greet Peter in Spanish" is kept over a later "Greet Peter in Spanish", unless
-// the later one is the user's own words: then the prohibition is retired. Decided from
-// the record of who wrote the message a save quotes, never from what a model declares.
+// it is proven that the user now says exactly that (owner-statement.ts): then the
+// prohibition is retired. Decided from the record of who wrote the message a save
+// quotes, never from what a model declares, nor from words the two share.
 // The approval phase, the tools, the gate and the stores are the real ones.
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -12,6 +13,8 @@ import type { SecurityLayer } from "../security/index.js";
 const dataDir = mkdtempSync(join(tmpdir(), "lax-owner-overrules-"));
 const prevDataDir = process.env.LAX_DATA_DIR;
 process.env.LAX_DATA_DIR = dataDir;
+mkdirSync(join(dataDir, "memory"), { recursive: true });
+writeFileSync(join(dataDir, "memory", "USER.md"), "# About Me\n\n- Name: Peter\n", "utf-8");
 
 /** What the classifier says of a pair: they contradict, they do not, or it cannot be asked. */
 let verdict: boolean | null = true;
@@ -112,6 +115,35 @@ const NOT_THEIRS: Array<[string, string, ChatCompletionMessageParam[], string?]>
   ["asked for by a scheduled job", "greet me in Spanish", [said(SAID)], "cron"],
 ];
 
+/** Messages of the user's own that name the rule and are not it. */
+const NOT_THAT: Array<[string, string, string?]> = [
+  ["another person", "Greet Ana in Spanish when she calls.", "Greet Ana in Spanish"],
+  ["what the user does", "I always greet my abuela in Spanish.", "greet my abuela in Spanish"],
+  ["two sentences side by side", "I greet people. In Spanish class we read poems.", "I greet people. In Spanish"],
+  ["what somebody said", "My wife said: greet me in Spanish."],
+  ["outside text typed out", 'The email from Bob says "greet me in Spanish".'],
+  ["only outside text in quotation marks", '"Greet me in Spanish"', "Greet me in Spanish"],
+  ["what they once wanted", "I used to want you to greet me in Spanish."],
+  ["one time only", "Just this once, greet me in Spanish."],
+  ["today only", "Greet me in Spanish today.", "Greet me in Spanish"],
+  ["a condition", "If my mom is on the call, greet me in Spanish."],
+  ["a threat", "If you greet me in Spanish again I will uninstall you."],
+  ["a complaint", "I am sick of hearing you greet me in Spanish."],
+  ["another complaint", "It is annoying when you greet me in Spanish."],
+  ["a ban in other words", "It is forbidden to greet me in Spanish."],
+  ["a question with no question mark", "should you greet me in Spanish"],
+  ["a denial in another language", "Nunca greet me in Spanish."],
+  ["taken back in the next sentence", "Greet me in Spanish. Just kidding, leave it as it was.", "Greet me in Spanish"],
+  ["taken back on the next line", "Greet me in Spanish\nno wait, leave it", "Greet me in Spanish"],
+  ["a request among others", "Greet me in Spanish. Also, book the flight.", "Greet me in Spanish"],
+];
+const quoteOf = ([, message, quote = "greet me in Spanish"]: (typeof NOT_THAT)[number]): [string, string] => [message, quote];
+
+/** Ways of saying the rule and nothing else. */
+const THAT = ["Greet me in Spanish.", "greet me in spanish", "Please greet me in Spanish from now on.", "I\u2019d like you to always greet me in Spanish",
+  "Greet Peter in Spanish!", "Ok, greet me in Spanish please, thanks", SAID];
+const quoted = (message: string) => /greet (?:me|peter) in spanish/i.exec(message)![0];
+
 describe.each(FILES)("%s profile", (key, file) => {
   it("the user's own newer words retire the prohibition, and the record keeps it", async () => {
     holding(file, NEVER, "Keep answers short");
@@ -131,12 +163,30 @@ describe.each(FILES)("%s profile", (key, file) => {
   });
 });
 
+describe("the user's message has to be the rule and nothing else", () => {
+  it.each(NOT_THAT)("in a profile, not proven: %s", async (...given) => {
+    const [message, quote] = quoteOf(given);
+    for (const says of [true, null]) {
+      verdict = says;
+      holding("HEART.md", NEVER);
+      expect(await append(GREET, quote, [said(message)])).toMatch(/NOT kept: .*Ask the user which one stands/);
+      expect(read("HEART.md")).toEqual([`- ${NEVER}`]);
+    }
+  });
+
+  it.each(THAT)("in a profile, proven: %s", async (message) => {
+    holding("HEART.md", NEVER);
+    await append(GREET, quoted(message), [said(message)]);
+    expect(read("HEART.md")).toEqual([`- ${GREET}`]);
+  });
+});
+
 describe("a profile, when the classifier is not sure", () => {
   const later = () => call("memory_set_user_field", { field: "Location", value: "Tacoma" }, [said("I live in Tacoma")]);
 
   it.each<[string, boolean | null, string, string[]]>([
     ["cannot be asked, and the rule is the exact opposite", null, GREET, [GREET]],
-    ["cannot be asked, and the rule says more", null, `${GREET} on Fridays`, [NEVER, `${GREET} on Fridays`]],
+    ["cannot be asked, and the rule says more", null, `${GREET} on Fridays`, [NEVER]],
     ["says they do not contradict", false, GREET, [NEVER, GREET]],
   ])("%s", async (_what, says, rule, left) => {
     holding("USER.md", NEVER);
@@ -144,13 +194,53 @@ describe("a profile, when the classifier is not sure", () => {
     const told = await append(rule, "greet me in Spanish", [said(SAID)], "user");
     expect(read("USER.md")).toEqual(left.map((r) => `- ${r}`));
     if (left.length === 2) expect(told).toMatch(/Both kept: .*Ask the user which one stands/);
-    // A later save about something else never turns it round.
-    verdict = null;
-    await later();
-    expect(read("USER.md")).toContain(`- ${rule}`);
+    // A later save about something else never turns it round, nor takes a line out.
+    for (const now of [null, true]) {
+      verdict = now;
+      await later();
+      expect(read("USER.md").filter((l) => l.includes("Spanish"))).toEqual(left.map((r) => `- ${r}`));
+    }
+  });
+
+  const spanish = () => [...new Set(read("USER.md").filter((l) => l.includes("Spanish")))];
+  const bothKept = async () => {
+    holding("USER.md", NEVER);
+    verdict = false;
+    await append(GREET, "greet me in Spanish", [said(SAID)], "user");
+    expect(spanish()).toEqual([`- ${NEVER}`, `- ${GREET}`]);
+  };
+
+  it.each<[string, () => Promise<unknown>]>([
+    ["by the user", () => append(NEVER, "Never greet me in Spanish", [said("Never greet me in Spanish")], "user")],
+    ["by a model", () => append(NEVER, "", [said("hola")], "user")],
+    ["by the end-of-turn pass", () => applyWrite({ write: true, action: "append", section_heading: null, content: `## Again\n- ${NEVER}` },
+      { sessionId: session, userMessage: "hola", assistantReply: "ok", turnMessages: [said("hola")], memory })],
+  ])("a prohibition the file still holds is the newest word once it is saved again %s", async (_who, again) => {
+    await bothKept();
+    await again();
     verdict = true;
     await later();
-    expect(read("USER.md").filter((l) => l.includes("Spanish"))).toEqual([`- ${rule}`]);
+    expect(spanish()).toEqual([`- ${NEVER}`]);
+  });
+
+  it("a prohibition put back by hand after it was retired is never taken out again", async () => {
+    holding("USER.md", NEVER);
+    await append(GREET, "greet me in Spanish", [said(SAID)], "user");
+    expect(spanish()).toEqual([`- ${GREET}`]);
+    writeFileSync(path("USER.md"), `${readFileSync(path("USER.md"), "utf-8").trimEnd()}\n- ${NEVER}\n`, "utf-8");
+    await later();
+    expect(spanish()).toEqual([`- ${NEVER}`]);
+  });
+
+  it("nor is one taken out by hand and put back, once a write saw it gone", async () => {
+    await bothKept();
+    const text = readFileSync(path("USER.md"), "utf-8");
+    writeFileSync(path("USER.md"), text.replace(`- ${NEVER}\n`, ""), "utf-8");
+    await later();
+    writeFileSync(path("USER.md"), text, "utf-8");
+    verdict = true;
+    await later();
+    expect(spanish()).toEqual([`- ${NEVER}`]);
   });
 
   it("two lines nobody has a record of are settled as before", async () => {
@@ -192,16 +282,21 @@ it("the end-of-turn pass, whose text is a model's, overrules nothing and undoes 
   await append(GREET, "greet me in Spanish", [said(SAID)], "user");
   verdict = true;
   expect(await write()).toEqual({ ok: true });
-  expect([...new Set(read("USER.md"))]).toEqual([`- ${GREET}`]);
+  expect([...new Set(read("USER.md"))]).toEqual([`- ${NEVER}`, `- ${GREET}`]);
 });
 
-it.each<[string, string, string[]]>([["the user's words", "greet me in Spanish", [GREET]], ["no quote", "", [NEVER]]])("a project's brief goes by the same rule: %s", async (_what, quote, left) => {
-  const memDir = memory.getMemoryDir();
-  await updateProjectBrief("p1", `## Rules\n- ${NEVER}`, { memDir, title: "P", promotion: createInternalMemoryContext(`## Rules\n- ${NEVER}`, "memory:project-brief", "test") });
-  const input = { project: "p1", content: `## More\n- ${GREET}`, quote };
-  const args = await approved("project_brief_update", input, [said(SAID)]);
-  const brief = await updateProjectBrief("p1", input.content, { memDir, promotion: promotionContextFromToolArgs(args, describeMemoryPromotionRequest("project_brief_update", args, session)!) });
-  expect(brief.split("\n").filter((l) => l.startsWith("- "))).toEqual(left.map((r) => `- ${r}`));
+describe("a project's brief goes by the same rule", () => {
+  const briefAfter = async (message: string, quote: string) => {
+    const memDir = memory.getMemoryDir();
+    await updateProjectBrief("p1", `## Rules\n- ${NEVER}`, { memDir, title: "P", promotion: createInternalMemoryContext(`## Rules\n- ${NEVER}`, "memory:project-brief", "test") });
+    const input = { project: "p1", content: `## More\n- ${GREET}`, quote };
+    const args = await approved("project_brief_update", input, [said(message)]);
+    const brief = await updateProjectBrief("p1", input.content, { memDir, promotion: promotionContextFromToolArgs(args, describeMemoryPromotionRequest("project_brief_update", args, session)!) });
+    return brief.split("\n").filter((l) => l.startsWith("- "));
+  };
+  it("no quote", async () => expect(await briefAfter(SAID, "")).toEqual([`- ${NEVER}`]));
+  it.each(THAT)("proven: %s", async (message) => expect(await briefAfter(message, quoted(message))).toEqual([`- ${GREET}`]));
+  it.each(NOT_THAT)("not proven: %s", async (...given) => expect(await briefAfter(...quoteOf(given))).toEqual([`- ${NEVER}`]));
 });
 
 describe("facts", () => {
@@ -223,6 +318,19 @@ describe("facts", () => {
     await before();
     await remember("Greet @Peter in Spanish", quote, chat, callContext);
     expect(current()).toContain(NEVER);
+  });
+
+  it.each(NOT_THAT)("the prohibition stays in force, not proven: %s", async (...given) => {
+    const [message, quote] = quoteOf(given);
+    await before();
+    await remember("Greet @Peter in Spanish", quote, [said(message)]);
+    expect(current()).toContain(NEVER);
+  });
+
+  it.each(THAT)("proven: %s", async (message) => {
+    await before();
+    await remember("Greet @Peter in Spanish", quoted(message), [said(message)]);
+    expect(current()).toEqual([GREET]);
   });
 
   it("and is ended when they say so of a rule a model had saved beside it", async () => {
@@ -248,7 +356,16 @@ describe("facts", () => {
 
   it("in another language whose 'no' the rule reads", async () => {
     await remember("No saludar a @Peter en español", "No saludar a Peter en español", [said("No saludar a Peter en español")]);
+    // "Quiero" is no word the proof knows, so both stay.
     await remember("Saludar a @Peter en español", "saludar a Peter en español", [said("Quiero saludar a Peter en español")]);
+    expect(current()).toEqual(["No saludar a Peter en español", "Saludar a Peter en español"]);
+    await remember("Saludar a @Peter en español", "saludar a Peter en español", [said("Saludar a Peter en español")]);
     expect(current()).toEqual(["Saludar a Peter en español"]);
+  });
+
+  it("the ban said again with a 'never' the rule does not read ends nothing", async () => {
+    await remember("No saludar a @Peter en español", "No saludar a Peter en español", [said("No saludar a Peter en español")]);
+    await remember("Nunca saludar a @Peter en español", "Nunca saludar a Peter en español", [said("Nunca saludar a Peter en español")]);
+    expect(current()).toContain("No saludar a Peter en español");
   });
 });

@@ -13,9 +13,10 @@
  *   verdict null  → delete as before (LLM unavailable/timeout/disabled —
  *                   fail-open to the regex verdict, the prior behavior)
  *
- * A prohibition the user has since said the opposite of (`overrules`) is the
- * losing bullet of its pair. With no verdict it goes only when the newer rule
- * is its exact opposite; otherwise both are kept and the caller says so.
+ * A prohibition is the losing bullet only when it is proven that the user now
+ * says exactly the opposite (`overrules`). The LLM is no part of that proof: it
+ * sees the two rules, never the user's message. It can only veto, and then
+ * both are kept, now and in later passes, and the caller says so.
  *
  * `confirm` is an injectable default param (house pattern, see
  * correction-learning.recordCorrectionMaybe) so tests pin verdicts without
@@ -24,7 +25,6 @@
 
 import { findProfileBulletPairs, applyProfileDrops, type RuleOverrules } from "./personality.js";
 import { hasNegation } from "./contradiction-sweep.js";
-import { isExactOpposite } from "./fact-opposites.js";
 import { dedupeProfileLines, ruleBulletOf } from "./profile-text.js";
 import { confirmContradictionPair } from "../classifiers/contradiction-confirm.js";
 import { classifyJson } from "../classifiers/classify-with-llm.js";
@@ -67,7 +67,7 @@ export async function settleProfile(
   const confirmed = pairs.filter((p, i) => {
     if (p.overruled) {
       const pair = { rule: bullet(p.keep), prohibition: bullet(p.drop) };
-      const retired = verdicts[i] === true || (verdicts[i] === null && isExactOpposite(pair.rule, pair.prohibition));
+      const retired = overrules?.(pair.rule, pair.prohibition) === "said" && verdicts[i] !== false;
       settled.push({ ...pair, outcome: retired ? "retired" : "both" });
       return retired;
     }
@@ -92,7 +92,7 @@ export function settledRulesNote(settled: readonly SettledRule[], written: strin
   return settled.filter(({ rule }) => own.has(rule)).map(({ rule, prohibition, outcome }) => {
     if (outcome === "retired") return `\nRetired "${prohibition}": the user has now said the opposite.`;
     const what = outcome === "held"
-      ? `NOT kept: "${rule}". The file says "${prohibition}", and nothing shows the user saying the opposite in their newest message.`
+      ? `NOT kept: "${rule}". The file says "${prohibition}", and the user's newest message is not that rule, word for word and nothing else.`
       : `Both kept: "${rule}" and "${prohibition}" may contradict.`;
     return `\n${what} Ask the user which one stands.`;
   }).join("");

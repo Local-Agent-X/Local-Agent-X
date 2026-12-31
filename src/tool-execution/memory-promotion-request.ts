@@ -6,10 +6,13 @@
  * label is decided by it in memory/promotion-gate.ts asJudged, the protection in
  * memory/tools/facts.ts, and what a card shows without it.
  */
+import { join } from "node:path";
+import { getLaxDir } from "../lax-data-dir.js";
 import { conductRuleIn, typedRulesIn } from "../memory/conduct-rule.js";
 import { normalizeFactLine } from "../memory/fact-split.js";
-import { isQuote, quotedWords, quoteMatcher, saidAround, sameWords, sameWordsInOtherMarks, type OwnerQuote } from "../memory/owner-quote.js";
+import { isQuote, quotedWords, quoteMatcher, sameWords, sameWordsInOtherMarks, type OwnerQuote } from "../memory/owner-quote.js";
 import { describeMemoryPromotionRequest, rememberRequestOf, type MemoryPromotionRequest } from "../memory/promotion-gate.js";
+import { userNameIn } from "../memory/profile-text.js";
 import { quotesToKeep } from "../memory/stored-user-quote.js";
 import { turnWasHeard } from "../session/turn-starter.js";
 import type { ToolCallContext } from "./context.js";
@@ -35,6 +38,15 @@ function quotesGiven(toolName: string, args: Record<string, unknown>, saved: str
   return pairs.flatMap(([fact, quote]) => (fact && isQuote(quote) ? [{ fact, quote }] : []));
 }
 
+/** The newest message, when the user wrote all of it and it is on record as theirs:
+ *  one with a paste or the page's own text in it may go on in what is not. */
+function newestOf({ turn, onRecord }: ReturnType<typeof ownerTypedSpans>): Pick<MemoryPromotionRequest, "newest"> {
+  const [message, piece] = [turn.messages[0]?.text.trim(), turn.pieces[0]?.trim()];
+  const whole = turn.messages.length === 1 && turn.pieces.length === 1 && message === piece;
+  if (!message || !whole || onRecord.messages.at(-1)?.text.trim() !== message) return {};
+  return { newest: { message, name: userNameIn(join(getLaxDir(), "memory")) } };
+}
+
 export function memoryPromotionRequestOf(ctx: ToolCallContext): MemoryPromotionRequest | null {
   const request = describeMemoryPromotionRequest(ctx.tc.name, ctx.args, ctx.sessionId || "default");
   const given = request ? quotesGiven(ctx.tc.name, ctx.args, request.content) : [];
@@ -43,22 +55,19 @@ export function memoryPromotionRequestOf(ctx: ToolCallContext): MemoryPromotionR
   const typed = ownerTypedSpans(ctx);
   const [inTurn, inChat] = [quotedWords(typed.turn), quotedWords(typed.chat)];
   const onRecord = typed.onRecord === typed.chat ? inChat : quotedWords(typed.onRecord);
-  const turnOnRecord = typed.turn.pieces.filter((piece) => typed.onRecord.pieces.includes(piece));
-  const saidNow = (words: string | undefined) => (words === undefined ? undefined : saidAround(turnOnRecord, words));
   const quotes = given.map(({ fact, quote }): OwnerQuote => ({
     fact, quote, found: inTurn(quote) ? "turn" : inChat(quote) ? "earlier" : "no", ...(onRecord(quote) ? { onRecord: true as const } : {}),
     ...(!sameWords(quote, fact) && sameWordsInOtherMarks(quote, fact) && (inTurn(fact) ?? onRecord(fact)) !== undefined ? { textFound: fact } : {}),
-    ...(saidNow(inTurn(quote)) === undefined ? {} : { saidNow: saidNow(inTurn(quote)) }),
   }));
   const typedRules = holdsRule ? { typedRules: typedRulesIn(request.content, quoteMatcher([...typed.turn.pieces, ...typed.onRecord.pieces])) } : {};
   if (given.length === 0) return { ...request, ...typedRules };
   // The target names the fact a correction replaces.
   const saved = `${request.target}\n${request.content}`;
-  return { ...request, ...typedRules, quotes, keptQuotes: quotesToKeep(quotes, { saved, message: typed.turn.pieces, heard: turnWasHeard(ctx.sessionId), wordsOf: inTurn }) };
+  return { ...request, ...typedRules, ...newestOf(typed), quotes, keptQuotes: quotesToKeep(quotes, { saved, message: typed.turn.pieces, heard: turnWasHeard(ctx.sessionId), wordsOf: inTurn }) };
 }
 
 /** The request as its approval card carries it: what will be saved, not the quotes. */
 export function promotionCardArgs(request: MemoryPromotionRequest): Record<string, unknown> {
-  const { quotes: _quotes, keptQuotes: _kept, typedRules: _rules, ...shown } = request;
+  const { quotes: _quotes, keptQuotes: _kept, typedRules: _rules, newest: _newest, ...shown } = request;
   return shown;
 }

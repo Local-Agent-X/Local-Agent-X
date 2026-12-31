@@ -294,9 +294,9 @@ export async function applyWrite(d: WriteDecisionPayload, ctx: EndOfTurnContext)
     // persisting. Mirrors the funnel in memory_update_profile so both write
     // paths land on the same canonical shape.
     if (filename === "USER.md" || filename === "IDENTITY.md" || filename === "HEART.md") {
-      // The classifier's text is its own, so it overrules nothing; what the user
-      // already set against an older rule stands.
-      updated = await dedupeProfileMarkdownConfirmed(updated, undefined, ownersRuleOver({ target: filePath, before: existing }));
+      // The classifier's text is its own, so it overrules nothing; a rule the user
+      // set beside an older prohibition stays beside it.
+      updated = await dedupeProfileMarkdownConfirmed(updated, undefined, ownersRuleOver({ target: filePath, before: existing, saved: d.content }));
     }
 
     // Char-limit: structural dedupe above already ran and wasn't enough. Try

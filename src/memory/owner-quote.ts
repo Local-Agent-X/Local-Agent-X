@@ -42,9 +42,6 @@ export interface OwnerQuote {
    * Delhi". Never when their words were a question the text ends with a full stop.
    */
   textFound?: string;
-  /** All the user said around a quote found in their newest message, on record as
-   *  theirs (saidAround). Absent when they were asking. Read through promotion-gate.ts saidAgainst only. */
-  saidNow?: string;
 }
 
 /** Whether the user's record bears a quote out: it is in the message they typed or said
@@ -89,7 +86,7 @@ export const OWNER_QUOTES_PARAM = {
  * For any two texts, stored ones too, so a mark counts here. What a model adds round a
  * quote is forgiven only where a quote is looked for in the user's words (quotedWords).
  */
-function comparable(text: string): string {
+export function comparable(text: string): string {
   return text.normalize("NFC")
     .replace(/[\u2018-\u201B]/g, "'").replace(/[\u201C-\u201F]/g, '"')
     .replace(/\p{White_Space}+/gu, " ").replace(/^ | $/g, "").toLowerCase().replace(/ς/g, "σ").normalize("NFC");
@@ -146,7 +143,7 @@ const SINGLE_MARK = /^['\u2018-\u201B\uFF07]$/;
 const OPENING_DOTS = /^(?:\.{2,}|[\u2026\u22EF])(?![.\u2026\u22EF\p{N}])/u;
 
 /** Whether a question mark of any script stands anywhere in `message`. */
-const asks = (message: string): boolean => QUESTION.test(message) || (message.includes(";") && /\p{Script=Greek}/u.test(message));
+export const asks = (message: string): boolean => QUESTION.test(message) || (message.includes(";") && /\p{Script=Greek}/u.test(message));
 
 /** `text` without the quotation marks round it, or the one a cut left on one side. After
  *  a digit a closing one may be a unit (6'2"). */
@@ -205,29 +202,6 @@ export function quotedWords(typed: { pieces: readonly string[]; messages: readon
     for (const text of readings(quote)) if (isQuote(text) && lines.has(comparable(text))) return text;
     return undefined;
   };
-}
-
-/**
- * The whole sentences of `pieces` that `words` stand in, with the line ending in a colon
- * they come under: a quote may be cut out of "don't …" or a list of what they do not
- * want. Every place it stands, so one that denies it is not missed. Undefined when it is
- * in none, or where they ask.
- */
-export function saidAround(pieces: readonly string[], words: string): string | undefined {
-  const sentencesOf = (text: string) => [...new Intl.Segmenter(undefined, { granularity: "sentence" }).segment(text)].map(({ segment }) => segment);
-  const wanted = comparable(words);
-  if (wanted === "" || words.length > MAX_QUOTE) return undefined;
-  const long = sentencesOf(words).length;
-  const all = pieces.map(sentencesOf);
-  for (const width of new Set([1, long, long + 1])) {
-    const around = all.flatMap((sentences) => sentences.flatMap((_sentence, i) => {
-      const text = sentences.slice(i, i + width).join("");
-      if (!standsIn(comparable(text), wanted)) return [];
-      return [`${sentences.slice(0, i).findLast((before) => /[:\uFF1A]\s*$/.test(before)) ?? ""}${text}`];
-    }));
-    if (around.length > 0) return around.some(asks) ? undefined : around.join("\n").trim();
-  }
-  return undefined;
 }
 
 /** Where `text` can be cut between two words. Only a dictionary says where a word ends

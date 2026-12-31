@@ -23,10 +23,10 @@
  *      overwhelmingly phrased as "stop X" / "don't X" / "no longer X",
  *      so the negation is almost always the more recent state. It also keeps
  *      a line a model inferred from overturning a prohibition.
- *   5. The exception: the user's own newer words. An item's `overrules` says,
- *      from the record of who said what, that the user has since said the
- *      opposite of a prohibition; then the prohibition is the one dropped.
- *      Without that record the negation is kept.
+ *   5. The exception: the user's own newer word. An item's `overrules` says
+ *      it is proven that the user has since said exactly the opposite of a
+ *      prohibition (promotion-gate.ts saidAgainst, owner-statement.ts); then
+ *      the prohibition is the one dropped. Without proof the negation is kept.
  *
  * Exclusive-slot rule (same polarity):
  *   "X works at Google" then "X works at Microsoft" — no negation anywhere,
@@ -72,15 +72,6 @@ const NEGATION_PATTERNS: RegExp[] = [
 
 export function hasNegation(text: string): boolean {
   return NEGATION_PATTERNS.some(p => p.test(text));
-}
-
-/** Words that may deny what a sentence of the user's names, beside hasNegation's.
- *  Read only to leave a prohibition standing, so one too many costs a repeat. */
-const MAY_DENY = /n['\u2019]t\b|\b(?:cannot|cant|wont|shouldnt|wouldnt|didnt|isnt|nor|neither|none|nobody|nothing|without|hates?|dislikes?|quit|refuse|instead of|rather than|unless|except)\b/i;
-
-/** Whether nothing in `said`, the user's own sentence, may deny what it names. */
-export function deniesNothing(said: string): boolean {
-  return !hasNegation(said) && !MAY_DENY.test(said);
 }
 
 const POLARITY_WORDS = /\b(?:do not|don['\u2019]?t|does not|doesn['\u2019]?t|no longer|never|not|no|always)\b/gi;

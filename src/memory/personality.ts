@@ -11,7 +11,6 @@ import { safeReadTextFile } from "./utils.js";
 import { writeMemorySafely } from "./write-safely.js";
 import { createInternalMemoryContext } from "./promotion-gate.js";
 import { findContradictions, type ContradictionPair } from "./contradiction-sweep.js";
-import { isExactOpposite } from "./fact-opposites.js";
 import { stripHtmlComments } from "../sanitize.js";
 import { dedupeProfileLines, profileText, ruleBulletOf } from "./profile-text.js";
 import { nameLineIndex } from "./profile-name.js";
@@ -176,14 +175,15 @@ export function dedupeProfileMarkdown(content: string, overrules?: RuleOverrules
   // This sync entry applies every flagged pair (regex-only floor). The
   // durable profile-save funnels use dedupeProfileMarkdownConfirmed
   // (personality-confirmed.ts), which LLM-vets each pair before deleting.
-  // Nobody vets a pair here, so only a prohibition's exact opposite retires it.
-  const exactly: RuleOverrules = (rule, prohibition) => isExactOpposite(rule, prohibition) && !!overrules?.(rule, prohibition);
-  const finalLines = applyProfileDrops(out, findProfileBulletPairs(out, exactly));
+  // Rules are noted for the profiles only, so `overrules` is never "noted" here.
+  const finalLines = applyProfileDrops(out, findProfileBulletPairs(out, overrules));
   return finalLines.join("\n") + "\n";
 }
 
-/** Whether the user is on record as saying `rule` after, and against, `prohibition` (profile-sources.ts ownersRuleOver). */
-export type RuleOverrules = (rule: string, prohibition: string) => boolean;
+/** What the record says of `rule` against an older `prohibition` (profile-sources.ts
+ *  ownersRuleOver): the user says it now, which retires the prohibition; it was noted that
+ *  they did, and both were kept then, so both stay; or nothing, and the prohibition stands. */
+export type RuleOverrules = (rule: string, prohibition: string) => "said" | "noted" | undefined;
 
 /** Flag contradicting prose-bullet pairs across the deduped lines. Payloads
  *  are line indices. Scalar "- Field: value" bullets are exempt — those are

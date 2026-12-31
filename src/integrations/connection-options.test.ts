@@ -3,10 +3,12 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { isRequiredRequirement } from "../credentials/requirements.js";
 import { MCP_SERVER_CATALOG } from "../mcp-client/catalog.js";
 import { PROVIDERS } from "../providers/registry.js";
 import { getSecretsStoreSingleton, setSecretsStoreSingleton, type SecretsStore } from "../secrets.js";
 import { messagingChannelIds } from "../session/channel-registry.js";
+import { ownsEmailConfig } from "../tools/email-config.js";
 import { BUILTIN_INTEGRATIONS } from "./builtins/index.js";
 import { connectionRoutes, describeConnectionOptions, routesFor, type ConnectionRoute } from "./connection-options.js";
 import { IntegrationRegistry, setActiveIntegrationRegistry } from "./registry.js";
@@ -64,6 +66,20 @@ describe("connection_options", () => {
     rmSync(join(dir, "oauth-clients.json"));
     vault.set("GOOGLE_OAUTH_CLIENT_ID", "id").set("GOOGLE_OAUTH_CLIENT_SECRET", "test");
     expect(named(await connectionRoutes(), "Google").status).toContain("through their own app");
+  });
+
+  it("names the exact vault entries each unconnected service is read from", async () => {
+    // Saved under another name, a value is never found (2026-12-31).
+    const routes = await connectionRoutes();
+    expect(named(routes, "Google").status).toContain("GOOGLE_OAUTH_CLIENT_ID and GOOGLE_OAUTH_CLIENT_SECRET");
+    for (const integration of BUILTIN_INTEGRATIONS) {
+      const route = named(routes, integration.name);
+      if (route.state === "connected" || ownsEmailConfig(integration)) continue;
+      const needed = integration.auth?.type === "oauth"
+        ? [integration.auth.clientId, ...(integration.auth.clientSecret ? [integration.auth.clientSecret] : [])]
+        : integration.credentials.filter(isRequiredRequirement).map((c) => c.name);
+      for (const name of needed) expect(route.status, integration.id).toContain(name);
+    }
   });
 
   it("says who is signed in, and never a stored value", async () => {

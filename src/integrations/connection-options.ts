@@ -48,6 +48,13 @@ type HasSecret = (name: string) => boolean;
 
 const INTEGRATIONS_TAB = "Settings → Tools & Integrations";
 
+/** The names a route's values are read under. A value saved under any other
+ *  name is never found: a Google app's ID and secret saved as NUTRISHOP_… left
+ *  the owner told to type both into Settings again (2026-12-31). */
+function savedAs(names: readonly string[]): string {
+  return `Saved from the chat (request_secrets), ${names.length > 1 ? "they count" : "it counts"} only under exactly ${names.join(" and ")}. Already in the vault under another name? The user renames it in Settings → Secrets; nothing is typed again.`;
+}
+
 function signInRoute(integration: IntegrationConfig, auth: OAuthSignIn, connected: boolean, has: HasSecret): Pick<ConnectionRoute, "state" | "status"> {
   const oneAccount = "It holds one account at a time.";
   if (has(auth.refreshToken)) {
@@ -59,14 +66,14 @@ function signInRoute(integration: IntegrationConfig, auth: OAuthSignIn, connecte
   }
   return {
     state: "blocked",
-    status: `The sign-in button cannot work yet: this copy of LAX has no app of its own registered with the service, so the user must first make their own and paste its details (the steps for using your own app, below). ${oneAccount}`,
+    status: `The sign-in button cannot work yet: this copy of LAX has no app of its own registered with the service, so the user must first make their own (the steps for using your own app, below). ${savedAs([auth.clientId, ...(auth.clientSecret ? [auth.clientSecret] : [])])} Then the user presses the sign-in button there: only they can start it. ${oneAccount}`,
   };
 }
 
 function keyRoute(integration: IntegrationConfig, connected: boolean, has: HasSecret): Pick<ConnectionRoute, "state" | "status"> {
   if (connected) return { state: "connected", status: "Connected." };
   const needs = integration.credentials.filter((c) => isRequiredRequirement(c) && !has(c.name));
-  return { state: "ready", status: needs.length > 0 ? `Not connected. Needs: ${needs.map((c) => c.description ?? c.name).join("; ")}.` : "Its key is saved; the user finishes the setup." };
+  return { state: "ready", status: needs.length > 0 ? `Not connected. Needs: ${needs.map((c) => c.description ?? c.name).join("; ")}. ${savedAs(needs.map((c) => c.name))}` : "Its key is saved; the user finishes the setup." };
 }
 
 function emailStatus(): Pick<ConnectionRoute, "state" | "status"> {

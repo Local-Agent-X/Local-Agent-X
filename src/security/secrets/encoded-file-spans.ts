@@ -53,10 +53,32 @@ const FILE_SIGNATURES: ReadonlyArray<readonly Signature[]> = [
 /** The decoded bytes a signature can sit in: the first twelve. */
 const HEAD_CHARS = 16;
 
-function opensWithFileSignature(run: string): boolean {
-  const head = Buffer.from(run.slice(0, HEAD_CHARS), "base64");
-  return FILE_SIGNATURES.some((parts) =>
-    parts.every(({ at, bytes }) => bytes.every((byte, i) => head[at + i] === byte)));
+const opensWith = (signatures: ReadonlyArray<readonly Signature[]>, head: Buffer): boolean =>
+  signatures.some((parts) => parts.every(({ at, bytes }) => bytes.every((byte, i) => head[at + i] === byte)));
+
+const opensWithFileSignature = (run: string): boolean =>
+  opensWith(FILE_SIGNATURES, Buffer.from(run.slice(0, HEAD_CHARS), "base64"));
+
+/** More formats that keep their words encoded, for a file, whose reader wants to
+ *  know that it has not read them. Not exempted from anything above. */
+const MORE_ENCODED: ReadonlyArray<readonly Signature[]> = [
+  [{ at: 0, bytes: [0xd0, 0xcf, 0x11, 0xe0] }],                         // the older office formats
+  [ascii("RIFF")], [ascii("fLaC")],
+  [{ at: 0, bytes: [0x1a, 0x45, 0xdf, 0xa3] }],                         // WebM, MKV
+  [{ at: 0, bytes: [0x37, 0x7a, 0xbc, 0xaf] }],                         // 7-Zip
+  [{ at: 0, bytes: [0xfd, 0x37, 0x7a, 0x58, 0x5a] }],                   // xz
+  [{ at: 0, bytes: [0x28, 0xb5, 0x2f, 0xfd] }],                         // zstd
+  [{ at: 0, bytes: [0x1f, 0x9d] }], [ascii("Rar!")], [ascii("BZh")], [ascii("MSCF")], [ascii("LZIP")],
+];
+/** Formats written in plain characters whose words need not be: escaped in an RTF,
+ *  compressed in a PDF, spelled in codes in PostScript. A reader takes one that
+ *  starts a little way in, as a PDF is found in its first 1,024 bytes. */
+const ENCODES_IN_TEXT = /%PDF-|\{\\rt|%!PS/;
+
+/** Is this file, by its own first bytes, of a format that keeps its words encoded,
+ *  so that reading it as text does not read them? */
+export function encodesItsWords(file: Buffer): boolean {
+  return opensWith(FILE_SIGNATURES, file) || opensWith(MORE_ENCODED, file) || ENCODES_IN_TEXT.test(file.toString("latin1", 0, 1024));
 }
 
 /** [start, end) of each standard-base64 run that decodes to a known file format. */

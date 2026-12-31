@@ -77,6 +77,12 @@ export interface PathArgSpec {
    *  (ffmpeg, whatever ffmpeg-input.ts holds it to): what the call reaches is not
    *  told by this path alone. */
   mayNameOthers?: true;
+  /** The tool takes the file as a picture or as a video, and refuses one whose
+   *  bytes are not that (tools/shared/media-kind.ts): what shows it would run
+   *  whatever it is given. The leak restriction asks about a call whose file is
+   *  not of its kind. Each such tool is held to the refusal by
+   *  tools/shared/media-kind.test.ts. */
+  kind?: "image" | "video";
 }
 
 /**

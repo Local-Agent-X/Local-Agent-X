@@ -7,8 +7,14 @@
  * yes. What cannot be read is said on the card, by name.
  *
  * It finds text as the registries find it: words the agent retold in its own
- * way, or a picture of them, it does not know.
+ * way, or a picture of them, it does not know. A file is unread when its format
+ * keeps its words encoded (a PDF, an RTF, an Office file, an archive, a picture)
+ * or its bytes are no text; what is found in it all the same still refuses. In
+ * a file or an argument that is text, words written as codes (\uXXXX escapes,
+ * HTML entities), backwards or with spaces between their letters are not found,
+ * and nothing says so.
  */
+import { isUtf8 } from "node:buffer";
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { basename } from "node:path";
@@ -17,7 +23,7 @@ import { findPrivateContent } from "../data-lineage/private-content.js";
 import { findTaintInPayload } from "../data-lineage/index.js";
 import { referencedSecretNames } from "../secret-destination-gate.js";
 import { getSecretsStoreSingleton } from "../secrets.js";
-import { namesCredential, scanForSecrets, secretsWithEffect, sendVerdict } from "../security/secrets/index.js";
+import { encodesItsWords, namesCredential, scanForSecrets, secretsWithEffect, sendVerdict } from "../security/secrets/index.js";
 import { TOOL_POLICIES } from "../tool-policy/tool-policies.js";
 import { checkCanariesInPayload, recordCanaryExfilAudit } from "../threat/canaries.js";
 import { PAGE_ACTING_ACTIONS } from "../tools/browser-tools/action-tables.js";
@@ -44,20 +50,21 @@ export interface Carried {
   contents: string[];
 }
 
-interface InFile { text: string; readsAsText: boolean; digest: string }
+interface InFile { text: string; readsAsText: boolean; whole: boolean; digest: string }
 
 /** What a file says. One with a zero byte in it does not read as text, and is
  *  named on the card, but what text it has is looked at all the same: a byte
- *  added to a letter must not hide the letter. Null when it can't be read. */
+ *  added to a letter must not hide the letter. `whole`: that text is all it says.
+ *  Null when it can't be read. */
 function readFileCarried(path: string): InFile | null {
   try {
     const bytes = readFileSync(path);
     const digest = createHash("sha256").update(bytes).digest("hex");
-    if (bytes.length > MOST_BYTES) return { text: "", readsAsText: false, digest };
-    if (!bytes.includes(0)) return { text: bytes.toString("utf-8"), readsAsText: true, digest };
+    if (bytes.length > MOST_BYTES) return { text: "", readsAsText: false, whole: false, digest };
+    if (!bytes.includes(0)) return { text: bytes.toString("utf-8"), readsAsText: true, whole: isUtf8(bytes) && !encodesItsWords(bytes), digest };
     const wide = bytes.length % 2 === 0 ? bytes : bytes.subarray(0, -1);
     const text = [readableRuns(bytes.toString("utf-8")), readableWide(wide.toString("utf16le")), readableWide(Buffer.from(wide).swap16().toString("utf16le"))].join("\n");
-    return { text, readsAsText: false, digest };
+    return { text, readsAsText: false, whole: false, digest };
   } catch { return null; /* missing or locked: named on the card as unread */ }
 }
 
@@ -130,8 +137,8 @@ export async function carriedPrivate(ctx: ToolCallContext, page: OpenPage | null
   for (const path of attachmentPaths) {
     const inFile = readFileCarried(path);
     contents.push(inFile?.digest ?? "");
-    if (!inFile?.readsAsText) unread.push(`the file ${quotedName(basename(path))}`);
-    else if (personalDocumentPath(path, sessionId)) return { refused: "one of your own documents", unread, doubt: "", contents };
+    if (!inFile?.whole) unread.push(`the file ${quotedName(basename(path))}`);
+    if (inFile?.readsAsText && personalDocumentPath(path, sessionId)) return { refused: "one of your own documents", unread, doubt: "", contents };
     if (inFile) (inFile.readsAsText ? texts : unlike).push(inFile.text);
   }
   if (ctx.tc.name === "browser" && PAGE_ACTING_ACTIONS.has(String(ctx.args.action ?? "").toLowerCase())) {

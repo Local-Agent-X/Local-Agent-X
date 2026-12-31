@@ -2,11 +2,12 @@ import { writeFileSync, mkdirSync, existsSync } from "node:fs";
 import { join } from "node:path";
 import { randomUUID } from "node:crypto";
 import { sessionIdOf } from "../../workspace/paths.js";
+import { pickedFileOf } from "../../tool-execution/internal-args.js";
 import type { ToolDefinition, ToolResult } from "../../types.js";
 import { canonicalFetch } from "../web-egress.js";
 import { createLogger } from "../../logger.js";
 import { getRuntimeConfig } from "../../config.js";
-import { okWithVideo, resolveMediaProvider, workspaceDir, mediaCallFailed } from "./shared.js";
+import { findRecentLocalImage, normalizeMediaProvider, okWithVideo, PROMPT_REFS_EARLIER_IMAGE, resolveMediaProvider, workspaceDir, mediaCallFailed } from "./shared.js";
 import { ok, err } from "../result-helpers.js";
 import { noFreeMediaMessage, paidMediaApisAllowed } from "./paid-media.js";
 import { GENERATE_VIDEO_PARAMETERS, xaiOnlyArgsSet, xaiVideoOptions, type XaiVideoOptions } from "./generate-video-args.js";
@@ -68,14 +69,14 @@ async function awaitXaiVideo(requestId: string, headers: Record<string, string>)
  *  video URL, which we fetch and save as MP4. What a model takes is
  *  xai-video-models.ts; when xAI says no, its answer is the result, and no
  *  other model, resolution or backend is tried in its place. */
-async function generateViaXaiVideo(prompt: string, apiKey: string, call: XaiVideoOptions, sessionId: string | undefined): Promise<ToolResult> {
+async function generateViaXaiVideo(prompt: string, apiKey: string, call: XaiVideoOptions, sessionId: string | undefined, usedFallback: boolean): Promise<ToolResult> {
   const headers = { "Content-Type": "application/json", "Authorization": `Bearer ${apiKey}` };
 
   const first = call.firstFrame ? await pinnedFrame("first_frame", call.firstFrame, sessionId) : undefined;
   if (first && "error" in first) return err(first.error);
   const last = call.lastFrame ? await pinnedFrame("last_frame", call.lastFrame, sessionId) : undefined;
   if (last && "error" in last) return err(last.error);
-  const { refs, sources: refSources, usedFallback } = await videoReferenceImages(prompt, call.referenceImages, sessionId, !first && !last);
+  const { refs, sources: refSources } = await videoReferenceImages(call.referenceImages, sessionId);
 
   const request = xaiVideoBody({
     model: call.model, prompt, seconds: call.seconds, resolution: call.resolution, aspectRatio: call.aspectRatio,
@@ -202,8 +203,22 @@ async function generateViaLocalServer(prompt: string, args: Record<string, unkno
   }
 }
 
+/** The reference image of a call that names none though its prompt points at an
+ *  earlier picture ("this photo", "her"): the most recent local image. The safety
+ *  net for Grok-4's unreliable tool use, when it forgets to thread the attached
+ *  image into a follow-up call. A call that pins a frame named its image itself,
+ *  so nothing is guessed for it, nor for the local engine, which takes none. */
+function referenceLeftOut(args: Record<string, unknown>): { arg: string; path: string } | null {
+  const { firstFrame, lastFrame, referenceImages } = xaiVideoOptions(args);
+  if (firstFrame || lastFrame || referenceImages?.some((one) => one.trim()) || !PROMPT_REFS_EARLIER_IMAGE.test(String(args.prompt || ""))) return null;
+  if (normalizeMediaProvider(args.provider as string | undefined) === "local") return null;
+  const path = findRecentLocalImage();
+  return path ? { arg: "reference_images", path } : null;
+}
+
 export const generateVideoTool: ToolDefinition = {
   name: "generate_video",
+  picksFile: referenceLeftOut,
   compactDescription: "Generate a short MP4 video from a prompt: xAI Grok Imagine when connected (an API key only if the user allows paid keys), else local CogVideoX. On WhatsApp/Telegram it is auto-delivered — never call send_video too.",
   description:
     "Generate a short video from a text prompt. Defaults to xAI Grok Imagine whenever xAI is connected, whatever the chat model " +
@@ -235,7 +250,7 @@ export const generateVideoTool: ToolDefinition = {
       // A failed xAI call is the answer. It is never retried on local
       // CogVideoX, which would return a different clip than the one asked for.
       try {
-        return await generateViaXaiVideo(prompt, apiKey, xaiVideoOptions(args), sessionIdOf(args));
+        return await generateViaXaiVideo(prompt, apiKey, xaiVideoOptions(args), sessionIdOf(args), pickedFileOf(args) !== undefined);
       } catch (e) {
         return mediaCallFailed(e, "xAI video generation failed");
       }

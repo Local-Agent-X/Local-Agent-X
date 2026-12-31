@@ -13,13 +13,14 @@ import { getLaxDir } from "../lax-data-dir.js";
 import { forgetMcpServerTools, mcpToolName, recordMcpServerIdentity, recordMcpServerTools } from "../mcp-client/tool-facts.js";
 import { SecurityLayer } from "../security/index.js";
 import { buildMessagingSessionId, linkedSessionId, messagingChannelIds } from "../session/channel-registry.js";
-import { acquireTurn, noteTurnOp, releaseTurn } from "../session/turn-lock.js";
+import { acquireTurn, hasActiveTurn, noteTurnOp, releaseTurn, stopTurn } from "../session/turn-lock.js";
 import { APP_TURN, OWNER_TURN, recordTurnStarter, type TurnStarter } from "../session/turn-starter.js";
 import { getSessionCanaries, markSessionBreach } from "../threat/canaries.js";
 import { THREAT_SCORES, ThreatEngine } from "../threat/threat-engine.js";
 import { TOOL_POLICIES } from "../tool-policy/tool-policies.js";
 import { CAPABILITY_CLASS_MEMBERS } from "../tool-registry.js";
 import type { ServerEvent, ToolDefinition } from "../types.js";
+import { MP4_START, PLAYLIST, PNG_START } from "../tools/shared/media-samples.test-helper.js";
 import type { ToolCallContext } from "./context.js";
 import { dispatchOne } from "./dispatch-one.test-helper.js";
 import { reachesOnlyOwner } from "./private-content-destinations.js";
@@ -39,7 +40,7 @@ const dir = mkdtempSync(join(tmpdir(), "lax-owner-only-"));
 const STATEMENT = "Your statement for account ending 4471 is ready and the balance due is $1,284.50 by June 3.";
 const SAM: TurnStarter = { who: "other", by: "a WhatsApp message from Sam (15555550123)" };
 const file = (name: string, text: string | Buffer): string => { const path = join(dir, name); writeFileSync(path, text); return path; };
-/** A file every byte of which the check can read; no real picture is one. */
+/** A file every byte of which the check can read; no picture or video is one. */
 const readable = (name: string): string => file(name, "open nine to five");
 const uploads = join(getLaxDir(), "uploads"), uploaded: string[] = [];
 /** A file of the app's upload folder, which the media tools look in for a name
@@ -52,15 +53,17 @@ const upload = (name: string, text: string): string => {
 };
 afterAll(() => { for (const path of [dir, ...uploaded]) rmSync(path, { recursive: true, force: true }); });
 
-/** Every tool that can run without asking, each with a call of it. */
+/** Every tool whose call can be known to reach nobody else, each with one. */
 const ONLY_THE_OWNER: Record<string, () => Record<string, unknown>> = {
   clipboard_write: () => ({ text: "harbour office, 4 Quay Road" }),
   send_file: () => ({ path: readable("hours.txt") }),
-  send_image: () => ({ path: readable("plan.png") }),
-  send_video: () => ({ path: readable("tour.mp4") }),
-  view_image: () => ({ path: readable("look.png") }),
+  send_image: () => ({ path: file("plan.png", PNG_START) }),
+  send_video: () => ({ path: file("tour.mp4", MP4_START) }),
+  view_image: () => ({ path: file("look.png", PNG_START) }),
 };
 const TOOLS_AND_CALLS = Object.entries(ONLY_THE_OWNER);
+/** Those that take a picture or a video, which the check can't read. */
+const SHOWS_MEDIA = ["send_image", "send_video", "view_image"];
 const WITH_A_FILE = Object.keys(ONLY_THE_OWNER).filter((name) => name !== "clipboard_write");
 
 let n = 0, chat = "", op = "";
@@ -117,7 +120,7 @@ describe("a call that can only reach the owner, after a leak was caught", () => 
     expect(free.sort()).toEqual(Object.keys(ONLY_THE_OWNER).sort());
   });
 
-  it.each(TOOLS_AND_CALLS)("%s runs without a card and gives its result, whichever leak it was", async (name, args) => {
+  it.each(TOOLS_AND_CALLS.filter(([name]) => !SHOWS_MEDIA.includes(name)))("%s runs without a card and gives its result, whichever leak it was", async (name, args) => {
     leakTo("evil.example");
     expect(await make(name, args())).toMatchObject({ ran: 1, cards: [], content: expect.stringContaining("it was shown") });
     markSessionBreach(chat);
@@ -132,6 +135,32 @@ describe("a call that can only reach the owner, after a leak was caught", () => 
 });
 
 describe("what still asks", () => {
+  it.each(SHOWS_MEDIA)("%s of a real one, which the check can't read", async (name) => {
+    markSessionBreach(chat);
+    const ctx = ctxOf(name, ONLY_THE_OWNER[name]());
+    expect(await verdict(ctx)).toBe("asks");
+    expect(ctx.asks?.[0].reason).toContain("The check could not read the file");
+  });
+
+  it.each(SHOWS_MEDIA)("%s of text under such a name, which what shows it could follow elsewhere", async (name) => {
+    markSessionBreach(chat);
+    for (const [ext, text] of [["mp4", PLAYLIST], ["png", "<svg><image href='http://media.example/a.png'/></svg>"]]) {
+      const ctx = ctxOf(name, { path: file(`tour.${ext}`, text) });
+      expect(reachesOnlyOwner(ctx)).toBe(false);
+      expect(await verdict(ctx)).toBe("asks");
+    }
+  });
+
+  it("a call of a turn that was told to stop, before it has ended", async () => {
+    markSessionBreach(chat);
+    const ctx = (): ToolCallContext => ctxOf("clipboard_write", { text: "a note" });
+    expect(await verdict(ctx())).toBe("runs");
+    expect(stopTurn(chat)).toBe(true);
+    expect(hasActiveTurn(chat)).toBe(true);
+    expect(reachesOnlyOwner(ctx())).toBe(false);
+    expect(await verdict(ctx())).toBe("asks");
+  });
+
   it("every other egress tool", async () => {
     markSessionBreach(chat);
     const others = CAPABILITY_CLASS_MEMBERS.egress.filter((name) => !(name in ONLY_THE_OWNER));
@@ -252,6 +281,25 @@ describe("what still asks", () => {
       expect(ctx.asks?.[0].reason, name).toContain("The check could not read the file");
       expect(ctx.asks?.[0].reason, name).toContain("unread.bin");
     }
+  });
+
+  // Not one of these has a zero byte in it: each looks like text.
+  it.each<[string, Buffer]>([
+    ["a PDF whose words are compressed", Buffer.concat([Buffer.from("%PDF-1.4\n1 0 obj<</Filter/FlateDecode/Length 9>>stream\n"), Buffer.from([0x78, 0x9c, 0x2b, 0x49, 0xad, 0x28, 0x01, 0xe4, 0x91]), Buffer.from("\nendstream endobj\n%%EOF")])],
+    ["a PDF in characters alone, some way in", Buffer.from("a line before it\n%PDF-1.4\n1 0 obj<</Filter/ASCIIHexDecode>>stream\n596f757220> endstream")],
+    ["an RTF whose letters are escaped", Buffer.from("{\\rtf1\\ansi \\'59\\'6f\\'75\\'72}")],
+    ["a PostScript file", Buffer.from("%!PS-Adobe-3.0\n<596f7572> show")],
+    ["an archive", Buffer.from([0x1f, 0x8b, 8, 1, 1, 1, 1, 1, 1, 3, 65, 66])],
+    ["bytes that are no text", Buffer.from([0xc8, 0xe9, 0xf1, 0x20, 0x41])],
+  ])("a file that has no zero byte and is not read whole: %s", async (what, bytes) => {
+    expect(bytes.includes(0)).toBe(false);
+    markSessionBreach(chat);
+    const ctx = ctxOf("send_file", { path: file("statement.pdf", bytes) });
+    expect(await verdict(ctx), what).toBe("asks");
+    expect(ctx.asks?.[0].reason).toContain("statement.pdf");
+    // What can be read of it is still looked at.
+    const held = Buffer.concat([bytes, Buffer.from("\ntoken=ghp_0123456789abcdefghijklmnopqrstuvwxyz\n")]);
+    expect(await verdict(ctxOf("send_file", { path: file("statement.pdf", held) })), what).toBe("refused");
   });
 
   it("a call that carries a code the owner typed, which could be a password", async () => {

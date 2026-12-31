@@ -4,6 +4,7 @@
 // look up the tool. Pre-policy: any block here returns the standard
 // rendered-raw msg shape.
 
+import type { ToolDefinition } from "../types.js";
 import type { ChatCompletionMessageParam } from "openai/resources/chat/completions.js";
 import { USER_HINTS } from "../types.js";
 import { allowedInPlanMode, isPlanMode, isReadOnlyCall } from "../tools/plan-tools.js";
@@ -224,6 +225,16 @@ async function parseArgs(ctx: ToolCallContext): Promise<void> {
 // failure 2026-07-02). A nested `params._operationId` never reaches a
 // collapsed family's action (collapse-family.ts drops a model's `_` keys), so
 // the flat stamp is the only one.
+/** The file a call leaves to its tool to pick, written into the arguments as if
+ *  the call had named it. Here, before the path gate and every other check, so
+ *  what they judge and what the card names is the file the tool opens. */
+export function namePickedFile(tool: ToolDefinition | undefined, args: Record<string, unknown>, sessionId: string | undefined): void {
+  const picked = tool?.picksFile?.(args, sessionId);
+  if (!picked) return;
+  args[picked.arg] = picked.path;
+  args._pickedFile = picked.path;
+}
+
 async function injectSessionState(ctx: ToolCallContext): Promise<PhaseOutcome> {
   const { tc, args, sessionId, priorMessages } = ctx;
   const reads = (stamp: TrustedStamp) => readsStamp(tc.name, stamp);
@@ -240,6 +251,8 @@ async function injectSessionState(ctx: ToolCallContext): Promise<PhaseOutcome> {
   if (tc.name === "create_chart" && typeof args.file_path === "string" && args.file_path && !/\.png$/i.test(args.file_path)) {
     args.file_path = `${args.file_path}.png`;
   }
+
+  namePickedFile(ctx.toolMap.get(tc.name), args, sessionId);
 
   // The chat's current project flows into the call so the canonical scope
   // (catalog filter + tool gate) follows chat → spawn. Explicit project_id wins.

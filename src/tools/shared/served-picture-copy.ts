@@ -22,6 +22,7 @@ import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { getRuntimeConfig } from "../../config.js";
 import { canonicalFetch } from "../web-egress.js";
+import { bytesAreOfKind } from "./media-kind.js";
 
 const MAX_PICTURE_BYTES = 5 * 1024 * 1024;
 const PICTURE_EXT: Record<string, string> = { "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp", "image/gif": "gif" };
@@ -80,6 +81,8 @@ async function fetchAndKeep(url: string, fetchImage: typeof canonicalFetch): Pro
   if (declared > MAX_PICTURE_BYTES) throw new Error("the image is over 5 MB");
   const bytes = Buffer.from(await res.arrayBuffer());
   if (bytes.length > MAX_PICTURE_BYTES) throw new Error("the image is over 5 MB");
+  // The host's word for what it sent is not taken: the bytes say.
+  if (!bytesAreOfKind("image", bytes)) throw new Error("not a picture the chat shows (its contents are something else)");
   mkdirSync(dir, { recursive: true });
   writeFileSync(join(dir, `${name}.${ext}`), bytes);
   return `/images/cards/${name}.${ext}`;

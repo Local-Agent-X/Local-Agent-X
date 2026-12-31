@@ -409,10 +409,12 @@ export function noteTurnOp(sessionId: string, signal: AbortSignal | undefined, o
   if (holder && holder.abortController.signal === signal) holder.opId = opId;
 }
 
-/** Is `opId` the op of the turn holding the slot now? No for a call of a turn
- *  that was stopped or replaced, and where either is not known. */
+/** Is `opId` the op of the turn holding the slot now, and still running? No for
+ *  a call of a turn that was replaced or told to stop (which keeps the slot until
+ *  it ended), and where either is not known. */
 export function isOpOfRunningTurn(sessionId: string, opId: string | undefined): boolean {
-  return opId !== undefined && registry.holder(sessionId)?.opId === opId;
+  const holder = registry.holder(sessionId);
+  return opId !== undefined && holder?.opId === opId && !holder.abortController.signal.aborted;
 }
 
 async function awaitPriorTurn(completion: Promise<void>): Promise<void> {

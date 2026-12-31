@@ -7,7 +7,7 @@
  * for the model.
  */
 
-import { closeSync, copyFileSync, existsSync, fstatSync, mkdirSync } from "node:fs";
+import { closeSync, existsSync, fstatSync, mkdirSync, writeFileSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { basename, dirname, join } from "node:path";
 import type { ToolDefinition, ToolResult } from "../types.js";
@@ -18,6 +18,7 @@ import { stagedName } from "./file-delivery-tools.js";
 import { sessionIdOf } from "../workspace/paths.js";
 import { parseMessagingSessionTarget } from "../session/channel-registry.js";
 import { resolveMediaPath } from "./shared/media-path.js";
+import { bytesAreOfKind, notOfKind, type MediaKind } from "./shared/media-kind.js";
 import { IMAGE_EXTS, IMAGE_MIME, VIDEO_EXTS, VIDEO_MIME } from "./shared/media-formats.js";
 
 const logger = createLogger("tools.media-send");
@@ -41,18 +42,22 @@ function videoLimit(args: Record<string, unknown>): { channel: string; limitMb: 
  * anywhere else showed an empty player. Live 2026-12-10: a clip in
  * ComfyUI/output/video/ was "sent" and never appeared in the phone's chat.
  * A file already in that folder under a URL-safe name is used as it is;
- * anything else is copied in under a content-hashed name.
+ * anything else is copied in under a content-hashed name. Either way the bytes
+ * must be of the kind the chat will show them as (media-kind.ts), or it throws;
+ * the copy is the very bytes looked at.
  */
-function servedMediaCopy(canonicalPath: string, kind: "video" | "image"): { path: string; ref: string } {
+function servedMediaCopy(canonicalPath: string, kind: MediaKind): { path: string; ref: string } {
+  const bytes = readValidatedFile(canonicalPath);
+  if (!bytesAreOfKind(kind, bytes)) throw new Error(notOfKind(kind, basename(canonicalPath)));
   const dir = workspacePath(kind === "video" ? "videos" : "images");
   const name = basename(canonicalPath);
   const inPlace = dirname(canonicalPath).toLowerCase() === dir.toLowerCase() && /^[A-Za-z0-9._-]+$/.test(name);
   if (inPlace) return { path: canonicalPath, ref: `/${kind}s/${name}` };
-  const sha = createHash("sha256").update(readValidatedFile(canonicalPath)).digest("hex");
+  const sha = createHash("sha256").update(bytes).digest("hex");
   const staged = stagedName(name, sha);
   const path = join(dir, staged);
   mkdirSync(dir, { recursive: true });
-  if (!existsSync(path)) copyFileSync(canonicalPath, path);
+  if (!existsSync(path)) writeFileSync(path, bytes);
   return { path, ref: `/${kind}s/${staged}` };
 }
 

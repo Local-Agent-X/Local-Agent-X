@@ -5,7 +5,7 @@
  */
 
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
-import { join, resolve } from "node:path";
+import { basename, join, resolve } from "node:path";
 import type { ToolResult } from "../../types.js";
 import { getLaxDir } from "../../lax-data-dir.js";
 import { getRuntimeConfig } from "../../config.js";
@@ -21,6 +21,7 @@ import { ok, err } from "../result-helpers.js";
 import { maskErrorText } from "../../security/secrets/index.js";
 import { refuseCloudModelSend } from "../../session/private-session.js";
 import { detectMime } from "../shared/image-binary-meta.js";
+import { fileIsOfKind, notOfKind } from "../shared/media-kind.js";
 import { onSolidBackground } from "./solid-background.js";
 
 /** A media call that threw, as the tool's result. Strict web access refusing
@@ -67,8 +68,10 @@ export function okWithImage(
 /** Like ok(), but rides a saved video file PATH on `_media` so the
  *  WhatsApp/Telegram bridge reads it off disk and forwards it as a video.
  *  Path, not bytes — videos are too big to base64 onto the result and the
- *  model can't watch them. */
+ *  model can't watch them. What a server answered with is shown as a video
+ *  only when it is one (media-kind.ts). */
 export function okWithVideo(content: string, path: string, mime = "video/mp4"): ToolResult {
+  if (!fileIsOfKind("video", path)) return { content: `${content}\nNot shown: ${notOfKind("video", basename(path))}`, isError: true };
   return { content, _media: { kind: "video", path, mime } };
 }
 
@@ -140,7 +143,7 @@ async function connectedBackend(engine: ImageEngine): Promise<Backend | null> {
 /** Map a user/model-supplied backend name to a canonical id. Returns null
  *  for unrecognized names so a garbage override is ignored rather than
  *  silently mis-routing. */
-function normalizeMediaProvider(name?: string): string | null {
+export function normalizeMediaProvider(name?: string): string | null {
   const n = (name || "").trim().toLowerCase();
   if (!n) return null;
   if (["xai", "grok", "grok-imagine", "imagine", "x"].includes(n)) return "xai";
@@ -233,7 +236,9 @@ export function withMediaNote(result: ToolResult, note: string | undefined): Too
 /** Find the most recent image across uploads + workspace/images. Used as
  *  an implicit reference fallback when Grok asks to generate a video but
  *  doesn't pass reference_images (xAI's tool-use RLHF is unreliable about
- *  threading attached/generated images into follow-up calls). */
+ *  threading attached/generated images into follow-up calls). Only a tool's
+ *  `picksFile` asks: called while the tool runs, it would send a file no check
+ *  has seen (picked-file.test.ts). */
 export function findRecentLocalImage(): string | null {
   const candidates: Array<{ path: string; mtime: number }> = [];
   const exts = /\.(png|jpg|jpeg|webp)$/i;

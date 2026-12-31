@@ -22,6 +22,7 @@ import { existsSync } from "node:fs";
 
 import type { ToolDefinition, ToolResult } from "../types.js";
 import type { canonicalFetch } from "./web-egress.js";
+import { fileIsOfKind } from "./shared/media-kind.js";
 import { keepWebPicture, servedImagesDir, webAddress } from "./shared/served-picture-copy.js";
 import { confineToDir } from "../security/layer/index.js";
 import { createLogger } from "../logger.js";
@@ -59,6 +60,7 @@ export async function cardImage(source: string, fetchImage?: typeof canonicalFet
     // The same confinement /images/ is served with (server/static-assets.ts).
     const file = confineToDir(servedImagesDir(), source.slice("/images/".length));
     if (file === null || !existsSync(file)) throw new Error(`no such image: ${source}`);
+    if (!fileIsOfKind("image", file)) throw new Error(`not a picture: ${source}`);
     return source;
   }
   const url = webAddress(source);

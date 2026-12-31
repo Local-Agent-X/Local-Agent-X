@@ -1,3 +1,4 @@
+import { MP4_START } from "../tools/shared/media-samples.test-helper.js";
 import { describe, it, expect, beforeAll, afterAll, beforeEach, afterEach, vi } from "vitest";
 import http from "node:http";
 import dns from "node:dns";
@@ -129,7 +130,7 @@ beforeAll(async () => {
   writeFileSync(join(tmpDir, "public", "vendor", "lib.js"), "window.vendorContract = true;");
   writeFileSync(join(tmpDir, "public", "js", "mod.js"), "export {};");
   mkdirSync(join(tmpDir, "workspace", "videos"), { recursive: true });
-  writeFileSync(join(tmpDir, "workspace", "videos", "sample.mp4"), "0123456789");
+  writeFileSync(join(tmpDir, "workspace", "videos", "sample.mp4"), Buffer.concat([MP4_START, Buffer.from("0123456789")]));
   // Seed a cron report so /api/cron/<id>/reports/latest renders 200 HTML.
   // dataDir === tmpDir, and the route reads <dataDir>/cron/reports/<id>/*.md.
   const reportDir = join(tmpDir, "cron", "reports", REPORT_JOB_ID);
@@ -391,7 +392,7 @@ describe("request-handler extraction preserves the recorded legacy contract", ()
       unauthenticatedApi: await outcome(`/api/secrets/${SEEDED_NAME}/reveal`),
       authenticatedApi: await outcome(`/api/secrets/${SEEDED_NAME}/reveal`, { headers: auth }),
       coreStatic: await outcome("/app.html"),
-      mediaWithRange: await outcome(`/videos/sample.mp4?token=${OP_TOKEN}`, { headers: { Range: "bytes=2-5" } }),
+      mediaWithRange: await outcome(`/videos/sample.mp4?token=${OP_TOKEN}`, { headers: { Range: `bytes=${MP4_START.length + 2}-${MP4_START.length + 5}` } }),
       appDeepLink: await outcome("/apps/spa-app/dashboard/settings"),
       appTraversal: await outcome(`/apps/spa-app/%2e%2e%2fsecret.txt`),
       protectedTraversal: await outcome(`/files/%2e%2e%2fsecret.txt?ft=${deriveFilesLinkCapability(OP_TOKEN)}`),

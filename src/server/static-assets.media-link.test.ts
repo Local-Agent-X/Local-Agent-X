@@ -12,12 +12,18 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import { serveProtectedAssets } from "./static-assets.js";
 import { signServedMediaPath } from "./agent-file-links.js";
 import type { LAXConfig } from "../types.js";
+import { MP4_START, PLAYLIST } from "../tools/shared/media-samples.test-helper.js";
 
 const TOKEN = "operator-token-for-test-0123456789abcdef";
 const workspace = mkdtempSync(join(tmpdir(), "lax-media-link-"));
 mkdirSync(join(workspace, "images"));
 writeFileSync(join(workspace, "images", "cat.png"), "png-bytes");
 writeFileSync(join(workspace, "images", "dog.png"), "other-bytes");
+for (const folder of ["videos", "uploads"]) {
+  mkdirSync(join(workspace, folder));
+  writeFileSync(join(workspace, folder, "clip.mp4"), MP4_START);
+  writeFileSync(join(workspace, folder, "list.mp4"), PLAYLIST);
+}
 const config = { authToken: TOKEN, workspace } as LAXConfig;
 
 function get(path: string, headers: Record<string, string> = {}): { status: number; body: string } {
@@ -49,6 +55,13 @@ describe("served media opened in a window", () => {
 
   it("still serves the UI's own requests, which send the token in the header", () => {
     expect(get("/images/cat.png", { authorization: `Bearer ${TOKEN}` }).status).toBe(200);
+  });
+
+  it("serves under a video's name only what is a video", () => {
+    for (const folder of ["videos", "uploads"]) {
+      expect(get(`/${folder}/clip.mp4?token=${TOKEN}`).status, folder).toBe(200);
+      expect(get(`/${folder}/list.mp4?token=${TOKEN}`), folder).toMatchObject({ status: 415, body: expect.not.stringContaining("EXTM3U") });
+    }
   });
 
   it("refuses, without a throw, a token of as many characters and more bytes", () => {

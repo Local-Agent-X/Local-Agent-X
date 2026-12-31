@@ -88,6 +88,12 @@ export interface ToolDefinition {
    *  that is missing here is only said twice; one that is cut or reworded in
    *  the sentence must not be here (tools/described-calls.test.ts). */
   describeCallSays?: (args: Record<string, unknown>) => readonly string[];
+  /** The file this call takes though it names none ("edit this photo"), and the
+   *  argument it goes in; null when it named its own or takes none. The dispatcher
+   *  asks once, before any check, and writes the path into the arguments
+   *  (tool-execution/resolve-tool.ts): every check, the card and the tool then
+   *  have the same file, and the tool never picks one itself. */
+  picksFile?: (args: Record<string, unknown>, sessionId: string | undefined) => { arg: string; path: string } | null;
 }
 
 /**

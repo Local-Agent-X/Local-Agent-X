@@ -2,6 +2,7 @@ import { writeFileSync, readFileSync, mkdirSync, existsSync } from "node:fs";
 import { join } from "node:path";
 import type { ToolDefinition, ToolResult } from "../../types.js";
 import { sessionIdOf } from "../../workspace/paths.js";
+import { pickedFileOf } from "../../tool-execution/internal-args.js";
 import { FormData } from "undici";
 import { canonicalFetch } from "../web-egress.js";
 import { imageMimeOf, okWithImage, resolveMediaProvider, mediaProviderLabel, withMediaNote, findRecentLocalImage, workspaceDir, PROMPT_REFS_EARLIER_IMAGE, mediaCallFailed } from "./shared.js";
@@ -181,8 +182,19 @@ async function editViaCodex(prompt: string, token: string, image: EditSource, si
   ], prompt, image, size);
 }
 
+/** The picture to edit when the call leaves it out, or names one that is not
+ *  there while the prompt points at an earlier one: the most recent local
+ *  image. An address is taken at its word; one that does not load is an error. */
+function pictureLeftOut(args: Record<string, unknown>, sessionId: string | undefined): { arg: string; path: string } | null {
+  const named = typeof args.image === "string" ? args.image.trim() : "";
+  if (named && (/^(https?:|data:)/i.test(named) || resolveLocalImagePath(named, sessionId) || !PROMPT_REFS_EARLIER_IMAGE.test(String(args.prompt || "")))) return null;
+  const path = findRecentLocalImage();
+  return path ? { arg: "image", path } : null;
+}
+
 export const editImageTool: ToolDefinition = {
   name: "edit_image",
+  picksFile: pictureLeftOut,
   compactDescription: "Edit an EXISTING image (recolor, change, add or remove part) keeping the rest. Use this, not generate_image, for a user's photo. A `mask` needs an OpenAI API key; paid keys only if the user allows them.",
   description:
     "Edit an EXISTING image instead of generating a new one — recolor, change, add, or remove part of a " +
@@ -239,12 +251,7 @@ export const editImageTool: ToolDefinition = {
     let mask: LoadedImage | null = null;
     try {
       loaded = imageRef ? await loadImage(imageRef, sessionId) : null;
-      // Fall back to the most recent local image when none was passed (or the one
-      // passed couldn't load) and the prompt clearly refers to an earlier image.
-      if (!loaded && (!imageRef || PROMPT_REFS_EARLIER_IMAGE.test(prompt))) {
-        const recent = findRecentLocalImage();
-        if (recent) loaded = await loadImage(recent, sessionId);
-      }
+      if (loaded && pickedFileOf(args)) loaded.source += " (the most recent image: the call named none that is here)";
       if (loaded && maskRef) mask = await loadImage(maskRef, sessionId);
     } catch (e) {
       return mediaCallFailed(e, "Could not load the image to edit");

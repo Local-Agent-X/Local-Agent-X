@@ -33,6 +33,7 @@ export { forAnyLength, jwtSearch } from "./token-search.js";
 export { hasSecretEffect, restsAlsoOn, sendVerdict, canClearSecret, readsShapes, hasEffectWhateverFound } from "./evidence.js";
 export type { SecretEvidence, SecretEffect, SecretFinding } from "./evidence.js";
 export type { SecretMatch } from "./secret-scanner.js";
+export { encodesItsWords } from "./encoded-file-spans.js";
 export { redactCredentials, redactEventCredentials, redactLeaves } from "./credentials.js";
 export { maskErrorText } from "./error-text-mask.js";
 export { isReferenceField, redactReference } from "./reference-fields.js";

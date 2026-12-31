@@ -15,6 +15,7 @@ import { whoAsked } from "../tool-execution/who-asked.js";
 import { readValidatedFile } from "../security/layer/index.js";
 import { resolveMediaPath } from "./shared/media-path.js";
 import { detectMime } from "./shared/image-binary-meta.js";
+import { bytesAreOfKind, notOfKind } from "./shared/media-kind.js";
 import { VIDEO_EXTS } from "./shared/media-formats.js";
 
 // A scheduled job that retries shouldn't double-ping the user with the same text.
@@ -144,13 +145,13 @@ function attachedMedia(channel: OwnerChatChannel, args: Record<string, unknown>)
       if (bytes.length > IMAGE_LIMIT_BYTES) return failure(`${channel.tool}: ${given} is over 16 MB, too large to send as a picture.`);
       return { kind: "image", bytes, path };
     }
-    // A video has no byte sniff here: the extension is the fast reject, and the
-    // channel's own upload refuses what it cannot play.
+    // The extension is the fast reject; the bytes say whether it is a video.
     const ext = (path.split(".").pop() ?? "").toLowerCase();
     if (!VIDEO_EXTS.has(ext)) return failure(`${channel.tool}: ${given} is not a video (${[...VIDEO_EXTS].join(", ")}).`);
     if (bytes.length > channel.maxVideoMb * MB) {
       return failure(`${channel.tool}: ${given} is ${Math.round(bytes.length / MB)} MB; ${channel.app} takes videos up to ${channel.maxVideoMb} MB.`);
     }
+    if (!bytesAreOfKind("video", bytes)) return failure(`${channel.tool}: ${notOfKind("video", given)}`);
     return { kind: "video", bytes, path };
   } catch (e) {
     return failure(`${channel.tool}: could not read ${given}: ${(e as Error).message}`);

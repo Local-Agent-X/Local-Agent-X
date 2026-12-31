@@ -13,7 +13,7 @@ code lines (comments and blank lines are free; tiers, not raw counts, so trivial
 *Oversized*: non-test files over 350 code lines and functions (`file#function`) over 100 of
 their own — the source-hygiene caps; each is held at its size in `.code-size-ratchet`.
 
-**Totals:** 86 top-level dirs · 86 live · 0 with no live importer · 2930 non-test source files · 13 oversized · 365 nearing the size cap.
+**Totals:** 86 top-level dirs · 86 live · 0 with no live importer · 2932 non-test source files · 13 oversized · 365 nearing the size cap.
 
 ## Live directories (by how wired-in they are)
 
@@ -22,8 +22,8 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 | `src/ops/` | 272 | 41 | XL |  |
 | `src/security/` | 260 | 97 | XL | 2 |
 | `src/session/` | 237 | 32 | L |  |
-| `src/tools/` | 231 | 336 | XL | 3 |
-| `src/tool-execution/` | 174 | 138 | XL | 1 |
+| `src/tools/` | 232 | 338 | XL | 3 |
+| `src/tool-execution/` | 176 | 138 | XL | 1 |
 | `src/canonical-loop/` | 131 | 376 | XL |  |
 | `src/providers/` | 124 | 33 | L |  |
 | `src/util/` | 118 | 6 | S |  |

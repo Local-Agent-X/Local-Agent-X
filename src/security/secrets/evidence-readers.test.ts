@@ -27,7 +27,7 @@ const NOT_FINDERS = [
   "forAnyLength",
   "EXCUSES",
   "SECRET_EFFECTS", "SECRET_CLEARANCES", "hasSecretEffect", "canClearSecret", "sendVerdict", "matchTier", "readsShapes", "hasEffectWhateverFound", "restsAlsoOn", "envSecretEvidence", "disguisedEvidence",
-  "hexWordRuns", "isAnyBase64Char", "isDigit", "isHexDigit", "isStdBase64Char", "isUrlBase64Char", "isWordChar", "maximalRuns", "paddedClassRuns", "encodedFileSpans", "integrityDigestSpans", "isNameWithCode", "isCamelIdentifier", "kindChanges", "jwtSearch", "blockSearch", "readsAsWords", "isWrittenName", "hasRandomTexture",
+  "hexWordRuns", "isAnyBase64Char", "isDigit", "isHexDigit", "isStdBase64Char", "isUrlBase64Char", "isWordChar", "maximalRuns", "paddedClassRuns", "encodedFileSpans", "encodesItsWords", "integrityDigestSpans", "isNameWithCode", "isCamelIdentifier", "kindChanges", "jwtSearch", "blockSearch", "readsAsWords", "isWrittenName", "hasRandomTexture",
   "ENV_VALUE_MASK", "isMaskedDisplay", "maskForDisplay", "maskSecret", "maskValue", "isPlainNumber", "isPath", "isSwitchOrNumber", "isUrl", "isEmailAddress", "jwtRole",
   "ValueReader", "assignmentIn", "maskFrom", "parseEnvFile", "outboundPayloadParts", "isReferenceField", "isSecretScannedFile", "secretMatchPhrase",
   "ENCODED_SCHEMES", "decodeBudgetFor", "peelEncodedRuns", "decodedPayloadViews", "buildNormalizedView", "uninspectedMatch",

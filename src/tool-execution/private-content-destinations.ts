@@ -25,6 +25,7 @@ import { isMessagingSession } from "../session/channel-registry.js";
 import { isOpOfRunningTurn } from "../session/turn-lock.js";
 import { turnBridgeOf } from "../session/turn-starter.js";
 import type { DestinationSpec } from "../tool-policy/tool-policies.types.js";
+import { fileIsOfKind } from "../tools/shared/media-kind.js";
 import { fileOpened } from "../tools/shared/media-path.js";
 import { whoAsked } from "./who-asked.js";
 
@@ -149,10 +150,12 @@ function isReallyHere(path: string): boolean {
  *     the owner or the model the chat already runs on;
  *   - the call belongs to the turn running now, and that turn is the owner's on
  *     this app: not a scheduled or background run, nor a call of a turn that was
- *     stopped or replaced;
+ *     stopped (from the moment it is told to, not only once it ended) or replaced;
  *   - nobody else is at the other end of the chat, or of the one it works for;
  *   - each file it opens is on this computer, and goes to no program that could
- *     open others: opening one on another machine tells that machine its name. */
+ *     open others: opening one on another machine tells that machine its name;
+ *   - a file shown as a picture or a video is one, by its bytes: what shows it
+ *     could be sent elsewhere by another format under that name. */
 export function reachesOnlyOwner(ctx: Pick<ToolCallContext, "tc" | "args" | "sessionId" | "callContext" | "operationId">): boolean {
   const { sessionId } = ctx, row = policyRowOf(ctx.tc.name);
   if (!sessionId || !row?.destination?.length || !row.destination.every(({ to }) => TO_THE_OWNER.has(to))) return false;
@@ -163,6 +166,6 @@ export function reachesOnlyOwner(ctx: Pick<ToolCallContext, "tc" | "args" | "ses
     const raw = ctx.args[spec.arg];
     if (spec.mayNameOthers || typeof raw !== "string") return false;
     const path = fileOpened(spec, raw, sessionId);
-    return path !== null && isReallyHere(path);
+    return path !== null && isReallyHere(path) && (!spec.kind || fileIsOfKind(spec.kind, path));
   });
 }

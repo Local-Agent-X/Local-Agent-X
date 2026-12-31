@@ -65,6 +65,7 @@ vi.mock("../web-egress.js", async (orig) => ({
 }));
 
 const { generateVideoTool } = await import("./generate-video.js");
+const { namePickedFile } = await import("../../tool-execution/resolve-tool.js");
 const { GENERATE_VIDEO_PARAMETERS } = await import("./generate-video-args.js");
 const { XAI_VIDEO_MODELS } = await import("./xai-video-models.js");
 const { COMPACT_PARAM_DESCRIPTION_MAX } = await import("../tier-tool-set.js");
@@ -115,6 +116,7 @@ afterEach(() => { vi.useRealTimers(); });
  *  main thread, get on between steps. */
 async function run(args: Record<string, unknown>): Promise<ToolResult> {
   let done = false;
+  namePickedFile(generateVideoTool, args, undefined); // as the dispatcher does before the call is judged
   const pending = Promise.resolve(generateVideoTool.execute(args)).finally(() => { done = true; });
   while (!done) {
     await vi.advanceTimersByTimeAsync(5000);

@@ -6,8 +6,8 @@ import { createLogger } from "../logger.js";
 import { resolveAgentPath, sessionIdOf } from "../workspace/paths.js";
 import { frameLine, frameOf, recordFrame, screenOf } from "./computer-frame.js";
 import { openValidatedRead, readValidatedFile } from "../security/layer/index.js";
-import { ALLOWED_MIME } from "./shared/image-acquire.js";
 import { detectMime } from "./shared/image-binary-meta.js";
+import { bytesAreOfKind } from "./shared/media-kind.js";
 import { wrapExternalContent } from "../sanitize.js";
 
 const logger = createLogger("tools.vision");
@@ -52,7 +52,7 @@ export const viewImageTool: ToolDefinition = {
       // and reject anything that isn't a real, allowed image type, so non-image
       // bytes never base64-ship to the vision API.
       const mime = detectMime(data);
-      if (!mime || !ALLOWED_MIME.has(mime)) {
+      if (!mime || !bytesAreOfKind("image", data)) {
         return { content: `Not an image: ${filePath} (extension .${ext} but bytes are ${mime ?? "unrecognized"}). Refusing to send to the vision model.`, isError: true };
       }
 

@@ -12,6 +12,7 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import { artifactFile, isOnDisk, isServedAddress, servedAddressFile } from "./artifact-location.js";
 import { serveProtectedAssets } from "../server/static-assets.js";
 import type { LAXConfig } from "../types.js";
+import { MP4_START } from "../tools/shared/media-samples.test-helper.js";
 
 const base = realpathSync.native(mkdtempSync(join(tmpdir(), "lax-artifact-location-")));
 const workspace = join(base, "workspace");
@@ -21,7 +22,7 @@ for (const dir of [join(workspace, "images"), join(workspace, "videos"), join(wo
   mkdirSync(dir, { recursive: true });
 }
 writeFileSync(join(workspace, "images", "f176f896-couple.jpg"), "image-bytes");
-writeFileSync(join(workspace, "videos", "clip.mp4"), "video-bytes");
+writeFileSync(join(workspace, "videos", "clip.mp4"), MP4_START);
 writeFileSync(join(workspace, "photo private", "couple #1.jpg"), "x");
 writeFileSync(join(workspace, "apps", "habit", "spec", "plan.md"), "x");
 writeFileSync(join(uploads, "abc123.png"), "upload-bytes");

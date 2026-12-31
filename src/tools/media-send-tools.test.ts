@@ -9,14 +9,15 @@ import { workspacePath } from "../config.js";
 import { mediaRefOf } from "../tool-execution/tool-message-carry.js";
 import { buildMessagingSessionId } from "../session/channel-registry.js";
 import { sendImageTool, sendVideoTool } from "./media-send-tools.js";
+import { MP4_START, PNG_START } from "./shared/media-samples.test-helper.js";
 
 const dir = mkdtempSync(join(tmpdir(), "lax-send-video-"));
 afterAll(() => rmSync(dir, { recursive: true, force: true }));
 
-/** A file whose stat size is `mb` without writing the bytes. */
+/** A video whose stat size is `mb` without writing the bytes. */
 function video(name: string, mb: number): string {
   const p = join(dir, name);
-  writeFileSync(p, "");
+  writeFileSync(p, MP4_START);
   truncateSync(p, mb * 1048576);
   return p;
 }
@@ -47,12 +48,12 @@ describe("send_video per-channel size cap", () => {
 describe("send_video / send_image put the file where the chat plays it", () => {
   it("copies a video from elsewhere into workspace/videos and leads with its /videos/ link", async () => {
     const src = join(dir, "ltx movie.mp4");
-    writeFileSync(src, "fake mp4 bytes");
+    writeFileSync(src, MP4_START);
     const r = await sendVideoTool.execute({ path: src });
     expect(r.isError).toBeFalsy();
     const media = r._media!;
     expect(dirname(media.path).toLowerCase()).toBe(workspacePath("videos").toLowerCase());
-    expect(readFileSync(media.path, "utf8")).toBe("fake mp4 bytes");
+    expect(readFileSync(media.path)).toEqual(MP4_START);
     const ref = mediaRefOf(media)!;
     expect(ref.name).toMatch(/^[A-Za-z0-9._-]+$/);
     expect(String(r.content)).toContain(`Sending video to the user: /videos/${ref.name} `);
@@ -61,7 +62,7 @@ describe("send_video / send_image put the file where the chat plays it", () => {
   it("uses a video already in workspace/videos as it is", async () => {
     mkdirSync(workspacePath("videos"), { recursive: true });
     const inPlace = workspacePath("videos", "clip_1.mp4");
-    writeFileSync(inPlace, "x");
+    writeFileSync(inPlace, MP4_START);
     const r = await sendVideoTool.execute({ path: inPlace });
     expect(r._media!.path).toBe(inPlace);
     expect(String(r.content)).toContain("/videos/clip_1.mp4");
@@ -69,7 +70,7 @@ describe("send_video / send_image put the file where the chat plays it", () => {
 
   it("does the same for an image, under /images/", async () => {
     const src = join(dir, "shot.png");
-    writeFileSync(src, "png");
+    writeFileSync(src, PNG_START);
     const r = await sendImageTool.execute({ path: src });
     expect(r.isError).toBeFalsy();
     expect(dirname(r._media!.path).toLowerCase()).toBe(workspacePath("images").toLowerCase());

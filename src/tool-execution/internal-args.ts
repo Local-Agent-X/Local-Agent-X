@@ -108,6 +108,12 @@ export function privateRequestOf(args: Args): boolean {
   return args._privateRequest === "true";
 }
 
+/** The file the dispatcher wrote into this call's arguments because the call
+ *  named none (ToolDefinition.picksFile), so the tool can say it was picked. */
+export function pickedFileOf(args: Args): string | undefined {
+  return text(args._pickedFile);
+}
+
 /** The session's event sink: progress, cards, warnings. Stamped on every
  *  dispatched call; undefined on a path with no listener (a harness command). */
 export function onEventOf(args: Args): ((event: ServerEvent) => void) | undefined {

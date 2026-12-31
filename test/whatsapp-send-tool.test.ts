@@ -3,6 +3,7 @@ import type { WhatsAppBridge } from "../src/whatsapp-bridge/index.js";
 import { setWhatsAppBridgeInstance } from "../src/whatsapp-bridge/index.js";
 import { whatsappSend } from "../src/tools/whatsapp-tools.js";
 import { formatForChannel } from "../src/channel-formatter.js";
+import { MP4_START } from "../src/tools/shared/media-samples.test-helper.js";
 import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -122,7 +123,7 @@ describe("whatsapp_send — boundary + confinement", () => {
     const { bridge, sent } = stubBridge({});
     setWhatsAppBridgeInstance(bridge);
     const clip = join(mkdtempSync(join(tmpdir(), "lax-wa-video-")), "dance.mp4");
-    writeFileSync(clip, Buffer.alloc(2048, 1));
+    writeFileSync(clip, Buffer.concat([MP4_START], 2048));
     const r = await whatsappSend.execute({ text: "MJ dancing", video: clip });
     expect(r.isError).toBeFalsy();
     expect(sent).toEqual([{ to: "OWNER_SELF", text: formatForChannel("MJ dancing", "whatsapp").join("\n\n"), video: 2048 }]);

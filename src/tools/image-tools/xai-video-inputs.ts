@@ -2,28 +2,21 @@
  * The images an xAI video request carries, as xAI takes them: a local file
  * becomes a data URL (xAI cannot reach this machine), a URL is passed as it
  * is. Reference images guide the look and may be guessed from the chat when
- * the prompt points at one; a pinned first or last frame is exact, so it is
+ * the prompt points at one (generate-video.ts, before the call is judged); a pinned first or last frame is exact, so it is
  * never guessed and a path that names no file is an error.
  */
 
-import { createLogger } from "../../logger.js";
 import { solidDataUrl } from "./solid-background.js";
-import { imageFileToDataUrl, findRecentLocalImage, PROMPT_REFS_EARLIER_IMAGE } from "./shared.js";
+import { imageFileToDataUrl } from "./shared.js";
 import { resolveLocalImagePath } from "../shared/media-path.js";
 
-const xaiLogger = createLogger("image-tools.xai");
-
 /** The reference images of a video request, as xAI takes them: a local file
- *  becomes a data URL, anything else is passed through. With none given, a
- *  prompt that points at an earlier image and `allowFallback`, the most recent
- *  local image is used (`usedFallback`). `sources` names each one for the
- *  tool's result. */
+ *  becomes a data URL, anything else is passed through. `sources` names each
+ *  one for the tool's result. */
 export async function videoReferenceImages(
-  prompt: string,
   referenceImageUrls: string[] | undefined,
   sessionId: string | undefined,
-  allowFallback: boolean,
-): Promise<{ refs: string[]; sources: string[]; usedFallback: boolean }> {
+): Promise<{ refs: string[]; sources: string[] }> {
   const refs: string[] = [];
   const refSources: string[] = []; // for telemetry in the result
   for (const raw of referenceImageUrls || []) {
@@ -39,23 +32,7 @@ export async function videoReferenceImages(
     refs.push(await solidDataUrl(u));
     refSources.push(u);
   }
-
-  // Layer 3: if Grok passed no refs but the prompt references "this photo /
-  // the image / her" etc., fall back to the most recent local image. This
-  // is the safety net for Grok-4's unreliable tool-use — when it forgets
-  // to thread the attached image into a follow-up generate_video call. A call
-  // that pins a frame named its image itself, so nothing is guessed for it.
-  let usedFallback = false;
-  if (allowFallback && refs.length === 0 && PROMPT_REFS_EARLIER_IMAGE.test(prompt)) {
-    const recent = findRecentLocalImage();
-    if (recent) {
-      refs.push(await imageFileToDataUrl(recent));
-      refSources.push(recent);
-      usedFallback = true;
-      xaiLogger.info(`[xai-video] auto-using recent local image as ref: ${recent}`);
-    }
-  }
-  return { refs, sources: refSources, usedFallback };
+  return { refs, sources: refSources };
 }
 
 /** A pinned frame as xAI takes it: a local file as a data URL, an http(s) or

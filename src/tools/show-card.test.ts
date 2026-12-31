@@ -12,13 +12,16 @@ vi.mock("../config.js", () => ({ getRuntimeConfig: () => ({ workspace }) }));
 vi.mock("./image-search-tool.js", () => ({ searchWebImages: vi.fn(async () => []) }));
 vi.mock("../browser/page-picture.js", () => ({ pagePicture: vi.fn(async () => null) }));
 const { cardImage, cardOf, showCardTool } = await import("./show-card.js");
+const { JPEG_START, PNG_START } = await import("./shared/media-samples.test-helper.js");
 const { searchWebImages } = await import("./image-search-tool.js");
 
 beforeEach(() => { workspace = mkdtempSync(join(tmpdir(), "lax-show-card-")); });
 afterEach(() => { rmSync(workspace, { recursive: true, force: true }); });
 
 function fakeFetch(type: string, bytes = 10, status = 200) {
-  return vi.fn(async () => new Response(new Uint8Array(bytes), { status, headers: { "content-type": type } })) as never;
+  const body = new Uint8Array(bytes);
+  if (type === "image/jpeg") body.set(JPEG_START.subarray(0, bytes));
+  return vi.fn(async () => new Response(body, { status, headers: { "content-type": type } })) as never;
 }
 
 describe("cardOf", () => {
@@ -48,14 +51,17 @@ describe("cardImage", () => {
   it("refuses what is not a raster picture, or is over 5 MB", async () => {
     await expect(cardImage("https://x.com/a.svg", fakeFetch("image/svg+xml"))).rejects.toThrow(/not a picture/);
     await expect(cardImage("https://x.com/a.html", fakeFetch("text/html"))).rejects.toThrow(/not a picture/);
+    await expect(cardImage("https://x.com/other.png", fakeFetch("image/png"))).rejects.toThrow(/not a picture/);
     await expect(cardImage("https://x.com/big.png", fakeFetch("image/png", 5 * 1024 * 1024 + 1))).rejects.toThrow(/over 5 MB/);
     await expect(cardImage("file:///etc/passwd", fakeFetch("image/png"))).rejects.toThrow(/not a web address/);
   });
 
   it("passes an existing /images path through, and refuses one outside the images folder", async () => {
     mkdirSync(join(workspace, "images"), { recursive: true });
-    writeFileSync(join(workspace, "images", "made.png"), "png");
+    writeFileSync(join(workspace, "images", "made.png"), PNG_START);
     expect(await cardImage("/images/made.png")).toBe("/images/made.png");
+    writeFileSync(join(workspace, "images", "page.png"), "<html></html>");
+    await expect(cardImage("/images/page.png")).rejects.toThrow(/not a picture/);
     await expect(cardImage("/images/../secret.txt")).rejects.toThrow(/no such image/);
   });
 });
@@ -63,7 +69,7 @@ describe("cardImage", () => {
 describe("show_card finds its own picture", () => {
   const saved = (name: string) => {
     mkdirSync(join(workspace, "images"), { recursive: true });
-    writeFileSync(join(workspace, "images", name), "png");
+    writeFileSync(join(workspace, "images", name), PNG_START);
     return `/images/${name}`;
   };
 

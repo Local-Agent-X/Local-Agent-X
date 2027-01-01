@@ -50,7 +50,6 @@ const NOT_PROSE: Readonly<Record<string, string>> = {
   "src/security/secrets/credential-name-words.ts": "the name of a variable or field, read for words like password",
   "src/security/secrets/entropy-detector.ts": "the parts of a camelCase identifier, told from a random key",
   "src/threat/classification.ts": "bank account numbers (IBAN), which are A-Z and 0-9 in every country",
-  "src/tool-execution/carried-file.ts": "the bytes of a file that is no text, read as UTF-16 and searched for writing hidden in it: no words are taken. One pattern of three classes, the alphabets, Chinese with Japanese, and Korean, so every script is found by one of them (restricted-call-gate.test.ts hides six)",
   "src/tools/shared/brand-store.ts": "a font family's name, an identifier and not a sentence; a character outside ASCII is dropped from it",
 };
 

@@ -155,6 +155,7 @@ export const EXCUSES: readonly Excuse[] = [
   { name: "same name again", why: "`client_secret: clientSecret`, `window.x = x;`: a field given the variable of its own name", holds: ({ name, value }) => /^[A-Za-z_$][\w$]*$/.test(bareOf(value)) && saysCredential(value) && lettersOf(name) === lettersOf(bareOf(value)) },
   { name: "argument by a credential's name", why: "`login(token=access_token)`: inside a call, and the value is one of the names credentials go by", holds: ({ before, value }) => /\([^()]*$/.test(before) && /^[a-z]+(?:_[a-z]+)+$/.test(bareOf(value)) && nameHoldsCredential(bareOf(value)) },
   { name: "typed or assigned identifier", why: "`token: AbortController): void`, `apiKey = explicitApiKey ?? y`, `credential: CredentialResolution;`: a declaration, an operator or a member's line around words that name a credential or end as code's nouns do", holds: isIdentifierInCode },
+  { name: "member of an inline type", why: "`Promise<A & { token: TokenIdentity }>`, `| { ok: true; token: TokenIdentity }`: an object type on one line, proven by what stands before its brace or by its other members, around words that name a credential or end as code's nouns do", holds: isInlineMember },
   { name: "badge", why: "`[![x](https://…?token=<ten characters>)](https://…`: a README's picture, whose brackets carried the value past the length a credential has", holds: ({ name, before, value }) => name.endsWith("token") && before.includes("![") && /[?&][\w.-]*=$/.test(before) && /^[\w-]{1,11}\)\]\(https?:/.test(value) },
 ];
 
@@ -219,6 +220,43 @@ function isIdentifierInCode(match: MatchInContext): boolean {
   if (!/^[A-Za-z]+$/.test(bare) || !isCamelIdentifier(bare) || !(saysCredential(bare) || CODE_NOUN.test(bare))) return false;
   const member = value.endsWith(";") && /^\s*(?:[\w$]+\??: |[\w$]+ = )$/.test(before) && after.trim() === "";
   return member || inExpression(match);
+}
+
+/** What only a type stands behind: `A | {`, `A & {`, `Promise<{`, `): {`, `x?: {`, `) as {`. */
+const TYPE_COMES = /(?:(?:^|[^|&])[|&]|[\w$]<|[\w$]<[\w$., ]+,|\)\s*:|\?:|\)\s+as)\s*$/;
+/** A member whose type is a keyword of the type language: `at: number`, `id?: string | null`. */
+const TYPED_MEMBER = /^\s*(?:readonly\s+)?[\w$]+\??:\s*(?:string|number|boolean|bigint|symbol|unknown|never|void)(?:\[\])*(?:\s*\|[^;]*)?$/;
+const ANY_MEMBER = /^\s*(?:readonly\s+)?[\w$]+\??:\s*\S[^;]*$/;
+const LAST_LABEL = /^\s*(?:readonly\s+)?[\w$]+\??: $/;
+
+/** A member of an object type written on one line. Braces alone prove nothing,
+ *  since an object and a YAML map have them too: a type has to stand where the
+ *  brace opens, or members closed by `;` with a type's keyword among them, or
+ *  the whole line is one member and its `;`. */
+function isInlineMember({ value, before, after }: MatchInContext): boolean {
+  const name = /^[A-Z][A-Za-z]+/.exec(value)?.[0] ?? "";
+  if (!isCamelIdentifier(name) || !(saysCredential(name) || CODE_NOUN.test(name))) return false;
+  const rest = value.slice(name.length) + after;
+  if (!/^(?:\[\])*\s*[;,}|&]/.test(rest)) return false;
+  const open = openBrace(before);
+  if (open === -1) return false;
+  const members = before.slice(open + 1).split(/[;,]/);
+  if (!LAST_LABEL.test(members.pop()!) || !members.every((m) => ANY_MEMBER.test(m))) return false;
+  const lead = before.slice(0, open);
+  if (TYPE_COMES.test(lead)) return true;
+  if (/^\s*(?:readonly\s+)?[\w$]+\??: $/.test(lead) && /^(?:\[\])*;?\s*\}(?:\[\])*;\s*$/.test(rest)) return true;
+  const behind = /^(?:\[\])*\s*;([^{}]*)\}/.exec(rest)?.[1].split(";") ?? [];
+  return [...(before.slice(open).includes(";") ? members : []), ...behind].some((m) => TYPED_MEMBER.test(m.trimEnd()));
+}
+
+/** Where the innermost brace still open at the end of `text` stands, or -1. */
+function openBrace(text: string): number {
+  let closed = 0;
+  for (let i = text.length - 1; i >= 0; i--) {
+    if (text[i] === "}") closed++;
+    else if (text[i] === "{" && closed-- === 0) return i;
+  }
+  return -1;
 }
 
 /** Written words, as a placeholder has them: `your-token`, `SecretName`, `6RandomChars`. */

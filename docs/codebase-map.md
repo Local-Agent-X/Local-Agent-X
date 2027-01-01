@@ -13,7 +13,7 @@ code lines (comments and blank lines are free; tiers, not raw counts, so trivial
 *Oversized*: non-test files over 350 code lines and functions (`file#function`) over 100 of
 their own — the source-hygiene caps; each is held at its size in `.code-size-ratchet`.
 
-**Totals:** 87 top-level dirs · 87 live · 0 with no live importer · 2991 non-test source files · 13 oversized · 366 nearing the size cap.
+**Totals:** 87 top-level dirs · 87 live · 0 with no live importer · 2992 non-test source files · 13 oversized · 366 nearing the size cap.
 
 ## Live directories (by how wired-in they are)
 
@@ -74,7 +74,7 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 | `src/codex-client/` | 11 | 8 | M |  |
 | `src/whatsapp-bridge/` | 11 | 9 | M |  |
 | `src/bridge-voice/` | 10 | 6 | M |  |
-| `src/publish-review/` | 10 | 12 | L |  |
+| `src/publish-review/` | 10 | 13 | L |  |
 | `src/android/` | 9 | 8 | M |  |
 | `src/conversation/` | 9 | 5 | M |  |
 | `src/plugin-system/` | 9 | 13 | L |  |
@@ -201,7 +201,7 @@ Loose files at the root of `src/` (entry + cross-cutting surfaces).
 | `src/prompt-telemetry.ts` | S |
 | `src/provider-error.ts` | M |
 | `src/publish-operation-argv.ts` | S |
-| `src/publish-operation-table.ts` | S |
+| `src/publish-operation-table.ts` | M |
 | `src/publish-operation-vercel.ts` | S |
 | `src/publish-operation.ts` | S |
 | `src/qualification-boot.ts` | S |

@@ -6,6 +6,7 @@
 import { describe, it, expect } from "vitest";
 import { scanForSecrets } from "./secret-scanner.js";
 import { redact } from "./credential-patterns.js";
+import { knownSecretValues } from "./known-secrets.js";
 import { withholdSecretValues } from "../../data-lineage/secret-values.js";
 
 const keyValueHits = (text: string) => scanForSecrets(text).matches.filter((m) => m.pattern.startsWith("Key-Value Secret"));
@@ -34,6 +35,17 @@ describe("Key-Value Secret and code", () => {
     ["a demo stand-in", "VITE_FIREBASE_API_KEY=demo-api-key node vite.js"],
     ["a 'your ... here' stand-in", 'api_key: "your_secret_key_here"'],
     ["a fake stand-in", "password=fake-password-value"],
+    // The two lines that stopped a static site's deploy (2027-01-01).
+    ["a member of an intersection in a return type", "): Promise<(SessionClaims & { token: TokenIdentity }) | null> {"],
+    ["a member of a union's variant", "  | { ok: true; claims: SessionClaims; token: TokenIdentity }"],
+    ["a member of a generic's object type", "  load(): Promise<{ token: TokenIdentity; at: number }>;"],
+    ["a member of a second type argument", "  cache: Map<string, { token: TokenIdentity }>;"],
+    ["a member of a return type's object", "export async function read(id: string): { token: TokenIdentity } {"],
+    ["a member of an optional object", "  session?: { readonly token: TokenIdentity[] };"],
+    ["a member of a cast", "  (await r.json()) as { token: TokenIdentity }"],
+    ["a one-member object type on its line", "  session: { token: TokenIdentity };"],
+    ["a member behind a typed one", "  session: { at: number; token: TokenIdentity }"],
+    ["a member in front of a typed one", "  session: { token: TokenIdentity; at?: number | null }"],
   ])("is not raised by %s", (_shape, line) => {
     expect(keyValueHits(line)).toEqual([]);
   });
@@ -53,6 +65,19 @@ describe("Key-Value Secret and code", () => {
     ["a value that continues past a name", "cookie: connect.sid=s%3Aj9K2LmQ7.xYz"],
     ["a mixed-case token shaped like a name", "token=Ab3Cd9Ef_Gh2Ij8Kl"],
     ["a bcrypt hash", "password=$2b$10$N9qo8uLOickgx2ZMRZoMyeIjZAgcfl7p92ldGxad68LJZdL17lhWy"],
+    // Inside a type's braces: what is not a type's name there is still a value.
+    ["a random value in a union's variant", "  | { ok: true; token: Zx9qR2mWv7LkP4tY8nHc }"],
+    ["a quoted value in a union's variant", '  | { ok: true; token: "SecretTigerGarden" }'],
+    ["a quoted value in an intersection", "): Promise<(SessionClaims & { token: 'TokenIdentity' }) | null> {"],
+    ["a password's name in a union's variant", "  | { ok: true; password: SecretTigerGarden }"],
+    ["words that say nothing of code in a union's variant", "  | { ok: true; token: TigerGardenCorrect }"],
+    ["a type's name with more behind it", "  | { ok: true; token: TokenIdentity-9fK2mQ7xLp4v }"],
+    // Braces that are no type's.
+    ["a value in an object", "{ token: SecretTigerGarden }"],
+    ["a value in a YAML map", "session: { token: SecretTigerGarden, user: app }"],
+    ["a value in a logged record", "login { ok: true; user: Alice; token: SecretTigerGarden }"],
+    ["a value in an argument", "login({ token: SecretTigerGarden })"],
+    ["a value behind a closed type", "B & { a: string } token: SecretTigerGarden"],
   ])("still catches %s", (_shape, line) => {
     expect(scanForSecrets(line).clean).toBe(false);
   });
@@ -63,6 +88,14 @@ describe("Key-Value Secret and code", () => {
     expect(r.masked).toBe(0);
     expect(r.text).toBe(out);
     expect(scanForSecrets("EXPO_PUBLIC_APPCHECK_DEBUG_TOKEN").clean).toBe(true);
+  });
+
+  it("does not register a type's name from an inline object type, which then stands everywhere", () => {
+    const out = "import type { TokenIdentity } from './identity.js';\n): Promise<(SessionClaims & { token: TokenIdentity }) | null> {\n  | { ok: true; claims: SessionClaims; token: TokenIdentity }\n";
+    const before = knownSecretValues();
+    expect(withholdSecretValues(out)).toEqual({ text: out, masked: 0, kinds: [] });
+    expect(knownSecretValues()).toEqual(before);
+    for (const text of ["TokenIdentity", "import type { TokenIdentity } from './identity.js';", "git grep -n TokenIdentity"]) expect(scanForSecrets(text).clean, text).toBe(true);
   });
 
   it("leaves a name alone in the log redactor and in decoded views, and still redacts a value there", () => {

@@ -34,6 +34,7 @@ const PLACES: Record<string, (n: string, v: string) => string> = {
   "\"": (n, v) => `${n}="${v}"`, "'": (n, v) => `${n}: '${v}'`, "json": (n, v) => `{"${n}":"${v}"}`, "`": (n, v) => `${n}: \`${v}\``, "const \"": (n, v) => `const ${n} = "${v}";`,
   "use … in a sentence": (n, v) => `use ${n}: ${v}, then sign in`, "type … in a sentence": (n, v) => `type the ${n}: ${v} | app`,
   "const": (n, v) => `const ${n} = ${v};`, "const type": (n, v) => `const ${n}: ${v}, string> = {};`, "const as": (n, v) => `const ${n} = ${v} as X;`, "= ??": (n, v) => `  ${n} = ${v} ?? "";`, "= ||": (n, v) => `${n} = ${v} || x`, "parameter": (n, v) => `run(id: string, ${n}: ${v}): void`, "generic parameter": (n, v) => `read<T>(${n}: ${v}, at: number)`, "member": (n, v) => `  ${n}: ${v};`, "badge": (n, v) => `[![b](https://b.example/x.svg?${n}=${v})](https://b.example/y)`, "pairs": (n, v) => `let{parser:r,${n}:${v}`, "${secret:": (n, v) => `Bearer \${${n}:${v}`, "in a string": (n, v) => `kind.slice('${n}:'${v}`,
+  "inline type": (n, v) => `  | { ok: true; ${n}: ${v} }`, "object type": (n, v) => `read(): Promise<A & { ${n}: ${v} }>`, "typed members": (n, v) => `  a: { at: number; ${n}: ${v} }`, "logged record": (n, v) => `a { ok: true; ${n}: ${v} }`,
 };
 
 /** What 8fc52b645 took for a name or a stand-in, by the value alone. */
@@ -55,6 +56,7 @@ const NEW: Record<string, readonly string[]> = {
   "type in a declaration": ["const type", "parameter", "generic parameter"],
   "cast or choice in a declaration": ["const as"],
   "badge": ["badge"],
+  "member of an inline type": ["inline type", "object type", "typed members"],
   "destructuring": ["pairs"],
   "module path": ["pairs", "${secret:"],
   "percent variable, password": EVERYWHERE.filter((p) => !["=;", "url &", "json", "`", "parameter", "badge"].includes(p)),

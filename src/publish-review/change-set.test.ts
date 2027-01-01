@@ -104,6 +104,16 @@ describe("computeChangeSet — git push", () => {
     expect(cs.parts[0].commits.map((c) => c.subject).sort()).toEqual(["main work", "side work"]);
   });
 
+  it("a mirror push shows what it would take away as unknown, and the review says why", async () => {
+    git(work, "push", "-q", "origin", "HEAD:refs/heads/only-there");
+    git(work, "update-ref", "-d", "refs/remotes/origin/only-there");
+    const cs = await computeChangeSet([push(["--mirror", "origin"])]);
+    expect(cs.parts[0].refs).toContainEqual(expect.objectContaining({ remoteRef: "refs/heads/only-there", status: "unknown" }));
+    expect(cs.parts[0]).not.toHaveProperty("notSeen");
+    expect(cs.unknown).toEqual([expect.objectContaining({ reason: expect.stringMatching(/does not show to a reader.*not known$/) })]);
+    expect(changeSetIsEmpty(cs)).toBe(false);
+  });
+
   it("an up-to-date push ships nothing", async () => {
     const cs = await computeChangeSet([push([])]);
     expect(cs.parts[0].refs?.[0].status).toBe("up-to-date");

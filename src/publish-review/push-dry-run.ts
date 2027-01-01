@@ -13,6 +13,8 @@
  *      refs that remote holds;
  *   3. there again, with no sign-in: the dry run, against a stand-in that
  *      answers with those refs (push-stand-in.ts).
+ * Where the push goes is read again after 2 and after 3, and a repository that
+ * changed it meanwhile is refused.
  *
  * It signs in with the user's own credential helpers and ssh, never the
  * repository's; a user with no helper, pushing to GitHub, is signed in with the
@@ -25,14 +27,18 @@
  *
  * What it does not say, because listing refs is a read: whether the user may
  * write to the remote (a public one lists its refs to anyone), and whether the
- * server takes --atomic or push options. A --signed push is not reviewed: git
- * says the stand-in does not support it. Refs a server lists only to a push are
- * not seen. The push itself meets all of these, and fails, or goes on, by itself.
+ * server takes --atomic, push options or a signed push. A server can also list
+ * other refs to a reader than to a push. A push of one it hides from pushes reads
+ * here as new or fast-forward, and the server refuses it. What a mirroring or
+ * pruning push deletes is a guess for the same reason, so the refs it would take
+ * away are reported as unknown, with `notSeen` saying why in the review. In all
+ * the rest the push itself fails, or goes on, by itself.
  */
-import { signedInGit, type GitSetting } from "../git-sign-in.js";
+import type { GitSetting } from "../git-env-config.js";
+import { AppGitFolderError, signedInGit } from "../git-sign-in.js";
 import { gitErrorLine } from "./git-exec.js";
-import { isUserScope, readConfig, readUserConfig } from "./config-scope.js";
-import { approvedPushTargets, isLongOption, type PushTarget } from "./push-transport-guard.js";
+import { isUserScope, readWholeConfig, type ConfigRead } from "./config-scope.js";
+import { approvedPushTargets, isLongOption, repositoryArg, type PushTarget } from "./push-transport-guard.js";
 import { pushToStandIns, type RemoteRef, type StandIn } from "./push-stand-in.js";
 import { githubIntegrationToken, type GithubToken } from "./github-token.js";
 import { TOKEN_ENV, TOKEN_HELPER } from "../sync/git-auth.js";
@@ -59,7 +65,7 @@ const GIT_REMOTE_TIMEOUT_MS = 45_000;
 // address. So when the repository sets any of it, other than a credential helper,
 // a buffer size, a timeout or the HTTP version, the push is refused rather than
 // reviewed as one that connects some other way.
-const CONNECTION_CONFIG = "^(credential|http)\\.|^remote\\..+\\.proxy(authmethod)?$";
+const CONNECTION_CONFIG = /^(?:credential|http)\.|^remote\..+\.proxy(?:authmethod)?$/s;
 const INERT_HTTP = new Set(["postbuffer", "lowspeedlimit", "lowspeedtime", "version"]);
 
 // The GitHub integration's token, through sync/git-auth.ts's helper: it
@@ -71,9 +77,10 @@ const INERT_HTTP = new Set(["postbuffer", "lowspeedlimit", "lowspeedtime", "vers
 const GITHUB_TOKEN_HELPER = { key: "credential.https://github.com.helper", value: TOKEN_HELPER };
 const GITHUB_HTTPS = /^https:\/\/(?:[^/@]*@)?github\.com(?::443)?(?:\/|$)/i;
 
-/** `unsafe`: refused because the push could go somewhere, send something or
+/** `notSeen`: what the push may also do that the remote's answer cannot tell.
+ *  `unsafe`: refused because the push could go somewhere, send something or
  *  run a program the review cannot see; a dry run that merely failed is not. */
-export type PushDryRunResult = { ok: true; refs: RefUpdate[] } | { ok: false; reason: string; unsafe?: true };
+export type PushDryRunResult = { ok: true; refs: RefUpdate[]; notSeen?: string } | { ok: false; reason: string; unsafe?: true };
 
 /** What the push's command gives git besides its push arguments. */
 export type PushInvocation = Pick<PublishOperation, "gitOptions" | "gitEnv">;
@@ -121,22 +128,21 @@ export function passThroughArgs(pushArgs: string[]): string[] {
   });
 }
 
-/** The user's own git settings as they apply to the repository at `cwd`, less the
- *  url rewrites (already followed in the address a push goes to), or why the
- *  repository's config rules out signing in for it. */
-export async function userSettings(cwd: string): Promise<{ ok: true; settings: GitSetting[] } | { ok: false; reason: string }> {
-  const unread = (why: string) => ({ ok: false as const, reason: `git could not read the config that decides how the dry run signs in (${why}); not run before approval` });
-  const connection = await readConfig(cwd, CONNECTION_CONFIG);
-  if (!connection.ok) return unread(connection.reason);
-  for (const entry of connection.entries) {
+/** The user's own git settings as they apply to the repository `read` is the
+ *  config of (an `includeIf` of theirs can name it), less the url rewrites
+ *  (already followed in the address a push goes to) and includes (followed
+ *  already), or why the repository's config rules out signing in for it. */
+export function userSettings(read: ConfigRead): { ok: true; settings: GitSetting[] } | { ok: false; reason: string } {
+  if (!read.ok) return { ok: false, reason: `git could not read the config that decides how the dry run signs in (${read.reason}); not run before approval` };
+  for (const entry of read.entries) {
+    if (isUserScope(entry.scope) || !CONNECTION_CONFIG.test(entry.key)) continue;
     const section = entry.key.split(".", 1)[0];
     const variable = entry.key.slice(entry.key.lastIndexOf(".") + 1);
-    if (isUserScope(entry.scope) || (section === "credential" && variable === "helper") || (section === "http" && INERT_HTTP.has(variable))) continue;
+    if ((section === "credential" && variable === "helper") || (section === "http" && INERT_HTTP.has(variable))) continue;
     return { ok: false, reason: `the repository's git config (${entry.scope}) sets ${shownKey(entry.key)}, which changes how the dry run would connect or sign in with your saved credentials; not run before approval` };
   }
-  const user = await readUserConfig(cwd);
-  if (!user.ok) return unread(user.reason);
-  return { ok: true, settings: user.entries.filter((e) => !e.key.startsWith("url.")).map(({ key, value }) => ({ key, value })) };
+  const own = read.entries.filter((e) => isUserScope(e.scope) && !/^(?:url|include|includeif)\./.test(e.key));
+  return { ok: true, settings: own.map(({ key, value }) => ({ key, value })) };
 }
 
 /** The GitHub integration's token, when asking `url` for its refs signs in with
@@ -147,57 +153,104 @@ export function githubTokenFor(url: string, settings: readonly GitSetting[]): Gi
   return githubIntegrationToken();
 }
 
-/** The refs the remote at `url` holds, asked signed in as the user. */
-async function remoteRefs(url: string, settings: readonly GitSetting[]): Promise<RemoteRef[] | { failed: string }> {
-  const token = githubTokenFor(url, settings);
+/** The refs the remote at `target` holds, asked signed in as the user. */
+async function remoteRefs({ url, remote }: PushTarget, own: readonly GitSetting[]): Promise<RemoteRef[] | { failed: string }> {
+  // The proxy the user set for the remote by name, for the address asked by itself.
+  const proxy = own.flatMap(({ key, value }) => (key === `remote.${remote}.proxy` || key === `remote.${remote}.proxyauthmethod` ? [{ key: `remote.${url}${key.slice(key.lastIndexOf("."))}`, value }] : []));
+  const token = githubTokenFor(url, own);
   try {
     const listed = await signedInGit(["ls-remote", "--", url], {
-      settings: token ? [...settings, GITHUB_TOKEN_HELPER] : settings,
+      settings: [...own, ...proxy, ...(token ? [GITHUB_TOKEN_HELPER] : [])],
       timeoutMs: GIT_REMOTE_TIMEOUT_MS,
       ...(token ? { env: { [TOKEN_ENV]: token.value } } : {}),
     });
     // HEAD and the commit behind each tag (`^{}`) are listed to a reader, not to a push.
     return listed.split(/\r?\n/).map((l) => l.split("\t")).filter(([, name]) => name?.startsWith("refs/") && !name.endsWith("^{}")).map(([sha, name]) => ({ sha, name }));
   } catch (e) {
+    if (e instanceof AppGitFolderError) throw e;
     const err = e as { code?: number | string; killed?: boolean; stderr?: string; message: string };
+    if (err.code === "ERR_CHILD_PROCESS_STDIO_MAXBUFFER") return { failed: "the remote lists more refs than the review can read" };
     return { failed: gitErrorLine({ code: typeof err.code === "number" ? err.code : null, stderr: err.stderr || err.message, missing: err.code === "ENOENT", timedOut: err.killed === true && typeof err.code !== "string" }) };
   }
 }
 
-/** The addresses git would go to, of every one the push could mean: with more
- *  than one, git is asked, so the sign-in goes to no remote the push does not. */
-async function destinations(cwd: string, passed: string[], targets: PushTarget[], settings: readonly GitSetting[]): Promise<PushTarget[]> {
+const failed = (why: string): PushDryRunResult => ({ ok: false, reason: `git push --dry-run failed: ${why}` });
+const refused = (reason: string): PushDryRunResult => ({ ok: false, reason, unsafe: true });
+const CHANGED = refused("where the push goes changed while it was being checked; not run before approval");
+
+/** What was settled before the sign-in was used, and everything after works from. */
+interface Settled { cwd: string; passed: string[]; config: ConfigRead; targets: PushTarget[]; own: GitSetting[]; objectFormat: string }
+
+/** Reads again where the push goes: why it is no longer what was settled, or null. */
+async function changedSince({ cwd, passed, config, targets }: Settled): Promise<PushDryRunResult | null> {
+  const now = await readWholeConfig(cwd);
+  // A push that names no remote also goes by the branch checked out.
+  if (repositoryArg(passed) !== null && JSON.stringify(now) === JSON.stringify(config)) return null;
+  const again = await approvedPushTargets(cwd, passed, now);
+  const places = (of: PushTarget[]): string => JSON.stringify(of.map(({ from, url }) => [from, url]));
+  if ("refusal" in again || places(again.targets) !== places(targets)) return CHANGED;
+  const user = userSettings(now);
+  return user.ok ? null : refused(user.reason);
+}
+
+/** The addresses git would go to, of every one the push could mean, or git's
+ *  answer that it goes to none: a push that names no remote has git asked, so the
+ *  sign-in goes to no remote the push does not. */
+async function destinations({ cwd, passed, targets, own, objectFormat }: Settled): Promise<PushTarget[] | { failed: string }> {
   const distinct = [...new Map(targets.map((t) => [t.from, t])).values()];
-  if (distinct.length < 2) return distinct;
-  const { asked } = await pushToStandIns(cwd, passed, distinct.map(({ from }) => ({ from, refs: [] })), settings);
-  return distinct.filter(({ from }) => asked.includes(from));
+  if (distinct.length < 2 || repositoryArg(passed) !== null) return distinct;
+  const { asked, result } = await pushToStandIns(cwd, passed, distinct.map(({ from }) => ({ from, refs: [] })), own, objectFormat);
+  return asked.length > 0 ? distinct.filter(({ from }) => asked.includes(from)) : { failed: gitErrorLine(result) };
+}
+
+const NOT_SEEN = "the push deletes what the remote has and this repository does not, and a remote can hold branches and tags it does not show to a reader, or keep ones it does from a push; what would be deleted is not known";
+
+/** Whether the push takes away refs it does not name: --mirror, --prune, or a remote set to mirror. */
+const takesAway = (passed: string[], config: ConfigRead, targets: readonly PushTarget[]): boolean =>
+  passed.some((a) => isLongOption(a, "mirror", 1) || isLongOption(a, "prune", 3))
+  || (config.ok && config.entries.some((e) => targets.some((t) => e.key === `remote.${t.remote ?? t.from}.mirror`) && !/^(?:false|no|off|0|)$/i.test(e.value ?? "true")));
+
+async function answerFor(settled: Settled): Promise<PushDryRunResult> {
+  const { cwd, passed, own, config, objectFormat } = settled;
+  const to = await destinations(settled);
+  if ("failed" in to) return failed(to.failed);
+  const standIns: StandIn[] = [];
+  for (const [i, refs] of (await Promise.all(to.map((target) => remoteRefs(target, own)))).entries()) {
+    if ("failed" in refs) return failed(refs.failed);
+    standIns.push({ from: to[i].from, refs });
+  }
+  // Read again beside the dry run, which goes nowhere but the stand-ins, and after it.
+  const [changed, { result, asked, strayed }] = await Promise.all([changedSince(settled), pushToStandIns(cwd, passed, standIns, own, objectFormat)]);
+  const changedAfter = changed ?? await changedSince(settled);
+  if (changedAfter) return changedAfter;
+  const refs = parsePorcelain(result.stdout);
+  if (strayed || (refs.length > 0 && asked.length !== standIns.length)) return CHANGED;
+  if (result.truncated) return { ok: false, reason: "the push would update more refs than the review can list, so what it would do is not fully known" };
+  // A push with a rejected ref exits non-zero but still reports every ref.
+  if ((result.code !== 0 || result.missing || result.timedOut) && !refs.some((ref) => ref.status === "rejected")) return failed(gitErrorLine(result));
+  if (!takesAway(passed, config, to)) return { ok: true, refs };
+  return { ok: true, refs: refs.map((ref) => (ref.status === "deleted" ? { ...ref, status: "unknown" } : ref)), notSeen: NOT_SEEN };
 }
 
 export async function pushDryRun(cwd: string, pushArgs: string[], invocation: PushInvocation): Promise<PushDryRunResult> {
   const invoked = refusePushInvocation(invocation);
-  if (invoked) return { ok: false, reason: invoked, unsafe: true };
+  if (invoked) return refused(invoked);
   if (pushArgs.some(executesProgram)) {
-    return { ok: false, reason: "the push names a custom --receive-pack/--exec program, which a dry run would execute; not run before approval", unsafe: true };
+    return refused("the push names a custom --receive-pack/--exec program, which a dry run would execute; not run before approval");
   }
   const passed = passThroughArgs(pushArgs);
-  const approved = await approvedPushTargets(cwd, passed);
-  if ("refusal" in approved) return { ok: false, reason: approved.refusal, unsafe: true };
-  const user = await userSettings(cwd);
-  if (!user.ok) return { ...user, unsafe: true };
-  const standIns: StandIn[] = [];
-  for (const { from, url } of await destinations(cwd, passed, approved.targets, user.settings)) {
-    const refs = await remoteRefs(url, user.settings);
-    if ("failed" in refs) return { ok: false, reason: `git push --dry-run failed: ${refs.failed}` };
-    standIns.push({ from, refs });
+  const config = await readWholeConfig(cwd);
+  const approved = await approvedPushTargets(cwd, passed, config);
+  if ("refusal" in approved) return refused(approved.refusal);
+  const user = userSettings(config);
+  if (!user.ok) return refused(user.reason);
+  const objectFormat = (config.ok && config.entries.findLast((e) => e.key === "extensions.objectformat")?.value) || "sha1";
+  try {
+    return await answerFor({ cwd, passed, config, targets: approved.targets, own: user.settings, objectFormat });
+  } catch (e) {
+    if (e instanceof AppGitFolderError) return refused(`${e.message}; not run before approval`);
+    throw e;
   }
-  const { result: r, strayed } = await pushToStandIns(cwd, passed, standIns, user.settings);
-  if (strayed) return { ok: false, reason: "where the push goes changed while it was being checked; not run before approval", unsafe: true };
-  const refs = parsePorcelain(r.stdout);
-  // A push with a rejected ref exits non-zero but still reports every ref.
-  if (refs.length === 0 && (r.code !== 0 || r.missing || r.timedOut)) {
-    return { ok: false, reason: `git push --dry-run failed: ${gitErrorLine(r)}` };
-  }
-  return { ok: true, refs };
 }
 
 /**

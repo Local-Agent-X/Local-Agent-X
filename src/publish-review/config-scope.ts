@@ -20,29 +20,19 @@ export const isUserScope = (scope: string): boolean => scope === "system" || sco
 
 /** Every entry whose key matches the extended regexp `pattern`, in the order
  *  git reads them: system, global, then the repository's. */
-export async function readConfig(cwd: string, pattern: string): Promise<ConfigRead> {
-  const r = await runGit(cwd, ["config", "--show-scope", "-z", "--get-regexp", pattern]);
+export async function readConfig(cwd: string, pattern: string, keepBytes?: number): Promise<ConfigRead> {
+  const r = await runGit(cwd, ["config", "--show-scope", "-z", "--get-regexp", pattern], { keepBytes });
   // git exits 1, printing nothing, when no key matches.
   if (r.code === 1 && r.stdout === "") return { ok: true, entries: [] };
   // The repository's entries come last, so a cut-off list loses exactly those.
-  if (r.truncated) return TOO_LARGE;
+  if (r.truncated) return { ok: false, reason: "the matching config is larger than the review reads" };
   if (r.code !== 0) return { ok: false, reason: gitErrorLine(r) };
   return { ok: true, entries: entriesIn(r.stdout) };
 }
 
-const TOO_LARGE: ConfigRead = { ok: false, reason: "the matching config is larger than the review reads" };
-
-/** The user's own settings as they apply to the repository at `cwd` (an
- *  `includeIf` of theirs can name it), in git's order, without the
- *  repository's. Includes are followed already, so their keys are left out. */
-export async function readUserConfig(cwd: string): Promise<ConfigRead> {
-  const r = await runGit(cwd, ["config", "--show-scope", "-z", "--get-regexp", "."]);
-  if (r.code !== 0 && r.stdout !== "") return { ok: false, reason: gitErrorLine(r) };
-  const entries = entriesIn(r.stdout);
-  // The user's come first: a list cut after the repository's began holds them all.
-  if (r.truncated && entries.every((e) => isUserScope(e.scope))) return TOO_LARGE;
-  return { ok: true, entries: entries.filter((e) => isUserScope(e.scope) && !/^include(?:if)?\./.test(e.key)) };
-}
+/** All of it in one read: a repository with thousands of branches has an entry
+ *  or three for each. */
+export const readWholeConfig = (cwd: string): Promise<ConfigRead> => readConfig(cwd, ".", 4 * 1024 * 1024);
 
 function entriesIn(listed: string): ConfigEntry[] {
   // -z prints each entry as `<scope>\0<key>\n<value>\0`, the newline and

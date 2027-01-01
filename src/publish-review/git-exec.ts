@@ -18,6 +18,7 @@
  */
 import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
+import type { GitSetting } from "../git-env-config.js";
 import { gitLaunch, signedOutGitEnv } from "../git-safety.js";
 import { gitArgv, type ProgramArgv } from "../tools/program-argv.js";
 
@@ -43,7 +44,7 @@ const DEFAULT_KEEP_BYTES = 256 * 1024;
 export function runGit(
   cwd: string,
   args: string[],
-  opts: { timeoutMs?: number; keepBytes?: number; input?: string; env?: Record<string, string> } = {},
+  opts: { timeoutMs?: number; keepBytes?: number; input?: string; env?: Record<string, string>; settings?: readonly GitSetting[] } = {},
 ): Promise<GitResult> {
   const keep = opts.keepBytes ?? DEFAULT_KEEP_BYTES;
   const notRun = (e: unknown): GitResult => ({ code: null, stdout: "", stderr: (e as Error).message, sha256: createHash("sha256").digest("hex"), truncated: false });
@@ -71,7 +72,7 @@ export function runGit(
       env: {
         // With the config the server's environment hands git: a rule there can
         // send the push elsewhere, and the review has to see it.
-        ...signedOutGitEnv(),
+        ...signedOutGitEnv(opts.settings),
         // Before the hardening, so a caller's variables cannot undo it.
         ...opts.env,
         GIT_TERMINAL_PROMPT: "0",

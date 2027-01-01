@@ -43,7 +43,8 @@ import {
 import { firebaseDeployPaths } from "./firebase-deploy-scope.js";
 import { supabaseDeployPaths } from "./supabase-deploy-scope.js";
 
-type PartResult = ChangeSetPart | { reason: string; unsafe?: true; unrecognized?: true };
+/** `notSeen`: what else the command may do that the part cannot show; the gate reports it. */
+type PartResult = (ChangeSetPart & { notSeen?: string }) | { reason: string; unsafe?: true; unrecognized?: true };
 
 /** A change git could not read is unknown, with git's reason; anything else is a fault. */
 function unreadable(e: unknown): PartResult {
@@ -61,7 +62,11 @@ export async function computeChangeSet(ops: PublishOperation[]): Promise<ChangeS
     seen.add(key);
     const result = await partFor(op).catch(unreadable);
     if ("reason" in result) unknown.push({ label: op.label, cwd: op.cwd, reason: result.reason, ...(result.unsafe ? { unsafe: true as const } : {}), ...(result.unrecognized ? { unrecognized: true as const } : {}) });
-    else parts.push(op.command ? { ...result, command: op.command } : result);
+    else {
+      const { notSeen, ...part } = result;
+      if (notSeen) unknown.push({ label: op.label, cwd: op.cwd, reason: notSeen });
+      parts.push(op.command ? { ...part, command: op.command } : part);
+    }
   }
   const identity = [
     ...parts.map((p) => p.identity),
@@ -176,7 +181,7 @@ async function pushPart(op: PublishOperation, root: string): Promise<PartResult>
     labels.push(range.baseLabel);
   }
   part.baseLabel = [...new Set(labels)].join("; ");
-  return part;
+  return dry.notSeen ? { ...part, notSeen: dry.notSeen } : part;
 }
 
 async function workingTreePart(op: PublishOperation, root: string): Promise<PartResult> {

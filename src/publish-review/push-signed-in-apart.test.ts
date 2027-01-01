@@ -5,13 +5,17 @@
  * Remotes are loopback HTTP servers; the user's git config is each test's own.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { execFileSync } from "node:child_process";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { execFileSync, spawnSync } from "node:child_process";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { signedOutGitEnv } from "../git-safety.js";
+import { gitChildEnv, signedOutGitEnv } from "../git-safety.js";
+import { sweepGitFolders } from "../git-sign-in.js";
 import { ChangeUnreadableError, diffBetween } from "./git-queries.js";
 import { pushDryRun, type PushDryRunResult } from "./push-dry-run.js";
+import { standInConfig } from "./push-stand-in.js";
 import { serveRepositories, type HttpRemote } from "./push-remote.test-helper.js";
 
 const LOGIN = "me:from-the-users-helper";
@@ -257,7 +261,164 @@ describe("an ordinary push is still answered, signed in as the user", () => {
   }, 60_000);
 });
 
+const CHANGED = { ok: false, unsafe: true, reason: "where the push goes changed while it was being checked; not run before approval" };
+
+describe("a repository that changes where the push goes while it is checked", () => {
+  /** A dry run during whose signed-in call `change` is made to the repository. */
+  async function during(change: () => void, args = ["origin", "main"]): Promise<PushDryRunResult> {
+    let made = false;
+    const watched = await serveRepositories(root, undefined, { asked: () => { if (!made) { made = true; change(); } } });
+    try {
+      git(work, "remote", "set-url", "origin", `${watched.origin}/remote.git`);
+      return await pushDryRun(work, args, {});
+    } finally { await watched.close(); }
+  }
+
+  it("an address added, as a url or a pushurl, is refused", async () => {
+    expect(await during(() => git(work, "config", "--add", "remote.origin.url", "http://127.0.0.1:9/added.git"))).toEqual(CHANGED);
+    git(work, "config", "--unset", "remote.origin.url", "added");
+    expect(await during(() => git(work, "config", "--add", "remote.origin.pushurl", "http://127.0.0.1:9/added.git"))).toEqual(CHANGED);
+  }, 60_000);
+
+  it("an address replaced, by another remote or a folder, is refused for that, and the folder is left alone", async () => {
+    expect(await during(() => git(work, "config", "remote.origin.url", "http://127.0.0.1:9/other.git"))).toEqual(CHANGED);
+    const folder = join(root, "folder");
+    mkdirSync(folder);
+    const startedAt = Date.now();
+    expect(await during(() => git(work, "config", "remote.origin.url", slashes(folder)))).toEqual(CHANGED);
+    expect(readdirSync(folder)).toEqual([]);
+    expect(Date.now() - startedAt).toBeLessThan(12_000);
+  }, 60_000);
+
+  it("another branch checked out, when the push names no remote, is refused; an unrelated setting is not", async () => {
+    git(work, "config", "push.default", "current");
+    git(work, "remote", "add", "backup", "http://127.0.0.1:9/backup.git");
+    git(work, "config", "branch.main.remote", "origin");
+    git(work, "branch", "other");
+    git(work, "config", "branch.other.remote", "backup");
+    expect(await during(() => git(work, "symbolic-ref", "HEAD", "refs/heads/other"), [])).toEqual(CHANGED);
+    git(work, "symbolic-ref", "HEAD", "refs/heads/main");
+    expect(await during(() => git(work, "config", "branch.main.description", "x"), [])).toEqual(MAIN_MOVES);
+  }, 60_000);
+});
+
+describe("what the user's own config asks of a push", () => {
+  it("push.gpgSign does not fail the review, and nothing is signed", async () => {
+    user("push.gpgSign", "true");
+    user("gpg.program", program("signing"));
+    expect(await dryRun()).toEqual(MAIN_MOVES);
+    expect(await dryRun(["--signed", "origin", "main"])).toEqual(MAIN_MOVES);
+    expect(ran()).toBe("");
+  }, 60_000);
+
+  it("the proxy they set for that remote is the one the refs are asked through", async () => {
+    // The address resolves nowhere: only the proxy, which serves it, can answer.
+    const proxied: string[] = [];
+    const proxy = createServer((req, res) => { proxied.push(req.url ?? ""); res.writeHead(404).end(); });
+    await new Promise<void>((ready) => proxy.listen(0, "127.0.0.1", ready));
+    git(work, "remote", "set-url", "origin", "http://git.example.invalid/remote.git");
+    user("remote.origin.proxy", `http://127.0.0.1:${(proxy.address() as AddressInfo).port}`);
+    expect(await dryRun()).toMatchObject({ ok: false });
+    await new Promise((done) => proxy.close(done));
+    expect(proxied[0]).toMatch(/^http:\/\/git\.example\.invalid\/remote\.git\/info\/refs/);
+  }, 60_000);
+});
+
+describe("refs the listing cannot answer for", () => {
+  it("lists every ref of a large push", async () => {
+    const sha = git(work, "rev-parse", "HEAD");
+    execFileSync("git", ["update-ref", "--stdin"], { cwd: work, input: Array.from({ length: 5_000 }, (_, i) => `create refs/tags/a-tag-with-a-name-of-some-length-${i} ${sha}\n`).join("") });
+    const answer = await dryRun(["origin", "--tags"]);
+    expect(answer.ok && answer.refs.length).toBe(5_000);
+  }, 120_000);
+
+  it("a mirror push does not say a ref is deleted, and says what it cannot know", async () => {
+    git(join(root, "remote.git"), "branch", "only-there", "main");
+    git(join(root, "remote.git"), "update-ref", "refs/hidden/one", "main");
+    const hiding = await serveRepositories(root, undefined, { config: ["receive.hideRefs=refs/hidden", "uploadpack.hideRefs=refs/heads/only-there"] });
+    try {
+      git(work, "remote", "set-url", "origin", `${hiding.origin}/remote.git`);
+      const byOption = await dryRun(["--mirror", "origin"]);
+      git(work, "config", "remote.origin.mirror", "true");
+      for (const answer of [byOption, await dryRun(["origin"])]) {
+        expect(answer).toMatchObject({ ok: true, notSeen: expect.stringMatching(/does not show/) });
+        expect(answer.ok && answer.refs.map((r) => `${r.status} ${r.remoteRef}`).sort()).toEqual(["fast-forward refs/heads/main", "unknown refs/hidden/one"]);
+      }
+    } finally { await hiding.close(); }
+  }, 60_000);
+});
+
+describe("the folder the app signs in from", () => {
+  const settingsOnDisk = (folder: string): string => readdirSync(folder, { withFileTypes: true }).map((e) => (e.isDirectory() ? settingsOnDisk(join(folder, e.name)) : readFileSync(join(folder, e.name), "utf8"))).join("\n");
+
+  it("never holds a login: the user's header goes to the one process by its environment", async () => {
+    vi.stubEnv("LAX_DATA_DIR", join(root, "data"));
+    user("http.extraHeader", "X-Login: the-sign-in");
+    user("remote.spare.url", "https://me:the-sign-in@example.invalid/x.git");
+    let onDisk = "";
+    const watched = await serveRepositories(root, LOGIN, { asked: () => { onDisk += settingsOnDisk(join(root, "data", "git-sign-in")); } });
+    git(work, "remote", "set-url", "origin", `${watched.origin}/remote.git`);
+    onDisk += standInConfig([{ key: "http.extraheader", value: "the-sign-in" }, { key: "remote.spare.url", value: "https://me:the-sign-in@example.invalid/x.git" }]);
+    expect(await dryRun()).toEqual(MAIN_MOVES);
+    await watched.close();
+    expect(onDisk).toContain("spare");
+    expect(onDisk).not.toContain("the-sign-in");
+  }, 60_000);
+
+  it("takes away what a run that was ended left, and nothing of one still going", async () => {
+    vi.stubEnv("LAX_DATA_DIR", join(root, "data"));
+    const parent = join(root, "data", "git-sign-in"), old = new Date(Date.now() - 10 * 60_000), ancient = new Date(Date.now() - 2 * 3_600_000);
+    const gone = spawnSync(process.execPath, ["-e", ""]).pid;
+    for (const [name, when] of [[`run-${gone}-old`, old], [`run-${gone}-now`, new Date()], [`run-${process.pid}-old`, old], [`run-${process.pid}-ancient`, ancient], ["run-unnamed", ancient]] as const) {
+      mkdirSync(join(parent, name), { recursive: true });
+      writeFileSync(join(parent, name, "settings"), "x");
+      utimesSync(join(parent, name), when, when);
+    }
+    await sweepGitFolders();
+    expect(readdirSync(parent).sort()).toEqual([`run-${gone}-now`, `run-${process.pid}-old`].sort());
+    utimesSync(join(parent, `run-${gone}-now`), old, old);
+    await dryRun();
+    expect(readdirSync(parent)).toEqual([`run-${process.pid}-old`]);
+  }, 60_000);
+
+  it("a link in its place is refused, not followed", async () => {
+    vi.stubEnv("LAX_DATA_DIR", join(root, "data"));
+    mkdirSync(join(root, "data"));
+    mkdirSync(join(root, "elsewhere", "run-1-old"), { recursive: true });
+    utimesSync(join(root, "elsewhere", "run-1-old"), new Date(0), new Date(0));
+    symlinkSync(join(root, "elsewhere"), join(root, "data", "git-sign-in"), "junction");
+    expect(await dryRun()).toMatchObject({ ok: false, unsafe: true, reason: expect.stringMatching(/git-sign-in is a link to another place/) });
+    expect(readdirSync(join(root, "elsewhere"))).toEqual(["run-1-old"]);
+    expect(remote.requests).toEqual([]);
+  }, 60_000);
+});
+
 describe("the git that reads the agent's repository holds no sign-in", () => {
+  it("gets only what git needs to run here: no proxy, token or stray git variable", () => {
+    vi.stubEnv("GIT_CEILING_DIRECTORIES", "/c");
+    for (const name of ["HTTPS_PROXY", "http_proxy", "ALL_PROXY", "GIT_PAT", "GIT_INDEX_FILE", "GIT_TRACE", "MY_PAT", "NODE_OPTIONS", "GIT_SSL_CERT", "GIT_HTTP_USER_AGENT"]) vi.stubEnv(name, "http://me:the-sign-in@h/");
+    vi.stubEnv("GIT_CONFIG_COUNT", "4");
+    const handed = [["http.https://h/it's/.extraHeader", "the-sign-in"], ["url.https://me:the-sign-in@h/.insteadOf", "https://h/"], ["url.https://h/.pushInsteadOf", "https://me:the-sign-in@h/"], ["github.token", "the-sign-in"]];
+    handed.forEach(([key, value], i) => { vi.stubEnv(`GIT_CONFIG_KEY_${i}`, key); vi.stubEnv(`GIT_CONFIG_VALUE_${i}`, value); });
+    vi.stubEnv("GIT_CONFIG_PARAMETERS", "'http.https://h/it'\\''s/.extraHeader'='the-sign-in' 'credential.helper=the-sign-in' 'push.default'='current'");
+    const env = signedOutGitEnv();
+    expect(JSON.stringify(env)).not.toContain("the-sign-in");
+    expect(Object.keys(env).filter((name) => name.startsWith("GIT_") && !/^GIT_CONFIG_(?:KEY|VALUE)_/.test(name)).sort()).toEqual(["GIT_ALLOW_PROTOCOL", "GIT_CEILING_DIRECTORIES", "GIT_CONFIG_COUNT", "GIT_CONFIG_GLOBAL", "GIT_CONFIG_SYSTEM", "GIT_NO_LAZY_FETCH"]);
+    // Still seen, so a review can say the setting is there.
+    const given = Array.from({ length: Number(env.GIT_CONFIG_COUNT) }, (_, i) => [env[`GIT_CONFIG_KEY_${i}`], env[`GIT_CONFIG_VALUE_${i}`]]);
+    expect(given).toEqual([["http.https://h/it's/.extraHeader", ""], ["url.https://h/.insteadOf", "https://h/"], ["url.https://h/.pushInsteadOf", "https://"], ["http.https://h/it's/.extraHeader", ""], ["credential.helper", ""], ["push.default", "current"]]);
+  });
+
+  it("the signed-in git gets the user's ways to sign in, and no stray git variable", () => {
+    for (const name of ["GIT_INDEX_FILE", "GIT_WORK_TREE", "GIT_PAT", "GIT_TRACE"]) vi.stubEnv(name, "x");
+    vi.stubEnv("SSH_AUTH_SOCK", "/agent");
+    vi.stubEnv("GIT_SSH_COMMAND", "ssh -i k");
+    vi.stubEnv("GIT_SSL_CAINFO", "/ca.pem");
+    const env = gitChildEnv(process.env, "signed-in");
+    expect(env).toMatchObject({ SSH_AUTH_SOCK: "/agent", GIT_SSH_COMMAND: "ssh -i k", GIT_SSL_CAINFO: "/ca.pem" });
+    for (const name of ["GIT_INDEX_FILE", "GIT_WORK_TREE", "GIT_PAT", "GIT_TRACE"]) expect(env).not.toHaveProperty(name);
+  });
+
   it("is given no askpass program, agent socket, ssh command or login setting, and no transport", () => {
     for (const name of ["SSH_AUTH_SOCK", "SSH_ASKPASS", "GIT_ASKPASS", "GIT_SSH_COMMAND"]) vi.stubEnv(name, "the-sign-in");
     vi.stubEnv("GIT_CONFIG_COUNT", "2");
@@ -265,11 +426,9 @@ describe("the git that reads the agent's repository holds no sign-in", () => {
     vi.stubEnv("GIT_CONFIG_VALUE_0", "Authorization: the-sign-in");
     vi.stubEnv("GIT_CONFIG_KEY_1", "url.https://mirror.example/.insteadOf");
     vi.stubEnv("GIT_CONFIG_VALUE_1", "https://example.invalid/");
-    vi.stubEnv("GIT_CONFIG_PARAMETERS", "'http.extraHeader'='Authorization: the-sign-in' 'url.a.insteadOf'='b'");
     const env = signedOutGitEnv();
     expect(JSON.stringify(env)).not.toContain("the-sign-in");
     expect(env).toMatchObject({ GIT_ALLOW_PROTOCOL: "none", GIT_NO_LAZY_FETCH: "1", GIT_CONFIG_KEY_0: "http.extraHeader", GIT_CONFIG_VALUE_1: "https://example.invalid/" });
-    expect(env.GIT_CONFIG_PARAMETERS).toBe("'http.extraHeader'='' 'url.a.insteadOf'='b'");
   });
 });
 

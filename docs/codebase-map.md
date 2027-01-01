@@ -41,7 +41,7 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 | `src/context-manager/` | 47 | 24 | L |  |
 | `src/auth/` | 45 | 15 | L |  |
 | `src/autonomy/` | 45 | 9 | M |  |
-| `src/desktop-contract/` | 44 | 16 | M |  |
+| `src/desktop-contract/` | 45 | 16 | M |  |
 | `src/agents/` | 41 | 52 | XL |  |
 | `src/inbox/` | 40 | 10 | L |  |
 | `src/app-runtime/` | 38 | 20 | L |  |
@@ -160,6 +160,7 @@ Loose files at the root of `src/` (entry + cross-cutting surfaces).
 | `src/ffmpeg-bin.ts` | S |
 | `src/ffmpeg-input.ts` | S |
 | `src/ffmpeg-run.ts` | S |
+| `src/git-env-config.ts` | S |
 | `src/git-safety.ts` | S |
 | `src/git-sign-in.ts` | S |
 | `src/harness-rows.ts` | S |

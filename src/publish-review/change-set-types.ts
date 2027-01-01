@@ -11,7 +11,9 @@ export interface RefUpdate {
   remoteRef: string;
   /** Local side of the refspec: refs/heads/main, HEAD, (delete). */
   localRef: string;
-  status: "new" | "fast-forward" | "forced" | "deleted" | "up-to-date" | "rejected";
+  status: "new" | "fast-forward" | "forced" | "deleted" | "up-to-date" | "rejected"
+    /** The remote lists it and a mirroring push would delete it, if the remote lets that push see it. */
+    | "unknown";
   /** Full shas where git reports them. */
   oldSha?: string;
   newSha?: string;

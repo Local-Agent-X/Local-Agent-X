@@ -33,7 +33,7 @@ vi.mock("./github-token.js", () => ({ githubIntegrationToken: () => integration.
 // Every git the review starts, with what it was given and what it printed; the
 // signed-in ones with the settings they signed in on.
 interface Call { args: string[]; env?: Record<string, string>; settings?: readonly GitSetting[]; stdout: string; stderr: string }
-const exec = vi.hoisted(() => ({ calls: [] as Call[] }));
+const exec = vi.hoisted(() => ({ calls: [] as Call[], cutShort: false }));
 vi.mock("../git-sign-in.js", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../git-sign-in.js")>();
   return {
@@ -52,12 +52,15 @@ vi.mock("./git-exec.js", async (importOriginal) => {
     runGit: async (...[cwd, args, opts]: Parameters<typeof actual.runGit>) => {
       const r = await actual.runGit(cwd, args, opts);
       exec.calls.push({ args, env: opts?.env, stdout: r.stdout, stderr: r.stderr });
+      if (exec.cutShort && args.includes("--dry-run")) return { ...r, truncated: true };
       return r;
     },
   };
 });
 
-import { inAppGitFolder, onlyTheseSettings, type GitSetting } from "../git-sign-in.js";
+import { settingsEnv, type GitSetting } from "../git-env-config.js";
+import { inAppGitFolder } from "../git-sign-in.js";
+import { readWholeConfig } from "./config-scope.js";
 import { passThroughArgs, pushDryRun, refusePushInvocation, userSettings, type PushInvocation } from "./push-dry-run.js";
 import { pushToStandIns } from "./push-stand-in.js";
 import { isNetworkTransport } from "./push-transport-guard.js";
@@ -123,12 +126,12 @@ function markerHelper(marker: string, password = "leaked"): string {
   return `!touch '${slashes(join(root, marker))}'; echo username=agent; echo password=${password}; :`;
 }
 
-/** What the helpers in `settings` answer for `url`, asked by a git on exactly the
- *  settings file the signed-in git gets; empty when none answers. */
+/** What the helpers in `settings` answer for `url`, asked by a git given them
+ *  as the signed-in git is; empty when none answers. */
 async function credentialFor(url: string, settings: readonly GitSetting[], env?: Record<string, string>): Promise<string> {
   return inAppGitFolder(async (folder) => spawnSync("git", ["-c", "core.askPass=", "credential", "fill"], {
     cwd: folder, encoding: "utf8", input: `url=${url}\n\n`,
-    env: { ...process.env, ...env, ...await onlyTheseSettings(folder, settings), GIT_DIR: folder, GIT_TERMINAL_PROMPT: "0" },
+    env: { ...process.env, ...env, ...settingsEnv(settings), GIT_CONFIG_GLOBAL: join(folder, "none"), GIT_CONFIG_NOSYSTEM: "1", GIT_DIR: folder, GIT_TERMINAL_PROMPT: "0" },
   }).stdout);
 }
 
@@ -378,6 +381,14 @@ describe("pushDryRun overrides repository config that would start a program", ()
     });
   });
 
+  it("says the answer is incomplete when git's list of refs was cut short", async () => {
+    guard.bypass = true;
+    exec.cutShort = true;
+    try {
+      expect(await pushDryRun(work, ["origin", "main"], {})).toEqual({ ok: false, reason: expect.stringMatching(/more refs than the review can list/) });
+    } finally { exec.cutShort = false; }
+  });
+
   it("runs plain ssh, not the repository's core.sshCommand", async () => {
     const marker = join(root, "ssh-command-ran");
     git(work, "remote", "set-url", "origin", "ssh://127.0.0.1:1/acme/app.git");
@@ -434,7 +445,7 @@ describe("pushDryRun overrides repository config that would start a program", ()
 // remote.
 describe("pushDryRun signs in with the user's own credential helpers, never the repository's", () => {
   async function lent() {
-    const r = await userSettings(work);
+    const r = userSettings(await readWholeConfig(work));
     if (!r.ok) throw new Error(r.reason);
     return r.settings;
   }
@@ -585,7 +596,7 @@ describe("pushDryRun signs a GitHub push in with the GitHub integration's token 
 
 describe("pushDryRun refuses a repository whose config would shape the signed-in connection", () => {
   const reason = async (): Promise<string> => {
-    const r = await userSettings(work);
+    const r = userSettings(await readWholeConfig(work));
     return r.ok ? "(lent)" : r.reason;
   };
 
@@ -632,7 +643,7 @@ describe("pushDryRun refuses a repository whose config would shape the signed-in
   });
 
   it("refuses when the config is too long to read in full, as the repository's part is what gets cut", async () => {
-    appendFileSync(join(work, ".git", "config"), `[http]\n${"\tpostBuffer = 1\n".repeat(12_000)}\tsslVerify = false\n`);
+    appendFileSync(join(work, ".git", "config"), `[http]\n${"\tpostBuffer = 1\n".repeat(200_000)}\tsslVerify = false\n`);
     expect(await reason()).toMatch(/could not read the config .*larger than the review reads.*not run before approval$/);
   });
 

@@ -314,6 +314,12 @@ if (!localModelQualificationBoot && process.env.LAX_SELF_EDIT_PROBE !== "1") {
       } catch (e) {
         logger.warn(`[boot] deferred orphan worktree sweep failed: ${(e as Error).message}`);
       }
+      try {
+        const { sweepGitFolders } = await import("./git-sign-in.js");
+        await sweepGitFolders();
+      } catch (e) {
+        logger.warn(`[boot] could not clear the folders git signs in from: ${(e as Error).message}`);
+      }
     })();
   }, 5000);
 

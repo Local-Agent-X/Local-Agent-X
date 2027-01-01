@@ -7,12 +7,15 @@
  * fetched them) and takes nothing.
  *
  * This git has no sign-in and can open no connection (git-exec.ts); the one
- * transport allowed is the local one the stand-in is reached by.
+ * transport allowed is the local one the stand-in is reached by. What runs at the
+ * other end is the app's argument, and it knows the stand-ins by their full
+ * paths: wherever the repository points the push meanwhile, nothing else answers.
  */
 import { existsSync } from "node:fs";
 import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { inAppGitFolder, onlyTheseSettings, type GitSetting } from "../git-sign-in.js";
+import { signedOutSettings, withoutLogin, type GitSetting } from "../git-env-config.js";
+import { inAppGitFolder } from "../git-sign-in.js";
 import { runGit, type GitResult } from "./git-exec.js";
 
 export interface RemoteRef { sha: string; name: string }
@@ -20,13 +23,20 @@ export interface RemoteRef { sha: string; name: string }
 /** The address the push names, and the refs the remote there holds. */
 export interface StandIn { from: string; refs: readonly RemoteRef[] }
 
-// Run by git as `<this> '<folder>'`: marks the folder as asked, answers, and
-// reads to the end what git sends, so git never writes to a closed pipe.
-const RECEIVE_PACK = 'stand_in() { : > "$1/asked"; cat "$1/refs"; cat > /dev/null; }; stand_in';
+/** Most of the answer kept: a line for each ref, some 250,000 of them. */
+const KEEP_BYTES = 32 * 1024 * 1024;
 
-// What a push may ask of a server before git says what it would do. A signed
-// push is left out: nothing here could say whether the remote takes one.
-const CAPABILITIES = "report-status delete-refs atomic push-options ofs-delta";
+const shellQuoted = (text: string): string => `'${text.replace(/'/g, "'\\''")}'`;
+
+/** Run by git as `<this> '<folder>'`: does nothing in a folder that is not a
+ *  stand-in. In one it marks it as asked, answers, and reads to the end what git
+ *  sends, so git never writes to a closed pipe. */
+const receivePack = (paths: string[]): string =>
+  `stand_in() { case "$1" in ${paths.map(shellQuoted).join("|") || "''"}) ;; *) exit 1 ;; esac; : > "$1/asked"; cat "$1/refs"; cat > /dev/null; }; stand_in`;
+
+// What a push may ask of a server before git says what it would do. push-cert is
+// for a push that will be signed: a dry one takes the offer and signs nothing.
+const CAPABILITIES = "report-status delete-refs atomic push-options ofs-delta push-cert=review";
 
 /** The list a server opens a push with, in git's packet lines. */
 function advertised(refs: readonly RemoteRef[], objectFormat: string): string {
@@ -37,33 +47,55 @@ function advertised(refs: readonly RemoteRef[], objectFormat: string): string {
   return `${lines.join("")}0000`;
 }
 
-/** The dry run's argv, against a stand-in. The agent's (already filtered)
- *  arguments come last, so git's rule that the last value wins cannot undo it
- *  silently: passThroughArgs (push-dry-run.ts) drops what would. */
-const standInArgv = (passed: string[]): string[] =>
-  ["-c", "credential.helper=", "push", "--dry-run", "--porcelain", "--no-verify", "--recurse-submodules=no", `--receive-pack=${RECEIVE_PACK}`, ...passed];
+const quoted = (text: string): string => `"${text.replace(/["\\]/g, "\\$&").replace(/\n/g, "\\n").replace(/\t/g, "\\t")}"`;
+
+function settingLines({ key, value }: GitSetting): string {
+  const first = key.indexOf("."), last = key.lastIndexOf(".");
+  // A section's own name escapes only the quote and the backslash.
+  const inner = first === last ? "" : ` "${key.slice(first + 1, last).replace(/["\\]/g, "\\$&")}"`;
+  return `[${key.slice(0, first)}${inner}]\n\t${key.slice(last + 1)}${value === null ? "" : ` = ${quoted(value)}`}\n`;
+}
+
+/** The config file git reads in place of the user's, so that the repository's own
+ *  still outranks it: their settings that bear on what a push sends, no login among
+ *  them, and no rewrite rule (already followed in the address). */
+export const standInConfig = (settings: readonly GitSetting[]): string =>
+  signedOutSettings(settings).filter((s) => !/^(?:url|credential|http)\./i.test(s.key)).map(settingLines).join("");
+
+// The agent's (already filtered) arguments come last, so git's rule that the last
+// value wins cannot undo the dry run silently: passThroughArgs (push-dry-run.ts)
+// drops what would. A negotiation would ask the stand-in for what it has not.
+const standInArgv = (paths: string[], passed: string[]): string[] => [
+  "-c", "credential.helper=", "-c", "push.negotiate=false",
+  "push", "--dry-run", "--porcelain", "--no-verify", "--recurse-submodules=no", `--receive-pack=${receivePack(paths)}`, ...passed,
+];
 
 /**
  * Dry-run the push in `cwd` with each address replaced by its stand-in, on the
- * user's `settings`. `asked` is the addresses git went to: of the remotes a push
- * that names none could mean, the one it means. `strayed` is set when git
- * answered from anywhere else: the repository changed since it was checked.
+ * user's `settings`. `objectFormat` is the repository's, for a remote with no
+ * refs. `asked` is the addresses git went to: of the remotes a push that names
+ * none could mean, the one it means. `strayed` is set when git had an answer from
+ * anywhere else.
  */
-export function pushToStandIns(cwd: string, passed: string[], standIns: readonly StandIn[], settings: readonly GitSetting[]): Promise<{ result: GitResult; asked: string[]; strayed: boolean }> {
+export function pushToStandIns(
+  cwd: string, passed: string[], standIns: readonly StandIn[], settings: readonly GitSetting[], objectFormat = "sha1",
+): Promise<{ result: GitResult; asked: string[]; strayed: boolean }> {
   return inAppGitFolder(async (folder) => {
-    const local = await runGit(cwd, ["rev-parse", "--show-object-format"]);
     const places = standIns.map(({ from, refs }, i) => ({ from, refs, path: join(folder, `remote-${i}`).replace(/\\/g, "/") }));
-    for (const { refs, path } of places) {
+    await Promise.all(places.map(async ({ refs, path }) => {
       await mkdir(path);
-      const format = refs.length > 0 ? (refs[0].sha.length === 64 ? "sha256" : "sha1") : local.stdout.trim() || "sha1";
-      await writeFile(join(path, "refs"), advertised(refs, format));
-    }
-    // A rule as long as the address outranks any shorter one, and the first read
-    // wins a tie, so these come first and the user's own (already followed in
-    // the address) are left out, with the settings that sign in.
-    const rules = places.flatMap(({ from, path }) => ["insteadof", "pushinsteadof"].map((kind) => ({ key: `url.${path}.${kind}`, value: from })));
-    const env = await onlyTheseSettings(folder, [...rules, ...settings.filter((s) => !/^(?:url|credential|http)\./.test(s.key))]);
-    const result = await runGit(cwd, standInArgv(passed), { env: { ...env, GIT_ALLOW_PROTOCOL: "file" } });
+      await writeFile(join(path, "refs"), advertised(refs, refs.length === 0 ? objectFormat : refs[0].sha.length === 64 ? "sha256" : "sha1"), { mode: 0o600 });
+    }));
+    const config = join(folder, "settings");
+    // A rule as long as the address outranks any shorter one. One whose address
+    // holds a login goes by the environment alone; the others stand in the file
+    // too, where they are read before any the repository has.
+    const rules = places.flatMap(({ from, path }) => [...new Set([from, withoutLogin(from)])]
+      .flatMap((value) => ["insteadof", "pushinsteadof"].map((kind) => ({ key: `url.${path}.${kind}`, value }))));
+    await writeFile(config, rules.filter(({ value }) => value === withoutLogin(value)).map(settingLines).join("") + standInConfig(settings), { encoding: "utf-8", mode: 0o600 });
+    const result = await runGit(cwd, standInArgv(places.map(({ path }) => path), passed), {
+      settings: rules, keepBytes: KEEP_BYTES, env: { GIT_CONFIG_GLOBAL: config, GIT_CONFIG_NOSYSTEM: "1", GIT_ALLOW_PROTOCOL: "file" },
+    });
     const answered = [...result.stdout.matchAll(/^To (.*?)\r?$/gm)].map(([, place]) => place);
     return { result, strayed: answered.some((place) => !places.some(({ path }) => path === place)), asked: places.filter(({ path }) => existsSync(join(path, "asked"))).map(({ from }) => from) };
   });

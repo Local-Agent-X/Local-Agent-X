@@ -25,17 +25,19 @@ export interface HttpRemote {
   close: () => Promise<void>;
 }
 
-/** Serve the repositories under `folder`. With `login` (`user:password`), only to who sends it. */
-export async function serveRepositories(folder: string, login?: string): Promise<HttpRemote> {
+/** Serve the repositories under `folder`. With `login` (`user:password`), only to who sends it.
+ *  `asked` runs at each request, before it is answered; `config` is git settings of the server's. */
+export async function serveRepositories(folder: string, login?: string, on: { asked?: () => void; config?: string[] } = {}): Promise<HttpRemote> {
   const requests: string[] = [];
   const server = createServer((req, res) => {
     requests.push(`${req.method} ${req.url}`);
+    on.asked?.();
     if (login && req.headers.authorization !== `Basic ${Buffer.from(login).toString("base64")}`) {
       res.writeHead(401, { "WWW-Authenticate": 'Basic realm="t"' }).end();
       return;
     }
     const [path, query = ""] = (req.url ?? "").split("?");
-    const cgi = spawn("git", ["-c", "safe.directory=*", "-c", "http.receivepack=true", "http-backend"], {
+    const cgi = spawn("git", ["-c", "safe.directory=*", "-c", "http.receivepack=true", ...(on.config ?? []).flatMap((c) => ["-c", c]), "http-backend"], {
       env: {
         ...process.env, GIT_PROJECT_ROOT: folder, GIT_HTTP_EXPORT_ALL: "1", PATH_INFO: path, QUERY_STRING: query, REQUEST_METHOD: req.method,
         CONTENT_TYPE: req.headers["content-type"] ?? "", GIT_PROTOCOL: String(req.headers["git-protocol"] ?? ""), REMOTE_USER: "t", REMOTE_ADDR: "127.0.0.1",

@@ -8,49 +8,61 @@
  * repository says with the user's login. So {@link signedInGit} takes no folder:
  * it runs in one the app makes for that one command, in the data folder (which
  * the agent's caged shell cannot write, and its file tools only with the user's
- * yes), with no repository in it and none looked for around it, on a config the app writes.
- * The caller has read the repository with a git that has no sign-in
+ * yes), with no repository in it and none looked for around it, on settings the
+ * app passes. The caller has read the repository with a git that has no sign-in
  * (signedOutGitEnv, git-safety.ts), and passes what it found, the address
  * included, as plain arguments.
+ *
+ * The settings, a login in an http header among them, go to that one process in
+ * its environment and are never written down.
  *
  * On a machine with no usable shell cage the agent's shell runs as the user, so
  * it can write this folder as it can the user's own git config. What holds there
  * is that no setting in the repository reaches the signed-in git.
  */
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { lstat, mkdir, mkdtemp, readdir, rm } from "node:fs/promises";
 import { join } from "node:path";
-import { composeGitArgs, execGit } from "./git-safety.js";
+import { isPidAlive } from "./desktop-contract/pid-probe.js";
+import { settingsEnv, type GitSetting } from "./git-env-config.js";
+import { composeGitArgs, execGit, gitChildEnv } from "./git-safety.js";
 import { getLaxDir } from "./lax-data-dir.js";
 
-/** One git setting; a null value is a key written with no `=`, which git reads as true. */
-export interface GitSetting { key: string; value: string | null }
+/** The app's folder is not one it may use; the message says why. */
+export class AppGitFolderError extends Error {}
+
+// A run takes seconds. One whose app is gone may have left a git that is still
+// ending; one whose app seems alive past an hour had its number taken over.
+const ENDED_AFTER_MS = 2 * 60_000;
+const NEVER_THIS_LONG_MS = 60 * 60_000;
+
+// Windows holds a folder a moment after the last program in it ends.
+const remove = (folder: string): Promise<void> => rm(folder, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }).catch(() => undefined);
+
+const parentFolder = (): string => join(getLaxDir(), "git-sign-in");
+
+/** Removes what runs that were ended midway left. Called at start and before each run. */
+export async function sweepGitFolders(now = Date.now()): Promise<void> {
+  const parent = parentFolder();
+  const held = await lstat(parent).catch(() => null);
+  if (!held) return;
+  // A junction reads as a link here too. What it leads to is not the app's.
+  if (!held.isDirectory()) throw new AppGitFolderError(`${parent} is a link to another place, or not a folder; remove it and try again`);
+  await Promise.all((await readdir(parent)).map(async (name) => {
+    const folder = join(parent, name), made = (await lstat(folder).catch(() => null))?.mtimeMs;
+    if (made === undefined) return;
+    const owner = Number(/^run-(\d+)-/.exec(name)?.[1] ?? process.pid);
+    if (now - made > (isPidAlive(owner) ? NEVER_THIS_LONG_MS : ENDED_AFTER_MS)) await remove(folder);
+  }));
+}
 
 /** Runs `use` with an empty folder of the app's own, removed afterwards. */
 export async function inAppGitFolder<T>(use: (folder: string) => Promise<T>): Promise<T> {
-  const parent = join(getLaxDir(), "git-sign-in");
+  await sweepGitFolders();
+  const parent = parentFolder();
   await mkdir(parent, { recursive: true, mode: 0o700 });
-  const folder = await mkdtemp(join(parent, "run-"));
-  try { return await use(folder); } finally {
-    // Windows holds a folder a moment after the last program in it ends.
-    await rm(folder, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }).catch(() => undefined);
-  }
-}
-
-const quoted = (text: string): string => `"${text.replace(/["\\]/g, "\\$&").replace(/\n/g, "\\n").replace(/\t/g, "\\t")}"`;
-
-function settingLines({ key, value }: GitSetting): string {
-  const first = key.indexOf("."), last = key.lastIndexOf(".");
-  // A section's own name escapes only the quote and the backslash.
-  const inner = first === last ? "" : ` "${key.slice(first + 1, last).replace(/["\\]/g, "\\$&")}"`;
-  return `[${key.slice(0, first)}${inner}]\n\t${key.slice(last + 1)}${value === null ? "" : ` = ${quoted(value)}`}\n`;
-}
-
-/** Writes `settings` as a config file in `folder`, and returns the environment
- *  that makes it all git reads of the user's and the system's config. */
-export async function onlyTheseSettings(folder: string, settings: readonly GitSetting[]): Promise<Record<string, string>> {
-  const file = join(folder, "settings");
-  await writeFile(file, settings.map(settingLines).join(""), { encoding: "utf-8", mode: 0o600 });
-  return { GIT_CONFIG_GLOBAL: file, GIT_CONFIG_NOSYSTEM: "1" };
+  // Made for the owner alone (mkdtemp's 0700; on Windows, the data folder's own access list).
+  const folder = await mkdtemp(join(parent, `run-${process.pid}-`));
+  try { return await use(folder); } finally { await remove(folder); }
 }
 
 // Over any setting: no prompt or window that would hold the caller up, and only
@@ -64,17 +76,14 @@ const MAX_OUTPUT = 64 * 1024 * 1024;
  * Resolves with stdout; rejects as {@link execGit} does.
  */
 export function signedInGit(args: string[], options: { settings: readonly GitSetting[]; timeoutMs: number; env?: Record<string, string> }): Promise<string> {
-  return inAppGitFolder(async (folder) => {
-    const cwd = join(folder, "empty");
-    await mkdir(cwd);
-    return execGit(composeGitArgs([...SIGNED_IN_ARGS, ...args]), {
-      cwd, timeout: options.timeoutMs, maxBuffer: MAX_OUTPUT,
-      env: {
-        ...options.env, ...await onlyTheseSettings(folder, options.settings),
-        // Named, git looks for no repository in the folders above.
-        GIT_DIR: cwd,
-        GIT_TERMINAL_PROMPT: "0", GCM_INTERACTIVE: "never", LC_ALL: "C",
-      },
-    });
-  });
+  return inAppGitFolder((folder) => execGit(composeGitArgs([...SIGNED_IN_ARGS, ...args]), {
+    cwd: folder, timeout: options.timeoutMs, maxBuffer: MAX_OUTPUT, base: gitChildEnv(process.env, "signed-in"),
+    env: {
+      ...options.env, ...settingsEnv(options.settings),
+      // The settings are all git reads: no config file, and, its folder named,
+      // no repository in the folders above.
+      GIT_CONFIG_GLOBAL: join(folder, "none"), GIT_CONFIG_NOSYSTEM: "1", GIT_DIR: folder,
+      GIT_TERMINAL_PROMPT: "0", GCM_INTERACTIVE: "never", LC_ALL: "C",
+    },
+  }));
 }

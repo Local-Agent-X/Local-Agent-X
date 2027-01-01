@@ -16,7 +16,7 @@
  * command-line override cannot displace one the repository sets.
  */
 import { runGit } from "./git-exec.js";
-import { isUserScope, readConfig } from "./config-scope.js";
+import { isUserScope, readWholeConfig, type ConfigEntry, type ConfigRead } from "./config-scope.js";
 
 const NETWORK_SCHEMES = new Set(["https", "http", "ssh", "git+ssh", "ssh+git"]);
 
@@ -85,14 +85,16 @@ interface Rewrite { base: string; prefix: string; kind: RewriteKind; scope: stri
 type Rewrites = Record<RewriteKind, Rewrite[]>;
 const KIND_NAME: Record<RewriteKind, string> = { insteadof: "insteadOf", pushinsteadof: "pushInsteadOf" };
 
+/** The values of `key`, in git's order; the last is the one `git config --get` gives. */
+const valuesOf = (entries: readonly ConfigEntry[], key: string): string[] => entries.flatMap((e) => (e.key === key && e.value ? [e.value] : []));
+
 /** Every rewrite rule, each kind in git's order: by base as first read, then
  *  by value (remote.c make_rewrite / add_instead_of). git ignores a rule with
  *  no base, and so does the pattern. */
-async function readRewrites(cwd: string): Promise<Rewrites | string> {
-  const read = await readConfig(cwd, "^url\\..*\\.(push)?insteadof$");
-  if (!read.ok) return `git could not read the url.*.insteadOf rules (${read.reason})`;
+function rewritesIn(entries: readonly ConfigEntry[]): Rewrites {
   const byBase = { insteadof: new Map<string, Rewrite[]>(), pushinsteadof: new Map<string, Rewrite[]>() };
-  for (const { scope, key, value } of read.entries) {
+  for (const { scope, key, value } of entries) {
+    if (!/^url\..*\.(?:push)?insteadof$/s.test(key)) continue;
     const dot = key.lastIndexOf(".");
     const kind = key.slice(dot + 1) as RewriteKind;
     const base = key.slice("url.".length, dot);
@@ -104,15 +106,16 @@ async function readRewrites(cwd: string): Promise<Rewrites | string> {
 }
 
 /** The rule git applies to `url`: the longest matching prefix, the earliest in
- *  readRewrites' order on a tie (remote.c alias_url). */
+ *  rewritesIn's order on a tie (remote.c alias_url). */
 function ruleFor(rules: Rewrite[], url: string): Rewrite | null {
   let best: Rewrite | null = null;
   for (const r of rules) if (url.startsWith(r.prefix) && (!best || r.prefix.length > best.prefix.length)) best = r;
   return best;
 }
 
-/** One address a push goes to: `from` as the remote or the command names it, `url` after the rewrite rule. */
-export interface PushTarget { from: string; url: string; rule: Rewrite | null }
+/** One address a push goes to: `from` as the remote or the command names it, `url`
+ *  after the rewrite rule, `remote` what the push or the config calls it. */
+export interface PushTarget { from: string; url: string; rule: Rewrite | null; remote?: string }
 const through = (from: string, rule: Rewrite | null): PushTarget =>
   ({ from, url: rule ? rule.base + from.slice(rule.prefix.length) : from, rule });
 
@@ -137,17 +140,15 @@ type Resolved = { targets: PushTarget[] } | { refusal: string };
  *  be the ones git reports; anything else is a URL git is handed directly
  *  (`asUrl`). A name that is neither, when not `asUrl`, goes nowhere: git
  *  refuses it too. */
-async function resolveDestination(cwd: string, dest: string, asUrl: boolean, rewrites: Rewrites): Promise<Resolved> {
+async function resolveDestination(cwd: string, dest: string, asUrl: boolean, entries: readonly ConfigEntry[], rewrites: Rewrites): Promise<Resolved> {
   const reported = await lines(cwd, ["remote", "get-url", "--push", "--all", dest]);
   let targets: PushTarget[];
   if (reported) {
     for (const key of ["vcs", "receivepack"]) {
-      const value = (await lines(cwd, ["config", "--get", `remote.${dest}.${key}`]))?.[0];
+      const value = valuesOf(entries, `remote.${dest}.${key}`).at(-1);
       if (value) return { refusal: `the remote "${dest}" sets remote.${dest}.${key}=${value}, a program the dry run would start` };
     }
-    const pushurls = (await lines(cwd, ["config", "--get-all", `remote.${dest}.pushurl`])) ?? [];
-    const urls = (await lines(cwd, ["config", "--get-all", `remote.${dest}.url`])) ?? [];
-    targets = pushTargets(pushurls, urls, rewrites);
+    targets = pushTargets(valuesOf(entries, `remote.${dest}.pushurl`), valuesOf(entries, `remote.${dest}.url`), rewrites);
     if (targets.length !== reported.length || targets.some((t, i) => t.url !== reported[i])) {
       return { refusal: `git would push "${dest}" to ${reported.map(shownUrl).join(", ") || "nothing"}, not the ${targets.map((t) => shownUrl(t.url)).join(", ") || "no URL"} its configuration and url.*.insteadOf / pushInsteadOf rules name` };
     }
@@ -162,21 +163,17 @@ async function resolveDestination(cwd: string, dest: string, asUrl: boolean, rew
   }
   const local = targets.find((t) => !isNetworkTransport(t.url));
   if (local) return { refusal: `the push goes to ${shownUrl(local.url)}, which is not an https/ssh remote: a local path, file://, git:// or remote-helper transport runs on this machine` };
-  return { targets };
+  return { targets: targets.map((t) => ({ ...t, remote: dest })) };
 }
 
 /** The candidates git picks a push destination from when the push names none:
  *  the current branch's pushRemote and remote, and remote.pushDefault (git's
  *  order among them is not relied on, all are checked); with none of those
  *  set, every configured remote plus "origin". */
-async function defaultDestinations(cwd: string): Promise<Array<{ dest: string; asUrl: boolean }>> {
+async function defaultDestinations(cwd: string, entries: readonly ConfigEntry[]): Promise<Array<{ dest: string; asUrl: boolean }>> {
   const branch = (await lines(cwd, ["symbolic-ref", "--short", "-q", "HEAD"]))?.[0];
-  const keys = [...(branch ? [`branch.${branch}.pushRemote`, `branch.${branch}.remote`] : []), "remote.pushDefault"];
-  const chosen: string[] = [];
-  for (const key of keys) {
-    const value = (await lines(cwd, ["config", "--get", key]))?.[0];
-    if (value) chosen.push(value);
-  }
+  const keys = [...(branch ? [`branch.${branch}.pushremote`, `branch.${branch}.remote`] : []), "remote.pushdefault"];
+  const chosen = keys.flatMap((key) => valuesOf(entries, key).slice(-1));
   if (chosen.length > 0) return chosen.map((dest) => ({ dest, asUrl: true }));
   const remotes = (await lines(cwd, ["remote"])) ?? [];
   return [...new Set([...remotes, "origin"])].map((dest) => ({ dest, asUrl: false }));
@@ -185,15 +182,15 @@ async function defaultDestinations(cwd: string): Promise<Array<{ dest: string; a
 /** Every address the push these (already filtered) arguments describe could go
  *  to, or why it must not be dry-run before approval: every one has to be a
  *  network remote, at the URL its configuration names or the user's own rewrite
- *  rules make of it. */
-export async function approvedPushTargets(cwd: string, args: string[]): Promise<Resolved> {
-  const rewrites = await readRewrites(cwd);
-  if (typeof rewrites === "string") return refused(rewrites);
+ *  rules make of it. `read` is the repository's whole config, when the caller has it. */
+export async function approvedPushTargets(cwd: string, args: string[], read?: ConfigRead): Promise<Resolved> {
+  const config = read ?? await readWholeConfig(cwd);
+  if (!config.ok) return refused(`git could not read the url.*.insteadOf rules (${config.reason})`);
+  const rewrites = rewritesIn(config.entries);
   const explicit = repositoryArg(args);
-  const dests = explicit === null ? await defaultDestinations(cwd) : [{ dest: explicit, asUrl: true }];
+  const dests = explicit === null ? await defaultDestinations(cwd, config.entries) : [{ dest: explicit, asUrl: true }];
   const targets: PushTarget[] = [];
-  for (const { dest, asUrl } of dests) {
-    const resolved = await resolveDestination(cwd, dest, asUrl, rewrites);
+  for (const resolved of await Promise.all(dests.map(({ dest, asUrl }) => resolveDestination(cwd, dest, asUrl, config.entries, rewrites)))) {
     if ("refusal" in resolved) return refused(resolved.refusal);
     targets.push(...resolved.targets);
   }

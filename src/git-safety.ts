@@ -29,7 +29,8 @@ import { devNull } from "node:os";
 import { resolve } from "node:path";
 
 import { gitElsewhere } from "./agency/git-elsewhere.js";
-import { isToolchainEnv, pickChildEnv } from "./desktop-contract/child-env-policy.js";
+import { ENV_ALLOWLIST, isToolchainEnv, pickChildEnv } from "./desktop-contract/child-env-policy.js";
+import { handedOverSettings, settingsEnv, signedOutSettings, type GitSetting } from "./git-env-config.js";
 import { killOrphansOfSync } from "./process-tree-kill.js";
 
 /** Config flags prepended to EVERY git invocation the app makes. With auto-gc
@@ -63,49 +64,55 @@ const GIT_REACH_ENV: ReadonlySet<string> = new Set([
 // Config handed over in the environment can hold a login (http.extraHeader).
 const GIT_ENV_CONFIG = /^GIT_CONFIG_(?:PARAMETERS|COUNT|KEY_|VALUE_)/;
 
+// The GIT_* variables a git for the publish review has a use for: where its config
+// and its own programs are, and, signed in, how it reaches a remote. Any other is
+// about some other git's work (GIT_INDEX_FILE), or a login (GIT_PAT).
+const GIT_LOCAL_ENV: ReadonlySet<string> = new Set([
+  "GIT_CONFIG_GLOBAL", "GIT_CONFIG_SYSTEM", "GIT_CONFIG_NOSYSTEM", "GIT_EXEC_PATH", "GIT_CEILING_DIRECTORIES", "GIT_DISCOVERY_ACROSS_FILESYSTEM",
+]);
+const GIT_SIGN_IN_ENV = /^GIT_(?:SSH(?:_COMMAND|_VARIANT)?|ASKPASS|ALLOW_PROTOCOL|PROTOCOL_FROM_USER|(?:PROXY_)?SSL_[A-Z_]+|HTTP_(?:LOW_SPEED_LIMIT|LOW_SPEED_TIME|USER_AGENT|PROXY_AUTHMETHOD))$/;
+// Beyond ENV_ALLOWLIST, what git itself needs to start and find its files here.
+const SIGNED_OUT_ENV: ReadonlySet<string> = new Set([
+  ...ENV_ALLOWLIST, "SYSTEMDRIVE", "PROGRAMDATA", "ALLUSERSPROFILE", "PROGRAMFILES", "PROGRAMFILES(X86)", "PROGRAMW6432",
+  "HOMEDRIVE", "HOMEPATH", "USERNAME", "LANGUAGE", "TZ", "TERM", "LD_LIBRARY_PATH", "DEVELOPER_DIR",
+]);
+
+const GIT_ENV_ALLOWED: Record<"any" | "signed-in" | "signed-out", (name: string) => boolean> = {
+  any: (name) => isToolchainEnv(name) || GIT_REACH_ENV.has(name) || (name.startsWith("GIT_") && !GIT_ENV_CONFIG.test(name)),
+  "signed-in": (name) => isToolchainEnv(name) || GIT_REACH_ENV.has(name) || GIT_LOCAL_ENV.has(name) || GIT_SIGN_IN_ENV.test(name),
+  "signed-out": (name) => SIGNED_OUT_ENV.has(name) || GIT_LOCAL_ENV.has(name),
+};
+
 /**
  * The environment of every git the app runs: what git needs to work and to
  * reach a remote, its own GIT_* settings, and none of the credentials the
  * server holds. Git runs programs a repository names (filters, diff drivers),
- * and hands them its environment.
+ * and hands them its environment. The publish review's two have less: the one
+ * that signs in (git-sign-in.ts) no GIT_* of another git's, and the one that
+ * reads the agent's repository ({@link signedOutGitEnv}) no way to a remote.
  */
-export function gitChildEnv(base: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv {
-  return pickChildEnv(base, (name) =>
-    isToolchainEnv(name) || GIT_REACH_ENV.has(name) || (name.startsWith("GIT_") && !GIT_ENV_CONFIG.test(name)));
+export function gitChildEnv(base: NodeJS.ProcessEnv = process.env, kind: keyof typeof GIT_ENV_ALLOWED = "any"): NodeJS.ProcessEnv {
+  return pickChildEnv(base, GIT_ENV_ALLOWED[kind]);
 }
-
-/** The config the server's environment hands git, which {@link gitChildEnv} leaves out:
- *  for the publish review alone, whose git has to answer as the agent's own push would. */
-export function gitEnvConfig(): NodeJS.ProcessEnv {
-  // Not pickChildEnv: it takes GIT_CONFIG_KEY_0 for a credential, and git stops at a rule without its key.
-  return Object.fromEntries(Object.entries(process.env).filter(([name]) => GIT_ENV_CONFIG.test(name)));
-}
-
-// Ways to the user's sign-in that gitChildEnv keeps and a git with none goes without.
-const GIT_SIGN_IN_ENV: ReadonlySet<string> = new Set(["GIT_ASKPASS", "GIT_SSH", "GIT_SSH_COMMAND", "GIT_ALLOW_PROTOCOL"]);
-// An http or credential setting handed over in GIT_CONFIG_PARAMETERS, with its value.
-const LOGIN_PARAMETER = /'((?:http|credential)\.[^'=]*)(?:'='|=)[^']*(?:'\\''[^']*)*'/gi;
 
 /**
  * The environment of a git that reads the agent's repository for the publish
- * review: {@link gitChildEnv} without the askpass programs and agent sockets,
- * and with no transport allowed, so git connects nowhere and fetches no missing
- * object (a fetch goes to a remote the repository names, and can start a program
- * it names). The config the server's environment hands git stays, its login
- * settings emptied: still seen, never readable.
+ * review: no askpass program, agent socket, proxy or token, and no transport
+ * allowed, so git connects nowhere and fetches no missing object (a fetch goes to
+ * a remote the repository names, and can start a program it names). It answers as
+ * the agent's own push would, so the settings the server's environment hands git
+ * are there, without their logins (signedOutSettings), after the caller's `own`.
  *
- * What this git can still reach is what any program of the user's can: it runs
- * as the user, with their home folder and their files in it.
+ * KNOWN LIMIT. It runs as the user, so a program a repository has it start (a
+ * clean filter, for a diff) can read what any program of the user's can: their
+ * git config file, their credential store, their home folder. Running it in the
+ * shell cage is what closes that.
  */
-export function signedOutGitEnv(): NodeJS.ProcessEnv {
-  const env = Object.fromEntries(Object.entries({ ...gitChildEnv(), ...gitEnvConfig() })
-    .filter(([name]) => !GIT_REACH_ENV.has(name) && !GIT_SIGN_IN_ENV.has(name)));
-  for (const [name, value] of Object.entries(env)) {
-    const key = /^GIT_CONFIG_KEY_(\d+)$/.exec(name);
-    if (key && /^(?:http|credential)\./i.test(value ?? "")) env[`GIT_CONFIG_VALUE_${key[1]}`] = "";
-  }
-  if (env.GIT_CONFIG_PARAMETERS) env.GIT_CONFIG_PARAMETERS = env.GIT_CONFIG_PARAMETERS.replace(LOGIN_PARAMETER, "'$1'=''");
-  return { ...env, GIT_ALLOW_PROTOCOL: "none", GIT_NO_LAZY_FETCH: "1" };
+export function signedOutGitEnv(own: readonly GitSetting[] = []): NodeJS.ProcessEnv {
+  return {
+    ...gitChildEnv(process.env, "signed-out"), ...settingsEnv([...own, ...signedOutSettings(handedOverSettings())]),
+    GIT_ALLOW_PROTOCOL: "none", GIT_NO_LAZY_FETCH: "1",
+  };
 }
 
 /**
@@ -216,14 +223,14 @@ export function execGitSync(args: string[], options: ExecFileSyncOptionsWithStri
  * {@link execGitSync} without holding the event loop: git runs while the server
  * keeps answering. Takes the full argv (pass it through {@link composeGitArgs});
  * resolves with stdout, rejects with git's stderr attached on a non-zero exit.
- * `env` is laid over {@link gitChildEnv}.
+ * `env` is laid over `base`, by default {@link gitChildEnv}.
  */
-export function execGit(args: string[], options: { cwd: string; timeout?: number; maxBuffer?: number; env?: Record<string, string> }): Promise<string> {
+export function execGit(args: string[], options: { cwd: string; timeout?: number; maxBuffer?: number; env?: Record<string, string>; base?: NodeJS.ProcessEnv }): Promise<string> {
   const startedAt = Date.now();
   return new Promise((resolveRun, rejectRun) => {
     refuseGitElsewhere(args, options.cwd);
     const child = execFile(gitExecutable(), args, {
-      cwd: options.cwd, encoding: "utf-8", windowsHide: true, env: { ...gitChildEnv(), ...options.env },
+      cwd: options.cwd, encoding: "utf-8", windowsHide: true, env: { ...(options.base ?? gitChildEnv()), ...options.env },
       timeout: options.timeout ?? 60_000, maxBuffer: options.maxBuffer ?? 10 * 1024 * 1024,
     }, (err, stdout, stderr) => {
       if (!err) { resolveRun(stdout); return; }

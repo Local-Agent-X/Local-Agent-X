@@ -11,10 +11,14 @@
  *
  * A built-in skin may name a `season`: the days of the year the app turns it
  * on by itself, once (seasonal-skin.ts).
+ *
+ * A built-in skin may be `retired`: only an install that has had it on still
+ * has it, to turn on or copy; to every other install it does not exist.
  */
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { platformRoot } from "../platform-root.js";
+import { loadSettings } from "../settings.js";
 import { BUILTIN_SKIN_PREFIX, findSkin, listSkins, normalizeSkin, saveSkin, type Skin } from "./skin-store.js";
 import { addSkinSound, setSkinBackground, setSkinEffectCode } from "./skin-files.js";
 
@@ -33,16 +37,26 @@ function seasonOf(raw: unknown): SkinSeason | undefined {
     ? { from, until } : undefined;
 }
 
+/** Whether this install has had a skin: it is on now, or a season turned it on
+ *  (or found it on) before. `seasonalSkin` is that record and holds the latest
+ *  season only, so a new seasonal skin has to keep the earlier one on record. */
+function hasHad(slug: string): boolean {
+  const settings = loadSettings() as Record<string, unknown>;
+  const season = (settings.seasonalSkin as { season?: unknown } | null | undefined)?.season;
+  return settings.skin === slug || (typeof season === "string" && season.startsWith(`${slug}@`));
+}
+
 function readBuiltin(slug: string): BuiltinSkin | null {
   if (!slug.startsWith(BUILTIN_SKIN_PREFIX)) return null;
   try {
     const raw = JSON.parse(readFileSync(join(builtinSkinsDir(), slug, "skin.json"), "utf-8")) as Record<string, unknown>;
+    if (raw.retired === true && !hasHad(slug)) return null;
     const skin = normalizeSkin(raw, slug);
     return skin ? { ...skin, builtin: true, season: seasonOf(raw.season) } : null;
   } catch { return null; }
 }
 
-/** Every theme shipped with the app, by name. */
+/** Every theme shipped with the app that this install has, by name. */
 export function listBuiltinSkins(): BuiltinSkin[] {
   if (!existsSync(builtinSkinsDir())) return [];
   return readdirSync(builtinSkinsDir())

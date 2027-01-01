@@ -78,7 +78,14 @@ describe("skin tool", () => {
     expect((await call({ action: "set_background", name: "Harbor", path: wide })).content).not.toMatch(/Now make/);
   });
 
+  it("a new install's agent finds no built-in Christmas theme", async () => {
+    setSetting("seasonalSkin", undefined);
+    expect((await call({ action: "list" })).content).not.toMatch(/Christmas/);
+    expect((await call({ action: "apply", name: "Christmas" })).isError).toBe(true);
+  });
+
   it("turns a built-in theme on, and changes it through the user's own copy", async () => {
+    setSetting("seasonalSkin", { season: "lax-christmas@2026", status: "done", previous: "", noticed: true });
     expect((await call({ action: "list" })).content).toMatch(/Christmas \(built in/);
     expect((await call({ action: "apply", name: "Christmas" })).content).toMatch(/^Turned on:/);
     expect(activeSkin()).toBe("lax-christmas");

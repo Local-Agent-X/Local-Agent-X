@@ -32,10 +32,19 @@ async function call(method: string, path: string, body?: unknown, role: Role = "
 beforeEach(() => {
   rmSync(skinsDir(), { recursive: true, force: true });
   setSetting("skin", "");
+  // An install that had the (retired) Christmas theme, so there is a built-in one to work with.
+  setSetting("seasonalSkin", { season: "lax-christmas@2026", status: "done", previous: "", noticed: true });
   broadcastAll.mockReset();
 });
 
 describe("/api/skins, the themes that come with the app", () => {
+  it("a new install is not shown the retired Christmas theme, and can't copy it", async () => {
+    setSetting("seasonalSkin", undefined);
+    expect((await call("GET", "/api/skins")).body.skins).toEqual([]);
+    expect((await call("GET", "/api/skins/picture?skin=lax-christmas")).status).toBe(404);
+    expect((await call("POST", "/api/skins/copy", { skin: "lax-christmas" })).status).toBe(400);
+  });
+
   it("can be turned on, and is changed through the user's own copy", async () => {
     setSetting("skin", "lax-christmas");
     expect(activeSkinSlug()).toBe("lax-christmas");

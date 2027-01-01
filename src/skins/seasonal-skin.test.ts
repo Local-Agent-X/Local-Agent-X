@@ -7,6 +7,7 @@ import { rmSync } from "node:fs";
 import { beforeEach, describe, expect, it } from "vitest";
 import { loadSettings, setSetting } from "../settings.js";
 import { saveSkin, skinsDir } from "./skin-store.js";
+import { listAllSkins } from "./builtin-skins.js";
 import {
   answerSeasonalNotice, decideSeasonal, pendingSeasonalNotice, runSeasonalSkin, seasonYear, type SeasonalFacts, type SeasonalState,
 } from "./seasonal-skin.js";
@@ -85,33 +86,40 @@ describe("on a real install", () => {
     setSetting("seasonalSkin", undefined);
   });
 
-  it("turns the shipped Christmas theme on in December and tells the user once", async () => {
-    expect(await runSeasonalSkin(day("2026-11-30"))).toBe(false);
-    expect(await runSeasonalSkin(day("2026-12-01"))).toBe(true);
+  it("no theme turns itself on, in any month of the year", async () => {
+    for (let month = 1; month <= 12; month++) expect(await runSeasonalSkin(day(`2027-${String(month).padStart(2, "0")}-15`))).toBe(false);
+    expect(setting("skin")).toBe("");
+    expect(pendingSeasonalNotice()).toBeNull();
+  });
+
+  it("where the Christmas theme had turned itself on, it goes off, stays pickable, and a pick stays on", async () => {
+    setSetting("skin", "lax-christmas");
+    setSetting("seasonalSkin", on());
+    expect(await runSeasonalSkin(day("2027-01-01"))).toBe(true);
+    expect(setting("skin")).toBe("");
+    expect(listAllSkins().map((s) => s.slug)).toContain("lax-christmas");
+    setSetting("skin", "lax-christmas");
+    expect(await runSeasonalSkin(day("2027-01-03"))).toBe(false);
+    expect(await runSeasonalSkin(day("2027-12-01"))).toBe(false);
     expect(setting("skin")).toBe("lax-christmas");
+  });
+
+  it("a theme of the user's own stays on when the season's ends", async () => {
+    saveSkin({ name: "Beach" });
+    setSetting("skin", "beach");
+    setSetting("seasonalSkin", on());
+    expect(await runSeasonalSkin(day("2027-01-01"))).toBe(true);
+    expect(setting("skin")).toBe("beach");
+  });
+
+  it("the notice shows until answered: keeping leaves the theme on, switching back restores the look", async () => {
+    setSetting("skin", "lax-christmas");
+    setSetting("seasonalSkin", on());
     expect(pendingSeasonalNotice()).toEqual({ slug: "lax-christmas", name: "Christmas" });
-    expect(await runSeasonalSkin(day("2026-12-02"))).toBe(false);
     await answerSeasonalNotice(true);
     expect(pendingSeasonalNotice()).toBeNull();
     expect(setting("skin")).toBe("lax-christmas");
-    expect(await runSeasonalSkin(day("2027-01-02"))).toBe(true);
-    expect(setting("skin")).toBe("");
-  });
-
-  it("switching back restores what was on, and the season leaves it there", async () => {
-    await runSeasonalSkin(day("2026-12-05"));
     await answerSeasonalNotice(false);
     expect(setting("skin")).toBe("");
-    expect(pendingSeasonalNotice()).toBeNull();
-    expect(await runSeasonalSkin(day("2026-12-06"))).toBe(false);
-    expect(setting("skin")).toBe("");
-  });
-
-  it("never replaces a theme the user made", async () => {
-    saveSkin({ name: "Beach" });
-    setSetting("skin", "beach");
-    expect(await runSeasonalSkin(day("2026-12-05"))).toBe(true);
-    expect(setting("skin")).toBe("beach");
-    expect(pendingSeasonalNotice()).toBeNull();
   });
 });

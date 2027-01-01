@@ -6,11 +6,19 @@
 import { existsSync, readFileSync, rmSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { beforeEach, describe, expect, it } from "vitest";
+import { setSetting } from "../settings.js";
 import { BUILTIN_SKIN_PREFIX, findSkin, listSkins, saveSkin, skinDir, skinSlug, skinsDir } from "./skin-store.js";
 import { builtinSkinsDir, copyBuiltinSkin, findAnySkin, findBuiltinSkin, isBuiltinSkin, listAllSkins, listBuiltinSkins } from "./builtin-skins.js";
 import { SKIN_BACKGROUND_EXT } from "./skin-files.js";
 
-beforeEach(() => { rmSync(skinsDir(), { recursive: true, force: true }); });
+/** An install that was running in December 2026, when the Christmas theme turned itself on. */
+const HAD_CHRISTMAS = { season: "lax-christmas@2026", status: "done", previous: "", noticed: true };
+
+beforeEach(() => {
+  rmSync(skinsDir(), { recursive: true, force: true });
+  setSetting("skin", "");
+  setSetting("seasonalSkin", HAD_CHRISTMAS);
+});
 
 describe("built-in skins", () => {
   it("every shipped theme reads clean, and its files are in the app and small", () => {
@@ -33,8 +41,21 @@ describe("built-in skins", () => {
     }
   });
 
-  it("the Christmas theme is seasonal: on from December 1, off again on January 2", () => {
-    expect(findBuiltinSkin("lax-christmas")).toMatchObject({ name: "Christmas", background: "background.webp", season: { from: "12-01", until: "01-02" }, effect: { kind: "snow" } });
+  it("the Christmas theme is retired: a new install has no trace of it, by list, slug, name or copy", async () => {
+    setSetting("seasonalSkin", undefined);
+    expect(listAllSkins().map((s) => s.slug)).not.toContain("lax-christmas");
+    expect(findAnySkin("lax-christmas")).toBeNull();
+    expect(findAnySkin("Christmas")).toBeNull();
+    await expect(copyBuiltinSkin("lax-christmas")).rejects.toThrow(/No built-in theme/);
+  });
+
+  it("an install that had the Christmas theme keeps it, on or off, and it no longer has a season", () => {
+    expect(findBuiltinSkin("lax-christmas")).toMatchObject({ name: "Christmas", background: "background.webp", effect: { kind: "snow" } });
+    expect(findBuiltinSkin("lax-christmas")!.season).toBeUndefined();
+    // Picked by hand before any December: being on is enough.
+    setSetting("seasonalSkin", undefined);
+    setSetting("skin", "lax-christmas");
+    expect(listAllSkins().map((s) => s.slug)).toContain("lax-christmas");
   });
 
   it("a user's theme can never take a built-in slug, and theirs is the one their words mean", () => {

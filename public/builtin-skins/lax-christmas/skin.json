@@ -20,9 +20,6 @@
     "size": 1,
     "reactive": false
   },
-  "season": {
-    "from": "12-01",
-    "until": "01-02"
-  },
+  "retired": true,
   "updatedAt": "2026-11-29T00:00:00.000Z"
 }

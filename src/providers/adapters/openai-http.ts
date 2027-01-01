@@ -21,7 +21,7 @@ import { resolveReasoningParam } from "./openai-param-support.js";
 import { isLocalOnlyMode, isLoopbackUrl } from "../../local-only-policy.js";
 import { patientFetchInit } from "../../local-runtimes/patient-fetch.js";
 import { cacheRoutingHeaders } from "./xai-cache-routing.js";
-import { searchesOnXai, xaiResponsesStream } from "./xai-responses.js";
+import { sentOnXaiResponses, xaiResponsesStream } from "./xai-responses.js";
 import { providerErrorFieldsOf, type ProviderErrorFields } from "../../provider-error.js";
 import {
   isReasoningEffortRejection,
@@ -193,9 +193,9 @@ export class OpenAIHttpAdapter extends BaseAdapter {
   readonly name: string = "openai-http";
 
   async *stream(req: ProviderRequest): AsyncIterable<StreamChunk> {
-    // A Grok step that searches on Grok's own search: xAI runs it only on its
-    // Responses API (xai-responses.ts).
-    if (searchesOnXai(req)) { yield* xaiResponsesStream(req); return; }
+    // Grok 5, and a step on Grok's own search, go over xAI's Responses API
+    // (xai-responses.ts).
+    if (sentOnXaiResponses(req)) { yield* xaiResponsesStream(req); return; }
     const client = clientFor(req);
     const useTools = !hasNoToolSupport(req.baseURL, req.model);
     // Whether to send reasoning_effort, and with what value — one decision,

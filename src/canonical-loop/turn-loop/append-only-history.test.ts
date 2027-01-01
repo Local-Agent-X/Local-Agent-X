@@ -43,15 +43,20 @@ const codexItems = (input: TurnInput) => convertMessagesToInput(
 ) as unknown[];
 const openaiCompat = (input: TurnInput) => canonicalToChatParam(input.messages, input.pendingRedirect);
 
+/** Grok 5 and later: encrypted reasoning goes back, over the Responses API. */
+const grok5Items = (input: TurnInput) => convertMessagesToInput(
+  canonicalToChatParam(input.messages, input.pendingRedirect, undefined, undefined, undefined, replayableReasoning(input.messages, "xai", MODEL)),
+) as unknown[];
+
 const WIRES: Record<ProviderId, Array<(input: TurnInput) => unknown[]>> = {
   anthropic: [withReasoning("anthropic")],
   "anthropic-api": [withReasoning("anthropic")],
   codex: [withReasoning("codex"), codexItems],
   gemini: [withReasoning("gemini"), (input) => toGeminiContents(withReasoning("gemini")(input))],
-  xai: [openaiCompat], openai: [openaiCompat], local: [openaiCompat],
+  xai: [openaiCompat, grok5Items], openai: [openaiCompat], local: [openaiCompat],
   "ollama-cloud": [openaiCompat], custom: [openaiCompat],
 };
-const REASONING_OF: Partial<Record<ProviderId, ReasoningProvider>> = { anthropic: "anthropic", "anthropic-api": "anthropic", codex: "codex", gemini: "gemini" };
+const REASONING_OF: Partial<Record<ProviderId, ReasoningProvider>> = { anthropic: "anthropic", "anthropic-api": "anthropic", codex: "codex", gemini: "gemini", xai: "xai" };
 
 let seq = 0;
 async function rounds(provider: ProviderId): Promise<TurnInput[]> {

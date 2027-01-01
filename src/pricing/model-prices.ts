@@ -123,6 +123,11 @@ export const PRICING: Record<string, ModelPricing> = {
   // grok-4.3 + the 4.20 family $1.25/$2.50, cached $0.20). The undated 4.20
   // ids are LiteLLM-only aliases of the dated rows, priced the same; bare
   // "grok-4.20" sits after its variants for the prefix match.
+  // grok-5-beta: docs.grok.com/developers/models/grok-5-beta, read 2026-12-31.
+  // Half of list ($2/$6) for as long as the beta runs, with no end date given:
+  // recheck when it leaves beta. Cached input $0.10. A prompt of 256k tokens or
+  // more bills at double; one rate per row, so this is the short-prompt tier.
+  "grok-5-beta": { input: 1, output: 3 },
   "grok-4.7": { input: 2, output: 6, cacheRead: 0.25 }, // flagship per docs.x.ai, 500k ctx
   "grok-4.6": { input: 2, output: 6, cacheRead: 0.25 }, // 500k ctx
   "grok-4.5": { input: 2, output: 6, cacheRead: 0.15 }, // 500k ctx

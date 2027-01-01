@@ -10,10 +10,12 @@
  * the Anthropic loops learned to throw, the Codex loops never did, and kept
  * returning whatever text had arrived when the stream closed.
  *
- * Both functions throw when there is no finished reply, so the caller falls
+ * Every function here throws when there is no finished reply, so the caller falls
  * back as it does for any failed call. Stopping at `maxChars` is the caller's
  * own cut, not a failure: the text so far is the answer.
  */
+
+import { STREAM_CLOSED_STOP, type StreamChunk } from "../providers/adapter/types.js";
 
 export interface StreamTextOptions {
   /** Stop reading once this many characters have arrived. */
@@ -63,5 +65,21 @@ export async function codexStreamText(stream: AsyncIterable<CodexTextEvent>, opt
   if (!finished) {
     throw new Error(opts.signal?.aborted ? "codex call aborted" : "codex stream closed before the reply finished");
   }
+  return text;
+}
+
+/** The same, for a provider adapter's chunks (xAI's Responses API): a failed
+ *  request is an `error` chunk, a stream that closed early ends with
+ *  STREAM_CLOSED_STOP, and an abort with "abort". */
+export async function responsesStreamText(stream: AsyncIterable<StreamChunk>, signal?: AbortSignal): Promise<string> {
+  let text = "";
+  let stop: string | undefined;
+  for await (const chunk of stream) {
+    if (chunk.type === "error") throw new Error(chunk.message);
+    if (chunk.type === "text") text += chunk.delta;
+    if (chunk.type === "done") stop = chunk.stopReason;
+  }
+  if (signal?.aborted || stop === "abort") throw new Error("responses call aborted");
+  if (!stop || stop === STREAM_CLOSED_STOP) throw new Error("responses stream closed before the reply finished");
   return text;
 }

@@ -8,6 +8,8 @@
  *     "Max" tier the Codex CLI exposes on gpt-5.x.
  *   - OpenAI Chat Completions (`reasoning_effort`): xhigh isn't a valid value
  *     there — clamp to high via effortForChatCompletions.
+ *   - xAI Responses API (`reasoning.effort`): effortForXaiResponses
+ *     (xai-models.ts), among the levels the Grok generation has.
  *   - Anthropic Messages API (`output_config.effort`): effortForAnthropic,
  *     among the levels the model accepts.
  *   - Anthropic CLI: the same level as `--effort`, when the installed CLI

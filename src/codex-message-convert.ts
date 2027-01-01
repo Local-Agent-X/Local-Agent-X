@@ -65,6 +65,13 @@ export function parseReasoningItem(item: Record<string, unknown>): ReasoningItem
   return result;
 }
 
+/** Each reasoning item once: the client yields it as it streams and again in
+ *  its end-of-response list. */
+export function addReasoningItem(items: ReasoningItem[], item: ReasoningItem): void {
+  const same = (a: ReasoningItem) => (item.id ? a.id === item.id : a.encrypted_content === item.encrypted_content);
+  if (!items.some(same)) items.push(item);
+}
+
 // ── Message conversion ──
 
 /**

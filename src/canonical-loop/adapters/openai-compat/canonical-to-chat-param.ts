@@ -3,7 +3,8 @@
 // provider's; this spells each one the way the OpenAI client expects
 // (`tool_calls`/`tool_call_id`, images as multi-part content) and adds the two
 // things only a local runtime's template asks for (assistantRowShape,
-// replayReasoning).
+// replayReasoning) and the encrypted reasoning Grok 5 is sent back
+// (encryptedReasoning).
 
 import type { ChatCompletionMessageParam } from "openai/resources/chat/completions.js";
 import type { CanonicalMessage } from "../../contract-types.js";
@@ -25,6 +26,10 @@ export function canonicalToChatParam(
   // templates render a prior `<think>`. A preamble dropped from the content
   // by text-or-tool-calls rides along there too, so the model keeps its plan.
   replayReasoning = false,
+  // Encrypted reasoning items by assistant messageId (row-reasoning.ts). They go
+  // on the row as `_reasoning`, which codex-message-convert.ts turns into the
+  // Responses API's own items; only a request sent there may carry them.
+  encryptedReasoning?: ReadonlyMap<string, unknown>,
 ): ChatCompletionMessageParam[] {
   const lastUserIdx = messages.reduce((last, m, i) => (m.role === "user" ? i : last), -1);
   // One entry per assistant row, in order: canonicalToTransport sends exactly
@@ -35,7 +40,7 @@ export function canonicalToChatParam(
     return [replayReasoning && i > lastUserIdx ? (typeof own === "string" ? own : "") : null];
   });
   let assistantsSeen = 0;
-  return canonicalToTransport(messages, pendingRedirect, validToolNames).map((m): ChatCompletionMessageParam => {
+  return canonicalToTransport(messages, pendingRedirect, validToolNames, undefined, encryptedReasoning).map((m): ChatCompletionMessageParam => {
     if (m.role === "assistant") return assistantParam(m, assistantRowShape, ownReasoning[assistantsSeen++]);
     if (m.role === "tool") return { role: "tool", tool_call_id: m.toolCallId ?? "tc-unknown", content: m.content };
     if (m.role === "user" && m.images) return { role: "user", content: imagesToOpenAIParts(m.content, m.images) };
@@ -64,5 +69,6 @@ function assistantParam(
       })),
     } : {}),
     ...(reasoning ? { reasoning } : {}),
+    ...(Array.isArray(m.reasoningPayload) ? { _reasoning: m.reasoningPayload } : {}),
   };
 }

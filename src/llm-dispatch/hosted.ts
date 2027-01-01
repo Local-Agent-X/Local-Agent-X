@@ -24,7 +24,8 @@ import { resolveBaseURL } from "../providers/registry.js";
 import { getSetting } from "../settings.js";
 import { localProviderDecision } from "../local-only-policy.js";
 import type { ProviderId } from "../providers/provider-ids.js";
-import { anthropicStreamText, codexStreamText } from "./stream-text.js";
+import { usesXaiResponses } from "../providers/xai-models.js";
+import { anthropicStreamText, codexStreamText, responsesStreamText } from "./stream-text.js";
 import type { ProviderRequest } from "../providers/adapter/types.js";
 import { createLogger } from "../logger.js";
 import { readErrorBody } from "../provider-error.js";
@@ -110,6 +111,15 @@ async function streamedAnthropicAnswer(token: string, prompt: string, model: str
   }
 }
 
+/** A side call's one user message on the OpenAI shape: the images, then the text. */
+function openAIUserContent(prompt: string, images: string[] | undefined) {
+  if (!images || images.length === 0) return prompt;
+  return [
+    ...images.map((data) => ({ type: "image_url" as const, image_url: { url: `data:${imageMediaType(data)};base64,${data}` } })),
+    { type: "text" as const, text: prompt },
+  ];
+}
+
 // OpenAI Chat Completions wire format — shared by OpenAI proper and every
 // OpenAI-compatible endpoint (xAI's api.x.ai/v1 is byte-identical). One body,
 // one parse, one error shape; the two callers differ only by credential id,
@@ -144,12 +154,7 @@ export async function callOpenAICompatible(
     // Vision on the OpenAI wire shape: base64 image_url content blocks precede
     // the text (mirroring the Anthropic path). No images → content stays the bare
     // prompt string, so text dispatches produce a byte-identical body.
-    const userContent = images && images.length > 0
-      ? [
-          ...images.map((data) => ({ type: "image_url" as const, image_url: { url: `data:${imageMediaType(data)};base64,${data}` } })),
-          { type: "text" as const, text: prompt },
-        ]
-      : prompt;
+    const userContent = openAIUserContent(prompt, images);
     refuseCloudModelSend("Side work", { provider: credentialProvider ?? "local", baseUrl: baseURL, model });
     const send = (rf: ProviderRequest["responseFormat"], withMaxTokens = true) => {
       const limit = live ? live.signal : AbortSignal.timeout(timeoutMs);
@@ -237,7 +242,29 @@ export function callXai(prompt: string, model: string, temperature: number, maxT
   // (identity-extract, claim-verify, intent-classifier, …) silently no-ops for
   // xAI users — classify-with-llm hits the xAI fallback that returns null
   // before reaching this dispatcher.
+  if (usesXaiResponses(fixedBaseURL("xai"), model)) return callXaiResponses(prompt, model, timeoutMs, images);
   return callOpenAICompatible("xai", "xai", fixedBaseURL("xai"), prompt, model, temperature, maxTokens, timeoutMs, responseFormat, undefined, images, reasoningEffort);
+}
+
+/** Grok 5 and later, over xAI's Responses API: the chat's own stream, read to
+ *  its end. No output cap and no response_format there (xai-responses.ts): the
+ *  caller's prompt asks for the shape, as it does on Codex below. */
+async function callXaiResponses(prompt: string, model: string, timeoutMs: number, images?: string[]): Promise<string | null> {
+  try {
+    const resolved = await resolveCredential("xai");
+    if (!resolved) return null;
+    const { xaiResponsesStream } = await import("../providers/adapters/xai-responses.js");
+    const signal = AbortSignal.timeout(timeoutMs);
+    const text = await responsesStreamText(xaiResponsesStream({
+      apiKey: resolved.credential, baseURL: fixedBaseURL("xai"), model, reasoningEffort: "low",
+      messages: [{ role: "user", content: openAIUserContent(prompt, images) }],
+      systemPrompt: "", tools: [], signal,
+    }), signal);
+    return text || null;
+  } catch (e) {
+    logger.warn(`xai call threw: ${(e as Error).message}`);
+    return null;
+  }
 }
 
 /** The providers reached on the OpenAI wire at an address that is not fixed

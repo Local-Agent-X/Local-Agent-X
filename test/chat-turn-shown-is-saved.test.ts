@@ -458,7 +458,7 @@ describe("words said before a tool call that could not be read", () => {
     anthropic: () => new AnthropicAdapter({ transport: transport(), model: "claude-opus-5-5", systemPrompt: "s" }),
     codex: () => new CodexAdapter({ transport: transport(), model: "gpt-5.5", systemPrompt: "s" }),
     gemini: () => new GeminiNativeAdapter({ transport: transport(), model: "gemini-3-pro", apiKey: "k", systemPrompt: "s" }),
-    "openai-compat": () => createOpenAICompatAdapter({ model: "grok-5", baseURL: "https://api.x.ai/v1", apiKey: "k", systemPrompt: "s" }),
+    "openai-compat": () => createOpenAICompatAdapter({ model: "grok-4.7", baseURL: "https://api.x.ai/v1", apiKey: "k", systemPrompt: "s" }),
     ollama: () => createOpenAICompatAdapter({ model: "qwen3:8b", baseURL: "http://127.0.0.1:11434/v1", apiKey: "k", systemPrompt: "s" }),
   };
   afterEach(() => vi.unstubAllGlobals());

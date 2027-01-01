@@ -289,7 +289,7 @@ export const CONTROL_SETTINGS: ReadonlyArray<FlippableSetting> = [
     validate: z.enum(["minimal", "low", "medium", "high", "xhigh"]),
     runtime: false,
     broadcast: true,
-    description: "Thinking depth for reasoning models (gpt-5.x, o-series, grok-4, Claude). minimal=fastest, xhigh=deepest (Codex and the Claude models that have it; clamped to high elsewhere). On Claude, minimal runs as low. Default medium",
+    description: "Thinking depth for reasoning models (gpt-5.x, o-series, grok-4 and later, Claude). minimal=fastest, xhigh=deepest (Codex, Grok 5 and the Claude models that have it; clamped to high elsewhere). On Claude and Grok 5, minimal runs as low. Default medium",
   },
   {
     field: "developer_mode",

@@ -4,8 +4,9 @@
  * Covers every provider whose wire protocol is OpenAI Chat Completions:
  * Ollama (local + Turbo cloud), xAI Grok, OpenAI direct, Together /
  * OpenRouter / any custom OpenAI-shape endpoint. The differences between
- * them are baseURL + apiKey + model name. That's it. So one adapter handles
- * all of them — caller passes the resolved `baseURL` + `apiKey` and we
+ * them are baseURL + apiKey + model name, and that Grok 5 rides xAI's Responses
+ * API (providers/xai-models.ts), which also takes its encrypted reasoning back
+ * on the next step. So one adapter handles all of them — caller passes the resolved `baseURL` + `apiKey` and we
  * stream, accumulate, finalize. (Gemini does NOT ride this adapter — its
  * compat endpoint empties on tool-laden requests; it uses gemini-native.ts.)
  *
@@ -64,6 +65,8 @@ import { buildTurnTrace } from "./openai-compat/turn-trace.js";
 import { resolveStepReasoningEffort, variesEffortPerStep, type ThinkingMode } from "../step-effort.js";
 import type { WireReasoningEffort } from "../../providers/reasoning-effort.js";
 import { modelAssistantRowShape, modelReplaysReasoning, modelThinking, modelToolStepSampling } from "../../local-runtimes/model-profile.js";
+import { usesXaiResponses } from "../../providers/xai-models.js";
+import { reasoningPayload, replayableReasoning, type ReasoningPayload } from "./row-reasoning.js";
 import { classifyModelStop, userCutOff } from "./model-stop.js";
 import { adapterSystemPrompt } from "../turn-loop/well-formed-input.js";
 
@@ -142,7 +145,8 @@ export class OpenAICompatAdapter implements Adapter {
 
   private wireMessages(input: TurnInput, model: string | undefined): ChatCompletionMessageParam[] {
     const tools = new Set(input.tools.map(t => t.name));
-    return canonicalToChatParam(input.messages, input.pendingRedirect, tools, model ? modelAssistantRowShape(model) : "text-and-tool-calls", model ? modelReplaysReasoning(model) : false);
+    const encrypted = model && usesXaiResponses(this.opts.baseURL, model) ? replayableReasoning(input.messages, "xai", model) : undefined;
+    return canonicalToChatParam(input.messages, input.pendingRedirect, tools, model ? modelAssistantRowShape(model) : "text-and-tool-calls", model ? modelReplaysReasoning(model) : false, encrypted);
   }
 
   /** The round's messages and tools. On a local model whose runtime takes a
@@ -304,11 +308,13 @@ export class OpenAICompatAdapter implements Adapter {
     // the next turn's tool_result can chain to it.
     if (assembledText.length > 0 || pendingToolCalls.length > 0) {
       finalizedMessageId = `cm-${input.opId}-${input.turnIdx}-${Date.now().toString(36)}`;
-      const content: { text: string; toolCalls?: typeof pendingToolCalls; reasoning?: string } = { text: assembledText };
+      const content: { text: string; toolCalls?: typeof pendingToolCalls; reasoning?: string; reasoningPayload?: ReasoningPayload } = { text: assembledText };
       if (pendingToolCalls.length > 0) content.toolCalls = pendingToolCalls;
       // The round's own reasoning, kept on the row so the history rebuild can
       // send it back within the tool loop (model-profile replayReasoning).
       if (model && result.assembledThinking && modelReplaysReasoning(model)) content.reasoning = result.assembledThinking;
+      const encrypted = usesXaiResponses(baseURL, model) ? reasoningPayload("xai", model, result.reasoningItems) : undefined;
+      if (encrypted) content.reasoningPayload = encrypted;
       const msg: CanonicalMessage = {
         messageId: finalizedMessageId,
         role: "assistant",

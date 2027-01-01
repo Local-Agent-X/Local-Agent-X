@@ -3,10 +3,10 @@
  * the next step of the same tool loop.
  *
  * A hosted provider hands its reasoning back as an opaque payload only it can
- * read: Codex an encrypted reasoning item, Anthropic signed thinking blocks,
+ * read: Codex and Grok 5 encrypted reasoning items, Anthropic signed thinking blocks,
  * Gemini a thought signature. Sent back, the model continues from what it
  * already worked out; dropped, it starts each tool step from the visible text
- * alone. Grok's Chat Completions API takes nothing back, and local models
+ * alone. Chat Completions takes nothing back (every Grok before 5), and local models
  * replay plain text through their profile (`replayReasoning`), so neither
  * stores a payload here.
  *
@@ -20,7 +20,7 @@
 import type { CanonicalMessage } from "../contract-types.js";
 import { isMidLoopRow } from "../../harness-rows.js";
 
-export type ReasoningProvider = "anthropic" | "codex" | "gemini";
+export type ReasoningProvider = "anthropic" | "codex" | "gemini" | "xai";
 
 export interface ReasoningPayload {
   provider: ReasoningProvider;

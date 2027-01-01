@@ -131,8 +131,8 @@ export interface BaseURLContext {
 }
 
 const REASONING_OPENAI_FAMILY = /^o[134]|gpt-[56]/i;
-// xAI models that accept the `reasoning_effort` request param: the grok-4
-// family (grok-4.7 … 4.3, grok-4.20-*reasoning, grok-4.20-multi-agent). The
+// xAI models that accept the `reasoning_effort` request param: every Grok from
+// 4 on (grok-5-beta, grok-4.7 … 4.3, grok-4.20-*reasoning, grok-4.20-multi-agent). The
 // explicit `-non-reasoning` variant (grok-4.20-0309-non-reasoning) is excluded —
 // sending reasoning_effort to it is ignored or rejected. grok-code-fast is also
 // excluded: it reasons internally but does NOT accept the param, and sending it
@@ -141,7 +141,7 @@ const REASONING_OPENAI_FAMILY = /^o[134]|gpt-[56]/i;
 // `delta.content` instead of the separate `delta.reasoning_content` field, so we
 // keep it set for them; grok-code-fast streams reasoning in the separate field
 // regardless, handled by the adapter's thinking-delta path.
-const REASONING_GROK = /^grok-4(?!.*-non-reasoning)/i;
+const REASONING_GROK = /^grok-(?:[4-9]|\d{2,})(?!.*-non-reasoning)/i;
 // Every Gemini line from 2.5 on thinks; a new major (gemini-4-argon) must match
 // without an edit here.
 const REASONING_GEMINI = /gemini-(2\.5|[3-9]|\d{2})/i;
@@ -153,6 +153,10 @@ export const PROVIDERS: Record<ProviderId, ProviderMeta> = {
     id: "xai",
     label: "xAI Grok",
     models: [
+      // Beta, for selected enterprise teams (docs.grok.com, read 2026-12-31): xAI
+      // does not list it to an account without access, and the picker then hides
+      // it (model-catalog.ts hiddenShippedModels).
+      "grok-5-beta",
       "grok-4.7",
       "grok-4.6",
       "grok-4.5",
@@ -167,7 +171,8 @@ export const PROVIDERS: Record<ProviderId, ProviderMeta> = {
     // not the streaming /chat/completions path the chat adapter drives, so it
     // errors if picked for chat. Stays in `models` for background/routing.
     chatExcludedModels: ["grok-4.20-multi-agent-0309"],
-    // docs.x.ai (read 2026-09-27) calls grok-4.7 the flagship.
+    // docs.grok.com (read 2026-12-31) recommends grok-4.7 to every team without
+    // Grok 5 beta access.
     defaultModel: "grok-4.7",
     // Non-reasoning variant: no chain-of-thought to burn time on, and it
     // sidesteps the reasoning-stream watchdog interaction entirely.

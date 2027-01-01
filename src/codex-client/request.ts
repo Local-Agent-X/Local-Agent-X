@@ -78,7 +78,8 @@ export interface BuildBodyInput {
   messages: ChatCompletionMessageParam[];
   tools?: CodexTool[];
   toolChoice?: "auto" | "required" | { type: "tool"; name: string } | { type: "function"; function: { name: string } };
-  reasoningEffort?: ReasoningEffort;
+  /** `max` is Grok 5's top level (providers/xai-models.ts). */
+  reasoningEffort?: ReasoningEffort | "max";
   /** The LAX session: its cache key keeps the conversation's prefix cached. */
   sessionId?: string;
   /** The search lane this request is sent on (provider-web-search.ts):
@@ -89,7 +90,7 @@ export interface BuildBodyInput {
   reasoning?: boolean;
 }
 
-function effortForCodexModel(model: string, effort: ReasoningEffort): ReasoningEffort {
+function effortForCodexModel(model: string, effort: ReasoningEffort | "max"): ReasoningEffort | "max" {
   return /^gpt-5\.6(?:-|$)/i.test(model) && effort === "minimal" ? "low" : effort;
 }
 

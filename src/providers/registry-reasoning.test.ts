@@ -18,3 +18,10 @@ describe("isReasoningModel — Gemini", () => {
     expect(isReasoningModel("gemini", "gemini-1.5-pro")).toBe(false);
   });
 });
+
+describe("isReasoningModel — Grok", () => {
+  it("every Grok from 4 on takes a reasoning level, except the -non-reasoning variants", () => {
+    for (const model of ["grok-5-beta", "grok-5", "grok-10", "grok-4.7", "grok-4.20-0309-reasoning"]) expect(isReasoningModel("xai", model), model).toBe(true);
+    for (const model of ["grok-4.20-0309-non-reasoning", "grok-3-mini", "grok-code-fast-1"]) expect(isReasoningModel("xai", model), model).toBe(false);
+  });
+});

@@ -3,6 +3,7 @@
 // the option/result shapes.
 
 import type { ProviderRequest } from "../../../providers/adapter/types.js";
+import type { ReasoningItem } from "../../../codex-message-convert.js";
 import type { ReasoningEffort } from "../../../providers/reasoning-effort.js";
 import type { LocalModelCapabilityProfile } from "../../../local-runtimes/index.js";
 
@@ -54,6 +55,8 @@ export interface StreamOnceResult {
   assembledText: string;
   assembledThinking: string;
   pendingToolCalls: Array<{ id: string; name: string; arguments: string }>;
+  /** The reply's encrypted reasoning items, when xAI's Responses API sent any. */
+  reasoningItems?: ReasoningItem[];
   firstError: { code: string; message: string } | null;
   providerStop: string | undefined;
   usagePromptTokens: number | undefined;

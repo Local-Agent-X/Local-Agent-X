@@ -17,7 +17,7 @@ import type { ChatCompletionMessageParam } from "openai/resources/chat/completio
 import type { ReasoningEffort } from "../../providers/reasoning-effort.js";
 import { imagesToOpenAIParts } from "./images-to-openai-parts.js";
 import type { CredentialSource } from "../../auth/auth-provider.js";
-import type { ReasoningItem } from "../../codex-message-convert.js";
+import { addReasoningItem, type ReasoningItem } from "../../codex-message-convert.js";
 import type { StreamChunk } from "../../providers/adapter/types.js";
 import { carriedErrorFields, providerErrorFieldsOf } from "../../provider-error.js";
 
@@ -35,13 +35,6 @@ export interface CodexTransport {
   // `done` also carries the turn's encrypted reasoning items, for the adapter
   // to keep on the assistant row and send back next step (row-reasoning.ts).
   stream(req: CodexTransportRequest): AsyncIterable<(TransportEvent | { type: "thinking"; delta: string }) & { responseId?: string; reasoningItems?: ReasoningItem[] }>;
-}
-
-/** Each reasoning item once: the client yields it as it streams and again in
- *  its end-of-response list. */
-function addReasoningItem(items: ReasoningItem[], item: ReasoningItem): void {
-  const same = (a: ReasoningItem) => (item.id ? a.id === item.id : a.encrypted_content === item.encrypted_content);
-  if (!items.some(same)) items.push(item);
 }
 
 export function defaultCodexTransport(pinned?: { credential: string; source: CredentialSource }): CodexTransport {

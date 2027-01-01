@@ -42,7 +42,7 @@ export async function* streamCodexResponse(params: {
   tools?: CodexTool[];
   temperature?: number;
   /** User-selected thinking depth — sent as reasoning.effort (default medium). */
-  reasoningEffort?: ReasoningEffort;
+  reasoningEffort?: ReasoningEffort | "max";
   previousResponseId?: string;
   sessionId?: string;
   toolChoice?: "auto" | "required" | { type: "tool"; name: string } | { type: "function"; function: { name: string } };

@@ -17,6 +17,7 @@
 import type { AdapterReport } from "../../adapter-contract.js";
 import type { ProviderRequest, StreamChunk } from "../../../providers/adapter/types.js";
 import { carriedErrorFields } from "../../../provider-error.js";
+import { addReasoningItem, type ReasoningItem } from "../../../codex-message-convert.js";
 import { hasInjects } from "../../../agent-loop/inject-queue.js";
 import { isLocalModelEndpoint } from "../../../local-runtimes/model-endpoint.js";
 import { markServingChat } from "../../../local-runtimes/residency.js";
@@ -54,9 +55,13 @@ export interface StreamOnceDeps {
  * The provider at work with nothing for LAX to run yet: a tool call it is still
  * writing (a heartbeat, so the run never reads as stalled) or a tool it ran
  * itself (Grok's own web search, providers/adapters/xai-responses.ts), recorded
- * and not dispatched. True when the chunk was one of those.
+ * and not dispatched, or its encrypted reasoning (Grok 5), kept to send back. True when the chunk was one of those.
  */
-function reportProviderWork(ev: StreamChunk | TransportRetryNotice, report: (r: AdapterReport) => void): boolean {
+function reportProviderWork(ev: StreamChunk | TransportRetryNotice, report: (r: AdapterReport) => void, out: StreamOnceResult): boolean {
+  if (ev.type === "reasoning") {
+    addReasoningItem(out.reasoningItems ??= [], ev.item as ReasoningItem);
+    return true;
+  }
   if (ev.type === "tool_input") {
     report({ kind: "heartbeat", writing: ev.name });
     return true;
@@ -148,7 +153,7 @@ export async function streamOnce(
         }
         continue;
       }
-      if (reportProviderWork(ev, report)) continue;
+      if (reportProviderWork(ev, report, out)) continue;
       if (ev.type === "tool_call") {
         out.pendingToolCalls.push({ id: ev.id, name: ev.name, arguments: ev.arguments });
         report({ kind: "tool_call_requested", call: { toolCallId: ev.id, tool: ev.name, args: parseArgs(ev.arguments) } });

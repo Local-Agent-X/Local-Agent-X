@@ -73,6 +73,10 @@ const MODEL_CONTEXTS: Record<string, number> = {
   // 500000"); grok-4.3 served 994,453; grok-4.20-0309-reasoning and
   // -non-reasoning served ~992,700 and refused ~1,013,500 ("> 1000000"); grok-4.7
   // was probed 2026-10-26 (476,817 served, 500,834 refused).
+  // grok-5-beta: docs.grok.com/developers/grok-5-beta, read 2026-12-31: "576,000
+  // tokens, covering input and output", output 128,000 by default (LiteLLM
+  // agrees); not probed live.
+  "grok-5-beta": 576_000,
   "grok-4.7": 500_000,
   "grok-4.6": 500_000,
   "grok-4.5": 500_000, // pin: x.ai docs 2026-09-27 say 1M; the lane refuses past 500k (probe above)

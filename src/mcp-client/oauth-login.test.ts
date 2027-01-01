@@ -63,13 +63,15 @@ async function start(extra: Record<string, unknown> = {}, cfg = config()) {
 
 const redirectOf = (authUrl: string): string => new URL(authUrl).searchParams.get("redirect_uri")!;
 
-/** Binds `server` to `port` on loopback, waiting out a listener that is still closing. */
-async function listenWhenFree(server: Server, port: number): Promise<void> {
+/** Keeps `port` from being bound on loopback, waiting out a listener that is still closing.
+ *  EACCES: Windows reserves it on this machine, so it is already kept. */
+async function holdPort(server: Server, port: number): Promise<void> {
   for (let tries = 0; ; tries++) {
     try {
       await new Promise<void>((resolve, reject) => { server.once("error", reject); server.listen(port, "127.0.0.1", () => { server.removeListener("error", reject); resolve(); }); });
       return;
     } catch (e) {
+      if ((e as NodeJS.ErrnoException).code === "EACCES") return;
       if (tries > 50) throw e;
       await new Promise(r => setTimeout(r, 20));
     }
@@ -182,7 +184,7 @@ describe("the client and the tokens", () => {
     // Something else holds the port now: the listener takes another, and the client is registered for it.
     const blocker = createServer();
     closers.push(() => new Promise<void>(resolve => blocker.close(() => resolve())));
-    await listenWhenFree(blocker, Number(new URL(redirectOf(first.authUrl)).port));
+    await holdPort(blocker, Number(new URL(redirectOf(first.authUrl)).port));
     const moved = await start();
     expect(redirectOf(moved.authUrl)).not.toBe(redirectOf(first.authUrl));
     expect(as.requests("/register")).toHaveLength(2);
@@ -194,7 +196,7 @@ describe("the client and the tokens", () => {
     const stable = 40_000 + (createHash("sha256").update(mcp.url).digest().readUInt16BE(0) % 20_000);
     const reserved = createServer();
     closers.push(() => new Promise<void>(resolve => reserved.close(() => resolve())));
-    await listenWhenFree(reserved, stable);
+    await holdPort(reserved, stable);
     const first = await start();
     expect(new URL(redirectOf(first.authUrl)).port).not.toBe(String(stable));
     await redirect(first.authUrl, { code: as.approve(first.authUrl), state: new URL(first.authUrl).searchParams.get("state")! });

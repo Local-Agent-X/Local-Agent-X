@@ -55,7 +55,9 @@ export type DeployUpload =
   /** `supabase functions deploy [names]`: those functions, every one when none is named. */
   | { tool: "supabase"; what: "functions"; names: string[]; workdir?: string }
   /** `supabase db push`: the migrations. */
-  | { tool: "supabase"; what: "migrations"; workdir?: string };
+  | { tool: "supabase"; what: "migrations"; workdir?: string }
+  /** `wrangler pages deploy <directory>`: that folder; none when the command names no single one. */
+  | { tool: "wrangler"; directory?: string };
 
 /** `NAME=value` or `NAME+=value`: a shell assignment; group 1 is the name. */
 const ASSIGNMENT = /^([A-Za-z_][A-Za-z0-9_]*)\+?=/;
@@ -269,6 +271,10 @@ const SUPABASE_VALUE_FLAGS = new Set([
   "--project-ref", "--import-map", "--jobs", "-j", "--workdir", "--profile", "--output", "-o",
   "--dns-resolver", "--network-id", "--password", "-p", "--db-url",
 ]);
+const WRANGLER_VALUE_FLAGS = new Set([
+  "--config", "-c", "--cwd", "--env", "-e", "--env-file", "--profile",
+  "--project-name", "--branch", "--commit-hash", "--commit-message",
+]);
 const DOCKER_VALUE_FLAGS = new Set(["--config", "-c", "--context", "-H", "--host", "-l", "--log-level", "--tlscacert", "--tlscert", "--tlskey", "--builder"]);
 const FLY_VALUE_FLAGS = new Set(["-a", "--app", "-c", "--config", "-t", "--access-token", "-e", "--env", "-i", "--image", "--strategy"]);
 
@@ -279,7 +285,7 @@ const VALUE_FLAGS: Readonly<Record<string, ReadonlySet<string>>> = {
   netlify: new Set(["--site", "-s", "--auth", "--filter", "--config", "-c"]),
   ntl: new Set(["--site", "-s", "--auth", "--filter", "--config", "-c"]),
   supabase: SUPABASE_VALUE_FLAGS,
-  wrangler: new Set(["--config", "-c", "--cwd", "--env", "-e", "--env-file", "--profile"]),
+  wrangler: WRANGLER_VALUE_FLAGS,
   firebase: new Set(["--project", "-P", "--account", "--config", "-c", "--token", "--only", "--except", "--message", "-m"]),
   fly: FLY_VALUE_FLAGS,
   flyctl: FLY_VALUE_FLAGS,
@@ -312,7 +318,8 @@ function matchSubcommandTable(bin: string, words: string[], at: number): Publish
     }
     if (bin === "firebase") return { kind: row.kind, label, ...firebaseOnly(words, at + 1) };
     if (bin === "supabase") return { kind: row.kind, label, ...supabaseUploads(row.sub, words, at + 1) };
-    return { kind: row.kind, label, ...(bin === "wrangler" ? { dirArg: flagValue(words, at + 1, "--cwd") } : {}) };
+    if (bin === "wrangler") return { kind: row.kind, label, dirArg: flagValue(words, at + 1, "--cwd"), ...(row.sub[0] === "pages" ? pagesUpload(row.sub, words, at + 1) : {}) };
+    return { kind: row.kind, label };
   }
   // `eas build --auto-submit` submits the build it makes to the stores.
   if (bin === "eas" && args[0] === "build" && hasFlag(words, at + 1, "--auto-submit", "--auto-submit-with-profile")) {
@@ -344,6 +351,15 @@ function supabaseUploads(sub: readonly string[], words: string[], start: number)
   if (sub[0] === "db") return { uploads: { tool: "supabase", what: "migrations", ...where } };
   const names = positionals(words, start, SUPABASE_VALUE_FLAGS).slice(sub.length);
   return { uploads: { tool: "supabase", what: "functions", names, ...where } };
+}
+
+/** `wrangler pages deploy <directory>`: the folder it uploads
+ *  (publish-review/pages-deploy-scope.ts). Two words where one folder belongs may
+ *  be an option this table does not know and its value, so they name none. */
+function pagesUpload(sub: readonly string[], words: string[], start: number): { uploads: DeployUpload } {
+  const named = positionals(words, start, WRANGLER_VALUE_FLAGS).slice(sub.length);
+  const certain = named.length === 1 && !hasFlag(words, start, "--directory", "--config", "-c");
+  return { uploads: { tool: "wrangler", ...(certain ? { directory: named[0] } : {}) } };
 }
 
 /** Is the argv at `at` (the real command word) a publish? */

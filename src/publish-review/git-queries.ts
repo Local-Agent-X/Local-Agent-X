@@ -153,6 +153,13 @@ export async function anyIgnored(root: string, paths: readonly string[]): Promis
   return r.code === 0 ? true : r.code === 1 ? false : null;
 }
 
+/** What git ignores under the folder `dir`, repository-relative, a folder ignored
+ *  whole as one entry that ends in `/`. null when git cannot say. */
+export async function ignoredUnder(root: string, dir: string): Promise<string[] | null> {
+  const r = await runGit(root, ["ls-files", "--others", "--ignored", "--exclude-standard", "--directory", "-z", ...pathspecs([dir])]);
+  return r.code === 0 && !r.truncated ? r.stdout.split("\0").filter(Boolean) : null;
+}
+
 export interface UntrackedResult { files: ChangedFile[]; fileDiffs: FileDiff[]; identity: string }
 
 /** Untracked, non-ignored files: listed, content-hashed, and rendered as new

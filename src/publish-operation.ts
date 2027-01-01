@@ -65,9 +65,13 @@ export interface PublishOperation {
   /** gh pr merge: the PR it names; gh release create: the tag. */
   explicitTarget?: string;
   /** What a deploy uploads, when its command names it (`firebase deploy --only`,
-   *  `supabase functions deploy <name>`, `supabase db push`). The review reads only
-   *  those files when it can name them all (publish-review/change-set.ts uploadScope). */
+   *  `supabase functions deploy <name>`, `supabase db push`, `wrangler pages deploy
+   *  <directory>`). The review reads only those files when it can name them all
+   *  (publish-review/change-set.ts uploadScope). */
   uploads?: DeployUpload;
+  /** A deploy with `uploads`: the first earlier command of the same call that may
+   *  write files (`npm run build`), so the folder on disk may not be what ships. */
+  ranBefore?: string;
   /** The word read as the folder to deploy that may instead be a command the
    *  table does not know (publish-operation-table.ts). */
   unrecognized?: string;
@@ -180,6 +184,13 @@ function envStatement(words: string[], at: number, cmdAt: number, bin: string): 
   return ps && (ps[2] || /^\+?=/.test(words[cmdAt + 1] ?? "")) ? [ps[1]] : null;
 }
 
+// Commands that write no file unless their output is sent to one.
+const WRITES_NOTHING = new Set([
+  "echo", "printf", "pwd", "ls", "dir", "cat", "type", "head", "tail", "grep", "test", "[", "true", ":", "which", "where", "sleep",
+  "write-output", "write-host", "get-content", "get-childitem", "get-location", "test-path", "start-sleep",
+]);
+const KEEPS_NO_OUTPUT = /^(?:&?\d|\/dev\/null|nul|\$null)$/i;
+
 function shellOperations(tool: string, command: string, start: string, toolEnv: string[]): { publishes: PublishOperation[]; commits: CommitOperation[] } {
   const found: PublishOperation[] = [];
   const commits: CommitOperation[] = [];
@@ -189,7 +200,7 @@ function shellOperations(tool: string, command: string, start: string, toolEnv: 
   const bodyAt: Array<{ dir: string; uncertain: boolean; env: string[] }> = [{ dir: start, uncertain: false, env: toolEnv }];
   // The first earlier git command that changes what a later publish reads,
   // at any depth: a commit inside `bash -c "…"` lands in the same repository.
-  const earlier: { commits?: string; files?: string; onlyCommit?: boolean } = {};
+  const earlier: { commits?: string; files?: string; onlyCommit?: boolean; ran?: string } = {};
   let lastDepth = 0;
   for (const pos of commandPositions(command).positions) {
     if (pos.depth > lastDepth) bodyAt[pos.depth] = { ...bodyAt[pos.depth - 1] };
@@ -212,6 +223,8 @@ function shellOperations(tool: string, command: string, start: string, toolEnv: 
     }
     const at = unwrapPackageRunner(pos.words, cmdAt);
     const match = matchPublishArgv(pos.words, at);
+    const ranBefore = earlier.ran;
+    if (!(bin === "git" || WRITES_NOTHING.has(bin)) || pos.redirections.some((r) => r.op.includes(">") && !KEEPS_NO_OUTPUT.test(r.target))) earlier.ran ??= bin;
     if (!match) {
       const change = gitRepoChange(pos.words, cmdAt);
       if (change?.commits) {
@@ -241,7 +254,7 @@ function shellOperations(tool: string, command: string, start: string, toolEnv: 
       ...(match.gitOptions ? { gitOptions: match.gitOptions } : {}),
       ...(gitEnv.length ? { gitEnv } : {}),
       ...(match.explicitTarget ? { explicitTarget: match.explicitTarget } : {}),
-      ...(match.uploads ? { uploads: match.uploads } : {}),
+      ...(match.uploads ? { uploads: match.uploads, ...(ranBefore ? { ranBefore } : {}) } : {}),
       ...(match.unrecognized ? { unrecognized: match.unrecognized } : {}),
     });
   }

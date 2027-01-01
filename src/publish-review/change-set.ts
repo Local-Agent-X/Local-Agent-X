@@ -10,7 +10,8 @@
  *   package-publish   upstream (else the remote default branch) PLUS every
  *                     uncommitted and untracked change. A deploy that names
  *                     the files it uploads (`firebase deploy --only
- *                     remoteconfig`) is limited to those files.
+ *                     remoteconfig`, `wrangler pages deploy site`) is limited
+ *                     to those files.
  *   release           gh release create: commits since the previous tag.
  *                     gh pr merge: the current branch's pushed commits against
  *                     the remote default branch.
@@ -42,6 +43,7 @@ import {
 } from "./git-queries.js";
 import { firebaseDeployPaths } from "./firebase-deploy-scope.js";
 import { supabaseDeployPaths } from "./supabase-deploy-scope.js";
+import { pagesDeployScope } from "./pages-deploy-scope.js";
 
 /** `notSeen`: what else the command may do that the part cannot show; the gate reports it. */
 type PartResult = (ChangeSetPart & { notSeen?: string }) | { reason: string; unsafe?: true; unrecognized?: true };
@@ -57,7 +59,7 @@ export async function computeChangeSet(ops: PublishOperation[]): Promise<ChangeS
   const unknown: ChangeSet["unknown"] = [];
   const seen = new Set<string>();
   for (const op of ops) {
-    const key = JSON.stringify([op.kind, op.cwd, op.pushArgs ?? [], op.gitOptions ?? [], op.gitEnv ?? [], op.explicitTarget ?? "", op.repoChangedBefore ?? "", op.uploads ?? null, op.unrecognized ?? ""]);
+    const key = JSON.stringify([op.kind, op.cwd, op.pushArgs ?? [], op.gitOptions ?? [], op.gitEnv ?? [], op.explicitTarget ?? "", op.repoChangedBefore ?? "", op.uploads ?? null, op.ranBefore ?? "", op.unrecognized ?? ""]);
     if (seen.has(key)) continue;
     seen.add(key);
     const result = await partFor(op).catch(unreadable);
@@ -188,14 +190,16 @@ async function workingTreePart(op: PublishOperation, root: string): Promise<Part
   const head = await commitOf(root, "HEAD");
   const { base, baseLabel } = await compareBase(root, head);
   const empty = await emptyTree(root);
-  const scope = await uploadScope(op, root);
+  const upload = await uploadScope(op, root);
+  const scope = upload && "paths" in upload ? upload.paths : null;
+  const wholeBecause = upload && "why" in upload ? `; the whole working tree and not only the folder it names, because ${upload.why}` : "";
   const commitRange = base ? [`${base}..${head}`] : [head ?? "", "--not", "--remotes"];
   const log = head ? await commitsIn(root, [...commitRange, ...pathspecs(scope ?? undefined)]) : { commits: [], truncated: false };
   const diff = await diffBetween(root, base ?? empty, undefined, scope ?? undefined);
   const untracked = await untrackedFiles(root, scope ?? undefined);
   return {
     kind: op.kind, label: op.label, repoRoot: root,
-    baseLabel: scope ? `${baseLabel}, limited to what ${op.label} uploads (${scope.join(", ")})` : baseLabel,
+    baseLabel: scope ? `${baseLabel}, limited to what ${op.label} uploads (${scope.join(", ")})` : `${baseLabel}${wholeBecause}`,
     commits: log.commits, commitsTruncated: log.truncated,
     files: [...diff.files, ...untracked.files],
     fileDiffs: [...diff.fileDiffs, ...untracked.fileDiffs],
@@ -206,19 +210,21 @@ async function workingTreePart(op: PublishOperation, root: string): Promise<Part
 }
 
 /** The files a deploy uploads, when its command names them: one scope module per
- *  service (firebase-deploy-scope.ts, supabase-deploy-scope.ts). null reviews the
- *  whole working tree, as for every deploy whose upload cannot be named for certain
- *  (a bundler that follows imports anywhere: vercel, netlify, wrangler, eas update).
+ *  service (firebase-deploy-scope.ts, supabase-deploy-scope.ts, pages-deploy-scope.ts).
+ *  Anything else reviews the whole working tree, as for every deploy whose upload
+ *  cannot be named for certain (a bundler that follows imports anywhere: vercel,
+ *  netlify, wrangler deploy, eas update); `why` says so where the module knows.
  *  A file git ignores would ship with no diff to show it, so that one is reviewed as
  *  the whole tree too. */
-async function uploadScope(op: PublishOperation, root: string): Promise<string[] | null> {
+async function uploadScope(op: PublishOperation, root: string): Promise<{ paths: string[] } | { why: string } | null> {
   const upload = op.uploads;
   if (!upload) return null;
+  if (upload.tool === "wrangler") return pagesDeployScope(op, root, upload.directory);
   const paths = upload.tool === "firebase"
     ? await firebaseDeployPaths(op.cwd, root, upload.only)
     : await supabaseDeployPaths(op.cwd, root, upload);
   if (!paths) return null;
-  return (await anyIgnored(root, paths)) === false ? paths : null;
+  return (await anyIgnored(root, paths)) === false ? { paths } : null;
 }
 
 /** Does the push send the checked-out branch, and only it? `git push`,

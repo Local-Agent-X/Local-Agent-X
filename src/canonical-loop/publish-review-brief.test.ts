@@ -32,6 +32,11 @@ describe("buildPublishReviewBrief", () => {
     expect(buildPublishReviewBrief(cs([part()]))).not.toContain("Command as run");
   });
 
+  it("says which folder a deploy runs in, when the review reads more than that", () => {
+    expect(buildPublishReviewBrief(cs([part({ kind: "deploy", includesWorkingTree: true, runsIn: "apps/landing" })]))).toContain("It runs in apps/landing: which files it uploads is not known");
+    expect(buildPublishReviewBrief(cs([part()]))).not.toContain("It runs in");
+  });
+
   it("carries the mandate, what ships, the diff and the verbatim output contract", () => {
     const brief = buildPublishReviewBrief(cs([part()]));
     expect(brief).toContain("Line 1: VERDICT: RED | AMBER | GREEN");

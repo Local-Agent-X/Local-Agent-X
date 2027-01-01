@@ -6,7 +6,8 @@
  */
 import { createHash } from "node:crypto";
 import { existsSync, readFileSync, statSync } from "node:fs";
-import { join } from "node:path";
+import { realpath } from "node:fs/promises";
+import { isAbsolute, join, relative } from "node:path";
 import { gitErrorLine, runGit } from "./git-exec.js";
 import type { ChangedFile, FileDiff } from "./change-set-types.js";
 
@@ -151,6 +152,17 @@ export async function anyIgnored(root: string, paths: readonly string[]): Promis
   // Not --quiet: git accepts it with one path only.
   const r = await runGit(root, ["check-ignore", "--", ...paths]);
   return r.code === 0 ? true : r.code === 1 ? false : null;
+}
+
+/** `path` as the repository names it, links resolved: forward slashes, "" for the
+ *  root itself, null for a place outside it or one that is not there. */
+export async function repoPathOf(root: string, path: string): Promise<string | null> {
+  try {
+    const rel = relative(await realpath(root), await realpath(path)).replace(/\\/g, "/");
+    return rel === ".." || rel.startsWith("../") || isAbsolute(rel) ? null : rel;
+  } catch {
+    return null;
+  }
 }
 
 /** What git ignores under the folder `dir`, repository-relative, a folder ignored

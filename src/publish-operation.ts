@@ -72,6 +72,9 @@ export interface PublishOperation {
   /** A deploy with `uploads`: the first earlier command of the same call that may
    *  write files (`npm run build`), so the folder on disk may not be what ships. */
   ranBefore?: string;
+  /** A deploy or package publish: an argument of the command names a place outside the directory it
+   *  runs in (`../site`, an absolute path), or one only the shell knows (`$DIR`). */
+  namesElsewhere?: true;
   /** The word read as the folder to deploy that may instead be a command the
    *  table does not know (publish-operation-table.ts). */
   unrecognized?: string;
@@ -191,6 +194,16 @@ const WRITES_NOTHING = new Set([
 ]);
 const KEEPS_NO_OUTPUT = /^(?:&?\d|\/dev\/null|nul|\$null)$/i;
 
+const ELSEWHERE = /^(?:\.\.(?:[\\/]|$)|[\\/~]|[A-Za-z]:[\\/])|[$`]|[\\/]\.\.(?:[\\/]|$)/;
+
+/** Does an argument, or an option's `=value`, name a place outside the directory? */
+function namesElsewhere(args: readonly string[], dirArg: string | undefined): boolean {
+  return args.some((word) => {
+    const value = word.startsWith("-") ? word.slice(word.indexOf("=") + 1) : word;
+    return value !== dirArg && ELSEWHERE.test(value);
+  });
+}
+
 function shellOperations(tool: string, command: string, start: string, toolEnv: string[]): { publishes: PublishOperation[]; commits: CommitOperation[] } {
   const found: PublishOperation[] = [];
   const commits: CommitOperation[] = [];
@@ -256,6 +269,7 @@ function shellOperations(tool: string, command: string, start: string, toolEnv: 
       ...(match.explicitTarget ? { explicitTarget: match.explicitTarget } : {}),
       ...(match.uploads ? { uploads: match.uploads, ...(ranBefore ? { ranBefore } : {}) } : {}),
       ...(match.unrecognized ? { unrecognized: match.unrecognized } : {}),
+      ...((match.kind === "deploy" || match.kind === "package-publish") && namesElsewhere(pos.words.slice(at + 1), match.dirArg) ? { namesElsewhere: true as const } : {}),
     });
   }
   return { publishes: found, commits };

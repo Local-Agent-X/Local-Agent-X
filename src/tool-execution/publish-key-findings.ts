@@ -16,9 +16,10 @@
  * before. The judgement is the canonical scanner's (security/secrets), the
  * same one that guards a web request.
  */
-import { isSecretScannedFile, secretMatchPhrase, secretsWithEffect } from "../security/secrets/index.js";
+import { hasSecretEffect, isSecretScannedFile, secretMatchPhrase, secretsWithEffect } from "../security/secrets/index.js";
 import type { ChangeSet, ChangeSetPart, FileDiff } from "../publish-review/change-set-types.js";
 import type { PublishReview, ReviewFinding } from "../canonical-loop/public/publish-review.js";
+import { outsideDeploy } from "./publish-outside-findings.js";
 
 /** A card stays readable: the first few are named, the rest counted. */
 const MAX_KEY_FINDINGS = 5;
@@ -47,7 +48,7 @@ export function addedLinesOf(diff: string): AddedLines {
   return { text: lines.join("\n"), lineNumbers };
 }
 
-function findingsIn(part: ChangeSetPart, file: FileDiff): ReviewFinding[] {
+function findingsIn(changeSet: ChangeSet, part: ChangeSetPart, file: FileDiff): ReviewFinding[] {
   if (!isSecretScannedFile(file.path)) return [];
   const added = addedLinesOf(file.text);
   if (!added.text) return [];
@@ -55,11 +56,13 @@ function findingsIn(part: ChangeSetPart, file: FileDiff): ReviewFinding[] {
   // One finding per line: a key often matches twice (its own shape, and the
   // `name = value` around it), and the person is asked about the line once.
   const seenLines = new Set<number>();
-  return secretsWithEffect(added.text, "hold:publish").flatMap((match): ReviewFinding[] => {
-    const line = added.lineNumbers[added.text.slice(0, match.startIndex).split("\n").length - 1];
+  const matches = secretsWithEffect(added.text, "hold:publish").map((match) => ({ match, line: added.lineNumbers[added.text.slice(0, match.startIndex).split("\n").length - 1] }));
+  // A line is known for a key by any of its matches, not only the one it is named by.
+  const known = new Set(matches.filter(({ match }) => hasSecretEffect(match, "hold:publish-outside")).map(({ line }) => line));
+  return matches.flatMap(({ match, line }): ReviewFinding[] => {
     if (seenLines.has(line)) return [];
     seenLines.add(line);
-    return [{
+    const finding: ReviewFinding = {
       severity: "red",
       fromKeyScan: true,
       location: `${file.path}:${line}`,
@@ -67,13 +70,17 @@ function findingsIn(part: ChangeSetPart, file: FileDiff): ReviewFinding[] {
       why: `Once it is in a ${where} others can read, it cannot be taken back; a real key would have to be replaced.`,
       fix: "If it is a real key: take it out of the file (keep it in Settings → Secrets or an environment variable) and replace the key. " +
         "If it is not a secret (a public identifier, sample data), publish again unchanged and the user decides.",
-    }];
+    };
+    return [known.has(line) ? finding : outsideDeploy(finding, changeSet)];
   });
 }
 
-/** Every key-shaped text the change set adds, as review findings. */
+/** Every key-shaped text the change set adds, as review findings: what surely
+ *  counts first, so that the count at the end never stands for one of those
+ *  behind findings that may not ship. */
 export function keyFindings(changeSet: ChangeSet): ReviewFinding[] {
-  const all = changeSet.parts.flatMap((part) => part.fileDiffs.flatMap((file) => findingsIn(part, file)));
+  const all = changeSet.parts.flatMap((part) => part.fileDiffs.flatMap((file) => findingsIn(changeSet, part, file)))
+    .sort((a, b) => Number(!!a.outside) - Number(!!b.outside));
   if (all.length <= MAX_KEY_FINDINGS) return all;
   const shown = all.slice(0, MAX_KEY_FINDINGS);
   const last = shown[MAX_KEY_FINDINGS - 1];

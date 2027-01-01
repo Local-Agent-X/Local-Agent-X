@@ -26,9 +26,9 @@
  */
 import { existsSync } from "node:fs";
 import { readdir, realpath, stat } from "node:fs/promises";
-import { dirname, isAbsolute, join, relative, resolve } from "node:path";
+import { dirname, join, relative, resolve } from "node:path";
 import type { PublishOperation } from "../publish-operation.js";
-import { ignoredUnder } from "./git-queries.js";
+import { ignoredUnder, repoPathOf } from "./git-queries.js";
 
 const CONFIG_FILES = ["wrangler.json", "wrangler.jsonc", "wrangler.toml", join(".wrangler", "deploy", "config.json")];
 /** Cloudflare takes 20,000 files on its free plan; past that nothing is read one by one. */
@@ -73,11 +73,10 @@ export async function pagesDeployScope(op: Pick<PublishOperation, "cwd" | "ranBe
   const config = configAbove(op.cwd);
   if (config) return { why: `${config} has settings for the deploy too` };
 
-  const folder = await realpath(named);
-  const path = relative(await realpath(repoRoot), folder).replace(/\\/g, "/");
+  const path = await repoPathOf(repoRoot, named);
   if (path === "") return { why: "it is the whole repository" };
-  if (path === ".." || path.startsWith("../") || isAbsolute(path)) return { why: "it is outside the repository" };
-  const hidden = await hiddenFromGit(folder);
+  if (path === null) return { why: "it is outside the repository" };
+  const hidden = await hiddenFromGit(await realpath(named));
   if (hidden) return { why: hidden };
   const ignored = await ignoredUnder(repoRoot, path);
   if (!ignored) return { why: "git could not say what it ignores there" };

@@ -73,7 +73,7 @@ const ASKS: Record<string, Listed> = {
   "src/tool-execution/env-mask.ts": { uses: ["nameHoldsCredential"], asks: ["hide:output", "remember:env-file"], why: "a name beside a file's own value says where that value is printed" },
   "src/tool-execution/held-secret-write-gate.ts": { uses: ["heldSecretsIn", "isStoredSetting", "knownEvidence"], asks: ["refuse:write"], why: "a vault entry that is plainly a setting may be written" },
   "src/tool-execution/printed-files.ts": { uses: ["detectSecretsInOutput", "maskSecretValues"], asks: ["withhold:work-root-env"] },
-  "src/tool-execution/publish-key-findings.ts": { uses: ["secretsWithEffect"], asks: ["hold:publish"] },
+  "src/tool-execution/publish-key-findings.ts": { uses: ["secretsWithEffect"], asks: ["hold:publish", "hold:publish-outside"] },
   "src/tool-execution/sensitive-read-taint.ts": { uses: ["detectSecretsInOutput", "withholdSecretValues"], asks: ["withhold:work-root-env"] },
   "src/tool-execution/shell-block-guidance.ts": { uses: ["carriesOnly", "detectSecretsInOutput", "knownSecretsIn", "scanKnownSecretValues"], asks: ["refuse:command", "refuse:tainted-command", "user-typed"], why: "knownSecretsIn reads what the owner typed" },
   "src/tool-execution/taint-scope.ts": { uses: ["detectSecretsInOutput"], asks: ["keep-taint"] },

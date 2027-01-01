@@ -37,6 +37,9 @@ export interface ReviewFinding {
   /** Added by the key scan (tool-execution/publish-key-findings.ts), not the
    *  reviewer: the user answers it on the card, so it is not a follow-up. */
   fromKeyScan?: true;
+  /** In a file outside this folder, the one the deploy runs in, so it may be no
+   *  part of what ships (tool-execution/publish-outside-findings.ts). */
+  outside?: string;
 }
 
 /**

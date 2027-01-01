@@ -8,10 +8,22 @@
 import type { ActionPreview } from "../types.js";
 import type { PublishOperation } from "../publish-operation.js";
 import type { PublishReview, ReviewFinding } from "../canonical-loop/public/publish-review.js";
+import { toFixFirst } from "./publish-outside-findings.js";
 
 function findingLine(f: ReviewFinding): string {
   return `- [${f.severity}] ${f.location}: ${f.problem} — ${f.why}. Fix: ${f.fix}`;
 }
+
+/** What to do about the findings that may be no part of the deploy. */
+function outsideNote(review: PublishReview): string[] {
+  const outside = review.findings.filter((f) => f.outside);
+  if (outside.length === 0) return [];
+  const red = outside.some((f) => f.severity === "red");
+  return [`${outside.length} of these ${outside.length === 1 ? "is in a file" : "are in files"} outside ${outside[0].outside}, the folder this runs in, and may be no part of what ships. Change nothing for ${outside.length === 1 ? "it" : "them"} now; tell the user.${red ? " A red one is put to the user before this ships." : ""}`];
+}
+
+/** Is every red finding in a file that may be no part of the deploy? */
+const redOnlyOutside = (review: PublishReview): boolean => review.status === "RED" && toFixFirst(review) !== "red";
 
 function counts(findings: ReviewFinding[]): string {
   if (findings.length === 0) return "no findings";
@@ -51,7 +63,8 @@ const partlyReviewed = (review: PublishReview): boolean =>
 export function reviewNoteForModel(review: PublishReview): string {
   const lines = [`[pre-publish review: ${reviewHeadline(review)}]`];
   for (const f of review.findings) lines.push(findingLine(f));
-  if (review.status === "AMBER") lines.push("Tell the user about the amber findings and offer to fix them. If this publish goes out, they stay in the user's inbox as follow-ups until cleared.");
+  lines.push(...outsideNote(review));
+  if (review.status === "AMBER" && toFixFirst(review) === "amber") lines.push("Tell the user about the amber findings and offer to fix them. If this publish goes out, they stay in the user's inbox as follow-ups until cleared.");
   return lines.join("\n") + unknownTail(review);
 }
 
@@ -112,7 +125,10 @@ export function stopText(op: PublishOperation, review: PublishReview, how: StopR
     `Reviewed: ${review.summary}`,
     "Findings:",
     ...review.findings.map(findingLine),
-    "Fix every red finding, commit, and publish again — the changed diff gets a fresh review. Do not publish by another route, and tell the user what was found.",
+    ...outsideNote(review),
+    redOnlyOutside(review)
+      ? "Only the user can decide that it ships. Do not publish by another route, and tell the user what was found."
+      : `Fix every ${review.findings.some((f) => f.outside) ? "other " : ""}red finding, commit, and publish again — the changed diff gets a fresh review. Do not publish by another route, and tell the user what was found.`,
   ].join("\n") + unknownTail(review);
 }
 
@@ -122,6 +138,7 @@ export function amberHoldText(op: PublishOperation, review: PublishReview): stri
   return [
     `NOT RUN YET: the pre-publish review of ${op.label} found problems worth fixing before they ship (${reviewHeadline(review)}).`,
     ...review.findings.map(findingLine),
+    ...outsideNote(review),
     "Fix the amber findings that are real (for one that is not, say why in your reply), commit, and publish again. " +
       "That next publish goes out with whatever its review finds and you report those findings to the user; do not start another fix round on them unless the user asks.",
   ].join("\n") + unknownTail(review);
@@ -133,6 +150,7 @@ export function redFixText(op: PublishOperation, review: PublishReview, round: n
   return [
     `NOT RUN: the pre-publish review of ${op.label} found problems that must be fixed before it ships (${reviewHeadline(review)}). Fix round ${round} of ${rounds}.`,
     ...review.findings.map(findingLine),
+    ...outsideNote(review),
     "Fix every red finding (and the amber ones that are real), commit, and publish again: the fixed change gets a fresh review. " +
       `A review that is still red after round ${rounds} goes to the user to decide. ` +
       "If you believe a red finding is wrong, publish the same change again and say why in your reply: the user decides on it.",
@@ -186,6 +204,10 @@ export function overrideLabel(op: PublishOperation, review: PublishReview): stri
 
 /** The card's context line. */
 export function reviewCardContext(op: PublishOperation, review: PublishReview, base: string): string {
+  if (redOnlyOutside(review)) {
+    const folder = review.findings.find((f) => f.outside)?.outside;
+    return `⚠ The pre-publish review found problems, but only in files outside ${folder}, the folder ${op.label} runs in, so they may not be part of it. "${overrideLabel(op, review)}" ships it and is recorded. ${review.summary}`;
+  }
   if (review.status === "RED") {
     return `⛔ The pre-publish review found problems that should block ${op.label}. "${overrideLabel(op, review)}" overrides it and is recorded. ${review.summary}`;
   }

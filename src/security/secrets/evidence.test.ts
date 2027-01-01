@@ -43,6 +43,7 @@ const EFFECTS: Record<SecretEffect, string> = {
   "refuse:screenshot":                  "xxx    ..     xxxxxxxx       ..    x",
   "refuse:screenshot-credential-field": "xxx    ..     xxxxxxxx       x.    x",
   "hold:publish":                       "xxx    ..     xxxxxxxx       x.    x",
+  "hold:publish-outside":               "xx.    ..     xx......       ..    .",
   "hold:self-edit":                     "xxx    ..     xxxxxxxx       x.    x",
   "restrict:result":                    "...    ..     xxxx.x..       ..    .",
   "restrict:sent":                      "xxx    ..     xxxxxxxx       x.    x",

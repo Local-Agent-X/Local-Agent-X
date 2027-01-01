@@ -143,6 +143,9 @@ const EFFECTS = {
   // ── Held for a person ──
   /** A push or a deploy: a red finding in its review. */
   "hold:publish": ANY,
+  /** The same, in a file that may be no part of the deploy: sent back to the agent
+   *  to take out first, where a guess goes straight to the user. */
+  "hold:publish-outside": ["held", "sourced", "exact", "format"],
   /** A self-edit's merge. */
   "hold:self-edit": ANY,
   // ── The chat ──

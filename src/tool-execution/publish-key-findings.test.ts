@@ -3,6 +3,7 @@
 // makes the review RED.
 import { describe, expect, it } from "vitest";
 import { addedLinesOf, keyFindings, withKeyFindings } from "./publish-key-findings.js";
+import { registerRedactedSecretValue, unregisterRedactedSecretValue, vaultSecretSource } from "../security/secrets/known-secrets.js";
 import type { ChangeSet } from "../publish-review/change-set-types.js";
 import type { PublishReview } from "../canonical-loop/public/publish-review.js";
 
@@ -84,6 +85,36 @@ describe("keyFindings", () => {
     const found = keyFindings(changeSet([{ path: "keys.env", text: diff("keys.env", `@@ -0,0 +1,8 @@\n${lines}`) }]));
     expect(found).toHaveLength(5);
     expect(found[4].problem).toContain("And 3 more like it");
+  });
+});
+
+describe("a key in a file outside the folder a deploy runs in", () => {
+  const STORED = "correct-Horse7-battery-staple";
+  const inFolder = (...files: Array<[string, string]>): ChangeSet => {
+    const cs = changeSet(files.map(([path, lines]) => ({ path, text: diff(path, `@@ -0,0 +1,9 @@\n${lines}`) })), "deploy");
+    cs.parts[0].runsIn = "apps/landing";
+    return cs;
+  };
+  const outside = (cs: ChangeSet) => keyFindings(cs).map((f) => [f.location, f.outside]);
+
+  it("a guess there is marked; one in the folder is not", () => {
+    expect(outside(inFolder(["apps/api/a.ts", "+token=Zx9qR2mWv7LkP4tY8nHc"], ["apps/landing/b.ts", "+token=Zx9qR2mWv7LkP4tY8nHc"])))
+      .toEqual([["apps/landing/b.ts:1", undefined], ["apps/api/a.ts:1", "apps/landing"]]);
+  });
+
+  it("a stored secret and a vendor's whole key are never marked, wherever they stand", () => {
+    registerRedactedSecretValue(STORED, vaultSecretSource("PUBLISH_OUTSIDE_TEST"));
+    try {
+      expect(outside(inFolder(["apps/api/a.ts", `+note ${STORED}`], ["apps/api/b.ts", `+const token = "${KEY}";`])))
+        .toEqual([["apps/api/a.ts:1", undefined], ["apps/api/b.ts:1", undefined]]);
+    } finally {
+      unregisterRedactedSecretValue(STORED, vaultSecretSource("PUBLISH_OUTSIDE_TEST"));
+    }
+  });
+
+  it("the few named are those that surely count, however many others come first", () => {
+    const guesses = Array.from({ length: 8 }, (_, i) => `+token=Zx9qR2mWv7LkP4tY8nH${i}`).join("\n");
+    expect(outside(inFolder(["apps/api/a.ts", guesses], ["apps/landing/b.ts", "+token=Zx9qR2mWv7LkP4tY8nHc"]))[0]).toEqual(["apps/landing/b.ts:1", undefined]);
   });
 });
 

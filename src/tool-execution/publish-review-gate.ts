@@ -15,6 +15,10 @@
  *             records the override in the audit trail. Unattended: no override.
  *             A publish the user approved from the inbox goes back there with
  *             the findings, whichever run parked it (overrideFromInbox).
+ *             A RED whose red findings are all in files outside the folder a
+ *             deploy runs in is not sent back: those files may be no part of it,
+ *             so the agent is not set to change them, and the user's card says so
+ *             (publish-outside-findings.ts; the owner, 2027-01-01).
  *   FAILED / UNKNOWN, or AMBER / GREEN with another publish in the call
  *             that could not be reviewed
  *             nothing (or not all of it) was reviewed. A deploy, package
@@ -55,6 +59,7 @@ import { statusOf, withNote } from "../tools/result-helpers.js";
 import { fromInbox, parkOrRefuse, takeOwnerYes } from "./deferred-call.js";
 import { yesCovers } from "./owner-yes.js";
 import { withKeyFindings } from "./publish-key-findings.js";
+import { toFixFirst, withOutsideMarked } from "./publish-outside-findings.js";
 import { inboxPublishFollowUps } from "../inbox/publish-follow-ups.js";
 import { withoutHidden } from "../hidden-on-cards.js";
 import { createLogger } from "../logger.js";
@@ -157,7 +162,7 @@ export async function publishReviewGate(ctx: ToolCallContext, ops: PublishOperat
     if (changeSet.parts.length > 0) progress(ctx, `Fresh-context review of ${deps.summarize(changeSet)}…`);
     // Key-shaped text the change adds is a finding of its own, cached verdict
     // or fresh (publish-key-findings.ts).
-    review = shown(withKeyFindings(await reviewFor(ctx, changeSet, deps), whole));
+    review = shown(withKeyFindings(withOutsideMarked(await reviewFor(ctx, changeSet, deps), whole), whole));
   } finally {
     clearInterval(ticker);
     endWait();
@@ -198,7 +203,7 @@ const RED_SENT_BACK = new Map<string, Set<string>>();
  * id is never sent back: nothing would carry its rounds.
  */
 function redFixRound(ctx: ToolCallContext, review: PublishReview): number {
-  if (review.status !== "RED" || !ctx.operationId) return 0;
+  if (toFixFirst(review) !== "red" || !ctx.operationId) return 0;
   const sent = RED_SENT_BACK.get(ctx.operationId) ?? new Set<string>();
   if (sent.has(review.fingerprint) || sent.size >= RED_FIX_ROUNDS) return 0;
   if (!RED_SENT_BACK.has(ctx.operationId) && RED_SENT_BACK.size >= AMBER_HELD_CAP) RED_SENT_BACK.clear();
@@ -223,7 +228,7 @@ const AMBER_HELD_CAP = 1_000;
  * held: nothing would let its retry through.
  */
 function holdsForAmber(ctx: ToolCallContext, review: PublishReview): boolean {
-  if (review.status !== "AMBER" || !ctx.operationId || AMBER_HELD.has(ctx.operationId)) return false;
+  if (toFixFirst(review) !== "amber" || !ctx.operationId || AMBER_HELD.has(ctx.operationId)) return false;
   if (AMBER_HELD.size >= AMBER_HELD_CAP) AMBER_HELD.clear();
   AMBER_HELD.add(ctx.operationId);
   return true;
@@ -357,12 +362,13 @@ export function announcePublishReview(ctx: ToolCallContext): void {
 /** After a publish ran: the reviewer's red and amber findings it shipped with
  *  stay in the user's inbox until cleared, and chats in that repository are
  *  reminded of them (inbox/publish-follow-ups.ts). Unattended runs too: that
- *  is where a finding is most easily lost. Yellow is minor, and a key-scan
- *  finding was the user's own call on the card. */
+ *  is where a finding is most easily lost. Yellow is minor, a key-scan finding
+ *  was the user's own call on the card, and one in a file outside the deploy's
+ *  folder is no follow-up of it: the push that sends that file reviews it. */
 export function rememberPublishFollowUps(ctx: ToolCallContext): void {
   const review = ctx.publishReview;
   if (!review?.repoRoot || !ctx.result || statusOf(ctx.result) !== "ok") return;
-  const findings = review.findings.filter((f) => !f.fromKeyScan && (f.severity === "red" || f.severity === "amber"));
+  const findings = review.findings.filter((f) => !f.fromKeyScan && !f.outside && (f.severity === "red" || f.severity === "amber"));
   inboxPublishFollowUps({ repoRoot: review.repoRoot, fingerprint: review.fingerprint, summary: review.summary, findings, ...(ctx.sessionId ? { sessionId: ctx.sessionId } : {}) });
 }
 

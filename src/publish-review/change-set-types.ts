@@ -56,6 +56,10 @@ export interface ChangeSetPart {
   diffTruncated: boolean;
   /** Uncommitted and untracked files ship too (deploy / package publish). */
   includesWorkingTree: boolean;
+  /** A deploy or package publish whose files could not be named: the folder it runs
+   *  in, repository-relative, when that is not the whole repository. What lies
+   *  outside it may be no part of what ships (tool-execution/publish-outside-findings.ts). */
+  runsIn?: string;
   /** Content identity of this part — refs and shas, plus working-tree hashes. */
   identity: string;
 }

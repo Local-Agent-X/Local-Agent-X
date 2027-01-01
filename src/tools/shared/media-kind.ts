@@ -59,6 +59,23 @@ export function bytesAreOfKind(kind: MediaKind, bytes: Buffer): boolean {
   return mime === null ? isBitmap(bytes) : mime !== "image/svg+xml";
 }
 
+/** How pictures and sound start that are neither of the two kinds: icons, TIFF and a
+ *  camera's own, Photoshop, JPEG XL and 2000, OpenEXR, DDS, QOI, an icon of a Mac; WAV
+ *  and all else in RIFF or AIFF, MP3 with its notes, FLAC, Ogg, MIDI, AMR, CAF, Flash
+ *  video, Windows Media, an MPEG stream, and EBML of any name. */
+const MEDIA_START = /^(?:\0\0[\x01\x02]\0[^\0][\s\S]{4}\0|II[*+]\0|MM\0[*+]|8BPS\0|\xff\x0a|\0\0\0\x0c(?:JXL |jP {2})|\xffO\xffQ|v\/1\x01|DDS |qoif|icns|RIFF|RIFX|RF64|FORM[\s\S]{4}AIF|ID3[\x02-\x04]|fLaC|OggS|MThd|#!AMR|caff|FLV\x01|\x30\x26\xb2\x75|\0\0\x01[\xb3\xba]|\x1a\x45\xdf\xa3)/;
+
+/** The first bytes of MPEG sound without notes: layer 2 or 3, or AAC, at a rate there is. */
+const isSoundFrame = (bytes: Buffer): boolean => bytes.length >= 4 && bytes[0] === 0xff
+  && (((bytes[1] & 0xe0) === 0xe0 && [2, 4].includes(bytes[1] & 6) && (bytes[1] & 0x18) !== 8 && (bytes[2] & 0xf0) !== 0xf0 && (bytes[2] & 0x0c) !== 0x0c)
+    || ((bytes[1] & 0xf6) === 0xf0 && (bytes[2] & 0x3c) < 0x34));
+
+/** Whether these bytes, a whole thing or its start, are a picture, sound or a video of
+ *  any format, shown by this app or not: bytes that are no prose. */
+export function bytesAreMedia(bytes: Buffer): boolean {
+  return bytesAreOfKind("image", bytes) || bytesAreOfKind("video", bytes) || isSoundFrame(bytes) || MEDIA_START.test(asciiAt(bytes, 0, 16));
+}
+
 /** The same of the file at `path`. One that can't be read is of no kind. */
 export function fileIsOfKind(kind: MediaKind, path: string): boolean {
   let fd: number | undefined;

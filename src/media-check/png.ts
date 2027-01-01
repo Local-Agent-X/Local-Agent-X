@@ -63,6 +63,25 @@ function readText(r: MediaReading, type: string, data: Buffer): void {
   if (called === "XML:com.adobe.xmp") readXmp(r, words); else r.text("text", words);
 }
 
+/** All that a PNG keeps packed, as far as its parts can be told apart, whatever else is
+ *  wrong with it, each in its pieces: its pixels, its frames, its texts, its profile. */
+export function packedInPng(bytes: Buffer): Buffer[][] {
+  const out: Buffer[][] = [], pixels: Buffer[][] = [];
+  let last = "";
+  const behind = (data: Buffer, zeros: number): number => { let at = 0; for (let i = 0; i < zeros && at >= 0; i++) at = data.indexOf(0, at) + 1 || -1; return at; };
+  for (let at = 8; at + 8 <= bytes.length;) {
+    const size = bytes.readUInt32BE(at), type = bytes.toString("latin1", at + 4, at + 8), data = bytes.subarray(at + 8, at + 8 + size);
+    const part = type === "fdAT" ? data.subarray(4) : data;
+    if (type === "IDAT" || type === "fdAT") { if (last === type) pixels[pixels.length - 1].push(part); else pixels.push([part]); }
+    if (type === "zTXt" || type === "iCCP") { const from = behind(data, 1); if (from > 0) out.push([data.subarray(from + 1)]); }
+    if (type === "iTXt") { const name = behind(data, 1), from = name > 0 ? behind(data.subarray(name + 2), 2) : -1; if (from > 0 && data[name] !== 0) out.push([data.subarray(name + 2 + from)]); }
+    last = type;
+    at += 12 + size;
+  }
+  // Pixels in two places go on from each other to some who show them.
+  return [...pixels, ...(pixels.length > 1 ? [pixels.flat()] : []), ...out];
+}
+
 export async function readPng(r: MediaReading, bytes: Buffer): Promise<void> {
   const once = new Set<string>(), frames: Array<{ size: number; data: Buffer[] }> = [], pixels: Buffer[] = [];
   let header: Header | null = null, last = "", order = 0, moving = -1, colours = 0;

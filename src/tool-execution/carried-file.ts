@@ -4,18 +4,22 @@
  * small enough to be read by its format, what the format unpacks is searched the
  * same way, and it is told whether anything in the file was not read.
  *
- * The first search stands by itself: it has its own time, and what reading the
- * format does, breaks or costs takes nothing from it. A file it can't be brought to
- * the end of does not leave a chat restricted after a leak, whoever says yes. It is
+ * That search of bytes as they stand, the file's own and those it unpacks to, comes
+ * first and to its end: it has its own time, and nothing else takes any from it. A file
+ * it can't be brought to the end of does not leave a chat restricted after a leak,
+ * whoever says yes. What base64 and hex in them stand for is looked at after that, as
+ * far as a call has room for (carried-private.ts); past that the owner is asked. It is
  * made in pieces on the app's own thread, which goes on in between, and not in a
  * worker: what it looks for (this chat's markers, its private reads, what the owner
  * typed, the vault's values) lives in this process and changes while a call waits.
  */
 import { isUtf8 } from "node:buffer";
 import { createHash } from "node:crypto";
-import { closeSync, openSync, readFileSync, statSync } from "node:fs";
+import { closeSync, openSync, readFileSync, readSync, statSync } from "node:fs";
 import { setImmediate as othersFirst } from "node:timers/promises";
 import { encodesItsWords } from "../security/secrets/index.js";
+import { packsItsPixels, searchPacked } from "../media-check/index.js";
+import { bytesAreMedia } from "../tools/shared/media-kind.js";
 import { digestOfOpenFile, filePieces } from "../util/file-pieces.js";
 import { ByteSearch, type LooksFor } from "./byte-search.js";
 import { readGenuineMedia, type GenuineMedia } from "./genuine-media.js";
@@ -25,6 +29,10 @@ const MB = 1024 * 1024;
 export const MOST_AT_ONCE = 10 * MB;
 /** The most one file may be to be searched: what the app can read of one at all. */
 export const MOST_SEARCHED = 2048 * MB - 1;
+/** The most a picture with packed pixels may be to be unpacked. */
+const MOST_UNPACKED = 256 * MB;
+/** Time for the search of what one file unpacks to. */
+export const UNPACK_TIME = { ms: 60_000 };
 /** Small enough that the app is held up for a moment only. */
 const PIECE = 64 * 1024;
 /** Time for the search of a file: some to begin with, and some for each byte, three
@@ -90,7 +98,31 @@ export async function searchPlainFile(path: string, file: PlainFile, look: Looks
   } catch { return UNSEARCHED; }
 }
 
-/** What reading the format adds, by `until`; nothing for a file that is not read whole. */
-export async function readByFormat(path: string, file: PlainFile, until: number, look: LooksFor): Promise<GenuineMedia> {
-  return file.bytes ? readGenuineMedia(path, file.bytes, until, look) : { genuine: false, found: null, words: [], notes: "" };
+/** Are the bytes of `file` those of a picture, sound or video? One whose start can't be
+ *  read is searched as the stricter of the two. */
+export function holdsMedia(path: string, file: PlainFile): boolean {
+  if (file.bytes) return bytesAreMedia(file.bytes);
+  try { return bytesAreMedia(startOf(path)); } catch { return true; }
+}
+
+function startOf(path: string): Buffer {
+  const fd = openSync(path, "r"), start = Buffer.alloc(4096);
+  try { return start.subarray(0, readSync(fd, start, 0, start.length, 0)); } finally { closeSync(fd); }
+}
+
+/** What reading the format adds, by `until`. `ended`: all that the file unpacks to was
+ *  searched, whether or not the file is whole. */
+export async function readByFormat(path: string, file: PlainFile, until: number, look: LooksFor): Promise<GenuineMedia & { ended: boolean }> {
+  const read = file.bytes ? await readGenuineMedia(path, file.bytes, until, look) : { whole: false, genuine: false, found: null, words: [], notes: "" };
+  if (read.found !== null || read.whole) return { ...read, ended: true };
+  try {
+    let bytes = file.bytes;
+    if (!bytes) {
+      if (!packsItsPixels(startOf(path))) return { ...read, ended: true };
+      if (statSync(path).size > MOST_UNPACKED) return { ...read, ended: false };
+      bytes = readFileSync(path);
+      if (createHash("sha256").update(bytes).digest("hex") !== file.digest) return { ...read, ended: false };
+    }
+    return { ...read, ...await searchPacked(bytes, new ByteSearch(look), until) };
+  } catch { return { ...read, ended: false }; }
 }

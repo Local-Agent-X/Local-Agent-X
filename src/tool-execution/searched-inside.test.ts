@@ -5,7 +5,7 @@ import { mkdtempSync, readFileSync, rmSync, truncateSync, writeFileSync } from "
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { deflateSync } from "node:zlib";
+import { crc32, deflateSync } from "node:zlib";
 import { randomBytes } from "node:crypto";
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { recordPrivateRead } from "../data-lineage/private-content.js";
@@ -17,7 +17,9 @@ import * as canaries from "../threat/canaries.js";
 import { ThreatEngine } from "../threat/threat-engine.js";
 import { ByteSearch, readableIn, withoutRepeats } from "./byte-search.js";
 import type { ToolCallContext } from "./context.js";
-import { MOST_DECODED } from "./carried-private.js";
+import { bytesAreMedia } from "../tools/shared/media-kind.js";
+import { SEARCH_TIME, UNPACK_TIME } from "./carried-file.js";
+import { FORMATS_TIME, MOST_DECODED } from "./carried-private.js";
 import { restrictedCallGate, restrictionStops } from "./restricted-call-gate.js";
 
 const dir = mkdtempSync(join(tmpdir(), "lax-inside-")), MB = 1024 * 1024;
@@ -166,6 +168,102 @@ describe("a key in a picture's own bytes", () => {
   }, 60_000);
 });
 
+describe("a yes to a file", () => {
+  /** What takes long to look through: base64 of ordinary text. */
+  const slow = (size: number): Buffer => { let text = ""; for (let i = 0; text.length < size; i++) text += `GET /api/items/${i} 200 in ${i % 97} ms, the harbour office; `; return Buffer.from(Buffer.from(text).toString("base64").slice(0, size)); };
+  const chunk = (type: string, data: Buffer): Buffer => { const body = cat(type, data); return cat(u32(data.length), body, u32(crc32(body))); };
+  /** A grey picture 1000 points wide with these for its points, and other parts before them. */
+  const points = (bytes: Buffer, high = Math.ceil(bytes.length / 1000), parts: Buffer[] = []): Buffer => {
+    const rows = Buffer.alloc(Math.ceil(bytes.length / 1000) * 1001);
+    for (let row = 0; row * 1000 < bytes.length; row++) bytes.copy(rows, row * 1001 + 1, row * 1000, (row + 1) * 1000);
+    return cat("\x89PNG\r\n\x1a\n", chunk("IHDR", cat(u32(1000), u32(high), Buffer.from([8, 0, 0, 0, 0]))), ...parts, chunk("IDAT", deflateSync(rows)), chunk("IEND", Buffer.alloc(0)));
+  };
+
+  it.each([1, 2, 4])("is never asked for where a marker or key stands behind %s MB of slow points", async (size) => {
+    for (const words of [marker, KEY]) expect(await picture(points(cat(slow(size * 1_048_000), " ", words, " ")))).toBe("refused");
+  }, 120_000);
+
+  it("is not asked for before all it unpacks to was searched, however little time there is for the rest", async () => {
+    const real = { formats: FORMATS_TIME.ms, unpack: UNPACK_TIME.ms }, plain = points(Buffer.alloc(9_000, "harbour "));
+    try {
+      FORMATS_TIME.ms = -1;
+      expect(await picture(plain)).toBe("asks");
+      expect(await picture(points(cat(Buffer.alloc(9_000, 1), marker)))).toBe("refused");
+      UNPACK_TIME.ms = -1;
+      expect(await picture(plain)).toBe("refused");
+    } finally { FORMATS_TIME.ms = real.formats; UNPACK_TIME.ms = real.unpack; }
+    expect(await picture(plain)).toBe("runs");
+  });
+
+  it("is asked for where only what stands in base64 took too long", async () => {
+    const real = { ...SEARCH_TIME }, decode = secrets.decodedFromAnyStart, text = "the harbour office opens at nine. ".repeat(20_000);
+    vi.spyOn(secrets, "decodedFromAnyStart").mockImplementation((of) => { if (of.length > 10_000) Object.assign(SEARCH_TIME, { ms: -1, msPerMb: 0 }); return decode(of); });
+    for (const [words, answer] of [["", "asks"], [marker, "refused"]]) {
+      try { expect(await judged("send_file", { path: file("txt", text + words) })).toBe(answer); } finally { Object.assign(SEARCH_TIME, real); }
+    }
+  });
+
+  it("finds what a broken or odd picture packs, as far as it goes", async () => {
+    const odd = chunk("prVW", Buffer.from("anything")), spoilt = cat(u32(3), "tEXt", "a\0b", u32(7)), note = (words: string): Buffer => chunk("zTXt", cat("Comment\0\0", deflateSync(words)));
+    const long = `${"the harbour office opens. ".repeat(40_000)}${marker}`, some = Buffer.alloc(9_000, 1);
+    const pictures: Array<[string, (words: string) => Buffer]> = [
+      ["behind a part nobody knows", (words) => points(cat(some, words), undefined, [odd])],
+      ["in a note behind one", (words) => points(some, undefined, [odd, note(words)])],
+      ["in a title behind one", (words) => points(some, undefined, [odd, chunk("iTXt", cat("Title\0\x01\0en\0Titel\0", deflateSync(words)))])],
+      ["in a profile behind one", (words) => points(some, undefined, [odd, chunk("iCCP", cat("name\0\0", deflateSync(words)))])],
+      ["behind a part that does not add up", (words) => points(cat(some, words), undefined, [spoilt])],
+      ["past the points it says it has", (words) => points(cat(some, words), 1)],
+      ["cut off before its end", (words) => { const all = points(cat(some, words, randomBytes(5_000))); return all.subarray(0, all.length - 3_000); }],
+    ];
+    for (const [what, put] of pictures) {
+      expect(await picture(put("the harbour office")), what).toBe("asks");
+      for (const words of [marker, KEY]) expect(await picture(put(`\0${words}\0`)), what).toBe("refused");
+    }
+    expect(await picture(points(some, undefined, [note(long)]))).toBe("refused");
+  });
+
+  it("is not enough for packed points that break off in the middle", async () => {
+    const good = points(cat(randomBytes(200_000), marker)), at = good.indexOf("IDAT") + 100_000;
+    good.fill(0xff, at, at + 200);
+    expect(await picture(good)).toBe("refused");
+  });
+
+  it("is not asked for a large picture that packs what never leaves", async () => {
+    const big = (words: string): Buffer => points(cat(randomBytes(11 * MB), words));
+    expect(await judged("send_file", { path: file("png", big("")) })).toBe("asks");
+    expect(await judged("send_file", { path: file("png", big(`\0${marker}\0`)) })).toBe("refused");
+  }, 60_000);
+});
+
+describe("a key in the bytes of any picture, sound or video", () => {
+  const TWOS = "2".repeat(200), STUCK = [`${TWOS}AKIAIOSFODNN7EXAMPLQ${TWOS}`, `${TWOS}ASIAIOSFODNNQEXAMPLQ${TWOS}`, `a${"ck_"}0123456789abcdef0123456789abcdef01234567`];
+  const wav = cat("RIFF", l32(4_000), "WAVEfmt ", l32(16), Buffer.alloc(16, 1)), bmp = cat("BM", l32(9_000), l32(0), l32(54), l32(40), l32(50), l32(60), Buffer.from([1, 0, 24, 0]), Buffer.alloc(24));
+  const KINDS: Array<[string, Buffer]> = [
+    ["bmp", bmp], ["wav", wav], ["ico", cat(Buffer.from([0, 0, 1, 0, 1, 0, 16, 16, 0, 0, 1, 0, 24, 0]), l32(4_000), l32(22))], ["tiff", cat("II*\0", l32(8))], ["tif", cat("MM\0*", u32(8))],
+    ["mp3", cat("ID3\x04\0\0\0\0\0\x0a")], ["mp3", Buffer.from([0xff, 0xfb, 0x90, 0x64])], ["aac", Buffer.from([0xff, 0xf1, 0x50, 0x80])], ["flac", cat("fLaC\0\0\0\x22")], ["ogg", cat("OggS\0\x02")], ["psd", cat("8BPS\0\x01")],
+  ];
+
+  it.each(KINDS)("is refused whatever stands beside it: %s %#", async (ext, head) => {
+    for (const key of STUCK) expect(await judged("send_file", { path: file(ext, cat(head, Buffer.alloc(100, 0x80), key, Buffer.alloc(100, 0x80))) }), key).toBe("refused");
+    expect(await judged("send_file", { path: file(ext, cat(head, Buffer.alloc(100, 0x80), TWOS, Buffer.alloc(100, 0x80))) })).not.toBe("refused");
+  });
+
+  it("is refused in a file of any size", async () => {
+    for (const key of STUCK) for (const at of [0, 6 * MB]) expect(await judged("send_file", { path: file("bmp", cat(bmp, Buffer.alloc(at, 0x80), key, Buffer.alloc(11 * MB - at, 0x80))) }), `${key} ${at}`).toBe("refused");
+  }, 60_000);
+
+  it("is refused in one that stands in a page, a drawing or a mail", async () => {
+    for (const [ext, head] of KINDS) for (const key of STUCK) for (const before of [100, 200_000]) {
+      const data = cat(head, Buffer.alloc(100, 0x80), randomBytes(before), "\0", key, Buffer.alloc(100, 0x80)).toString("base64");
+      for (const text of [`<img src="data:image/${ext};base64,${data}">`, wrapped(data, 76, "\r\n")]) expect(await judged("send_file", { path: file("html", text) }), `${ext} ${key.slice(200, 220)} ${before}`).toBe("refused");
+    }
+  }, 120_000);
+
+  it("is a text's own affair in a text", () => {
+    for (const words of ["ID3 is the tag of a song", "RIFF-raff", "II. The harbour", "MM is a name", "BMW builds cars", "the harbour", "\xff\xfet\0h\0e\0", "\xfe\xff\0t\0h"]) expect(bytesAreMedia(Buffer.from(words, "latin1")), words).toBe(words.startsWith("RIFF"));
+  });
+});
+
 const wrapped = (letters: string, columns: number, end: string): string => letters.replace(new RegExp(`.{${columns}}`, "g"), `$&${end}`);
 /** Written out, each with something of any length before it. */
 const FORMS: Array<[string, (data: Buffer) => string]> = [
@@ -235,6 +333,11 @@ describe("more base64 than a call decodes", () => {
     const text = layered(`${"the harbour office opens at nine, 1234. ".repeat(600)}`, 3), image = cat(readFileSync(new URL("../../public/icon.png", import.meta.url)));
     expect(await judged("send_file", { path: file("txt", text) })).toBe("asks");
     expect(await judged("clipboard_write", { text })).toBe("asks");
+    for (const [tool, args, what] of [["send_file", { path: file("txt", text) }, "the file"], ["clipboard_write", { text }, "all that it would send"]] as const) {
+      const ctx = contextOf(tool, args);
+      await restrictedCallGate(ctx);
+      expect(JSON.stringify(ctx.asks), tool).toMatch(new RegExp(`could not read ${what}[^(]* \\(it holds more in base64 or hex than the check decodes\\)`));
+    }
     for (const words of [marker, KEY, PRIVATE]) expect(await judged("send_file", { path: file("txt", `${text}\n${words}`) }), words).toBe("refused");
     // One that is small runs beside none of it.
     expect(await judged("send_file", { path: file("txt", layered("the harbour office opens at nine", 2)) })).toBe("runs");

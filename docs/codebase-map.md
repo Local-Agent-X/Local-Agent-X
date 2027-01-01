@@ -22,7 +22,7 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 | `src/ops/` | 273 | 41 | XL |  |
 | `src/security/` | 272 | 100 | XL | 2 |
 | `src/session/` | 240 | 32 | L |  |
-| `src/tools/` | 237 | 345 | XL | 3 |
+| `src/tools/` | 238 | 345 | XL | 3 |
 | `src/tool-execution/` | 179 | 142 | XL | 1 |
 | `src/canonical-loop/` | 136 | 381 | XL |  |
 | `src/providers/` | 127 | 33 | L |  |
@@ -101,8 +101,8 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 | `src/skins/` | 3 | 9 | M |  |
 | `src/web-door/` | 3 | 9 | M |  |
 | `src/manifest-generator/` | 2 | 9 | M |  |
+| `src/media-check/` | 2 | 14 | L |  |
 | `src/agent-migration/` | 1 | 11 | M |  |
-| `src/media-check/` | 1 | 14 | L |  |
 | `src/pricing/` | 1 | 1 | S |  |
 | `src/regex-safety/` | 1 | 3 | M |  |
 | `src/usage-report/` | 1 | 4 | M |  |

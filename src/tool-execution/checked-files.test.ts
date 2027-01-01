@@ -96,11 +96,12 @@ describe("a file sent in a restricted chat", () => {
     expect(servedPath((await send(sendImageTool, grown)).result)).toBe(served);
   });
 
-  it("is read by its format once for each content it has", async () => {
+  // As its bytes stand, and for what stands in them encoded; not again for each look at the call.
+  it("is read by its format twice for each content it has", async () => {
     const path = join(workspace, "once.png"), reading = vi.spyOn(read, "readGenuineMedia");
     writeFileSync(path, REAL_MEDIA.png);
     expect((await send(sendImageTool, path)).cards).toBe(0);
-    expect(reading).toHaveBeenCalledTimes(1);
+    expect(reading).toHaveBeenCalledTimes(2);
     reading.mockRestore();
   });
 });

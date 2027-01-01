@@ -60,17 +60,17 @@ function served(path: string, type: string): boolean {
 }
 
 /** What these bytes, a whole file, are by how they begin. */
-export const mediaKindOf = (bytes: Buffer): MediaKind | null => (bytesAreOfKind("image", bytes) ? "image" : bytesAreOfKind("video", bytes) ? "video" : null);
+const mediaKindOf = (bytes: Buffer): MediaKind | null => (bytesAreOfKind("image", bytes) ? "image" : bytesAreOfKind("video", bytes) ? "video" : null);
 
 /** `found`: what `look` found in the bytes the format unpacks. */
-export interface GenuineMedia { genuine: boolean; found: string | null; words: string[]; notes: string }
+export interface GenuineMedia { whole: boolean; genuine: boolean; found: string | null; words: string[]; notes: string }
 
 /** What reading the file at `path`, whose whole content is `bytes`, adds to a
  *  search of its bytes: whether it is genuine, its words, and a search with `look`
  *  of all that it unpacks. It never throws, and a no takes nothing away from that
  *  search. Past `until` (performance.now) it is a no, with what was found by then. */
 export async function readGenuineMedia(path: string, bytes: Buffer, until: number, look: LooksFor): Promise<GenuineMedia> {
-  const none = { genuine: false, found: null, words: [], notes: "" };
+  const none = { whole: false, genuine: false, found: null, words: [], notes: "" };
   try {
     const ext = extname(path).slice(1).toLowerCase();
     const kind = mediaKindOf(bytes);
@@ -78,7 +78,7 @@ export async function readGenuineMedia(path: string, bytes: Buffer, until: numbe
     const search = new ByteSearch(look), { whole, words, notes, found } = await readMedia(bytes, search, until);
     const named = kind === "image" ? IMAGE_EXTS.has(ext) : VIDEO_EXTS.has(ext);
     try {
-      return { words, notes, found, genuine: whole && named && served(path, (kind === "image" ? IMAGE_MIME : VIDEO_MIME)[ext]) && !ANOTHER_FORMAT.test(bytes.toString("latin1")) };
-    } catch { return { words, notes, found, genuine: false }; }
+      return { whole, words, notes, found, genuine: whole && named && served(path, (kind === "image" ? IMAGE_MIME : VIDEO_MIME)[ext]) && !ANOTHER_FORMAT.test(bytes.toString("latin1")) };
+    } catch { return { whole, words, notes, found, genuine: false }; }
   } catch { return none; }
 }

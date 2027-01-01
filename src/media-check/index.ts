@@ -12,8 +12,8 @@ import { readAvi } from "./avi.js";
 import { readJpeg } from "./jpeg.js";
 import { readMatroska } from "./matroska.js";
 import { readMp4 } from "./mp4.js";
-import { readPng } from "./png.js";
-import { MediaReading, type Seen } from "./reading.js";
+import { packedInPng, readPng } from "./png.js";
+import { MediaReading, searchUnpacked, type Seen } from "./reading.js";
 import { readBitmap, readGif, readWebp } from "./small-pictures.js";
 
 /** `words`: every way they can be put together; `notes`: as they stand; `found`: what
@@ -35,6 +35,16 @@ function readBytes(r: MediaReading, bytes: Buffer): void | Promise<void> {
   if (nameAt(bytes, 0) === "RIFF") return nameAt(bytes, 8) === "WEBP" ? readWebp(r, bytes) : readAvi(r, bytes);
   return readMp4(r, bytes);
 }
+
+/** Searches all that a picture keeps packed, for one that is not whole or too large to
+ *  be read: of the formats here only a PNG keeps anything so. False when that was not
+ *  searched to its end. */
+export async function searchPacked(bytes: Buffer, seen: Seen, until: number): Promise<{ found: string | null; ended: boolean }> {
+  let ended = true;
+  for (const pieces of packsItsPixels(bytes) ? packedInPng(bytes) : []) ended = await searchUnpacked(pieces, seen, until) && ended;
+  return { found: seen.end(), ended: ended && performance.now() <= until };
+}
+export const packsItsPixels = (bytes: Buffer): boolean => nameAt(bytes, 0) === "\x89PNG";
 
 /** `seen`: searches all that is unpacked. `until`: when it must be done, by
  *  performance.now(). */

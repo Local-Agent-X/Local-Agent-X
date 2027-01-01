@@ -15,11 +15,11 @@
  * for a part inside a part: the part is put on the list here (`later`). What a file
  * may cost is bounded for the file as a whole, not for each part of it.
  */
-import { inflateSync, createInflate } from "node:zlib";
+import { constants, createInflate, createInflateRaw, inflateSync } from "node:zlib";
 
 /** What one file may cost: letters of text in it, bytes of pixels unpacked
  *  (counted and thrown away), parts of any size, and time. */
-export const MEDIA_BUDGET = { unpacked: 512 * 1024, pixels: 128 * 1024 * 1024, parts: 200_000, ms: 4_000 } as const;
+export const MEDIA_BUDGET = { unpacked: 512 * 1024, pixels: 128 * 1024 * 1024, parts: 200_000, ms: 60_000 } as const;
 
 /** The file is not whole, or is more than this reads. */
 export class NotWholeError extends Error {}
@@ -28,6 +28,28 @@ export class NotWholeError extends Error {}
 export interface Seen { take(bytes: Buffer): string | null; /** What comes next is another thing. */ next(): void; end(): string | null }
 
 const LINE = Buffer.from("\n");
+
+/** Searches all that `packed` unpacks to, whatever it is and however much. False when it
+ *  was not searched to its end: it breaks off in the middle, or takes past `until`. What
+ *  is not packed this way at all has nothing in it that its own bytes don't show. */
+export async function searchUnpacked(pieces: readonly Buffer[], seen: Seen, until: number): Promise<boolean> {
+  const packed = Buffer.concat(pieces), named = packed.length > 2 && (packed[0] & 0x0f) === 8 && packed.readUInt16BE(0) % 31 === 0;
+  const inflate = (named ? createInflate : createInflateRaw)({ chunkSize: 128 * 1024, finishFlush: constants.Z_SYNC_FLUSH });
+  let found = false, late = false, came = 0;
+  const whole = await new Promise<boolean>((done) => {
+    inflate.on("data", (piece: Buffer) => {
+      came += piece.length;
+      found ||= seen.take(piece) !== null;
+      late ||= performance.now() > until;
+      if (found || late) { inflate.destroy(); done(found); }
+    });
+    inflate.on("end", () => done(true));
+    inflate.on("error", () => done(!named && came === 0));
+    inflate.end(packed);
+  });
+  seen.next();
+  return whole;
+}
 
 /** Text in letters of two bytes. */
 export function wideText(bytes: Buffer, bigFirst: boolean): string {

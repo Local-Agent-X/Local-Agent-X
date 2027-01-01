@@ -126,8 +126,8 @@ describe("the time a check takes", () => {
       expect((await judged("send_image", { path: marked })).answer).toBe("refused");
     } finally { FORMATS_TIME.ms = real; }
     // The search of the words is inside it as well.
-    const read = media.readMedia, late = vi.spyOn(media, "readMedia").mockImplementation(async (bytes, seen, until) => { const all = await read(bytes, seen, until); while (performance.now() <= until!) await new Promise((go) => setTimeout(go, 50)); return all; });
+    const read = media.readMedia, late = vi.spyOn(media, "readMedia").mockImplementation(async (bytes, seen, until) => { const all = await read(bytes, seen, until); while (until! < performance.now() + 1_000 && performance.now() <= until!) await new Promise((go) => setTimeout(go, 50)); return all; });
     try { FORMATS_TIME.ms = 300; expect((await judged("send_image", { path: plain })).answer).toBe("asks"); } finally { FORMATS_TIME.ms = real; }
-    expect(late).toHaveBeenCalledTimes(1);
+    expect(late).toHaveBeenCalledTimes(2);
   });
 });

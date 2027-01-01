@@ -13,7 +13,7 @@ import { readJpeg } from "./jpeg.js";
 import { readMatroska } from "./matroska.js";
 import { readMp4 } from "./mp4.js";
 import { packedInPng, readPng } from "./png.js";
-import { MediaReading, searchUnpacked, type Seen } from "./reading.js";
+import { MediaReading, searchLoose, searchUnpacked, type Seen } from "./reading.js";
 import { readBitmap, readGif, readWebp } from "./small-pictures.js";
 
 /** `words`: every way they can be put together; `notes`: as they stand; `found`: what
@@ -46,9 +46,10 @@ const PNG_START = "\x89PNG\r\n\x1a\n\0\0\0\rIHDR";
 export async function searchPacked(bytes: Buffer, seen: Seen, until: number, whole: boolean): Promise<{ found: string | null; ended: boolean }> {
   let ended = true;
   const search = async (at: number): Promise<boolean> => {
-    const { packed, told, raw } = packedInPng(bytes.subarray(at));
+    const { packed, loose, told, raw } = packedInPng(bytes.subarray(at), at === 0);
     let all = told;
     for (const pieces of packed) all = await searchUnpacked(pieces, raw, seen, until) && all;
+    for (const part of loose) await searchLoose(part, seen, until);
     return all;
   };
   if (!whole && packsItsPixels(bytes)) ended = await search(0);

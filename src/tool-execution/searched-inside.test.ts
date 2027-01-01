@@ -253,6 +253,22 @@ describe("a yes to a file", () => {
     for (const pieces of [[cat(first, deflateSync("the harbour office"))], [cat(first, Buffer.alloc(9))], [wrong]]) expect(await picture(holding(type, ...pieces))).toBe("asks");
   }, 60_000);
 
+  it("is never asked for with something packed behind its end, or in a part that is no packed one", async () => {
+    const good = holding("IDAT", GREY), noise = randomBytes(11 * MB), large = points(noise);
+    for (const words of [marker, KEY]) {
+      const packed = deflateSync(`\0${words}\0`), body = good.subarray(0, -12);
+      const parts = Object.keys(PNG_PACKED).map((type) => chunk(type, AROUND[type](packed, 0)));
+      for (const part of parts) for (const [what, all] of [["behind the end", cat(good, part)], ["behind an early end", cat(body.subarray(0, 33), END, body.subarray(33), part, END)], ["behind a part behind it", cat(good, chunk("prVW", Buffer.from("x")), part)], ["behind junk", cat(good, "junk!", part)], ["in a part over it", cat(body, u32(part.length), "prVW", part, u32(0), END)], ["in one without end", cat(body, u32(0x7fffffff), "tEXt", part, END)]] as const) {
+        expect(await picture(all), `${what} ${part.toString("latin1", 4, 8)}`).toBe("refused");
+      }
+      for (const [what, all] of [["as it is", cat(good, packed)], ["in a part nobody knows", cat(body, chunk("prVW", cat("x", packed)), END)], ["in a text that says it is not packed", cat(body, chunk("iTXt", cat("Title\0\0\0en\0Titel\0", packed)), END)]] as const) expect(await picture(all), what).toBe("refused");
+      for (const part of [parts[0], parts[2], packed]) expect(await judged("send_file", { path: file("png", cat(large, part)) })).toBe("refused");
+    }
+    // A part without an end, or a size that goes past it, hides what comes behind.
+    expect(await picture(cat(good.subarray(0, -12), u32(0x7fffffff), "tEXt", "a\0b", u32(0), END))).toBe("refused");
+    for (const rest of ["made by the harbour office\n", Buffer.alloc(900), randomBytes(50_000), chunk("prVW", randomBytes(5_000)), good, chunk("zTXt", cat("Comment\0\0", deflateSync("the harbour office")))]) expect(await picture(cat(good, rest))).toBe("asks");
+  }, 60_000);
+
   it("is asked for, or not needed, where an ordinary picture is packed in its own way", async () => {
     const noise = deflateSync(Buffer.concat(Array.from({ length: 9 }, () => cat("\0", randomBytes(1000))))), split = (size: number): Buffer[] => Array.from({ length: Math.ceil(noise.length / size) }, (_, i) => noise.subarray(i * size, (i + 1) * size));
     for (const size of [1, 7, 8192]) expect(await picture(holding("IDAT", ...split(size))), `${size}`).toBe("runs");

@@ -82,23 +82,32 @@ export const PNG_PACKED: Record<string, (data: Buffer) => number | null> = {
 /** What goes on from one part to the next: a picture's pixels, and those of its frames. */
 const IN_PIECES = new Set(["IDAT", "fdAT"]);
 
-/** All that the PNG at the start of `bytes` keeps packed, whatever else is wrong with it,
- *  each in its pieces. `told`: its parts could be told apart to its end. `raw`: it is one
- *  made for an iPhone. */
-export function packedInPng(bytes: Buffer): { packed: Buffer[][]; told: boolean; raw: boolean } {
-  const pixels: Record<string, Buffer[]> = {}, others: Buffer[][] = [];
-  let told = true, raw = false;
-  for (let at = 8; at + 8 <= bytes.length;) {
-    const type = bytes.toString("latin1", at + 4, at + 8);
-    if (!/^[A-Za-z]{4}$/.test(type)) { told = isZeros(bytes.subarray(at)); break; }
-    const size = bytes.readUInt32BE(at), data = bytes.subarray(at + 8, at + 8 + size), from = PNG_PACKED[type]?.(data) ?? null;
-    if (from !== null && from < 0) told = false;
-    else if (from !== null) { const part = data.subarray(from); if (IN_PIECES.has(type)) (pixels[type] ??= []).push(part); else others.push([part]); }
+/** What a PNG keeps packed (`packed`, each in its pieces), and what it does not say is
+ *  packed (`loose`): parts of any other kind, and what stands behind its end and is no
+ *  part. `told`: every byte up to its end is in a part that has room for it. `raw`: it is
+ *  one made for an iPhone. */
+export interface PngParts { packed: Buffer[][]; loose: Buffer[]; told: boolean; raw: boolean }
+
+/** The parts of the PNG at the start of `bytes`, whatever else is wrong with it. `alone`:
+ *  nothing else is in `bytes`, so what comes behind its end is walked too. */
+export function packedInPng(bytes: Buffer, alone: boolean): PngParts {
+  const pixels: Record<string, Buffer[]> = {}, others: Buffer[][] = [], loose: Buffer[] = [];
+  let told = true, raw = false, ended = false;
+  for (let at = 8; at < bytes.length && (alone || !ended);) {
+    const rest = bytes.subarray(at), type = rest.toString("latin1", 4, 8), size = rest.length < 8 ? 0 : rest.readUInt32BE(0);
+    const data = rest.subarray(8, 8 + size), where = PNG_PACKED[type], fits = 12 + size <= rest.length;
+    // A packed part that is cut off has all the rest in it, and is unpacked to there.
+    if (!/^[A-Za-z]{4}$/.test(type) || (!fits && !where)) { told = ended || isZeros(rest); loose.push(rest); break; }
+    const from = where?.(data) ?? null;
+    if (from === null) loose.push(data);
+    else if (from < 0) told = false;
+    else if (IN_PIECES.has(type)) (pixels[type] ??= []).push(data.subarray(from));
+    else others.push([data.subarray(from)]);
     raw ||= type === "CgBI";
-    if (type === "IEND") break;
+    ended ||= type === "IEND";
     at += 12 + size;
   }
-  return { packed: [...Object.values(pixels), ...others], told, raw };
+  return { packed: [...Object.values(pixels), ...others], loose, told, raw };
 }
 
 export async function readPng(r: MediaReading, bytes: Buffer): Promise<void> {

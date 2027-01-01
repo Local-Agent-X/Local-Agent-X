@@ -45,6 +45,7 @@ function searchStream(packed: Buffer, seen: Seen, stop: () => boolean): Promise<
 /** Two bytes before a stream name it, and four behind it are its sum. That is not checked:
  *  with a wrong one, all it unpacks to is there just the same. */
 const NAME = 2, SUM = 4;
+const isNamed = (bytes: Buffer, at: number): boolean => bytes.length > at + 1 && (bytes[at] & 0x8f) === 8 && bytes.readUInt16BE(at) % 31 === 0;
 
 /** Searches all that a part which says it is packed unpacks to, however much: one stream
  *  after another, until nothing but zeros is left. False when some of its bytes are no
@@ -54,8 +55,7 @@ export async function searchUnpacked(pieces: readonly Buffer[], raw: boolean, se
   const late = (): boolean => performance.now() > until;
   let rest: Buffer = Buffer.concat(pieces), all = true;
   while (all && !isZeros(rest)) {
-    const named = rest.length > 1 && (rest[0] & 0x0f) === 8 && rest.readUInt16BE(0) % 31 === 0;
-    let took = named ? await searchStream(rest.subarray(NAME), seen, late) : -1;
+    let took = isNamed(rest, 0) ? await searchStream(rest.subarray(NAME), seen, late) : -1;
     if (took > 0) took += NAME + SUM;
     else if (raw && !late()) took = await searchStream(rest, seen, late);
     all = took > 0 && !late();
@@ -63,6 +63,17 @@ export async function searchUnpacked(pieces: readonly Buffer[], raw: boolean, se
   }
   seen.next();
   return all;
+}
+
+/** Searches what unpacks in bytes that do not say anything is packed in them, wherever a
+ *  stream with a name may begin. Most that look like one are none, which says nothing. */
+export async function searchLoose(bytes: Buffer, seen: Seen, until: number): Promise<void> {
+  const late = (): boolean => performance.now() > until;
+  for (let at = 0; at + NAME < bytes.length && !late(); at++) {
+    if (!isNamed(bytes, at)) continue;
+    await searchStream(bytes.subarray(at + NAME), seen, late);
+    seen.next();
+  }
 }
 
 /** Text in letters of two bytes. */

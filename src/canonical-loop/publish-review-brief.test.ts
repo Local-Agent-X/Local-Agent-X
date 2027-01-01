@@ -110,3 +110,15 @@ describe("summarizeChangeSet — a commit that is not made yet", () => {
     expect(summarizeChangeSet(cs([part({ kind: "commit", label: "git commit", commits: [] })]))).toBe("2 files — git commit from /repo");
   });
 });
+
+describe("earlier follow-ups in the brief", () => {
+  const followUp = { id: "inb_1#0", severity: "amber", location: "src/a.ts:3", problem: "no check", fix: "check first" };
+
+  it("are numbered, with their answer line in the contract, and cost nothing when there are none", () => {
+    const brief = buildPublishReviewBrief(cs([part()]), [followUp]);
+    expect(brief).toContain("1. amber src/a.ts:3: no check Suggested fix: check first");
+    expect(brief).toContain("FOLLOWUP | number | FIXED or OPEN");
+    expect(brief).not.toContain("inb_1");
+    expect(buildPublishReviewBrief(cs([part()]))).not.toMatch(/follow-?up/i);
+  });
+});

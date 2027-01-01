@@ -232,6 +232,7 @@ async function settleAsks(ctx: ToolCallContext): Promise<Halted | Cleared> {
     const gate = await publishReviewGate(ctx, publishOps);
     if (gate.kind === "block") return terminate(ctx, { rendered: "model", result: gate.result, allowed: false });
     ctx.publishReview = gate.review;
+    ctx.publishParts = gate.parts;
     publishOverridden = gate.overridden;
   }
 

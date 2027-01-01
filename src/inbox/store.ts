@@ -67,6 +67,10 @@ export interface InboxStore {
   /** Record the user's rating of an item that offers one; the rated item, or
    *  null when no item has that id or it cannot be rated. Marks it read. */
   rate(id: string, rating: "useful" | "not-useful"): StoredInboxItem | null;
+  /** Change an open item that is not an approval, without making it news: it keeps its
+   *  place, its id and whether it was read. `edit` gives what changes, or null for
+   *  nothing; `resolved` closes it. False when nothing changed. */
+  amend(id: string, edit: (item: StoredInboxItem) => InboxAmendment | null): boolean;
   /** Resolve every open item `match` selects; returns how many changed. */
   resolveWhere(match: (item: StoredInboxItem) => boolean): number;
   /** Answer an open approval: resolves it with `resolution` in the same
@@ -82,6 +86,8 @@ export interface InboxStore {
    *  The arguments the run parked are kept the first time. */
   editDraft(id: string, edit: (item: StoredInboxItem & { deferredCall: DeferredCallRecord }) => DraftEdit | null): StoredInboxItem | null;
 }
+
+export type InboxAmendment = Partial<Pick<StoredInboxItem, "title" | "body" | "publishFollowUps">> & { resolved?: boolean };
 
 export interface DraftEdit {
   call: DeferredCallRecord;
@@ -173,6 +179,7 @@ function fromInput(input: InboxInput): Omit<StoredInboxItem, "id" | "createdAt">
     ...(input.deferredCall ? { deferredCall: input.deferredCall } : {}),
     ...(input.liveApprovalId ? { liveApprovalId: input.liveApprovalId } : {}),
     ...(input.appChatRequest ? { appChatRequest: input.appChatRequest } : {}),
+    ...(input.publishFollowUps ? { publishFollowUps: input.publishFollowUps } : {}),
     ...(input.feedback ? { feedback: input.feedback } : {}),
     ...(input.from ? { from: input.from } : {}),
   };
@@ -245,7 +252,7 @@ export function createInboxStore(filePath: string, clock: () => number = Date.no
         if (existing.kind === "approval" || next.kind === "approval") {
           return newVersion(items, existing, { id: newId(now), createdAt: now, ...next }, now);
         }
-        for (const field of ["link", "actions", "deferredCall", "from", "readAt", "resolvedAt", "resolution", "dismissedAt"] as const) delete existing[field];
+        for (const field of ["link", "actions", "deferredCall", "from", "readAt", "resolvedAt", "resolution", "dismissedAt", "publishFollowUps"] as const) delete existing[field];
         Object.assign(existing, next, { updatedAt: now });
         return { item: existing, created: false, changed: true };
       }
@@ -284,6 +291,21 @@ export function createInboxStore(filePath: string, clock: () => number = Date.no
       item.link = { ...(item.link ?? {}), sessionId };
       if (item.readAt === undefined) item.readAt = now;
       return true;
+    }),
+    amend: (id, edit) => touch(id, (item, now) => {
+      if (item.kind === "approval" || !isPinned(item)) return false;
+      const before = JSON.stringify(item);
+      const change = edit(item);
+      if (!change) return false;
+      const { resolved, ...next } = change;
+      Object.assign(item, next);
+      item.title = item.title.slice(0, MAX_TITLE);
+      item.body = item.body.slice(0, MAX_INBOX_BODY);
+      if (resolved) {
+        item.resolvedAt = now;
+        item.readAt ??= now;
+      }
+      return JSON.stringify(item) !== before;
     }),
     resolveWhere: (match) => mutate((items, now) => {
       let count = 0;

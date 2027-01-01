@@ -290,7 +290,7 @@ describe("answering an approval", () => {
       editDraft: (id) => store.editDraft(id, (item) => ({ call: { ...item.deferredCall, args: { command: "rm" } }, body: "Edited", key: "edited" })),
       markRead: (id) => store.markRead(id), markAllRead: () => store.markAllRead(), dismiss: (id) => store.dismiss(id), dismissAll: () => store.dismissAll(),
       dismissRead: () => store.dismissRead(), resolve: (id) => store.resolve(id), resolveWhere: () => store.resolveWhere(() => true),
-      claimApproval: (id) => store.claimApproval(id, "approved", "1:x"), finishedRunning: (id) => store.finishedRunning(id), rate: (id) => store.rate(id, "useful"), linkReplyChat: (id) => store.linkReplyChat(id, "chat-1"),
+      claimApproval: (id) => store.claimApproval(id, "approved", "1:x"), finishedRunning: (id) => store.finishedRunning(id), rate: (id) => store.rate(id, "useful"), amend: (id) => store.amend(id, () => ({ title: "Other", body: "Other words", resolved: true })), linkReplyChat: (id) => store.linkReplyChat(id, "chat-1"),
     };
     expect(Object.keys(DOES).sort()).toEqual(Object.keys(store).filter((name) => !["list", "get", "counts", "running"].includes(name)).sort());
     for (const [name, does] of Object.entries(DOES)) {

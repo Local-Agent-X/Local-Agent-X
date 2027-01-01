@@ -21,25 +21,26 @@
 import type { ChangeSet, ChangeSetPart } from "../publish-review/change-set-types.js";
 import type { PublishReview, ReviewFinding } from "../canonical-loop/public/publish-review.js";
 
-/** `path:line` as the change set writes the path. */
-function pathIn(part: ChangeSetPart, location: string): string {
+/** The file of a `path:line` as git names it in the repository. */
+export function repoFileOf(repoRoot: string, location: string): string {
   const path = location.trim().replace(/^`|`$/g, "").replace(/(?::\d+(?:-\d+)?)+$/, "").replace(/\\/g, "/").replace(/^\.\//, "");
-  const root = `${part.repoRoot.replace(/\\/g, "/").replace(/\/$/, "")}/`;
+  const root = `${repoRoot.replace(/\\/g, "/").replace(/\/$/, "")}/`;
   return path.toLowerCase().startsWith(root.toLowerCase()) ? path.slice(root.length) : path;
 }
 
-const shipsFrom = (part: ChangeSetPart, path: string): boolean =>
-  !part.runsIn || [part.runsIn, ...(part.alsoFrom ?? [])].some((folder) => path.startsWith(`${folder}/`));
+/** May this publish send the file, by the folder it runs in or the files it names? */
+export const shipsFrom = (part: ChangeSetPart, path: string): boolean =>
+  part.only ? part.only.some((p) => path === p || path.startsWith(`${p.replace(/\/$/, "")}/`)) : !part.runsIn || [part.runsIn, ...(part.alsoFrom ?? [])].some((folder) => path.startsWith(`${folder}/`));
 
 /** The finding, marked when every publish of the call that lists its file runs in
  *  a folder the file is outside of. */
 export function outsideDeploy(finding: ReviewFinding, changeSet: ChangeSet): ReviewFinding {
   const listing = changeSet.parts.filter((part) => {
-    const path = pathIn(part, finding.location);
+    const path = repoFileOf(part.repoRoot, finding.location);
     return part.files.some((f) => f.path === path);
   });
   const folder = listing[0]?.runsIn;
-  if (!folder || listing.some((part) => shipsFrom(part, pathIn(part, finding.location)))) return finding;
+  if (!folder || listing.some((part) => shipsFrom(part, repoFileOf(part.repoRoot, finding.location)))) return finding;
   return { ...finding, outside: folder, problem: `${finding.problem} (This file is outside ${folder}, so it may not be part of this deploy.)` };
 }
 

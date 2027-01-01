@@ -163,6 +163,14 @@ describe("runPublishReview — each answer becomes what the gate acts on", () =>
     });
   }
 
+  it("answers on earlier follow-ups come back under their own ids; one answered twice has none", async () => {
+    mocks.adapterFactory = () => reviewer("VERDICT: GREEN\nFOLLOWUP | 2 | FIXED | src/b.ts:4 | checks first\nFOLLOWUP | 3 | FIXED | c.ts:1 | w\nFOLLOWUP | 3 | OPEN | c.ts:1 | w\nFOLLOWUP | 9 | FIXED | d.ts:1 | w");
+    const followUps = ["one#0", "two#0", "three#0"].map((id) => ({ id, severity: "amber", location: "src/b.ts:4", problem: `problem ${id}`, fix: "f" }));
+    const run = await runPublishReview({ changeSet: changeSet(), followUps, sessionId: "sess-pr-followups" });
+    expect(run.followUps).toEqual([{ id: "two#0", fixed: true, evidence: "src/b.ts:4" }]);
+    expect(readOp(run.opId!)?.task).toContain("2. amber src/b.ts:4: problem two#0");
+  });
+
   it("a review past its deadline is FAILED (cancelled), never a pass", async () => {
     mocks.adapterFactory = () => hanging();
     _setPublishReviewDeadlineMsForTests(80);

@@ -10,6 +10,7 @@
 import type { Role } from "../rbac.js";
 import type { CallContext } from "../tool-execution/context.js";
 import type { AskRecord } from "../tool-execution/owner-yes.js";
+import type { PublishPlace } from "../publish-review/change-set-types.js";
 
 /** "notice": a one-time notice worth keeping (a default the app changed under
  *  the user), posted by `src/user-notice.ts`. The bell's tab-local "app-error"
@@ -132,6 +133,29 @@ export interface DeferredCallRecord {
   grant?: DeferredGrant;
 }
 
+/** One finding a publish shipped with, until its fix is out everywhere it went. */
+export interface PublishFollowUpFinding {
+  severity: string;
+  location: string;
+  problem: string;
+  fix: string;
+  /** Where the code with the problem went out and its fix has not. */
+  out: PublishPlace[];
+  /** The commit a review found it fixed in. */
+  fixedAt?: string;
+  closed?: true;
+}
+
+/** What a publish left to do (publish-follow-ups.ts). */
+export interface PublishFollowUpRecord {
+  repoRoot: string;
+  /** What was published, in words. */
+  summary: string;
+  /** The commit the repository was at when it shipped; null when unknown. */
+  foundAt: string | null;
+  findings: PublishFollowUpFinding[];
+}
+
 export interface StoredInboxItem extends InboxItem {
   key?: string;
   dismissedAt?: number;
@@ -154,6 +178,9 @@ export interface StoredInboxItem extends InboxItem {
   /** For an app asking to talk to the user's agents (app-chat-approval.ts):
    *  the app the answer is for. Never leaves the server, like `deferredCall`. */
   appChatRequest?: { appId: string };
+  /** For what a publish left to do. Never leaves the server; an item from before it
+   *  was kept has none, and only the user closes that one. */
+  publishFollowUps?: PublishFollowUpRecord;
 }
 
 export interface InboxInput {
@@ -168,6 +195,7 @@ export interface InboxInput {
   deferredCall?: DeferredCallRecord;
   liveApprovalId?: string;
   appChatRequest?: { appId: string };
+  publishFollowUps?: PublishFollowUpRecord;
   /** Offer the user a rating ("unrated" to start). */
   feedback?: InboxFeedback;
   /** The personal agent the item is from. `postToInbox` fills it from the

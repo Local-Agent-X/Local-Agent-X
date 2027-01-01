@@ -13,18 +13,18 @@ code lines (comments and blank lines are free; tiers, not raw counts, so trivial
 *Oversized*: non-test files over 350 code lines and functions (`file#function`) over 100 of
 their own — the source-hygiene caps; each is held at its size in `.code-size-ratchet`.
 
-**Totals:** 87 top-level dirs · 87 live · 0 with no live importer · 2993 non-test source files · 13 oversized · 366 nearing the size cap.
+**Totals:** 87 top-level dirs · 87 live · 0 with no live importer · 2995 non-test source files · 13 oversized · 366 nearing the size cap.
 
 ## Live directories (by how wired-in they are)
 
 | Directory | Importers | Files | Size | Oversized |
 |---|--:|--:|:--:|--:|
 | `src/ops/` | 273 | 41 | XL |  |
-| `src/security/` | 272 | 100 | XL | 2 |
+| `src/security/` | 273 | 100 | XL | 2 |
 | `src/session/` | 240 | 32 | L |  |
-| `src/tools/` | 238 | 345 | XL | 3 |
-| `src/tool-execution/` | 180 | 144 | XL | 1 |
-| `src/canonical-loop/` | 137 | 382 | XL |  |
+| `src/tools/` | 239 | 345 | XL | 3 |
+| `src/tool-execution/` | 180 | 145 | XL | 1 |
+| `src/canonical-loop/` | 138 | 382 | XL |  |
 | `src/providers/` | 128 | 34 | L |  |
 | `src/util/` | 126 | 8 | S |  |
 | `src/memory/` | 114 | 197 | XL | 1 |
@@ -67,12 +67,12 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 | `src/anthropic-client/` | 16 | 28 | L |  |
 | `src/app-renderer/` | 16 | 8 | M |  |
 | `src/auto-build/` | 16 | 113 | XL |  |
+| `src/publish-review/` | 15 | 14 | L |  |
 | `src/sync/` | 15 | 30 | L |  |
 | `src/app-scaffold/` | 12 | 7 | M |  |
 | `src/agent-guards/` | 11 | 15 | L |  |
 | `src/calendar/` | 11 | 10 | M |  |
 | `src/codex-client/` | 11 | 8 | M |  |
-| `src/publish-review/` | 11 | 13 | L |  |
 | `src/whatsapp-bridge/` | 11 | 9 | M |  |
 | `src/bridge-voice/` | 10 | 6 | M |  |
 | `src/android/` | 9 | 8 | M |  |
@@ -203,6 +203,7 @@ Loose files at the root of `src/` (entry + cross-cutting surfaces).
 | `src/publish-known-commands.ts` | S |
 | `src/publish-operation-argv.ts` | S |
 | `src/publish-operation-deploy-clis.ts` | S |
+| `src/publish-operation-destination.ts` | S |
 | `src/publish-operation-table.ts` | S |
 | `src/publish-operation-vercel.ts` | S |
 | `src/publish-operation.ts` | S |

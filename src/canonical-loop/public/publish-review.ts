@@ -10,6 +10,7 @@
 export { runPublishReview, recallPublishReviews, PUBLISH_REVIEW_OP_BUDGET } from "../publish-review-submit.js";
 export type { PublishReviewRequest, PublishReviewRun } from "../publish-review-submit.js";
 export { summarizeChangeSet } from "../publish-review-brief.js";
+export type { FollowUpToCheck } from "../publish-review-brief.js";
 export { REVIEW_PUBLISH_OP_TYPE } from "../publish-review-verdict.js";
 export type {
   ParsedReview, PublishReview, PublishReviewStatus, ReviewFinding, ReviewSeverity, PublishReviewVerdict,

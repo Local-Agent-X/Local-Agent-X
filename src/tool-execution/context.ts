@@ -80,6 +80,8 @@ export interface ToolCallContext {
   /** Set by the approval phase when this call publishes (publish-review-gate.ts):
    * the pre-publish review, noted onto the tool result after it runs. */
   publishReview?: import("../canonical-loop/public/publish-review.js").PublishReview;
+  /** With it: what the call sends and where, for publish-follow-ups-settle.ts. */
+  publishParts?: readonly import("../publish-review/change-set-types.js").ChangeSetPart[];
 
   /** Set by the commit review (commit-review-gate.ts) when the commit runs
    *  after a review that held nothing back: its note, put on the result. */

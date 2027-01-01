@@ -57,17 +57,23 @@ function unreadable(e: unknown): PartResult {
 export async function computeChangeSet(ops: PublishOperation[]): Promise<ChangeSet> {
   const parts: ChangeSetPart[] = [];
   const unknown: ChangeSet["unknown"] = [];
-  const seen = new Set<string>();
+  // One review reads what two commands ship alike; each still goes to its own place.
+  const seen = new Map<string, ChangeSetPart | null>();
   for (const op of ops) {
     const key = JSON.stringify([op.kind, op.cwd, op.pushArgs ?? [], op.gitOptions ?? [], op.gitEnv ?? [], op.explicitTarget ?? "", op.repoChangedBefore ?? "", op.uploads ?? null, op.ranBefore ?? "", op.alsoNames ?? [], op.namesUnknownPlace ?? false, op.unrecognized ?? "", op.unknownCommand ?? ""]);
-    if (seen.has(key)) continue;
-    seen.add(key);
+    if (seen.has(key)) {
+      if (op.destination) seen.get(key)?.destinations?.push(op.destination);
+      continue;
+    }
+    seen.set(key, null);
     const result = await partFor(op).catch(unreadable);
     if ("reason" in result) unknown.push({ label: op.label, cwd: op.cwd, reason: result.reason, ...(result.unsafe ? { unsafe: true as const } : {}), ...(result.unrecognized ? { unrecognized: true as const } : {}) });
     else {
-      const { notSeen, ...part } = result;
+      const { notSeen, ...shipped } = result;
+      const part: ChangeSetPart = { ...shipped, ...(op.command ? { command: op.command } : {}), ...(op.destination ? { destinations: [op.destination] } : {}) };
+      seen.set(key, part);
       if (notSeen) unknown.push({ label: op.label, cwd: op.cwd, reason: notSeen });
-      parts.push(op.command ? { ...part, command: op.command } : part);
+      parts.push(part);
     }
   }
   const identity = [
@@ -166,7 +172,7 @@ async function pushPart(op: PublishOperation, root: string): Promise<PartResult>
     ranges.set(`${base ?? ""}..${newSha}`, { base, head: newSha, baseLabel });
   }
   const part: ChangeSetPart = {
-    kind: op.kind, label: op.label, repoRoot: root, refs, baseLabel: "", commits: [], commitsTruncated: false,
+    kind: op.kind, label: op.label, repoRoot: root, refs, ...(remote ? { remote } : {}), baseLabel: "", commits: [], commitsTruncated: false,
     files: [], fileDiffs: [], diffTruncated: false, includesWorkingTree: false,
     identity: `push|${root}|${refs.map((r) => `${r.remoteRef} ${r.status} ${r.oldSha ?? ""} ${r.newSha ?? ""}`).sort().join(";")}`,
   };
@@ -208,6 +214,7 @@ async function workingTreePart(op: PublishOperation, root: string): Promise<Part
     diffTruncated: diff.truncated,
     includesWorkingTree: true,
     ...from,
+    ...(scope ? { only: scope } : {}),
     identity: `tree|${root}|${head ?? "unborn"}|${base ?? "empty"}|${from ? `in:${[from.runsIn, ...(from.alsoFrom ?? [])].join(",")}|` : ""}${scope ? `only:${scope.join(",")}|` : ""}${diff.sha256}|${untracked.identity}`,
   };
 }

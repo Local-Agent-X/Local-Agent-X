@@ -64,7 +64,7 @@ export function reviewNoteForModel(review: PublishReview): string {
   const lines = [`[pre-publish review: ${reviewHeadline(review)}]`];
   for (const f of review.findings) lines.push(findingLine(f));
   lines.push(...outsideNote(review));
-  if (review.status === "AMBER" && toFixFirst(review) === "amber") lines.push("Tell the user about the amber findings and offer to fix them. If this publish goes out, they stay in the user's inbox as follow-ups until cleared.");
+  if (review.status === "AMBER" && toFixFirst(review) === "amber") lines.push("Tell the user about the amber findings and offer to fix them. If this publish goes out, they stay in the user's inbox as follow-ups until a later publish is shown to have sent the fix, or the user clears them.");
   return lines.join("\n") + unknownTail(review);
 }
 

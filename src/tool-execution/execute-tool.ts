@@ -19,7 +19,8 @@ import { announceNoticedDeletes, preauthorizeUnnamedDeletes } from "./unnamed-de
 import { captureRollbackPhase, recordFileChanges } from "./capture-rollback.js";
 import { emitTraceStartPhase, emitTraceCompletePhase } from "./emit-trace.js";
 import { runSandboxedPhase } from "./run-sandboxed.js";
-import { announcePublishReview, attachPublishReviewNote, rememberPublishFollowUps } from "./publish-review-gate.js";
+import { announcePublishReview, attachPublishReviewNote } from "./publish-review-gate.js";
+import { settlePublishFollowUps } from "./publish-follow-ups-settle.js";
 import { auditPhase } from "./audit-tool-call.js";
 import { recordCall } from "./call-audit.js";
 import { attachStepPlan } from "./step-advance-carry.js";
@@ -138,7 +139,7 @@ async function runPhases(ctx: ToolCallContext, heap: HeapGuard): Promise<ChatCom
     attachPublishReviewNote(ctx);
     attachCommitReviewNote(ctx);
     announcePublishReview(ctx);
-    rememberPublishFollowUps(ctx);
+    await settlePublishFollowUps(ctx);
     await emitTraceCompletePhase(ctx);
     // Record the successful execution AFTER sandbox so a subsequent
     // identical call within the TTL window short-circuits in

@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { getLaxDir } from "../lax-data-dir.js";
 import { createLogger } from "../logger.js";
 import { EventBus } from "../event-bus.js";
-import { createInboxStore, type InboxStore } from "./store.js";
+import { createInboxStore, type InboxAmendment, type InboxStore } from "./store.js";
 import { shownText } from "../tool-execution/card-words.js";
 import { boundAgentLabel } from "../session/agent-binding.js";
 import type { InboxCounts, InboxFrame, InboxInput, InboxItem, StoredInboxItem } from "./types.js";
@@ -30,7 +30,7 @@ export function inboxStore(): InboxStore {
 /** What a client may see: the producer key, the dismiss stamp and the
  *  deferred-call record stay on the server. */
 export function toInboxView(item: StoredInboxItem): InboxItem {
-  const { key: _key, dismissedAt: _dismissed, deferredCall: _call, editedFrom: _edited, replacedBy: _replaced, runningIn: _running, liveApprovalId: _live, appChatRequest: _appChat, ...view } = item;
+  const { key: _key, dismissedAt: _dismissed, deferredCall: _call, editedFrom: _edited, replacedBy: _replaced, runningIn: _running, liveApprovalId: _live, appChatRequest: _appChat, publishFollowUps: _followUps, ...view } = item;
   return view;
 }
 
@@ -91,6 +91,26 @@ export function postToInbox(input: InboxInput): InboxItem | null {
   } catch (e) {
     logger.warn(`[inbox] could not record "${input.title}": ${(e as Error).message}`);
     return null;
+  }
+}
+
+/** Change an open item a producer posted (store.ts amend), and have every screen
+ *  read the list again: no toast and no phone alert, since it is not news. */
+export function amendInboxItem(id: string, edit: (item: StoredInboxItem) => InboxAmendment | null): boolean {
+  try {
+    const store = inboxStore();
+    const changed = store.amend(id, (item) => {
+      const change = edit(item);
+      return change && { ...change, ...(change.title !== undefined ? { title: shownText(change.title) } : {}), ...(change.body !== undefined ? { body: shownText(change.body) } : {}) };
+    });
+    if (changed) {
+      broadcast({ type: "inbox_changed", action: "resolve", ...store.counts() })
+        .catch((e) => logger.warn(`[inbox] live frame not sent: ${(e as Error).message}`));
+    }
+    return changed;
+  } catch (e) {
+    logger.warn(`[inbox] could not change ${id}: ${(e as Error).message}`);
+    return false;
   }
 }
 

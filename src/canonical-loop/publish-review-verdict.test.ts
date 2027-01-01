@@ -67,3 +67,16 @@ describe("parseReviewAnswer — the strict contract", () => {
     });
   }
 });
+
+describe("the answers on earlier follow-ups", () => {
+  it("are read apart from the findings and never move the verdict", () => {
+    expect(parseReviewAnswer(`VERDICT: RED\n${RED_ROW}\nFOLLOWUP | 1 | FIXED | src/a.ts:3 | checks first\nFOLLOWUP | 2 | OPEN | src/b.ts:9 | still there`)).toMatchObject({
+      ok: true, verdict: "RED", findings: [{ severity: "red" }],
+      followUps: [{ number: 1, fixed: true, evidence: "src/a.ts:3" }, { number: 2, fixed: false, evidence: "src/b.ts:9" }],
+    });
+  });
+
+  it.each(["FOLLOWUP | one | FIXED | a.ts:1 | w", "FOLLOWUP | 1 | PROBABLY | a.ts:1 | w", "FOLLOWUP | 1 | FIXED", "FOLLOWUP | 1 | FIXED | | w"])("one that is off-format answers nothing and the verdict stands: %s", (line) => {
+    expect(parseReviewAnswer(`VERDICT: GREEN\n${line}`)).toEqual({ ok: true, verdict: "GREEN", findings: [] });
+  });
+});

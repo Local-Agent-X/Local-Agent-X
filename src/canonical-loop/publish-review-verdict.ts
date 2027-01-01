@@ -14,6 +14,13 @@
  * was written slightly off-format. The verdict is also never LOWER than the
  * worst finding: "VERDICT: GREEN" above a red finding is RED.
  *
+ * When the reviewer was also given what earlier publishes left open, it answers
+ *
+ *     FOLLOWUP | number | FIXED or OPEN | path:line | why
+ *
+ * for each. Those lines decide nothing about this publish, so one that is off-format
+ * or missing leaves its follow-up open and the verdict stands.
+ *
  * Light on purpose (one leaf import): verification-trigger.ts reads the op type
  * for its recursion guard on every terminal event.
  */
@@ -42,6 +49,15 @@ export interface ReviewFinding {
   outside?: string;
 }
 
+/** The reviewer's answer about one follow-up an earlier publish left. */
+export interface FollowUpAnswer {
+  /** Its number in the brief, from 1. */
+  number: number;
+  fixed: boolean;
+  /** path:line that shows it. */
+  evidence: string;
+}
+
 /**
  * What the gate knows about a publish:
  *   RED / AMBER / GREEN  the reviewer's verdict
@@ -68,17 +84,26 @@ export interface PublishReview {
   summary: string;
   /** Publishing commands whose change set could not be determined. */
   unknown: Array<{ label: string; reason: string; unsafe?: true; unrecognized?: true }>;
+  /** What the reviewer said of the follow-ups it was given, by their ids. */
+  followUps?: Array<{ id: string; fixed: boolean; evidence: string }>;
   /** Served from the per-session cache rather than a fresh review. */
   cached?: boolean;
 }
 
 export type ParsedReview =
-  | { ok: true; verdict: PublishReviewVerdict; findings: ReviewFinding[] }
+  | { ok: true; verdict: PublishReviewVerdict; findings: ReviewFinding[]; followUps?: FollowUpAnswer[] }
   | { ok: false; reason: string };
 
 const VERDICT_LINE = /^VERDICT:\s*(RED|AMBER|GREEN)$/;
+const FOLLOW_UP_LINE = /^FOLLOWUP\s*\|/;
 const RANK: Record<ReviewSeverity, number> = { yellow: 0, amber: 1, red: 2 };
 const VERDICT_FOR_RANK: PublishReviewVerdict[] = ["GREEN", "AMBER", "RED"];
+
+function followUpAnswer(line: string): FollowUpAnswer[] {
+  const [, number, state, evidence] = line.split("|").map((c) => c.trim());
+  if (!/^\d+$/.test(number ?? "") || !(state === "FIXED" || state === "OPEN") || !evidence) return [];
+  return [{ number: Number(number), fixed: state === "FIXED", evidence }];
+}
 
 export function parseReviewAnswer(text: string): ParsedReview {
   const lines = (text ?? "")
@@ -90,7 +115,9 @@ export function parseReviewAnswer(text: string): ParsedReview {
   const head = VERDICT_LINE.exec(lines[0]);
   if (!head) return { ok: false, reason: `the reviewer's first line is not "VERDICT: RED|AMBER|GREEN" (got: ${lines[0].slice(0, 80)})` };
   const findings: ReviewFinding[] = [];
+  const followUps: FollowUpAnswer[] = [];
   for (let i = 1; i < lines.length; i++) {
+    if (FOLLOW_UP_LINE.test(lines[i])) { followUps.push(...followUpAnswer(lines[i])); continue; }
     const cells = lines[i].split("|").map((c) => c.trim());
     const severity = cells[0]?.toLowerCase();
     if (cells.length !== 5 || !(severity === "red" || severity === "amber" || severity === "yellow") || cells.some((c) => !c)) {
@@ -100,5 +127,5 @@ export function parseReviewAnswer(text: string): ParsedReview {
   }
   const stated = VERDICT_FOR_RANK.indexOf(head[1] as PublishReviewVerdict);
   const worst = findings.reduce((max, f) => Math.max(max, RANK[f.severity]), 0);
-  return { ok: true, verdict: VERDICT_FOR_RANK[Math.max(stated, worst)], findings };
+  return { ok: true, verdict: VERDICT_FOR_RANK[Math.max(stated, worst)], findings, ...(followUps.length ? { followUps } : {}) };
 }

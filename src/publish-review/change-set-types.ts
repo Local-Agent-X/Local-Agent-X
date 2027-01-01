@@ -4,6 +4,7 @@
  * canonical-loop/publish-review-brief.ts, fingerprinted to key the verdict.
  */
 import type { PublishKind } from "../publish-operation.js";
+import type { PublishDestination } from "../publish-operation-destination.js";
 
 /** One ref a `git push` would update (from `git push --dry-run --porcelain`). */
 export interface RefUpdate {
@@ -33,6 +34,13 @@ export interface FileDiff {
   text: string;
 }
 
+/** One place a publish sends code to (went-out.ts): a branch on a remote, by git's
+ *  local record of it, or a deploy's destination. `label` is for people. */
+export interface PublishPlace {
+  id: string;
+  label: string;
+}
+
 /** One publishing command's slice of what ships, or one commit's slice of
  *  what it would record (`commit`, reviewed before it is made). */
 export interface ChangeSetPart {
@@ -45,6 +53,12 @@ export interface ChangeSetPart {
   repoRoot: string;
   /** git-push only. */
   refs?: RefUpdate[];
+  /** git-push: the configured remote it goes to, when it names one. */
+  remote?: string;
+  /** A deploy or package publish: each place the call sends this to. */
+  destinations?: PublishDestination[];
+  /** A deploy whose command names the files it uploads: those, repository-relative. */
+  only?: string[];
   /** What the diff is taken against, in words: "origin/main (upstream)". */
   baseLabel: string;
   commits: Array<{ sha: string; subject: string }>;

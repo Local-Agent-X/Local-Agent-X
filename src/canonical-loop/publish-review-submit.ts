@@ -40,8 +40,8 @@ import type { Op, OpBudget, OpVisibility } from "../ops/types.js";
 import { SecurityLayer } from "../security/index.js";
 import { installSessionWorkRoot } from "../workspace/paths.js";
 import type { ChangeSet } from "../publish-review/change-set-types.js";
-import { buildPublishReviewBrief, PUBLISH_REVIEWER_SYSTEM_PROMPT } from "./publish-review-brief.js";
-import { parseReviewAnswer, REVIEW_PUBLISH_OP_TYPE, type ParsedReview } from "./publish-review-verdict.js";
+import { buildPublishReviewBrief, MAX_FOLLOW_UPS_CHECKED, PUBLISH_REVIEWER_SYSTEM_PROMPT, type FollowUpToCheck } from "./publish-review-brief.js";
+import { parseReviewAnswer, REVIEW_PUBLISH_OP_TYPE, type ParsedReview, type PublishReview } from "./publish-review-verdict.js";
 import { armWorkerOpDeadline, configureWorkerOpRuntime } from "./worker-op-runtime.js";
 import { extractFinalAssistantText } from "./session-bridge-extractors.js";
 import { awaitCanonicalOp, canonicalLoopEntry } from "./index.js";
@@ -86,6 +86,8 @@ const REVIEWER_TOOLS: ReadonlySet<string> = new Set(toolsTagged("file-read", "fi
 
 export interface PublishReviewRequest {
   changeSet: ChangeSet;
+  /** What earlier publishes of this repository left open, to be checked in the same read. */
+  followUps?: readonly FollowUpToCheck[];
   /** The chat/job session whose call is being gated. */
   sessionId: string;
   /** The op making the publish call (lineage only). */
@@ -97,6 +99,18 @@ export interface PublishReviewRequest {
 export interface PublishReviewRun {
   opId?: string;
   parsed: ParsedReview;
+  /** The reviewer's answer on each follow-up it was given, by id. */
+  followUps?: PublishReview["followUps"];
+}
+
+/** The answers by the follow-ups' own ids: the brief numbers them from 1. One answered
+ *  both ways, or not at all, has no answer. */
+function followUpAnswers(asked: readonly FollowUpToCheck[], parsed: ParsedReview): NonNullable<PublishReview["followUps"]> {
+  const answers = parsed.ok ? parsed.followUps ?? [] : [];
+  return asked.flatMap(({ id }, i) => {
+    const mine = answers.filter((a) => a.number === i + 1);
+    return mine.length === 1 ? [{ id, fixed: mine[0].fixed, evidence: mine[0].evidence }] : [];
+  });
 }
 
 export function publishReviewRuntimeSessionId(opId: string): string {
@@ -112,8 +126,10 @@ function reviewRoot(changeSet: ChangeSet): string {
   return root;
 }
 
+const followUpsAsked = (req: PublishReviewRequest): readonly FollowUpToCheck[] => (req.followUps ?? []).slice(0, MAX_FOLLOW_UPS_CHECKED);
+
 export async function buildPublishReviewOp(req: PublishReviewRequest): Promise<Op> {
-  const task = buildPublishReviewBrief(req.changeSet);
+  const task = buildPublishReviewBrief(req.changeSet, followUpsAsked(req));
   const contextPack = await buildContextPack({
     description: task,
     lane: "agent",
@@ -190,7 +206,8 @@ export async function runPublishReview(req: PublishReviewRequest): Promise<Publi
     if (!parsed.ok && result.status === "partial") {
       return { opId, parsed: { ok: false, reason: `the review hit its budget before answering (${parsed.reason})` } };
     }
-    return { opId, parsed };
+    const followUps = followUpAnswers(followUpsAsked(req), parsed);
+    return { opId, parsed, ...(followUps.length ? { followUps } : {}) };
   } finally {
     req.signal?.removeEventListener("abort", onAbort);
     disposeWorkRoot();

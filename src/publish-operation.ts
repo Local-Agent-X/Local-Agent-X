@@ -30,6 +30,7 @@ import {
   assignedNames, gitRepoChange, matchPublishArgv, normalizeBin, pastAssignments, unwrapPackageRunner,
   type DeployUpload, type GitOption, type PublishKind,
 } from "./publish-operation-table.js";
+import { destinationOf, type PublishDestination } from "./publish-operation-destination.js";
 import { cwdOf } from "./tool-execution/internal-args.js";
 
 export type { PublishKind } from "./publish-operation-table.js";
@@ -77,6 +78,8 @@ export interface PublishOperation {
   alsoNames?: string[];
   /** The same, when one is known only to the shell (`$DIR`). */
   namesUnknownPlace?: true;
+  /** A deploy or package publish: where it goes, told apart from the others. */
+  destination?: PublishDestination;
   /** The word read as the folder to deploy that may instead be a command the
    *  table does not know (publish-operation-table.ts). */
   unrecognized?: string;
@@ -221,7 +224,8 @@ function shellOperations(tool: string, command: string, start: string, toolEnv: 
   // at any depth: a commit inside `bash -c "…"` lands in the same repository.
   const earlier: { commits?: string; files?: string; onlyCommit?: boolean; ran?: string } = {};
   let lastDepth = 0;
-  for (const pos of commandPositions(command).positions) {
+  const { positions } = commandPositions(command);
+  for (const [index, pos] of positions.entries()) {
     if (pos.depth > lastDepth) bodyAt[pos.depth] = { ...bodyAt[pos.depth - 1] };
     bodyAt.length = pos.depth + 1;
     lastDepth = pos.depth;
@@ -276,7 +280,10 @@ function shellOperations(tool: string, command: string, start: string, toolEnv: 
       ...(match.uploads ? { uploads: match.uploads, ...(ranBefore ? { ranBefore } : {}) } : {}),
       ...(match.unrecognized ? { unrecognized: match.unrecognized } : {}),
       ...(match.unknownCommand ? { unknownCommand: match.unknownCommand } : {}),
-      ...(match.kind === "deploy" || match.kind === "package-publish" ? placesNamed(pos.words.slice(at + 1), match.dirArg, dir ?? here.dir) : {}),
+      ...(match.kind === "deploy" || match.kind === "package-publish" ? {
+        ...placesNamed(pos.words.slice(at + 1), match.dirArg, dir ?? here.dir),
+        destination: destinationOf(positions, index, at, dir ?? here.dir, here.env, command),
+      } : {}),
     });
   }
   return { publishes: found, commits };

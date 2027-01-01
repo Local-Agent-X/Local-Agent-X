@@ -631,22 +631,22 @@ describe("announcePublishReview — the user sees the findings without the model
 });
 
 // The owner, 2026-11-30: findings approved past on a card were out of sight and forgotten.
-describe("rememberPublishFollowUps — what shipped with findings stays until cleared", () => {
+describe("settlePublishFollowUps — what shipped with findings stays until cleared", () => {
   it("a publish that ran over AMBER pins its findings for that repository; a failed one does not", async () => {
-    const { rememberPublishFollowUps } = await import("./publish-review-gate.js");
+    const { settlePublishFollowUps } = await import("./publish-follow-ups-settle.js");
     const { openPublishFollowUps } = await import("../inbox/publish-follow-ups.js");
     fake(AMBER, "fp-followups-failed");
     const failed = ctx({ sessionId: session("Power") });
     await requireApprovalPhase(failed);
     failed.result = { content: "rejected", isError: true };
-    rememberPublishFollowUps(failed);
+    await settlePublishFollowUps(failed);
     expect(openPublishFollowUps(["/repo"])).toEqual([]);
 
     fake(AMBER, "fp-followups-ran");
     const ran = ctx({ sessionId: session("Power") });
     await requireApprovalPhase(ran);
     ran.result = { content: "pushed" };
-    rememberPublishFollowUps(ran);
+    await settlePublishFollowUps(ran);
     expect(openPublishFollowUps(["/repo/src"])).toEqual(["amber src/dedupe.ts:40: 24h check then insert is racy Fix: unique constraint"]);
   });
 });
@@ -777,7 +777,7 @@ describe("findings in files outside the folder a deploy runs in", () => {
   });
 
   it("amber only there holds nothing and leaves no follow-up; amber in the folder holds once", async () => {
-    const { rememberPublishFollowUps } = await import("./publish-review-gate.js");
+    const { settlePublishFollowUps } = await import("./publish-follow-ups-settle.js");
     const f = deploys([at("amber", OUT)]);
     f.set!.parts[0].repoRoot = "/repo-outside";
     const { kind, c } = await run();
@@ -785,7 +785,7 @@ describe("findings in files outside the folder a deploy runs in", () => {
     c.result = { content: "deployed" };
     attachPublishReviewNote(c);
     expect(lastText(c)).toContain("may be no part of what ships");
-    rememberPublishFollowUps(c);
+    await settlePublishFollowUps(c);
     expect(openPublishFollowUps(["/repo-outside"])).toEqual([]);
 
     deploys([at("amber", OUT), at("amber", IN)]);

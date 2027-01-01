@@ -127,8 +127,8 @@ export async function buildSituationalAwareness(op: Op, turnIdx: number): Promis
   // runs that command instead of guessing at one (project-check-line.ts).
   const edited = opEditedSourcePaths(op.id).map((p) => resolveAgentPath(p, sessionId || undefined));
   const projectCheck = projectCheckLine(edited, workspaceRoot()) ?? undefined;
-  // What earlier publishes of this repository left to do, until the user
-  // clears it in their inbox (inbox/publish-follow-ups.ts).
+  // What earlier publishes of this repository left to do, until the fix is
+  // out or the user clears it (inbox/publish-follow-ups.ts).
   const workRoot = sessionWorkRootOf(sessionId);
   const publishFollowUps = openPublishFollowUps(workRoot ? [workRoot, ...edited] : edited);
   const now = new Date();
@@ -289,7 +289,7 @@ function publishFollowUpsLine(items: string[]): string | null {
   if (items.length === 0) return null;
   const more = items.length > FOLLOW_UPS_CAP ? ` (+${items.length - FOLLOW_UPS_CAP} more in the inbox)` : "";
   return [
-    `Open follow-ups from earlier publishes of this project${more}. Fix the ones this request touches; otherwise name them to the user when you wrap up. The user clears them in their inbox.`,
+    `Open follow-ups from earlier publishes of this project${more}. Fix the ones this request touches; otherwise name them to the user when you wrap up. One closes by itself once a publish is shown to have sent its fix; the user can also clear it in their inbox.`,
     wrapExternalContent(items.slice(0, FOLLOW_UPS_CAP).join("\n"), "publish-review"),
   ].join("\n");
 }

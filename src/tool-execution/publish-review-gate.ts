@@ -51,7 +51,7 @@ import { beginApprovalWait } from "../approval-wait.js";
 import { getSharedAuditTrail } from "../threat/audit-trail.js";
 import { getLaxDir } from "../lax-data-dir.js";
 import type { PublishOperation } from "../publish-operation.js";
-import { changeSetIsEmpty, type ChangeSet } from "../publish-review/change-set-types.js";
+import { changeSetIsEmpty, type ChangeSet, type ChangeSetPart } from "../publish-review/change-set-types.js";
 import type { PublishReview, PublishReviewRequest, PublishReviewRun } from "../canonical-loop/public/publish-review.js";
 import type { ToolCallContext } from "./context.js";
 import { amberHoldText, needsUserYes, redFixText, reviewCardContext, reviewNoteForModel, reviewPreview, stopText, type StopReason } from "./publish-review-text.js";
@@ -60,7 +60,7 @@ import { fromInbox, parkOrRefuse, takeOwnerYes } from "./deferred-call.js";
 import { yesCovers } from "./owner-yes.js";
 import { withKeyFindings } from "./publish-key-findings.js";
 import { toFixFirst, withOutsideMarked } from "./publish-outside-findings.js";
-import { inboxPublishFollowUps } from "../inbox/publish-follow-ups.js";
+import { followUpsToCheck, noteFixesFound } from "./publish-follow-ups-settle.js";
 import { withoutHidden } from "../hidden-on-cards.js";
 import { createLogger } from "../logger.js";
 
@@ -68,7 +68,10 @@ const logger = createLogger("tool-execution.publish-review-gate");
 
 export type PublishGateOutcome =
   | { kind: "block"; result: ToolResult }
-  | { kind: "proceed"; review: PublishReview; overridden: boolean };
+  | { kind: "proceed"; review: PublishReview; overridden: boolean; parts: ChangeSetPart[] };
+
+/** What the gate decides; what would ship is added once, by publishReviewGate. */
+type Decision = Extract<PublishGateOutcome, { kind: "block" }> | Omit<Extract<PublishGateOutcome, { kind: "proceed" }>, "parts">;
 
 interface GateDeps {
   computeChangeSet: (ops: PublishOperation[]) => Promise<ChangeSet>;
@@ -124,9 +127,10 @@ async function reviewFor(ctx: ToolCallContext, changeSet: ChangeSet, deps: GateD
   if (running) return running;
 
   const review = (async (): Promise<PublishReview> => {
-    const run = await deps.runReview({ changeSet, sessionId, parentOpId: ctx.operationId, signal: ctx.signal });
+    const followUps = followUpsToCheck(base.repoRoot);
+    const run = await deps.runReview({ changeSet, ...(followUps.length ? { followUps } : {}), sessionId, parentOpId: ctx.operationId, signal: ctx.signal });
     if (!run.parsed.ok) return { ...base, status: "FAILED", findings: [], reason: run.parsed.reason, ...(run.opId ? { opId: run.opId } : {}) };
-    const verdict: PublishReview = { ...base, status: run.parsed.verdict, findings: run.parsed.findings, ...(run.opId ? { opId: run.opId } : {}) };
+    const verdict: PublishReview = { ...base, status: run.parsed.verdict, findings: run.parsed.findings, ...(run.followUps ? { followUps: run.followUps } : {}), ...(run.opId ? { opId: run.opId } : {}) };
     VERDICTS.get(sessionId)?.set(changeSet.fingerprint, verdict);
     return verdict;
   })().finally(() => IN_FLIGHT.delete(key));
@@ -155,14 +159,17 @@ export async function publishReviewGate(ctx: ToolCallContext, ops: PublishOperat
   }, PROGRESS_INTERVAL_MS);
   ticker.unref?.();
   let review: PublishReview;
+  let parts: ChangeSetPart[] = [];
   try {
     progress(ctx, `Working out exactly what ${op.label} would ship…`);
     const whole = await deps.computeChangeSet(ops);
+    parts = whole.parts;
     const changeSet = shown(whole);
     if (changeSet.parts.length > 0) progress(ctx, `Fresh-context review of ${deps.summarize(changeSet)}…`);
     // Key-shaped text the change adds is a finding of its own, cached verdict
     // or fresh (publish-key-findings.ts).
     review = shown(withKeyFindings(withOutsideMarked(await reviewFor(ctx, changeSet, deps), whole), whole));
+    await noteFixesFound(review);
   } finally {
     clearInterval(ticker);
     endWait();
@@ -172,6 +179,12 @@ export async function publishReviewGate(ctx: ToolCallContext, ops: PublishOperat
   if (ctx.signal?.aborted) {
     return { kind: "block", result: { content: `NOT RUN: the turn was stopped while ${op.label} was being reviewed.`, isError: true, status: "blocked", metadata: { layer: "approval", userHint: USER_HINTS.policy, recovery: "The user stopped the turn. Do not retry the publish; report what was left unpublished." } } };
   }
+  const decided = await decide(ctx, op, review, ops);
+  return decided.kind === "proceed" ? { ...decided, parts } : decided;
+}
+
+/** What happens to the call on its review. */
+async function decide(ctx: ToolCallContext, op: PublishOperation, review: PublishReview, ops: PublishOperation[]): Promise<Decision> {
   // The two holds below hand the review to the agent that made the change. A
   // call run from the inbox has none: its run is over, and the owner answers.
   const answeredByOwner = fromInbox(ctx);
@@ -234,7 +247,7 @@ function holdsForAmber(ctx: ToolCallContext, review: PublishReview): boolean {
   return true;
 }
 
-function blocked(content: string, how: StopReason): PublishGateOutcome {
+function blocked(content: string, how: StopReason): Decision {
   const declined = how === "declined";
   return {
     kind: "block",
@@ -257,7 +270,7 @@ const OVERRIDE = [{ kind: "override" as const }];
 
 // A RED verdict, or no verdict at all: only the user's explicit yes on THIS
 // publish lets it run.
-async function overrideOutcome(ctx: ToolCallContext, op: PublishOperation, review: PublishReview): Promise<PublishGateOutcome> {
+async function overrideOutcome(ctx: ToolCallContext, op: PublishOperation, review: PublishReview): Promise<Decision> {
   if (fromInbox(ctx)) return overrideFromInbox(ctx, op, review);
   if (ctx.callContext !== "local") return blocked(stopText(op, review, "unattended"), "unattended");
   if (!ctx.onEvent) return blocked(stopText(op, review, "no-channel"), "no-channel");
@@ -292,7 +305,7 @@ async function overrideOutcome(ctx: ToolCallContext, op: PublishOperation, revie
 /** A publish the user approved from the inbox, whose review stops it now:
  *  the question goes back there with the review in it, and only a yes to that
  *  review lets it run. */
-function overrideFromInbox(ctx: ToolCallContext, op: PublishOperation, review: PublishReview): PublishGateOutcome {
+function overrideFromInbox(ctx: ToolCallContext, op: PublishOperation, review: PublishReview): Decision {
   const which = `Review ${review.fingerprint.slice(0, 16)}`;
   const given = takeOwnerYes(ctx);
   if (yesCovers(given, OVERRIDE, ctx.tc.id) && getApprovalManager().callGrants.shownFor(ctx.tc.id).includes(which)) {
@@ -357,19 +370,6 @@ export function announcePublishReview(ctx: ToolCallContext): void {
       findings: review.findings.map(({ severity, location, problem, fix }) => ({ severity, location, problem, fix })),
     });
   } catch { /* a dead emitter must not fail the publish that already ran */ }
-}
-
-/** After a publish ran: the reviewer's red and amber findings it shipped with
- *  stay in the user's inbox until cleared, and chats in that repository are
- *  reminded of them (inbox/publish-follow-ups.ts). Unattended runs too: that
- *  is where a finding is most easily lost. Yellow is minor, a key-scan finding
- *  was the user's own call on the card, and one in a file outside the deploy's
- *  folder is no follow-up of it: the push that sends that file reviews it. */
-export function rememberPublishFollowUps(ctx: ToolCallContext): void {
-  const review = ctx.publishReview;
-  if (!review?.repoRoot || !ctx.result || statusOf(ctx.result) !== "ok") return;
-  const findings = review.findings.filter((f) => !f.fromKeyScan && !f.outside && (f.severity === "red" || f.severity === "amber"));
-  inboxPublishFollowUps({ repoRoot: review.repoRoot, fingerprint: review.fingerprint, summary: review.summary, findings, ...(ctx.sessionId ? { sessionId: ctx.sessionId } : {}) });
 }
 
 /** Test-only: replace the change-set / review / recall seams. */

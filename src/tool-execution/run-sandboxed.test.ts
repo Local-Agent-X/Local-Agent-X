@@ -20,8 +20,10 @@ import type { ChatCompletionMessageParam } from "openai/resources/chat/completio
 import { renderToolResultForModel } from "../tools/result-helpers.js";
 import { setModelView } from "./model-view.js";
 import { checkEgressTaint, clearSessionTaint, detectSecretsInOutput, getTaintLabels } from "../data-lineage/index.js";
-import { unregisterRedactedSecretValue } from "../security/secrets/index.js";
+import { GUESSED_SOURCE, unregisterRedactedSecretValue } from "../security/secrets/index.js";
 import { setUnconfinedHostAcknowledgement } from "../sandbox/index.js";
+
+const AWS_EXAMPLE_KEY = "AKIA" + "IOSFODNN7EXAMPLE"; // the one AWS publishes
 
 const dirs = new Set<string>();
 afterEach(() => {
@@ -718,7 +720,7 @@ describe("bash-output secret handling (delivery-point invariant)", () => {
   // Secret-shaped output (canonical AWS example key). The first test pins that
   // the scanner really matches it, so the assertions below are meaningful.
   const SECRET = "config dump: AKIAIOSFODNN7EXAMPLE region=us-east-1";
-  afterEach(() => unregisterRedactedSecretValue("AKIAIOSFODNN7EXAMPLE"));
+  afterEach(() => unregisterRedactedSecretValue(AWS_EXAMPLE_KEY, GUESSED_SOURCE));
 
   it("sanity: the sample is detected as secret-shaped", () => {
     expect(detectSecretsInOutput(SECRET).matched).toBe(true);
@@ -851,7 +853,7 @@ describe("bash-output taint requires a STRUCTURED secret (high-entropy-only FP f
     expect(String(res.content)).toContain("AKIA****");
     expect(String(res.content)).not.toContain("AKIAIOSFODNN7EXAMPLE");
     expect(checkEgressTaint(s).blocked).toBe(false);
-    unregisterRedactedSecretValue("AKIAIOSFODNN7EXAMPLE");
+    unregisterRedactedSecretValue(AWS_EXAMPLE_KEY, GUESSED_SOURCE);
     clearSessionTaint(s);
   });
 });

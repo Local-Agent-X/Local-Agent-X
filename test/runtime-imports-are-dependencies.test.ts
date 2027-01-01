@@ -83,7 +83,8 @@ describe("runtime imports", () => {
       }
     }
     expect(offenders).toEqual([]);
-  });
+    // A parse of the whole source tree, which coverage slows several times over.
+  }, 120_000);
 
   it("the scanner sees value imports, and the lock check tells dev-only packages apart", () => {
     // A regression in either would let the check above pass vacuously.

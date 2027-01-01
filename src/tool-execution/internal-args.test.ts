@@ -33,11 +33,16 @@ const NOT_TOOL_ARGS: Record<string, string> = {
 };
 
 interface Hit { file: string; line: number; key: string; write: boolean }
+/** A string literal that could name a stamp. */
+interface Named { file: string; line: number; text: string }
 
 const isAssignment = (kind: ts.SyntaxKind): boolean => kind >= ts.SyntaxKind.FirstAssignment && kind <= ts.SyntaxKind.LastAssignment;
 
-function scan(): Hit[] {
+/** One parse of the source tree for both checks: with coverage on, each parse
+ *  of it takes a CI runner most of a test's time limit. */
+function scan(): { hits: Hit[]; named: Named[] } {
   const hits: Hit[] = [];
+  const named: Named[] = [];
   const files = fg.sync(["src/**/*.ts"], { ignore: ["**/*.test.ts", "**/*.test-helper.ts", "**/vendor/**"] });
   for (const file of files) {
     const source = ts.createSourceFile(file, readFileSync(file, "utf8"), ts.ScriptTarget.Latest, true);
@@ -51,29 +56,16 @@ function scan(): Hit[] {
         const { line } = source.getLineAndCharacterOfPosition(node.getStart());
         hits.push({ file: file.replace(/\\/g, "/"), line: line + 1, key, write });
       }
+      if (ts.isStringLiteralLike(node) && node.text.startsWith("_")) named.push({ file, line: source.getLineAndCharacterOfPosition(node.getStart()).line + 1, text: node.text });
       ts.forEachChild(node, visit);
     };
     visit(source);
   }
-  return hits;
-}
-
-/** String literals that name one of `stamps`. */
-function namedStamps(stamps: ReadonlySet<string>): string[] {
-  const out: string[] = [];
-  for (const file of fg.sync(["src/**/*.ts"], { ignore: ["**/*.test.ts", "**/*.test-helper.ts", "**/vendor/**", ACCESSORS] })) {
-    const source = ts.createSourceFile(file, readFileSync(file, "utf8"), ts.ScriptTarget.Latest, true);
-    const visit = (node: ts.Node): void => {
-      if (ts.isStringLiteralLike(node) && stamps.has(node.text)) out.push(`${file}:${source.getLineAndCharacterOfPosition(node.getStart()).line + 1} ${node.text}`);
-      ts.forEachChild(node, visit);
-    };
-    visit(source);
-  }
-  return out;
+  return { hits, named };
 }
 
 describe("server-stamped arguments are read through internal-args.ts only", () => {
-  const hits = scan();
+  const { hits, named } = scan();
 
   it("every `_` key read off an arguments object is in the accessor module", () => {
     const reads = hits.filter((h) => !h.write && h.file !== ACCESSORS && !(h.file in NOT_TOOL_ARGS)).map((h) => `${h.file}:${h.line} ${h.key}`);
@@ -89,7 +81,8 @@ describe("server-stamped arguments are read through internal-args.ts only", () =
   it("no file keeps a list of the stamps' names: what the model gave is withoutInternalArgs", () => {
     const stamps = new Set(hits.filter((h) => h.write).map((h) => h.key));
     expect(stamps).toContain("_onEvent");
-    expect(namedStamps(stamps), "a list of names misses the next stamp: ask withoutInternalArgs or isInternalArgKey").toEqual([]);
+    const lists = named.filter((n) => n.file !== ACCESSORS && stamps.has(n.text)).map((n) => `${n.file}:${n.line} ${n.text}`);
+    expect(lists, "a list of names misses the next stamp: ask withoutInternalArgs or isInternalArgKey").toEqual([]);
   });
 
   it("the accessors read what the dispatcher writes and nothing the model could forge", () => {

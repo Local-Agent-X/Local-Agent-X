@@ -61,7 +61,8 @@ a renderer in a user namespace of its own and no process with `--no-sandbox`.
 A start that does not get there prints why before it is stopped: its
 processes with their AppArmor labels and namespaces, the app's error output
 from the launcher's log, the kernel's AppArmor messages and what the app
-wrote; a failed run of the job keeps those logs as an artifact.
+wrote; a failed run of either job keeps those logs, and any crash dump, as an
+artifact.
 Before installing the profile it also checks that the AppImage is refused its
 sandbox without it, so a pass means the profile is what lets it start. You can
 run the same test on an Ubuntu 24.04 machine with

@@ -512,6 +512,21 @@ describe("Linux desktop rolling release contract", () => {
     }
   });
 
+  it("keeps the logs and crash dumps of a launch test that fails, in both jobs that launch the app", () => {
+    const kept = [
+      [step(linux, "Keep the launch tests' logs and crash dumps when one fails"), ["lax-linux-smoke", "lax-linux-launcher-smoke"]],
+      [step(job("smoke-linux-apparmor"), "Keep the launch test's logs when it fails"), ["lax-linux-apparmor-smoke"]],
+    ] as const;
+    for (const [upload, directories] of kept) {
+      expect(upload).toContain("if: failure()\n");
+      expect(upload).toContain("include-hidden-files: true");
+      for (const directory of directories) {
+        expect(upload).toContain(`            \${{ runner.temp }}/${directory}\n`);
+        expect(workflow).toContain(`LAX_SMOKE_DIR="\${RUNNER_TEMP}/${directory}"`);
+      }
+    }
+  });
+
   it("counts a launch only when the app is ready, nothing has --no-sandbox and a renderer has its own user namespace", () => {
     const appimage = smokeScript.slice(smokeScript.indexOf("smoke_appimage() {"));
     expect(appimage).toMatch(/launch "the AppImage, extracted" ready "\^\$WORK\/appimage_extracted_\[\^\/\]\*\/" "\$WORK\/launch\.log" \\\n {4}env HOME="\$WORK\/home" TMPDIR="\$WORK" APPIMAGE_EXTRACT_AND_RUN=1 xvfb-run -a "\$appimage"\n/);

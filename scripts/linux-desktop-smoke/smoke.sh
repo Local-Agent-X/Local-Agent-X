@@ -42,7 +42,8 @@
 # namespaces, the browser's signal masks and kernel stack, the kernel's
 # AppArmor and user-namespace messages, the app's environment, its error
 # output and the files it wrote. LAX_SMOKE_DIR names the scratch directory
-# (default: a new one under /tmp); the logs stay there.
+# (default: a new one under /tmp); the logs stay there, and so does a copy of
+# any crash dump, in crash-dumps/.
 # LAX_SMOKE_READY_SECONDS (default 120) is how long a launch may take to be
 # ready; shorten it only to see that report, never in the workflow.
 set -euo pipefail
@@ -207,6 +208,21 @@ new_files() {
   printf '%s\n' "$found" | sort -u | grep . || say "(none)"
 }
 
+# Copy every crash dump written since the launch began ($1, a file made then)
+# into $WORK/crash-dumps, which the workflow uploads when a launch fails. The
+# app writes them under XDG_CONFIG_HOME where that is set, as it is on GitHub's
+# runners: outside $WORK, so they were lost with the machine.
+keep_crash_dumps() {
+  local stamp=$1 dir dump
+  for dir in "$APP_HOME" "${XDG_CONFIG_HOME:-}"; do
+    if [ -z "$dir" ] || [ ! -d "$dir" ]; then continue; fi
+    while IFS= read -r dump; do
+      mkdir -p "$WORK/crash-dumps"
+      if cp "$dump" "$WORK/crash-dumps/"; then say "kept $WORK/crash-dumps/$(basename "$dump")"; fi
+    done < <(find "$dir" -type f -name '*.dmp' -newer "$stamp" 2>/dev/null)
+  done
+}
+
 # Stop what a launch started: the app first, so it can quit (and a FUSE mount
 # can come down), then whatever is left. Says how long the app took to exit.
 stop_launch() {
@@ -316,6 +332,7 @@ launch() {
     fi
     say "-- files the app wrote in its home's settings and data directories since the launch began:"
     new_files "$started"
+    keep_crash_dumps "$started"
   fi
 
   if [ "$expect" = refused ]; then

@@ -200,8 +200,10 @@ Loose files at the root of `src/` (entry + cross-cutting surfaces).
 | `src/prompt-capture.ts` | S |
 | `src/prompt-telemetry.ts` | S |
 | `src/provider-error.ts` | M |
+| `src/publish-known-commands.ts` | S |
 | `src/publish-operation-argv.ts` | S |
-| `src/publish-operation-table.ts` | M |
+| `src/publish-operation-deploy-clis.ts` | S |
+| `src/publish-operation-table.ts` | S |
 | `src/publish-operation-vercel.ts` | S |
 | `src/publish-operation.ts` | S |
 | `src/qualification-boot.ts` | S |

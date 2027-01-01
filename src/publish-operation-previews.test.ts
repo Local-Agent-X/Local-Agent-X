@@ -6,7 +6,7 @@
 import { describe, it, expect } from "vitest";
 import { join, resolve } from "node:path";
 import { publishOperation } from "./publish-operation.js";
-import { SUBCOMMAND_DEPLOYS } from "./publish-operation-table.js";
+import { SUBCOMMAND_DEPLOYS } from "./publish-operation-deploy-clis.js";
 
 const BASE = resolve("/work/repo");
 const bash = (command: string) => publishOperation("bash", { command, _cwd: BASE });
@@ -14,7 +14,12 @@ const bash = (command: string) => publishOperation("bash", { command, _cwd: BASE
 describe("every row of the publish table", () => {
   for (const row of SUBCOMMAND_DEPLOYS) {
     for (const bin of row.bins) {
-      const command = [bin, ...row.sub].join(" ");
+      const bare = [bin, ...row.sub].join(" ");
+      const command = [bare, ...(row.onlyWith ?? []).slice(0, 1)].join(" ");
+      if (row.onlyWith) it(`${bare} stays on this machine without ${row.onlyWith.join(" or ")}`, () => {
+        expect(bash(bare)).toBeNull();
+        for (const flag of row.onlyWith!) expect(bash(`${bare} ${flag} x`)?.kind, flag).toBe(row.kind);
+      });
       it(`${command} publishes, and only its own preview options stop it`, () => {
         expect(bash(command)?.kind).toBe(row.kind);
         for (const flag of row.preview) {

@@ -11,7 +11,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { computeChangeSet } from "./change-set.js";
 import { publishOperations } from "../publish-operation.js";
-import { SUBCOMMAND_DEPLOYS } from "../publish-operation-table.js";
+import { SUBCOMMAND_DEPLOYS } from "../publish-operation-deploy-clis.js";
 
 let repo: string;
 const git = (...args: string[]) => execFileSync("git", ["-c", "user.name=T", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false", ...args], { cwd: repo, stdio: "pipe" });
@@ -38,7 +38,7 @@ async function runsIn(command: string): Promise<string | undefined> {
   return part.runsIn;
 }
 
-const DEPLOYS = SUBCOMMAND_DEPLOYS.filter((row) => row.kind !== "release").flatMap((row) => row.bins.map((bin) => [bin, ...row.sub].join(" ")));
+const DEPLOYS = SUBCOMMAND_DEPLOYS.filter((row) => row.kind !== "release").flatMap((row) => row.bins.map((bin) => [bin, ...row.sub, ...(row.onlyWith ?? []).slice(0, 1)].join(" ")));
 const COMMANDS = [...DEPLOYS, "vercel --prod", "npm publish", "pnpm publish", "yarn publish", "bun publish", "npm run deploy", "yarn deploy", "eas build --auto-submit"];
 
 describe("the folder a deploy runs in", () => {

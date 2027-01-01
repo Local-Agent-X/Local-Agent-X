@@ -245,6 +245,13 @@ describe("computeChangeSet — deploy (working tree ships)", () => {
     expect(there.parts[0].files.map((f) => f.path)).toEqual(["site/index.html"]);
   });
 
+  it("a deploy tool's command nobody listed is unrecognized, a folder of its name or not", async () => {
+    mkdirSync(join(work, "frobnicate"));
+    const cs = await computeChangeSet(publishOperations("bash", { command: "wrangler frobnicate", _cwd: work }));
+    expect(cs.parts).toEqual([]);
+    expect(cs.unknown).toEqual([expect.objectContaining({ label: "wrangler frobnicate", unrecognized: true, reason: expect.stringContaining("may deploy something or nothing") })]);
+  });
+
   it("includes unpushed commits, uncommitted edits, and untracked files", async () => {
     commit("app.ts", "export const v = 1;\n", "unpushed");
     writeFileSync(join(work, "README.md"), "# app\nedited\n");

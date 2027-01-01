@@ -59,7 +59,7 @@ export async function computeChangeSet(ops: PublishOperation[]): Promise<ChangeS
   const unknown: ChangeSet["unknown"] = [];
   const seen = new Set<string>();
   for (const op of ops) {
-    const key = JSON.stringify([op.kind, op.cwd, op.pushArgs ?? [], op.gitOptions ?? [], op.gitEnv ?? [], op.explicitTarget ?? "", op.repoChangedBefore ?? "", op.uploads ?? null, op.ranBefore ?? "", op.namesElsewhere ?? false, op.unrecognized ?? ""]);
+    const key = JSON.stringify([op.kind, op.cwd, op.pushArgs ?? [], op.gitOptions ?? [], op.gitEnv ?? [], op.explicitTarget ?? "", op.repoChangedBefore ?? "", op.uploads ?? null, op.ranBefore ?? "", op.namesElsewhere ?? false, op.unrecognized ?? "", op.unknownCommand ?? ""]);
     if (seen.has(key)) continue;
     seen.add(key);
     const result = await partFor(op).catch(unreadable);
@@ -123,6 +123,7 @@ async function partFor(op: PublishOperation): Promise<PartResult> {
   if (op.unrecognized && !existsSync(resolve(op.cwd, op.unrecognized))) {
     return { unrecognized: true, reason: `"${op.unrecognized}" is not on the list of commands known to ship nothing, and nothing named ${op.unrecognized} is in ${op.cwd} to deploy, so this may be a command that publishes nothing` };
   }
+  if (op.unknownCommand) return { unrecognized: true, reason: `"${op.unknownCommand}" is not on the list of this tool's commands, so it may deploy something or nothing` };
   const repo = await repoRootOf(op.cwd);
   if ("reason" in repo) return repo;
   if (op.repoChangedBefore) {

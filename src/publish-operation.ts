@@ -78,6 +78,8 @@ export interface PublishOperation {
   /** The word read as the folder to deploy that may instead be a command the
    *  table does not know (publish-operation-table.ts). */
   unrecognized?: string;
+  /** A deploy tool's command nobody has listed (publish-operation-deploy-clis.ts). */
+  unknownCommand?: string;
 }
 
 // A LAX tool whose whole purpose is to publish or deploy says so on its row
@@ -269,6 +271,7 @@ function shellOperations(tool: string, command: string, start: string, toolEnv: 
       ...(match.explicitTarget ? { explicitTarget: match.explicitTarget } : {}),
       ...(match.uploads ? { uploads: match.uploads, ...(ranBefore ? { ranBefore } : {}) } : {}),
       ...(match.unrecognized ? { unrecognized: match.unrecognized } : {}),
+      ...(match.unknownCommand ? { unknownCommand: match.unknownCommand } : {}),
       ...((match.kind === "deploy" || match.kind === "package-publish") && namesElsewhere(pos.words.slice(at + 1), match.dirArg) ? { namesElsewhere: true as const } : {}),
     });
   }

@@ -938,6 +938,21 @@ jobs:
           LAX_SMOKE_DIR="${RUNNER_TEMP}/lax-linux-launcher-smoke" bash scripts/linux-desktop-smoke/smoke.sh \
             launcher "desktop/release/Local-Agent-X-Desktop-${VERSION}-linux-x64.AppImage" desktop/release/latest-linux.yml
 
+      - name: Keep the launch tests' logs and crash dumps when one fails
+        # The app crashed once in the launcher test (run 53163025997) and its
+        # dump, the only thing that says where, went with the runner.
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: linux-launch-smoke-logs
+          path: |
+            ${{ runner.temp }}/lax-linux-smoke
+            ${{ runner.temp }}/lax-linux-launcher-smoke
+            !${{ runner.temp }}/lax-linux-smoke/appimage_extracted_*/**
+            !${{ runner.temp }}/lax-linux-launcher-smoke/**/*.AppImage
+          include-hidden-files: true
+          if-no-files-found: ignore
+
   # The AppImage as a user on stock Ubuntu 24.04 gets it: the AppArmor
   # restriction on unprivileged user namespaces stays on, the installer's own
   # desktop step installs the app and writes its AppArmor profile, the profile

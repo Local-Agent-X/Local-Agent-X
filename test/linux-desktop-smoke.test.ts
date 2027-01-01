@@ -1,7 +1,8 @@
+import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 
 import { DESKTOP_FEED_ROOT } from "../scripts/installer/desktop-package.mjs";
@@ -61,4 +62,30 @@ describe("the launch test installs the AppImage the way the installer does", () 
     expect(file.endsWith("\n")).toBe(true);
     expect(file.trimEnd().split("\n")).toHaveLength(3);
   });
+});
+
+// The app crashed once at start on a runner (run 53163025997). Its dump was
+// outside the directory the workflow uploads, so nothing said where it crashed.
+describe.runIf(process.platform === "linux")("a launch test that fails", () => {
+  it("keeps the crash dump the app wrote, and not one from before the launch", () => {
+    const root = mkdtempSync(join(tmpdir(), "lax-smoke-crash-"));
+    roots.push(root);
+    const [bin, config, work] = ["bin", "config", "work"].map((name) => join(root, name));
+    for (const dir of [bin, config]) mkdirSync(dir);
+    writeFileSync(join(config, "old.dmp"), "before");
+    spawnSync("touch", ["-d", "1 hour ago", join(config, "old.dmp")]);
+    // Stands in for the virtual display and the app: writes a dump and dies.
+    writeFileSync(join(bin, "xvfb-run"), '#!/bin/sh\nmkdir -p "$XDG_CONFIG_HOME/app/Crashpad/pending"\necho crashed > "$XDG_CONFIG_HOME/app/Crashpad/pending/new.dmp"\nexit 1\n');
+    chmodSync(join(bin, "xvfb-run"), 0o755);
+    const appImage = join(root, "app.AppImage");
+    writeFileSync(appImage, "");
+
+    const run = spawnSync("bash", [resolve("scripts/linux-desktop-smoke/smoke.sh"), "appimage", appImage], {
+      encoding: "utf8",
+      env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, XDG_CONFIG_HOME: config, LAX_SMOKE_DIR: work, LAX_SMOKE_READY_SECONDS: "5" },
+    });
+    expect(run.status, run.stdout + run.stderr).not.toBe(0);
+    expect(readFileSync(join(work, "crash-dumps", "new.dmp"), "utf8")).toBe("crashed\n");
+    expect(existsSync(join(work, "crash-dumps", "old.dmp"))).toBe(false);
+  }, 60_000);
 });

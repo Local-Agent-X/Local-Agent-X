@@ -6,6 +6,8 @@
 // ── Update checker (runs on startup) ──
 var _laxNativeUpdaterState = null;
 var _laxServerUpdate = null;
+var _laxServerChecked = false; // the check has answered or failed since the page loaded
+var _laxRestartOwed = false; // a code update is installed and starts at the next restart
 var _laxNativeInstallPending = false;
 function nativeUpdaterBridge() {
   const bridge = window.desktop && window.desktop.nativeUpdater;
@@ -16,6 +18,37 @@ function nativeUpdaterBridge() {
 function nativeUpdateActive(state) {
   return !!state && ['available', 'downloading', 'ready', 'error'].includes(state.phase);
 }
+// The desktop shell is only a loader for the code a code update installs
+// (desktop/src/loader.ts), and a new one is published for nearly every change
+// to the desktop app, often well after the code. Asking for a restart for each
+// one made every update take two. So the app asks for the shell only when this
+// one's browser engine is too old, or when code updates can't be checked and
+// it is the only update there is. Any other waits for a restart that happens
+// anyway, which installs it (laxRelaunchToFinish, desktop/src/relaunch.ts).
+function shellUpdateNeeded() {
+  const server = _laxServerUpdate;
+  return server ? !!(server.nativeUpdateRequired || server.error) : _laxServerChecked;
+}
+
+/** Whether a surface asks about the shell update now, rather than about the code update or nothing. */
+function asksForShellUpdate(state) {
+  if (!nativeUpdateActive(state)) return false;
+  if (state.phase === 'error' || shellUpdateNeeded()) return true;
+  return state.phase === 'ready' && (codeUpdateWaiting() || _laxRestartOwed);
+}
+
+/** A code update just landed: what is left of it is the restart. */
+function noteCodeUpdateInstalled() {
+  _laxRestartOwed = true;
+  if (_laxServerUpdate) _laxServerUpdate = { ..._laxServerUpdate, updateAvailable: false, ready: false };
+}
+
+function restartOwedMarkup(buttonClass) {
+  return window.desktop && window.desktop.relaunchApp
+    ? `<strong>The update is installed.</strong> Relaunch to start using it. <button class="${buttonClass}" onclick="laxRelaunchToFinish()">Quit &amp; Relaunch</button>`
+    : '<strong>The update is installed.</strong> Quit and relaunch the app to start using it.';
+}
+
 function updateProgress(state) {
   const percent = Number(state && state.percent);
   return Number.isFinite(percent) ? ` (${Math.max(0, Math.min(100, percent)).toFixed(0)}%)` : '';
@@ -25,6 +58,9 @@ function nativeUpdateMarkup(state, buttonClass, fallbackHandler) {
   const version = state && state.availableVersion ? ` v${esc(state.availableVersion)}` : '';
   const reassurance = ' Your projects, settings, and conversations will be preserved.';
   if (state.phase === 'ready') {
+    if (!_laxNativeInstallPending && !asksForShellUpdate(state)) {
+      return `<strong>You are up to date.</strong> A refreshed desktop app${version} is downloaded and installs by itself the next time an update restarts the app. <button class="${buttonClass}" onclick="nativeUpdaterInstall()">Restart now</button>`;
+    }
     const both = codeUpdateWaiting() ? ' The latest code update installs first, so one restart finishes both.' : '';
     return `<strong>Update${version} is ready.</strong>${both}${reassurance} <button class="${buttonClass}" onclick="nativeUpdaterInstall()"${_laxNativeInstallPending ? ' disabled' : ''}>${_laxNativeInstallPending ? 'Restarting…' : 'Restart to Update'}</button>`;
   }
@@ -42,11 +78,14 @@ function renderUpdateBanner() {
   if (_laxRestartWait) return laxShowRestartWait(); // restart-wait.js owns the banner while it waits
   const banner = document.getElementById('update-banner');
   if (!banner || sessionStorage.getItem('lax_update_dismissed')) return;
+  if (window._laxUpdateInFlight) return; // the progress bar is in the banner
   const state = _laxNativeUpdaterState;
   const data = _laxServerUpdate;
   let content = '';
-  if (nativeUpdateActive(state)) {
+  if (asksForShellUpdate(state)) {
     content = nativeUpdateMarkup(state, 'update-btn', 'bannerOpenNativeInstaller');
+  } else if (_laxRestartOwed) {
+    content = restartOwedMarkup('update-btn');
   } else if (data && data.nativeUpdateRequired && data.nativeInstallerUrl) {
     window._laxNativeInstallerUrl = data.nativeInstallerUrl;
     const electron = data.installedElectronVersion && data.requiredElectronVersion
@@ -67,10 +106,14 @@ function renderSettingsUpdate(data) {
   if (data) _laxServerUpdate = data;
   if (_laxRestartWait) return laxShowRestartWait();
   const status = document.getElementById('settings-update-status');
-  if (!status) return;
+  if (!status || window._laxUpdateInFlight) return;
   const state = _laxNativeUpdaterState;
   const server = _laxServerUpdate;
-  if (nativeUpdateActive(state)) {
+  const quietShell = nativeUpdateActive(state) && !asksForShellUpdate(state);
+  if (_laxRestartOwed && !asksForShellUpdate(state)) {
+    status.style.color = 'var(--accent)';
+    status.innerHTML = restartOwedMarkup('action-btn primary');
+  } else if (nativeUpdateActive(state) && !(quietShell && codeUpdateWaiting())) {
     status.style.color = state.phase === 'error' ? 'var(--error, red)' : 'var(--accent)';
     status.innerHTML = nativeUpdateMarkup(state, 'action-btn primary', 'settingsOpenNativeInstaller');
   } else if (state && state.phase === 'checking') {
@@ -110,6 +153,7 @@ async function laxCheckUpdates(manual) {
   })];
   if (manual && bridge) tasks.push(bridge.check().then(state => { if (state) _laxNativeUpdaterState = state; }));
   const results = await Promise.allSettled(tasks);
+  _laxServerChecked = true;
   if (manual && results.every(result => result.status === 'rejected')) {
     const status = document.getElementById('settings-update-status');
     if (status) { status.style.color = 'var(--error, red)'; status.textContent = 'Could not check for updates.'; }
@@ -149,7 +193,7 @@ async function applyCodeUpdateBeforeRestart() {
   try {
     const res = await apiFetch('/api/updates/apply', { method: 'POST' });
     const data = await res.json().catch(() => ({}));
-    if (res.ok && data.ok) _laxServerUpdate = { ..._laxServerUpdate, updateAvailable: false, ready: false };
+    if (res.ok && data.ok) noteCodeUpdateInstalled();
     else console.warn('[update] the code update did not install; it is offered again after the restart:', data.error || res.status);
   } catch (e) {
     console.warn('[update] the code update did not install; it is offered again after the restart:', e && e.message ? e.message : e);
@@ -271,6 +315,7 @@ async function bannerApplyUpdate() {
       banner.innerHTML = `<span class="update-msg" style="color:var(--error,#f88)">${esc(msg)}</span> <button class="update-dismiss" onclick="dismissUpdate()" title="Dismiss">&times;</button>`;
       return;
     }
+    noteCodeUpdateInstalled();
     const pulled = `Pulled ${esc(data.fromCommit)} → ${esc(data.toCommit)}.`;
     if (window.desktop && window.desktop.relaunchApp) {
       banner.innerHTML = `<span class="update-msg">${pulled} Relaunch to finish installing.</span> <button class="update-btn" onclick="laxRelaunchToFinish()">Quit &amp; Relaunch</button> <button class="update-dismiss" onclick="dismissUpdate()" title="Dismiss">&times;</button>`;

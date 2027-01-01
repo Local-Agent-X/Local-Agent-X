@@ -273,6 +273,15 @@ export function initializeNativeUpdater(): void {
   adapter.initialize();
 }
 
+/** Installs the shell update if one is downloaded; the installer starts the app
+ *  again. False when there is none, and the caller restarts the app itself. */
+export async function installReadyShellUpdate(): Promise<boolean> {
+  if (adapter.getState().phase !== "ready") return false;
+  await adapter.install();
+  // Also when it failed: the updater has brought the server back and says so.
+  return true;
+}
+
 let ipcRegistered = false;
 
 function trusted(event: IpcMainInvokeEvent): boolean {

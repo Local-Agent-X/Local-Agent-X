@@ -219,9 +219,9 @@ async function startServerInner(handlers?: ServerEventHandlers): Promise<void> {
     // can't reload). restartServer is hoisted (declared below).
     onRestartServer: () => { void restartServer(); },
     onRelaunchApp: () => {
-      const e = require("electron") as typeof import("electron");
-      e.app.relaunch();
-      e.app.quit();
+      // Loaded here: relaunch.ts needs this module.
+      const { relaunchApp } = require("./relaunch") as typeof import("./relaunch");
+      void relaunchApp().catch((e: unknown) => console.error("[desktop] relaunch failed", e));
     },
   });
 

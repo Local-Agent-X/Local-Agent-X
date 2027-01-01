@@ -49,6 +49,7 @@ async function settingsApplyUpdate() {
       }
       return;
     }
+    noteCodeUpdateInstalled();
     status.style.color = 'var(--accent)';
     const pulled = `Pulled <code>${esc(data.fromCommit)}</code> → <code>${esc(data.toCommit)}</code>.`;
     if (window.desktop && window.desktop.relaunchApp) {

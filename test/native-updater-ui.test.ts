@@ -23,6 +23,9 @@ function loadUI(options: {
   running?: Array<{ tasks: number; commands: number }>;
   /** Loads the real progress bar, with an install that stays at 50%. */
   progressBar?: boolean;
+  /** The update check never gets an answer. */
+  checkFails?: boolean;
+  relaunchApp?: () => void;
 } = {}) {
   document.body.innerHTML =
     '<div id="update-banner" style="display:none"></div><div id="settings-update-status"></div>';
@@ -34,7 +37,7 @@ function loadUI(options: {
   const getState = vi.fn().mockResolvedValue(options.state || { phase: "idle", currentVersion: "1.0.0" });
   if (options.getStateError) getState.mockRejectedValue(options.getStateError);
   const bridge = { install, check, getState, onState: vi.fn((cb) => listeners.push(cb)) };
-  (window as any).desktop = options.bridge === false ? undefined : { nativeUpdater: bridge };
+  (window as any).desktop = options.bridge === false ? undefined : { nativeUpdater: bridge, relaunchApp: options.relaunchApp };
   const apiFetch = vi.fn(async (url: string) => {
     if (url === "/api/updates/running-work") {
       const running = options.running ?? [{ tasks: 0, commands: 0 }];
@@ -48,6 +51,7 @@ function loadUI(options: {
       if (apply instanceof Error) throw apply;
       return { ok: apply.ok, json: async () => apply.body };
     }
+    if (options.checkFails) throw new Error("offline");
     return { ok: true, json: async () => options.server || { updateAvailable: false, localVersion: "1.0.0" } };
   });
   const factory = new Function(
@@ -55,7 +59,8 @@ function loadUI(options: {
     "esc",
     `${options.progressBar ? progressBarSource : ""}
      ${updateSource}
-     return { laxRelaunchToFinish, dismissUpdate, renderUpdateBanner, renderSettingsUpdate, nativeUpdaterInstall, laxCheckUpdates, laxRestartNow, laxCancelRestartWait };`,
+     if (typeof updateSummary === "undefined") var updateSummary = u => "Update available: v" + u.remoteVersion;
+     return { bannerApplyUpdate, laxRelaunchToFinish, dismissUpdate, renderUpdateBanner, renderSettingsUpdate, nativeUpdaterInstall, laxCheckUpdates, laxRestartNow, laxCancelRestartWait };`,
   );
   const api = factory(apiFetch, (value: unknown) =>
     String(value).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;"));
@@ -74,7 +79,7 @@ describe("packaged native updater UI", () => {
   it("subscribes once and updates both surfaces from native progress", async () => {
     const ui = loadUI({
       state: { phase: "downloading", currentVersion: "1.0.0", availableVersion: "1.1.0", percent: 42.4 },
-      server: { updateAvailable: true, remoteVersion: "9.0.0" },
+      server: { updateAvailable: true, remoteVersion: "9.0.0", nativeUpdateRequired: true },
     });
     await settle();
     expect(ui.bridge.onState).toHaveBeenCalledTimes(1);
@@ -121,11 +126,12 @@ describe("packaged native updater UI", () => {
   // or a background command still running (restart-wait.js).
   describe("a restart waits for running work", () => {
     const ready = { phase: "ready", currentVersion: "1.0.0", availableVersion: "1.1.0" };
+    const server = { updateAvailable: false, localVersion: "1.0.0", nativeUpdateRequired: true };
 
     it("waits while work runs, says what for, and restarts once it ends", async () => {
       vi.useFakeTimers();
       try {
-        const ui = loadUI({ state: ready, running: [{ tasks: 2, commands: 1 }, { tasks: 1, commands: 0 }, { tasks: 0, commands: 0 }] });
+        const ui = loadUI({ state: ready, server, running: [{ tasks: 2, commands: 1 }, { tasks: 1, commands: 0 }, { tasks: 0, commands: 0 }] });
         await vi.advanceTimersByTimeAsync(0);
         const done = ui.nativeUpdaterInstall();
         await vi.advanceTimersByTimeAsync(0);
@@ -145,7 +151,7 @@ describe("packaged native updater UI", () => {
     });
 
     it("restarts at once on Restart now", async () => {
-      const ui = loadUI({ state: ready, running: [{ tasks: 1, commands: 0 }] });
+      const ui = loadUI({ state: ready, server, running: [{ tasks: 1, commands: 0 }] });
       await settle();
       const done = ui.nativeUpdaterInstall();
       await settle();
@@ -156,7 +162,7 @@ describe("packaged native updater UI", () => {
     });
 
     it("does not restart on Cancel, and puts the banner back", async () => {
-      const ui = loadUI({ state: ready, running: [{ tasks: 1, commands: 0 }] });
+      const ui = loadUI({ state: ready, server, running: [{ tasks: 1, commands: 0 }] });
       await settle();
       const before = document.getElementById("update-banner")!.innerHTML;
       const done = ui.nativeUpdaterInstall();
@@ -202,6 +208,105 @@ describe("packaged native updater UI", () => {
       await ui.nativeUpdaterInstall();
       expect(applyCalls(ui)).toHaveLength(0);
       expect(ui.bridge.install).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  // Every change to the desktop app publishes a new shell, often after the code
+  // is out. Each one asked for a restart, so every update took two (2026-12-31).
+  describe("a shell update the app does not need", () => {
+    const shell = (phase: string) => ({ phase, currentVersion: "1.0.0", availableVersion: "1.1.0" });
+    const banner = () => document.getElementById("update-banner")!;
+    const status = () => document.getElementById("settings-update-status")!;
+
+    it.each(["available", "downloading", "ready"])("never asks on its own (%s)", async (phase) => {
+      const ui = loadUI({ state: { phase: "idle", currentVersion: "1.0.0" } });
+      await settle();
+      ui.listeners[0](shell(phase));
+      expect(banner().textContent).toBe("");
+      expect(banner().style.display).toBe("none");
+    });
+
+    it("does not flash up before the update check has answered", async () => {
+      const ui = loadUI({ state: shell("ready") });
+      ui.listeners[0](shell("ready"));
+      expect(banner().textContent).toBe("");
+      await settle();
+      expect(banner().textContent).toBe("");
+    });
+
+    it("says in Settings that the next update installs it, and can install it now", async () => {
+      const ui = loadUI({ state: shell("ready") });
+      await settle();
+      expect(status().textContent).toContain("You are up to date.");
+      expect(status().textContent).toContain("installs by itself the next time an update restarts the app");
+      expect(status().querySelector("button")!.textContent).toBe("Restart now");
+      await ui.nativeUpdaterInstall();
+      expect(ui.bridge.install).toHaveBeenCalledTimes(1);
+    });
+
+    it("leaves the code update on offer while it downloads", async () => {
+      loadUI({ state: shell("downloading"), server: { updateAvailable: true, remoteVersion: "9.0.0" } });
+      await settle();
+      for (const surface of [banner(), status()]) expect(surface.textContent).toContain("9.0.0");
+    });
+
+    it.each([
+      ["the browser engine is too old", { server: { updateAvailable: false, nativeUpdateRequired: true } }],
+      ["code updates cannot be checked", { server: { updateAvailable: false, error: "blocked" } }],
+      ["the check gets no answer", { checkFails: true }],
+    ])("is asked about when %s", async (_why, options) => {
+      loadUI({ state: shell("ready"), ...options });
+      await settle();
+      expect(banner().textContent).toContain("Restart to Update");
+    });
+
+    describe("once the code update is installed", () => {
+      const server = { updateAvailable: true, remoteVersion: "9.0.0" };
+      async function applied(relaunchApp = vi.fn()) {
+        vi.stubGlobal("confirm", () => true);
+        const ui = loadUI({
+          state: { phase: "idle", currentVersion: "1.0.0" }, server, relaunchApp, progressBar: true,
+          apply: { ok: true, body: { ok: true, fromCommit: "aaa", toCommit: "bbb" } },
+        });
+        await settle();
+        await ui.bannerApplyUpdate();
+        return { ui, relaunchApp };
+      }
+      afterEach(() => { vi.unstubAllGlobals(); });
+
+      it("keeps the relaunch button while the shell downloads, and relaunches without it", async () => {
+        const { ui, relaunchApp } = await applied();
+        ui.listeners[0](shell("downloading"));
+        for (const surface of [banner(), status()]) expect(surface.textContent).toContain("Quit & Relaunch");
+        await ui.laxRelaunchToFinish();
+        expect(relaunchApp).toHaveBeenCalledTimes(1);
+        expect(ui.bridge.install).not.toHaveBeenCalled();
+      });
+
+      it("installs a shell that is ready by then in the same restart, and the code only once", async () => {
+        const { ui, relaunchApp } = await applied();
+        ui.listeners[0](shell("ready"));
+        await ui.laxRelaunchToFinish();
+        expect(ui.bridge.install).toHaveBeenCalledTimes(1);
+        expect(relaunchApp).not.toHaveBeenCalled();
+        expect(ui.apiFetch.mock.calls.filter(([url]: [string]) => url === "/api/updates/apply")).toHaveLength(1);
+      });
+    });
+
+    it("does not draw over the progress bar while the code update installs", async () => {
+      vi.stubGlobal("confirm", () => true);
+      let finish!: (answer: ApplyAnswer) => void;
+      const ui = loadUI({
+        state: { phase: "idle", currentVersion: "1.0.0" }, server: { updateAvailable: true, remoteVersion: "9.0.0" }, progressBar: true,
+        apply: new Promise<ApplyAnswer>(resolve => { finish = resolve; }),
+      });
+      await settle();
+      const done = ui.bannerApplyUpdate();
+      ui.listeners[0](shell("ready"));
+      expect(banner().querySelector(".update-progress")).not.toBeNull();
+      finish({ ok: true, body: { ok: true } });
+      await done;
+      vi.unstubAllGlobals();
     });
   });
 

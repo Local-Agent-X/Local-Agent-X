@@ -35,6 +35,7 @@ import { setupBrowserFreezePage } from "./browser-freeze-page";
 import { setupBrowserIPC } from "./browser-ipc";
 import { setupTerminalIPC } from "./terminal-pty";
 import { setupNativeUpdaterIPC } from "./native-updater";
+import { relaunchApp } from "./relaunch";
 
 export function setupIPC(): void {
   setupBrowserIPC();
@@ -180,12 +181,7 @@ export function setupIPC(): void {
   // hours-old in-memory code while the user believed they'd updated
   // (2026-06-09, all day). app.exit() then guarantees this instance dies
   // regardless of quit-event handlers.
-  ipcMain.handle("relaunch-app", async () => {
-    setQuitting(true);
-    await stopServer();
-    app.relaunch();
-    app.exit(0);
-  });
+  ipcMain.handle("relaunch-app", () => relaunchApp());
 
   // Native folder picker for the Settings → Account → Server workspace location. Returns
   // the chosen absolute path, or null if the user canceled. Cross-platform —

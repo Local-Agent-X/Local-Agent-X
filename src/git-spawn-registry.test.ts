@@ -31,6 +31,19 @@ const UNGUARDED: readonly Starter[] = [
 ];
 const REGISTRY = [...GUARDED, ...UNGUARDED];
 
+/** Every file that gives git a command that reaches a remote, and whose repository that git
+ *  opens. One that signs in opens none the agent can write: it goes through signedInGit. */
+const REACHES_A_REMOTE: readonly Starter[] = [
+  { file: "src/publish-review/push-dry-run.ts", why: "ls-remote through signedInGit, which opens no repository" },
+  { file: "src/publish-review/push-stand-in.ts", why: "a dry push from the agent's repository to a local stand-in, through runGit: no sign-in, no network" },
+  { file: "src/sync/index.ts", why: "the app's own sync-repo in its data folder, checked by syncRepoRefusal first; the first clone opens no repository" },
+  { file: "src/update-background.ts", why: "a fetch in the app's own checkout, whose files an update replaces; not a session's repository" },
+  { file: "src/update-git-prepare.ts", why: "a fetch in the app's own checkout, as src/update-background.ts" },
+  { file: "src/update-service.ts", why: "a fetch in the app's own checkout, as src/update-background.ts" },
+];
+const REMOTE_COMMAND = /^(?:git (?:\S+ )*?)?(?:fetch|pull|push|clone|ls-remote|send-pack|fetch-pack)(?: |$)/;
+const RUNNER = /\b(?:execGit|execGitSync|runGit|gitAsync|gitRun|cagedGit|signedInGit|updateGit|gitSafeCmd|composeGitArgs)\b/;
+
 const STARTS = /^(?:exec|spawn|fork|run|launch|start(?!sWith))|(?:Exec|Spawn|Run|Launch)/;
 const PROGRAM_FIELD = /^(?:file|cmd|command|program|bin|exe|executable)$/i;
 const LOCATORS = new Set(["gitArgv", "gitExecutable"]);
@@ -49,6 +62,21 @@ function startsGit(name: string, text: string): boolean {
     } else if (ts.isPropertyAssignment(node) && PROGRAM_FIELD.test(node.name.getText()) && isGit(node.initializer)) found = true;
     else if (ts.isVariableDeclaration(node) && isGit(node.initializer)) found = true;
     else if (ts.isImportSpecifier(node) && LOCATORS.has((node.propertyName ?? node.name).text)) found = true;
+    ts.forEachChild(node, visit);
+  };
+  visit(ts.createSourceFile(name, text, ts.ScriptTarget.Latest, true));
+  return found;
+}
+
+/** A remote command handed to a git runner: an argument, or one in an argument's array. */
+function reachesRemote(name: string, text: string): boolean {
+  if (!RUNNER.test(text)) return false;
+  let found = false;
+  const visit = (node: ts.Node): void => {
+    const given = ts.isCallExpression(node) ? node.arguments : ts.isArrayLiteralExpression(node) ? node.elements : [];
+    // `new Set(["fetch", …])` and `["fetch", …] as const` list names; they run nothing.
+    const namesOnly = ts.isArrayLiteralExpression(node) && (ts.isNewExpression(node.parent) || ts.isAsExpression(node.parent));
+    if (!namesOnly && given.some((one) => REMOTE_COMMAND.test(leadingText(one)) && !ts.isArrayLiteralExpression(one))) found = true;
     ts.forEachChild(node, visit);
   };
   visit(ts.createSourceFile(name, text, ts.ScriptTarget.Latest, true));
@@ -74,6 +102,14 @@ describe("every file that starts git is registered with what stands in front of 
   it("a file that starts git is registered, and a registered one still does", () => {
     const found = [...sourcesUnder("src"), ...sourcesUnder("desktop/src")].filter((file) => startsGit(file, read(file)));
     expect(found.sort(), "a new direct git: run it through execGit, execGitSync or gitAsync; a runner of its own spawns what gitLaunch (src/git-safety.ts) returns and is added above").toEqual(REGISTRY.map((r) => r.file).sort());
+  }, 120_000);
+
+  it("one that gives git a command that reaches a remote says whose repository it opens", () => {
+    for (const text of ['execGit(composeGitArgs(["fetch", "origin"]), {})', 'runGit(cwd, ["-c", "a=b", "push", "origin"])', 'this.git("pull"); execGit', 'updateGit("git fetch origin main")', 'execGitSync(["-C", dir, "clone", url])']) expect(reachesRemote("a.ts", text), text).toBe(true);
+    for (const text of ['execGit(["log", "origin/main"])', 'runGit(cwd, ["remote", "get-url", "--push"])', 'const R = new Set(["fetch"]); execGit(["log"])', 'say("git push")']) expect(reachesRemote("a.ts", text), text).toBe(false);
+    const found = sourcesUnder("src").filter((file) => reachesRemote(file, read(file)));
+    expect(found.sort(), "git that holds the user's sign-in never opens a repository the agent can write: ask the remote through signedInGit (src/git-sign-in.ts), and add the file above with whose repository it opens").toEqual(REACHES_A_REMOTE.map((r) => r.file).sort());
+    expect(read("src/publish-review/push-dry-run.ts")).not.toMatch(/\b(?:execGit|execGitSync|runGit)\(/);
   }, 120_000);
 
   it("a guarded one asks before it starts, and every entry says why", () => {

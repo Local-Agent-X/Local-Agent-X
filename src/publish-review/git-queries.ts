@@ -7,7 +7,7 @@
 import { createHash } from "node:crypto";
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
-import { runGit } from "./git-exec.js";
+import { gitErrorLine, runGit } from "./git-exec.js";
 import type { ChangedFile, FileDiff } from "./change-set-types.js";
 
 /** Most commits listed per range; the count past it is reported, not listed. */
@@ -114,12 +114,18 @@ export interface DiffResult { files: ChangedFile[]; fileDiffs: FileDiff[]; trunc
  *  read as a glob. Empty means every path. */
 export const pathspecs = (paths?: readonly string[]): string[] => (paths ? ["--", ...paths.map((p) => `:(literal)${p}`)] : []);
 
+/** Git could not read a change that is there, so what would ship is not known:
+ *  an object a partial clone never fetched, which this git does not go and get. */
+export class ChangeUnreadableError extends Error {}
+
 /** `git diff base [head]` — no head means the working tree (tracked files,
  *  staged and unstaged). `paths` limits it to those files. */
 export async function diffBetween(root: string, base: string, head?: string, paths?: readonly string[]): Promise<DiffResult> {
   const revs = head ? [base, head] : [base];
   const names = await runGit(root, ["diff", ...DIFF_FLAGS, "--name-status", ...revs, ...pathspecs(paths)]);
   const full = await runGit(root, ["diff", ...DIFF_FLAGS, ...revs, ...pathspecs(paths)], { keepBytes: DIFF_KEEP_BYTES });
+  const failed = [names, full].find((r) => r.code !== 0);
+  if (failed) throw new ChangeUnreadableError(`git could not read the change to review (${gitErrorLine(failed)})`);
   const files: ChangedFile[] = names.stdout.split(/\r?\n/).filter(Boolean).map((l) => {
     const parts = l.split("\t");
     return { status: parts[0], path: parts[parts.length - 1] };

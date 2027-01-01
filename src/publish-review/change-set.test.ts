@@ -14,7 +14,7 @@ import { join } from "node:path";
 // (push-dry-run.test.ts covers it), so here it stands aside.
 vi.mock("./push-transport-guard.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("./push-transport-guard.js")>()),
-  refusePushTransport: async () => null,
+  approvedPushTargets: async (cwd: string, args: string[]) => (await import("./push-remote.test-helper.js")).uncheckedTargets(cwd, args),
 }));
 
 import { computeChangeSet, computeCommitChangeSet } from "./change-set.js";

@@ -1,7 +1,7 @@
 /**
- * Where a pre-approval `git push --dry-run` would connect, checked before it
- * connects. The dry run runs on the host, in the agent's repository, so that
- * repository's config decides where it goes and what it starts:
+ * Where a push would connect, checked before the review connects there signed in
+ * (push-dry-run.ts). The push the review stands for runs in the agent's
+ * repository, so that repository's config decides where it goes and what it starts:
  *   - a local path or file:// remote makes git run receive-pack, and the
  *     target repository's own config, on this machine;
  *   - a `<helper>::` address or remote.<name>.vcs starts git-remote-<helper>;
@@ -111,7 +111,8 @@ function ruleFor(rules: Rewrite[], url: string): Rewrite | null {
   return best;
 }
 
-interface PushTarget { from: string; url: string; rule: Rewrite | null }
+/** One address a push goes to: `from` as the remote or the command names it, `url` after the rewrite rule. */
+export interface PushTarget { from: string; url: string; rule: Rewrite | null }
 const through = (from: string, rule: Rewrite | null): PushTarget =>
   ({ from, url: rule ? rule.base + from.slice(rule.prefix.length) : from, rule });
 
@@ -129,7 +130,7 @@ function pushTargets(pushurls: string[], urls: string[], rewrites: Rewrites): Pu
   return pushed.length > 0 ? pushed : urls.map((u) => through(u, ruleFor(rewrites.insteadof, u)));
 }
 
-type Resolved = { urls: string[] } | { refusal: string };
+type Resolved = { targets: PushTarget[] } | { refusal: string };
 
 /** Where a push to `dest` goes, or why it must not be dry-run. A configured
  *  remote is read through its own keys, and the URLs worked out from them must
@@ -153,7 +154,7 @@ async function resolveDestination(cwd: string, dest: string, asUrl: boolean, rew
   } else if (asUrl) {
     targets = pushTargets([], [dest], rewrites);
   } else {
-    return { urls: [] };
+    return { targets: [] };
   }
   const foreign = targets.find((t) => t.rule && !isUserScope(t.rule.scope));
   if (foreign?.rule) {
@@ -161,7 +162,7 @@ async function resolveDestination(cwd: string, dest: string, asUrl: boolean, rew
   }
   const local = targets.find((t) => !isNetworkTransport(t.url));
   if (local) return { refusal: `the push goes to ${shownUrl(local.url)}, which is not an https/ssh remote: a local path, file://, git:// or remote-helper transport runs on this machine` };
-  return { urls: targets.map((t) => t.url) };
+  return { targets };
 }
 
 /** The candidates git picks a push destination from when the push names none:
@@ -181,33 +182,22 @@ async function defaultDestinations(cwd: string): Promise<Array<{ dest: string; a
   return [...new Set([...remotes, "origin"])].map((dest) => ({ dest, asUrl: false }));
 }
 
-/** Every URL the push these (already filtered) arguments describe could go
- *  to, or why one of them must not be dry-run. */
-async function resolvePush(cwd: string, args: string[]): Promise<Resolved> {
+/** Every address the push these (already filtered) arguments describe could go
+ *  to, or why it must not be dry-run before approval: every one has to be a
+ *  network remote, at the URL its configuration names or the user's own rewrite
+ *  rules make of it. */
+export async function approvedPushTargets(cwd: string, args: string[]): Promise<Resolved> {
   const rewrites = await readRewrites(cwd);
-  if (typeof rewrites === "string") return { refusal: rewrites };
+  if (typeof rewrites === "string") return refused(rewrites);
   const explicit = repositoryArg(args);
   const dests = explicit === null ? await defaultDestinations(cwd) : [{ dest: explicit, asUrl: true }];
-  const urls: string[] = [];
+  const targets: PushTarget[] = [];
   for (const { dest, asUrl } of dests) {
     const resolved = await resolveDestination(cwd, dest, asUrl, rewrites);
-    if ("refusal" in resolved) return resolved;
-    urls.push(...resolved.urls);
+    if ("refusal" in resolved) return refused(resolved.refusal);
+    targets.push(...resolved.targets);
   }
-  return { urls };
+  return { targets };
 }
 
-/** Why the push these (already filtered) arguments describe must not be
- *  dry-run before approval, or null when every destination it could reach is
- *  a network remote, at the URL its configuration names or the user's own
- *  rewrite rules make of it. */
-export async function refusePushTransport(cwd: string, args: string[]): Promise<string | null> {
-  const resolved = await resolvePush(cwd, args);
-  return "refusal" in resolved ? `${resolved.refusal}; not run before approval` : null;
-}
-
-/** The URLs a push refusePushTransport let through could go to. */
-export async function pushUrls(cwd: string, args: string[]): Promise<string[]> {
-  const resolved = await resolvePush(cwd, args);
-  return "urls" in resolved ? resolved.urls : [];
-}
+const refused = (why: string): Resolved => ({ refusal: `${why}; not run before approval` });

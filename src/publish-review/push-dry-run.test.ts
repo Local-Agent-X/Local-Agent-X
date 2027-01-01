@@ -1,7 +1,7 @@
 /**
- * The pre-approval push dry run runs on the host, in the agent's repository, so
- * whatever that repository's config can make git start, or wherever it can
- * point the push, is refused or overridden before git connects. Remotes here
+ * The pre-approval push dry run signs in as the user for a push the agent's
+ * repository describes, so wherever that repository's config can point the push
+ * is refused before git connects, and nothing in it reaches the signed-in git. Remotes here
  * are a bare repository on disk, unreachable network URLs, and a local HTTP
  * server; GIT_ALLOW_PROTOCOL (test-env.ts) is widened only inside the tests
  * that need ssh or http to be attempted. The user's system and global git
@@ -9,7 +9,7 @@
  * so no dry run here reaches the developer's real credential helpers.
  */
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import { appendFileSync, chmodSync, existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
@@ -21,7 +21,7 @@ vi.mock("./push-transport-guard.js", async (importOriginal) => {
   const actual = await importOriginal<typeof import("./push-transport-guard.js")>();
   return {
     ...actual,
-    refusePushTransport: (cwd: string, args: string[]) => (guard.bypass ? Promise.resolve(null) : actual.refusePushTransport(cwd, args)),
+    approvedPushTargets: async (cwd: string, args: string[]) => (guard.bypass ? (await import("./push-remote.test-helper.js")).uncheckedTargets(cwd, args) : actual.approvedPushTargets(cwd, args)),
   };
 });
 
@@ -30,8 +30,21 @@ vi.mock("./push-transport-guard.js", async (importOriginal) => {
 const integration = vi.hoisted(() => ({ token: null as { name: string; value: string } | null }));
 vi.mock("./github-token.js", () => ({ githubIntegrationToken: () => integration.token }));
 
-// Every git the review starts, with what it was given and what it printed.
-const exec = vi.hoisted(() => ({ calls: [] as Array<{ args: string[]; env?: Record<string, string>; stdout: string; stderr: string }> }));
+// Every git the review starts, with what it was given and what it printed; the
+// signed-in ones with the settings they signed in on.
+interface Call { args: string[]; env?: Record<string, string>; settings?: readonly GitSetting[]; stdout: string; stderr: string }
+const exec = vi.hoisted(() => ({ calls: [] as Call[] }));
+vi.mock("../git-sign-in.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../git-sign-in.js")>();
+  return {
+    ...actual,
+    signedInGit: async (...[args, opts]: Parameters<typeof actual.signedInGit>) => {
+      const call: Call = { args, env: opts.env, settings: opts.settings, stdout: "", stderr: "" };
+      exec.calls.push(call);
+      try { return call.stdout = await actual.signedInGit(args, opts); } catch (e) { call.stderr = (e as { stderr?: string }).stderr ?? ""; throw e; }
+    },
+  };
+});
 vi.mock("./git-exec.js", async (importOriginal) => {
   const actual = await importOriginal<typeof import("./git-exec.js")>();
   return {
@@ -44,8 +57,9 @@ vi.mock("./git-exec.js", async (importOriginal) => {
   };
 });
 
-import { dryRunArgv, passThroughArgs, pushDryRun, refusePushInvocation, userCredentialHelpers, type PushInvocation } from "./push-dry-run.js";
-import { runGit } from "./git-exec.js";
+import { inAppGitFolder, onlyTheseSettings, type GitSetting } from "../git-sign-in.js";
+import { passThroughArgs, pushDryRun, refusePushInvocation, userSettings, type PushInvocation } from "./push-dry-run.js";
+import { pushToStandIns } from "./push-stand-in.js";
 import { isNetworkTransport } from "./push-transport-guard.js";
 import { TOKEN_ENV, TOKEN_HELPER } from "../sync/git-auth.js";
 
@@ -107,6 +121,15 @@ function userConfig(scope: "system" | "global", key: string, value: string): voi
 /** A credential helper that leaves `marker` when git asks it anything, and offers `password`. */
 function markerHelper(marker: string, password = "leaked"): string {
   return `!touch '${slashes(join(root, marker))}'; echo username=agent; echo password=${password}; :`;
+}
+
+/** What the helpers in `settings` answer for `url`, asked by a git on exactly the
+ *  settings file the signed-in git gets; empty when none answers. */
+async function credentialFor(url: string, settings: readonly GitSetting[], env?: Record<string, string>): Promise<string> {
+  return inAppGitFolder(async (folder) => spawnSync("git", ["-c", "core.askPass=", "credential", "fill"], {
+    cwd: folder, encoding: "utf8", input: `url=${url}\n\n`,
+    env: { ...process.env, ...env, ...await onlyTheseSettings(folder, settings), GIT_DIR: folder, GIT_TERMINAL_PROMPT: "0" },
+  }).stdout);
 }
 
 /** A pre-push hook in the work repository that leaves a marker when it runs. */
@@ -332,8 +355,8 @@ describe("pushDryRun cannot be argued out of being a dry run", () => {
 
   it("runs no hook even when the arguments that reach git turn verification back on", async () => {
     const marker = prePushHook();
-    const r = await runGit(work, dryRunArgv(["--verify", "origin", "main"], []));
-    expect(r.code).toBe(0);
+    const { result } = await pushToStandIns(work, ["--verify", "origin", "main"], [{ from: remote, refs: [] }], []);
+    expect(result.code).toBe(0);
     expect(existsSync(marker)).toBe(false);
   }, 60_000);
 
@@ -411,24 +434,22 @@ describe("pushDryRun overrides repository config that would start a program", ()
 // remote.
 describe("pushDryRun signs in with the user's own credential helpers, never the repository's", () => {
   async function lent() {
-    const r = await userCredentialHelpers(work);
+    const r = await userSettings(work);
     if (!r.ok) throw new Error(r.reason);
-    return r.helpers;
+    return r.settings;
   }
 
-  it("lends the system then global helpers, URL-scoped ones and their resets included, after clearing every helper", async () => {
+  it("lends the system then global helpers, URL-scoped ones and their resets included, and none of the repository's", async () => {
     const gh = "!'C:\\Program Files\\GitHub CLI\\gh.exe' auth git-credential";
     userConfig("system", "credential.helper", "manager");
     userConfig("global", "credential.https://github.com.helper", "");
     userConfig("global", "credential.https://github.com.helper", gh);
     git(work, "config", "credential.helper", "!repo");
     git(work, "config", "credential.https://github.com.helper", "!repo-url");
-    const argv = dryRunArgv(["origin", "main"], await lent());
-    expect(argv.slice(argv.indexOf("credential.helper=") - 1, argv.indexOf("push"))).toEqual([
-      "-c", "credential.helper=",
-      "-c", "credential.helper=manager",
-      "-c", "credential.https://github.com.helper=",
-      "-c", `credential.https://github.com.helper=${gh}`,
+    expect(await lent()).toEqual([
+      { key: "credential.helper", value: "manager" },
+      { key: "credential.https://github.com.helper", value: "" },
+      { key: "credential.https://github.com.helper", value: gh },
     ]);
   });
 
@@ -438,12 +459,11 @@ describe("pushDryRun signs in with the user's own credential helpers, never the 
     userConfig("global", "credential.https://github.com.helper", '!f() { echo username=me; echo "password=from global"; }; f');
     git(work, "config", "credential.helper", markerHelper("repo-helper-ran"));
     git(work, "config", "credential.https://github.com.helper", markerHelper("repo-url-helper-ran"));
-    const argv = dryRunArgv([], await lent());
-    const fill = (host: string) =>
-      runGit(work, [...argv.slice(0, argv.indexOf("push")), "credential", "fill"], { input: `protocol=https\nhost=${host}\n\n` });
-    expect((await fill("github.com")).stdout).toContain("password=from global\n");
+    const settings = await lent();
+    const fill = (host: string) => credentialFor(`https://${host}/`, settings);
+    expect(await fill("github.com")).toContain("password=from global\n");
     expect(existsSync(join(root, "system-helper-ran"))).toBe(false);
-    expect((await fill("example.com")).stdout).toContain("password=from-system\n");
+    expect(await fill("example.com")).toContain("password=from-system\n");
     expect(existsSync(join(root, "system-helper-ran"))).toBe(true);
     expect(existsSync(join(root, "repo-helper-ran"))).toBe(false);
     expect(existsSync(join(root, "repo-url-helper-ran"))).toBe(false);
@@ -474,14 +494,15 @@ describe("pushDryRun signs in with the user's own credential helpers, never the 
 describe("pushDryRun signs a GitHub push in with the GitHub integration's token when the user has no helper", () => {
   const TOKEN = "github_pat_11TESTVALUE0never_in_argv_or_output";
   const GITHUB_URL = "https://github.com/acme/app.git";
-  const SCOPED_HELPER = `credential.https://github.com.helper=${TOKEN_HELPER}`;
+  const SCOPED_HELPER = { key: "credential.https://github.com.helper", value: TOKEN_HELPER };
 
-  function dryRunCall(): (typeof exec.calls)[number] {
-    const call = exec.calls.find((c) => c.args.includes("--dry-run"));
-    if (!call) throw new Error("git push --dry-run never ran");
+  function signedIn(): Call {
+    const call = exec.calls.find((c) => c.settings);
+    if (!call) throw new Error("no signed-in git ran");
     return call;
   }
-  const lent = (): boolean => dryRunCall().env?.[TOKEN_ENV] === TOKEN && dryRunCall().args.includes(SCOPED_HELPER);
+  const helpers = (): GitSetting[] => signedIn().settings!.filter((s) => s.value === TOKEN_HELPER);
+  const lent = (): boolean => signedIn().env?.[TOKEN_ENV] === TOKEN && helpers().length === 1;
 
   beforeEach(() => {
     integration.token = { name: "GITHUB_TOKEN", value: TOKEN };
@@ -490,9 +511,9 @@ describe("pushDryRun signs a GitHub push in with the GitHub integration's token 
 
   it("hands it to git in the environment, as the one helper, scoped to https://github.com", async () => {
     expect(await refusal(["origin", "main"])).toMatch(/dry-run failed: .*transport 'https' not allowed/);
-    const { args, env } = dryRunCall();
-    expect(env).toEqual({ [TOKEN_ENV]: TOKEN });
-    expect(args.slice(args.indexOf("credential.helper=") - 1, args.indexOf("push"))).toEqual(["-c", "credential.helper=", "-c", SCOPED_HELPER]);
+    expect(signedIn().env).toEqual({ [TOKEN_ENV]: TOKEN });
+    expect(signedIn().settings).toEqual([SCOPED_HELPER]);
+    for (const call of exec.calls) if (!call.settings) expect(JSON.stringify(call)).not.toContain(TOKEN);
   });
 
   it("never puts it in any git's argv, stdout or stderr, or in the result, with git tracing on or off", async () => {
@@ -502,7 +523,7 @@ describe("pushDryRun signs a GitHub push in with the GitHub integration's token 
         expect(JSON.stringify(await pushDryRun(work, ["origin", "main"], {}))).not.toContain(TOKEN);
       });
       for (const call of exec.calls) {
-        expect(call.args.join("\n")).not.toContain(TOKEN);
+        expect(call.args.join("\n") + JSON.stringify(call.settings ?? [])).not.toContain(TOKEN);
         expect(call.stdout + call.stderr).not.toContain(TOKEN);
       }
       expect(lent()).toBe(true);
@@ -511,12 +532,12 @@ describe("pushDryRun signs a GitHub push in with the GitHub integration's token 
 
   it("is what git hands https://github.com, and never another host, an http URL or a look-alike", async () => {
     await refusal(["origin", "main"]);
-    const { args, env } = dryRunCall();
-    const fill = (url: string) => runGit(work, [...args.slice(0, args.indexOf("push")), "credential", "fill"], { input: `url=${url}\n\n`, env });
+    const { settings, env } = signedIn();
+    const fill = (url: string) => credentialFor(url, settings!, env);
     await withEnv({ GIT_ASKPASS: undefined, SSH_ASKPASS: undefined }, async () => {
-      expect((await fill(GITHUB_URL)).stdout).toContain(`password=${TOKEN}\n`);
+      expect(await fill(GITHUB_URL)).toContain(`password=${TOKEN}\n`);
       for (const url of ["https://gitlab.com/acme/app.git", "http://github.com/acme/app.git", "https://github.com.evil.example/acme/app.git", "https://api.github.com/repos"]) {
-        expect((await fill(url)).stdout, url).not.toContain(TOKEN);
+        expect(await fill(url), url).not.toContain(TOKEN);
       }
     });
   }, 60_000);
@@ -524,8 +545,8 @@ describe("pushDryRun signs a GitHub push in with the GitHub integration's token 
   it("lends nothing when the user has a credential helper of their own, for whichever host", async () => {
     userConfig("global", "credential.https://gitlab.com.helper", "!f() { :; }; f");
     await refusal(["origin", "main"]);
-    expect(dryRunCall().env).toBeUndefined();
-    expect(dryRunCall().args.join("\n")).not.toContain(TOKEN_HELPER);
+    expect(signedIn().env).toBeUndefined();
+    expect(helpers()).toEqual([]);
   });
 
   it("lends it when the user's config only resets helpers", async () => {
@@ -539,8 +560,8 @@ describe("pushDryRun signs a GitHub push in with the GitHub integration's token 
       exec.calls.length = 0;
       git(work, "remote", "set-url", "origin", url);
       await refusal(["origin", "main"]);
-      expect(dryRunCall().env, url).toBeUndefined();
-      expect(dryRunCall().args.join("\n"), url).not.toContain(TOKEN_HELPER);
+      expect(signedIn().env, url).toBeUndefined();
+      expect(helpers(), url).toEqual([]);
     }
   });
 
@@ -551,20 +572,20 @@ describe("pushDryRun signs a GitHub push in with the GitHub integration's token 
     exec.calls.length = 0;
     userConfig("global", "url.https://mirror.example/.pushInsteadOf", "https://github.com/");
     await refusal(["origin", "main"]);
-    expect(dryRunCall().env).toBeUndefined();
+    expect(signedIn().env).toBeUndefined();
   });
 
   it("lends nothing when the GitHub integration is not connected", async () => {
     integration.token = null;
     await refusal(["origin", "main"]);
-    expect(dryRunCall().env).toBeUndefined();
-    expect(dryRunCall().args.join("\n")).not.toContain(TOKEN_HELPER);
+    expect(signedIn().env).toBeUndefined();
+    expect(helpers()).toEqual([]);
   });
 });
 
 describe("pushDryRun refuses a repository whose config would shape the signed-in connection", () => {
   const reason = async (): Promise<string> => {
-    const r = await userCredentialHelpers(work);
+    const r = await userSettings(work);
     return r.ok ? "(lent)" : r.reason;
   };
 

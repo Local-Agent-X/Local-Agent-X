@@ -1,28 +1,39 @@
 /**
- * Ask git which refs a `git push` would update, without updating them:
- * `git push --dry-run --porcelain` with the agent's own arguments, in the
- * command's directory. This is the only way to get the exact answer — the
- * refspec, push.default, remote.*.push, a `HEAD:refs/heads/x` destination and
- * `--tags`/`--all`/`--mirror` all resolve inside git, and re-implementing that
- * resolution would drift from it.
+ * Ask git which refs a `git push` would update, without updating them: a push
+ * dry run with the agent's own arguments. This is the only way to get the exact
+ * answer — the refspec, push.default, remote.*.push, a `HEAD:refs/heads/x`
+ * destination and `--tags`/`--all`/`--mirror` all resolve inside git, and
+ * re-implementing that resolution would drift from it.
  *
- * The dry run contacts the remote (to learn its current refs) but runs nothing
- * there: pre-push hooks are skipped (--no-verify) and submodules are not
- * recursed. It signs in with the user's own credential helpers and never the
- * repository's (userCredentialHelpers), since an HTTPS remote answers a push
- * dry run only to a signed-in client; a user with none, pushing to GitHub,
- * is signed in with the token they connected the GitHub integration with
- * (githubTokenFor). Arguments that would make git EXECUTE a
- * program (--receive-pack / --exec) are refused rather than run before the
- * user approved anything, and so is a destination that is not a plain network
- * remote (see push-transport-guard.ts), a push whose own git options or
- * environment the dry run would not reproduce (refusePushInvocation), and a
- * repository whose config would change how that signed-in connection is made.
+ * Done in parts, so that the git with the user's sign-in never opens the
+ * agent's repository (git-sign-in.ts) and the git in it can connect nowhere:
+ *   1. there, with no sign-in: where the push goes (push-transport-guard.ts)
+ *      and the user's own settings as they apply to it;
+ *   2. in the app's own empty folder, signed in: `git ls-remote <address>`, the
+ *      refs that remote holds;
+ *   3. there again, with no sign-in: the dry run, against a stand-in that
+ *      answers with those refs (push-stand-in.ts).
+ *
+ * It signs in with the user's own credential helpers and ssh, never the
+ * repository's; a user with no helper, pushing to GitHub, is signed in with the
+ * token they connected the GitHub integration with (githubTokenFor). Arguments
+ * that would make git EXECUTE a program (--receive-pack / --exec) are refused
+ * before the user approved anything, and so is a destination that is not a plain
+ * network remote, a push whose own git options or environment the dry run would
+ * not reproduce (refusePushInvocation), and a repository whose config would
+ * change how the push connects or signs in.
+ *
+ * What it does not say, because listing refs is a read: whether the user may
+ * write to the remote (a public one lists its refs to anyone), and whether the
+ * server takes --atomic or push options. A --signed push is not reviewed: git
+ * says the stand-in does not support it. Refs a server lists only to a push are
+ * not seen. The push itself meets all of these, and fails, or goes on, by itself.
  */
-import { devNull } from "node:os";
-import { gitErrorLine, runGit, GIT_REMOTE_TIMEOUT_MS } from "./git-exec.js";
-import { isUserScope, readConfig, type ConfigEntry } from "./config-scope.js";
-import { isLongOption, pushUrls, refusePushTransport } from "./push-transport-guard.js";
+import { signedInGit, type GitSetting } from "../git-sign-in.js";
+import { gitErrorLine } from "./git-exec.js";
+import { isUserScope, readConfig, readUserConfig } from "./config-scope.js";
+import { approvedPushTargets, isLongOption, type PushTarget } from "./push-transport-guard.js";
+import { pushToStandIns, type RemoteRef, type StandIn } from "./push-stand-in.js";
 import { githubIntegrationToken, type GithubToken } from "./github-token.js";
 import { TOKEN_ENV, TOKEN_HELPER } from "../sync/git-auth.js";
 import type { RefUpdate } from "./change-set-types.js";
@@ -39,32 +50,20 @@ const STRIPPED_LONG = ["dry-run", "porcelain", "verify", "recurse-submodules", "
 const STRIPPED_SHORT = new Set(["-n", "-q", "-v", "-u"]);
 const executesProgram = (a: string): boolean => isLongOption(a, "receive-pack", 4) || isLongOption(a, "exec", 1);
 
-// Repository config the agent can write, overridden for the dry run because
-// each entry starts a program on the host (a custom ssh command, an askpass
-// program, a hook) or opens the local file transport. No hook can exist under
-// the null device, so hooks stay off even if an argument turns verification
-// back on. Credential helpers are handled in dryRunArgv.
-const TRANSPORT_HARDENING = [
-  "-c", "core.sshCommand=ssh", "-c", "core.askPass=", "-c", "protocol.file.allow=never",
-  "-c", `core.hooksPath=${devNull}`,
-];
+/** The refs are asked of the remote over the network, and a sign-in can be slow. */
+const GIT_REMOTE_TIMEOUT_MS = 45_000;
 
-// The config that decides how a signed-in connection is made. A credential
-// helper is a program, and an empty credential.helper clears every helper git
-// has read before it, the repository's (and what it includes) among them, so
-// the dry run clears them all and gives back only the user's. Nothing clears
-// the rest: an http.* setting for a URL outranks one for every URL, and a
-// helper such as Git Credential Manager reads credential.* from the
-// repository itself (credential.trace with credential.traceSecrets writes the
-// token to a file). So when the repository sets any of it, other than a
-// buffer size, a timeout or the HTTP version, the dry run is refused rather
-// than hand the user's token to a connection the repository shaped (a proxy,
-// TLS checks off, its own CA, a pinned address).
+// The config that decides how a signed-in connection is made. None the
+// repository sets reaches the signed-in git, but the push itself runs in the
+// repository and takes them all: a proxy, TLS checks off, its own CA, a pinned
+// address. So when the repository sets any of it, other than a credential helper,
+// a buffer size, a timeout or the HTTP version, the push is refused rather than
+// reviewed as one that connects some other way.
 const CONNECTION_CONFIG = "^(credential|http)\\.|^remote\\..+\\.proxy(authmethod)?$";
 const INERT_HTTP = new Set(["postbuffer", "lowspeedlimit", "lowspeedtime", "version"]);
 
 // The GitHub integration's token, through sync/git-auth.ts's helper: it
-// answers from the child's environment, so the token never enters argv. The
+// answers from the child's environment, so the token never enters argv or a file. The
 // URL scope has git ask it only for https://github.com, the host the token is
 // for, wherever a rewrite or a redirect sends the push. It is lent only when
 // the user has no helper of their own, because git hands a credential that
@@ -122,43 +121,56 @@ export function passThroughArgs(pushArgs: string[]): string[] {
   });
 }
 
-/** The credential helpers the user's own config gives git in `cwd`, in git's
- *  order, or why the repository's config rules out signing the dry run in. */
-export async function userCredentialHelpers(cwd: string): Promise<{ ok: true; helpers: ConfigEntry[] } | { ok: false; reason: string }> {
-  const read = await readConfig(cwd, CONNECTION_CONFIG);
-  if (!read.ok) return { ok: false, reason: `git could not read the config that decides how the dry run signs in (${read.reason}); not run before approval` };
-  const helpers: ConfigEntry[] = [];
-  for (const entry of read.entries) {
+/** The user's own git settings as they apply to the repository at `cwd`, less the
+ *  url rewrites (already followed in the address a push goes to), or why the
+ *  repository's config rules out signing in for it. */
+export async function userSettings(cwd: string): Promise<{ ok: true; settings: GitSetting[] } | { ok: false; reason: string }> {
+  const unread = (why: string) => ({ ok: false as const, reason: `git could not read the config that decides how the dry run signs in (${why}); not run before approval` });
+  const connection = await readConfig(cwd, CONNECTION_CONFIG);
+  if (!connection.ok) return unread(connection.reason);
+  for (const entry of connection.entries) {
     const section = entry.key.split(".", 1)[0];
     const variable = entry.key.slice(entry.key.lastIndexOf(".") + 1);
-    if (section === "credential" && variable === "helper") {
-      if (isUserScope(entry.scope)) helpers.push(entry);
-    } else if (!isUserScope(entry.scope) && !(section === "http" && INERT_HTTP.has(variable))) {
-      return { ok: false, reason: `the repository's git config (${entry.scope}) sets ${shownKey(entry.key)}, which changes how the dry run would connect or sign in with your saved credentials; not run before approval` };
-    }
+    if (isUserScope(entry.scope) || (section === "credential" && variable === "helper") || (section === "http" && INERT_HTTP.has(variable))) continue;
+    return { ok: false, reason: `the repository's git config (${entry.scope}) sets ${shownKey(entry.key)}, which changes how the dry run would connect or sign in with your saved credentials; not run before approval` };
   }
-  return { ok: true, helpers };
+  const user = await readUserConfig(cwd);
+  if (!user.ok) return unread(user.reason);
+  return { ok: true, settings: user.entries.filter((e) => !e.key.startsWith("url.")).map(({ key, value }) => ({ key, value })) };
 }
 
-/** The GitHub integration's token, when the dry run of a push of already
- *  filtered arguments signs in with it: the user's config gives no credential
- *  helper (`helpers` holds at most resets) and the push can go to github.com
- *  over HTTPS. */
-export async function githubTokenFor(cwd: string, passed: string[], helpers: ConfigEntry[]): Promise<GithubToken | null> {
-  if (helpers.some((h) => h.value !== "")) return null;
-  const token = githubIntegrationToken();
-  if (!token) return null;
-  return (await pushUrls(cwd, passed)).some((u) => GITHUB_HTTPS.test(u)) ? token : null;
+/** The GitHub integration's token, when asking `url` for its refs signs in with
+ *  it: the user's settings give no credential helper (at most resets) and the
+ *  address is github.com over HTTPS. */
+export function githubTokenFor(url: string, settings: readonly GitSetting[]): GithubToken | null {
+  if (!GITHUB_HTTPS.test(url) || settings.some((s) => /^credential\.(?:.*\.)?helper$/.test(s.key) && s.value !== "")) return null;
+  return githubIntegrationToken();
 }
 
-/** The git argv that dry-runs a push of already filtered arguments, signed in
- *  with exactly `helpers`: the user's own, and the GitHub integration's. */
-export function dryRunArgv(passed: string[], helpers: Array<Pick<ConfigEntry, "key" | "value">>): string[] {
-  const given = helpers.flatMap(({ key, value }) => ["-c", value === null ? key : `${key}=${value}`]);
-  return [
-    ...TRANSPORT_HARDENING, "-c", "credential.helper=", ...given,
-    "push", "--dry-run", "--porcelain", "--no-verify", "--recurse-submodules=no", ...passed,
-  ];
+/** The refs the remote at `url` holds, asked signed in as the user. */
+async function remoteRefs(url: string, settings: readonly GitSetting[]): Promise<RemoteRef[] | { failed: string }> {
+  const token = githubTokenFor(url, settings);
+  try {
+    const listed = await signedInGit(["ls-remote", "--", url], {
+      settings: token ? [...settings, GITHUB_TOKEN_HELPER] : settings,
+      timeoutMs: GIT_REMOTE_TIMEOUT_MS,
+      ...(token ? { env: { [TOKEN_ENV]: token.value } } : {}),
+    });
+    // HEAD and the commit behind each tag (`^{}`) are listed to a reader, not to a push.
+    return listed.split(/\r?\n/).map((l) => l.split("\t")).filter(([, name]) => name?.startsWith("refs/") && !name.endsWith("^{}")).map(([sha, name]) => ({ sha, name }));
+  } catch (e) {
+    const err = e as { code?: number | string; killed?: boolean; stderr?: string; message: string };
+    return { failed: gitErrorLine({ code: typeof err.code === "number" ? err.code : null, stderr: err.stderr || err.message, missing: err.code === "ENOENT", timedOut: err.killed === true && typeof err.code !== "string" }) };
+  }
+}
+
+/** The addresses git would go to, of every one the push could mean: with more
+ *  than one, git is asked, so the sign-in goes to no remote the push does not. */
+async function destinations(cwd: string, passed: string[], targets: PushTarget[], settings: readonly GitSetting[]): Promise<PushTarget[]> {
+  const distinct = [...new Map(targets.map((t) => [t.from, t])).values()];
+  if (distinct.length < 2) return distinct;
+  const { asked } = await pushToStandIns(cwd, passed, distinct.map(({ from }) => ({ from, refs: [] })), settings);
+  return distinct.filter(({ from }) => asked.includes(from));
 }
 
 export async function pushDryRun(cwd: string, pushArgs: string[], invocation: PushInvocation): Promise<PushDryRunResult> {
@@ -168,16 +180,18 @@ export async function pushDryRun(cwd: string, pushArgs: string[], invocation: Pu
     return { ok: false, reason: "the push names a custom --receive-pack/--exec program, which a dry run would execute; not run before approval", unsafe: true };
   }
   const passed = passThroughArgs(pushArgs);
-  const refused = await refusePushTransport(cwd, passed);
-  if (refused) return { ok: false, reason: refused, unsafe: true };
-  const credentials = await userCredentialHelpers(cwd);
-  if (!credentials.ok) return { ...credentials, unsafe: true };
-  const token = await githubTokenFor(cwd, passed, credentials.helpers);
-  const helpers = token ? [...credentials.helpers, GITHUB_TOKEN_HELPER] : credentials.helpers;
-  const r = await runGit(cwd, dryRunArgv(passed, helpers), {
-    timeoutMs: GIT_REMOTE_TIMEOUT_MS,
-    ...(token ? { env: { [TOKEN_ENV]: token.value } } : {}),
-  });
+  const approved = await approvedPushTargets(cwd, passed);
+  if ("refusal" in approved) return { ok: false, reason: approved.refusal, unsafe: true };
+  const user = await userSettings(cwd);
+  if (!user.ok) return { ...user, unsafe: true };
+  const standIns: StandIn[] = [];
+  for (const { from, url } of await destinations(cwd, passed, approved.targets, user.settings)) {
+    const refs = await remoteRefs(url, user.settings);
+    if ("failed" in refs) return { ok: false, reason: `git push --dry-run failed: ${refs.failed}` };
+    standIns.push({ from, refs });
+  }
+  const { result: r, strayed } = await pushToStandIns(cwd, passed, standIns, user.settings);
+  if (strayed) return { ok: false, reason: "where the push goes changed while it was being checked; not run before approval", unsafe: true };
   const refs = parsePorcelain(r.stdout);
   // A push with a rejected ref exits non-zero but still reports every ref.
   if (refs.length === 0 && (r.code !== 0 || r.missing || r.timedOut)) {

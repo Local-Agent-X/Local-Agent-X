@@ -81,6 +81,33 @@ export function gitEnvConfig(): NodeJS.ProcessEnv {
   return Object.fromEntries(Object.entries(process.env).filter(([name]) => GIT_ENV_CONFIG.test(name)));
 }
 
+// Ways to the user's sign-in that gitChildEnv keeps and a git with none goes without.
+const GIT_SIGN_IN_ENV: ReadonlySet<string> = new Set(["GIT_ASKPASS", "GIT_SSH", "GIT_SSH_COMMAND", "GIT_ALLOW_PROTOCOL"]);
+// An http or credential setting handed over in GIT_CONFIG_PARAMETERS, with its value.
+const LOGIN_PARAMETER = /'((?:http|credential)\.[^'=]*)(?:'='|=)[^']*(?:'\\''[^']*)*'/gi;
+
+/**
+ * The environment of a git that reads the agent's repository for the publish
+ * review: {@link gitChildEnv} without the askpass programs and agent sockets,
+ * and with no transport allowed, so git connects nowhere and fetches no missing
+ * object (a fetch goes to a remote the repository names, and can start a program
+ * it names). The config the server's environment hands git stays, its login
+ * settings emptied: still seen, never readable.
+ *
+ * What this git can still reach is what any program of the user's can: it runs
+ * as the user, with their home folder and their files in it.
+ */
+export function signedOutGitEnv(): NodeJS.ProcessEnv {
+  const env = Object.fromEntries(Object.entries({ ...gitChildEnv(), ...gitEnvConfig() })
+    .filter(([name]) => !GIT_REACH_ENV.has(name) && !GIT_SIGN_IN_ENV.has(name)));
+  for (const [name, value] of Object.entries(env)) {
+    const key = /^GIT_CONFIG_KEY_(\d+)$/.exec(name);
+    if (key && /^(?:http|credential)\./i.test(value ?? "")) env[`GIT_CONFIG_VALUE_${key[1]}`] = "";
+  }
+  if (env.GIT_CONFIG_PARAMETERS) env.GIT_CONFIG_PARAMETERS = env.GIT_CONFIG_PARAMETERS.replace(LOGIN_PARAMETER, "'$1'=''");
+  return { ...env, GIT_ALLOW_PROTOCOL: "none", GIT_NO_LAZY_FETCH: "1" };
+}
+
 /**
  * The identity the harness commits under when git has none for the repo: its
  * own commits (a build's chunk, a worktree's work saved before teardown) are

@@ -14,7 +14,7 @@ import { execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { pushUrls, refusePushTransport } from "./push-transport-guard.js";
+import { approvedPushTargets } from "./push-transport-guard.js";
 
 const REMOTE_URL = "https://example.invalid/acme/app.git";
 let root = "";
@@ -34,7 +34,8 @@ const slashes = (p: string): string => p.replace(/\\/g, "/");
 
 /** What the guard says about a push of `args`: its refusal, else the URLs it goes to. */
 async function guard(args: string[]): Promise<string | string[]> {
-  return (await refusePushTransport(work, args)) ?? pushUrls(work, args);
+  const approved = await approvedPushTargets(work, args);
+  return "refusal" in approved ? approved.refusal : approved.targets.map((t) => t.url);
 }
 
 async function withEnv(vars: Record<string, string>, body: () => Promise<void>): Promise<void> {

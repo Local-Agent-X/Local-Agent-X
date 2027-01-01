@@ -1,7 +1,7 @@
 /**
  * The change set of a publish — exactly what would ship, from git itself.
  *
- *   git-push          `git push --dry-run --porcelain <the agent's args>` names
+ *   git-push          a push dry run with the agent's args (push-dry-run.ts) names
  *                     every ref it would update; each is reviewed old..new
  *                     (a new branch from its merge-base with the remote's
  *                     default branch, else from before its oldest commit not
@@ -37,13 +37,19 @@ import type { CommitOperation, PublishOperation } from "../publish-operation.js"
 import type { ChangeSet, ChangeSetPart, RefUpdate } from "./change-set-types.js";
 import { pushDryRun } from "./push-dry-run.js";
 import {
-  anyIgnored, baseBeforeUnpushed, commitOf, commitsIn, currentBranch, diffBetween, emptyTree, mergeBase,
+  anyIgnored, baseBeforeUnpushed, ChangeUnreadableError, commitOf, commitsIn, currentBranch, diffBetween, emptyTree, mergeBase,
   pathspecs, pickRemote, previousTag, remoteDefaultRef, repoRootOf, untrackedFiles, upstreamOf,
 } from "./git-queries.js";
 import { firebaseDeployPaths } from "./firebase-deploy-scope.js";
 import { supabaseDeployPaths } from "./supabase-deploy-scope.js";
 
 type PartResult = ChangeSetPart | { reason: string; unsafe?: true; unrecognized?: true };
+
+/** A change git could not read is unknown, with git's reason; anything else is a fault. */
+function unreadable(e: unknown): PartResult {
+  if (e instanceof ChangeUnreadableError) return { reason: e.message };
+  throw e;
+}
 
 export async function computeChangeSet(ops: PublishOperation[]): Promise<ChangeSet> {
   const parts: ChangeSetPart[] = [];
@@ -53,7 +59,7 @@ export async function computeChangeSet(ops: PublishOperation[]): Promise<ChangeS
     const key = JSON.stringify([op.kind, op.cwd, op.pushArgs ?? [], op.gitOptions ?? [], op.gitEnv ?? [], op.explicitTarget ?? "", op.repoChangedBefore ?? "", op.uploads ?? null, op.unrecognized ?? ""]);
     if (seen.has(key)) continue;
     seen.add(key);
-    const result = await partFor(op);
+    const result = await partFor(op).catch(unreadable);
     if ("reason" in result) unknown.push({ label: op.label, cwd: op.cwd, reason: result.reason, ...(result.unsafe ? { unsafe: true as const } : {}), ...(result.unrecognized ? { unrecognized: true as const } : {}) });
     else parts.push(op.command ? { ...result, command: op.command } : result);
   }
@@ -78,7 +84,7 @@ export async function computeCommitChangeSet(ops: readonly CommitOperation[]): P
   for (const op of ops) {
     if (seen.has(op.cwd)) continue;
     seen.add(op.cwd);
-    const result = await commitPart(op);
+    const result = await commitPart(op).catch(unreadable);
     if ("reason" in result) unknown.push({ label: op.label, cwd: op.cwd, reason: result.reason });
     else parts.push({ ...result, command: op.command });
   }

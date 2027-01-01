@@ -62,9 +62,12 @@ describe.skipIf(!REAL)("the real programs", () => {
     ["a stream playlist", "#EXTM3U\n#EXT-X-TARGETDURATION:2\n#EXTINF:1.0,\npart.ts\n#EXT-X-ENDLIST\n"],
     ["a cut list", "ffconcat version 1.0\nfile clip.mp4\n"],
   ])("open nothing %s names, whatever it is called", async (_what, text) => {
-    for (const name of ["list.mp4", "list.wav"]) {
+    // Under its own extension too: a newer ffmpeg passes over a playlist called
+    // .mp4 by itself, so there only the name .m3u8 tries the limit. How a refusal
+    // is worded differs between versions; that it is one does not.
+    for (const name of ["list.mp4", "list.wav", "list.m3u8"]) {
       writeFileSync(at(name), text);
-      await expect(probeMedia(at(name))).rejects.toThrow(/whitelist|Invalid/);
+      await expect(probeMedia(at(name))).rejects.toThrow(/exited with code/);
       await expect(decodeFileSegmentToPcm16(at(name), 0, 1)).rejects.toThrow(/exited with code/);
     }
     await expect(decodeOggToPcm16(Buffer.from(text))).rejects.toThrow(/exited with code/);

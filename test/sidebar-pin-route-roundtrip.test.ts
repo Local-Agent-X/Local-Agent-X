@@ -47,6 +47,7 @@ async function openApp(hash = "") {
     setTimeout: () => 0,
     setInterval: () => 0,
     renderSidebar: () => {},
+    startSidebarOrder: () => {},
     checkAuth: () => {},
   });
   // The page's own order: the first navigate runs, then the pins arrive.

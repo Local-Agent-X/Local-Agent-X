@@ -138,6 +138,7 @@ setTimeout(() => syncChatsFromServer(), 500);
 setTimeout(() => { migrateLegacyLocalStorageProjects().then(() => syncProjectsFromServer()); }, 600);
 
 renderSidebar();
+startSidebarOrder();
 checkAuth();
 window.addEventListener('hashchange', () => navigate(currentRoute()));
 // Defer initial navigate to DOMContentLoaded so per-route init functions

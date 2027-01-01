@@ -168,11 +168,13 @@ function nestUnderStarter(nested) {
   return { top, under };
 }
 
-/** Rows for one group, each session started from another in the group (a
- *  build's lead) listed under it (nestUnderStarter, app-sidebar-render.js). */
-function codeRows(list) {
-  const n = nestUnderStarter({ top: list, under: {} });
-  return n.top.flatMap(c => [codeSessionRow(c), ...(n.under[c.id] || []).map(s => codeSessionRow(s).replace('class="chat-item ', 'class="chat-item collab-sub '))]);
+/** Rows for one group, its `list` in the user's order (sidebar-order.js), each
+ *  session started from another in the group (a build's lead) listed under it
+ *  (nestUnderStarter). */
+function codeRows(list, sessions) {
+  const n = nestUnderStarter({ top: sessions, under: {} });
+  const rows = inSidebarOrder(list, n.top).map(c => sidebarOrderRow(c.id, [codeSessionRow(c), ...(n.under[c.id] || []).map(s => codeSessionRow(s).replace('class="chat-item ', 'class="chat-item collab-sub '))].join('')));
+  return rows.length ? [sidebarOrderList(list, rows.join(''))] : [];
 }
 
 /** The code side: your project folders (each with its sessions), the apps the
@@ -182,15 +184,17 @@ function renderCodeSidebar(el) {
   const folders = codeFolders || [];
   const html = [`<div class="section-header code-folders-header"><span>Project folders</span><button class="add-btn" onclick="addProjectFolder();event.stopPropagation()" title="Add a project folder" aria-label="Add a project folder">+</button></div>`];
   if (!folders.length) html.push('<div class="code-group-empty">Add a folder to start coding in it.</div>');
-  for (const p of folders) {
-    html.push(codeGroup(p.name, codeRows(code.filter(c => c.projectId === p.id && !c.id.startsWith('ide-'))), `newCodeSession('${p.id}')`, p.id, `openCodeFolderMenu('${p.id}',event)`));
-  }
+  const folderGroups = inSidebarOrder('code-folders', folders).map(p => {
+    const rows = codeRows(`in:${p.id}`, code.filter(c => c.projectId === p.id && !c.id.startsWith('ide-')));
+    return sidebarOrderRow(p.id, codeGroup(p.name, rows, `newCodeSession('${p.id}')`, p.id, `openCodeFolderMenu('${p.id}',event)`));
+  });
+  html.push(sidebarOrderList('code-folders', folderGroups.join('')));
   // Apps is not a folder: it is there while an app has a code session, and
   // its ⋯ hides it until the next Edit on an app (openAppCodeSession).
   const apps = code.filter(c => c.id.startsWith('ide-'));
-  if (apps.length && !isAppsGroupHidden()) html.push(codeGroup('Apps', apps.map(codeSessionRow), '', APPS_GROUP_ID, 'openAppsGroupMenu(event)'));
+  if (apps.length && !isAppsGroupHidden()) html.push(codeGroup('Apps', codeRows('apps', apps), '', APPS_GROUP_ID, 'openAppsGroupMenu(event)'));
   const loose = code.filter(c => !c.id.startsWith('ide-') && !folders.some(p => p.id === c.projectId));
-  if (loose.length) html.push(codeGroup('No folder', codeRows(loose)));
+  if (loose.length) html.push(codeGroup('No folder', codeRows('no-folder', loose), '', '', hasSidebarOrder('no-folder') ? 'openNoFolderMenu(event)' : ''));
   el.innerHTML = html.join('');
 }
 

@@ -7,20 +7,9 @@
 import type { SessionMetadata } from "../../memory/session-metadata-cache.js";
 import { boundChatRemoval, deletedChats, isListedChat, restoreChatToLists } from "../../session/remove.js";
 import type { ToolDefinition } from "../../types.js";
-import { err, ok } from "./shared.js";
+import { chatsNamed, err, ok, titleOf } from "./shared.js";
 
 const MAX_LISTED = 15;
-
-const titleOf = (chat: SessionMetadata) => chat.title.trim() || "New chat";
-
-/** The chats `wanted` names: by id, else by whole title, else by part of one. */
-function chatsNamed<T extends SessionMetadata>(chats: readonly T[], wanted: string): T[] {
-  const w = wanted.toLowerCase();
-  const byId = chats.filter((c) => c.id === wanted);
-  if (byId.length > 0) return byId;
-  const whole = chats.filter((c) => titleOf(c).toLowerCase() === w);
-  return whole.length > 0 ? whole : chats.filter((c) => titleOf(c).toLowerCase().includes(w));
-}
 
 function describeChats(chats: readonly SessionMetadata[]): string {
   const lines = chats.slice(0, MAX_LISTED).map((c) => {

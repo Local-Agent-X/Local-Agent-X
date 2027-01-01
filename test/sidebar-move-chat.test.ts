@@ -13,7 +13,7 @@ import type { Session } from "../src/types.js";
 import { mockJsonRequest, mockResponse } from "./helpers/http-mocks.js";
 
 const scripts = [
-  "shared-escape.js", "shared-api.js", "sidebar-mode.js", "sidebar-menus.js",
+  "shared-escape.js", "shared-api.js", "drag-order.js", "sidebar-order.js", "sidebar-mode.js", "sidebar-menus.js",
   "app-sync.js", "app-sidebar-actions.js", "app-sidebar-render.js",
 ].map((name) => readFileSync(join(process.cwd(), "public", "js", name), "utf-8"));
 
@@ -44,7 +44,7 @@ function setup(opts: { server?: string; local?: string; draft?: boolean; localUp
   }
   const ctx = {
     sessionStore: {
-      list: () => [...stored.values()].map((s) => ({ id: s.id, title: s.title, updatedAt: s.updatedAt, messageCount: s.messages.length, projectId: s.projectId })),
+      list: () => [...stored.values()].map((s) => ({ filedAt: s.filedAt, id: s.id, title: s.title, updatedAt: s.updatedAt, messageCount: s.messages.length, projectId: s.projectId })),
       load: (id: string) => stored.get(id) ?? null,
       projectForUI: (s: Session) => structuredClone(s),
     },
@@ -215,6 +215,25 @@ describe("Move to project", () => {
     expect(s.shownIn()).toBe("project");
     expect(s.stored()?.projectId).toBe("p2");
     expect(s.alert).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["into another project", "p2"],
+    ["out of its project", undefined],
+  ])("follows a chat moved on the server, by the agent or another window, %s", async (_label, to) => {
+    const s = setup({ server: "p1", local: "p1" });
+    await s.move("Shop");
+    await s.move("Garden");
+    const chat = s.stored()!;
+    chat.projectId = to;
+    chat.filedAt = chat.filedAt! + 1;
+    await s.sync();
+    expect(s.chat().projectId).toBe(to);
+    expect(s.shownIn()).toBe(to ? "project" : "loose");
+    // And a later move made here is not taken back by that one.
+    await s.move("Garden");
+    await s.sync();
+    expect(s.chat().projectId).toBe("p1");
   });
 
   it("still heals a local copy that lost its project", async () => {

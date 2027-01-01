@@ -13,7 +13,7 @@ code lines (comments and blank lines are free; tiers, not raw counts, so trivial
 *Oversized*: non-test files over 350 code lines and functions (`file#function`) over 100 of
 their own — the source-hygiene caps; each is held at its size in `.code-size-ratchet`.
 
-**Totals:** 87 top-level dirs · 87 live · 0 with no live importer · 2995 non-test source files · 13 oversized · 366 nearing the size cap.
+**Totals:** 87 top-level dirs · 87 live · 0 with no live importer · 2998 non-test source files · 13 oversized · 366 nearing the size cap.
 
 ## Live directories (by how wired-in they are)
 
@@ -21,23 +21,23 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 |---|--:|--:|:--:|--:|
 | `src/ops/` | 273 | 41 | XL |  |
 | `src/security/` | 273 | 100 | XL | 2 |
-| `src/session/` | 240 | 32 | L |  |
-| `src/tools/` | 239 | 345 | XL | 3 |
-| `src/tool-execution/` | 180 | 145 | XL | 1 |
+| `src/session/` | 242 | 34 | L |  |
+| `src/tools/` | 239 | 346 | XL | 3 |
+| `src/tool-execution/` | 181 | 145 | XL | 1 |
 | `src/canonical-loop/` | 138 | 382 | XL |  |
 | `src/providers/` | 128 | 34 | L |  |
-| `src/util/` | 126 | 8 | S |  |
-| `src/memory/` | 114 | 197 | XL | 1 |
+| `src/util/` | 127 | 8 | S |  |
+| `src/memory/` | 116 | 197 | XL | 1 |
 | `src/workspace/` | 113 | 4 | M |  |
 | `src/data-lineage/` | 84 | 18 | L |  |
 | `src/browser/` | 82 | 143 | XL | 1 |
-| `src/agency/` | 77 | 68 | XL |  |
-| `src/chat-ws/` | 75 | 30 | L |  |
+| `src/agency/` | 78 | 68 | XL |  |
+| `src/chat-ws/` | 76 | 30 | L |  |
 | `src/broker-transport/` | 64 | 60 | XL | 1 |
 | `src/local-runtimes/` | 62 | 40 | XL |  |
 | `src/tool-policy/` | 61 | 22 | L |  |
+| `src/agent-store/` | 52 | 9 | M |  |
 | `src/threat/` | 51 | 18 | L |  |
-| `src/agent-store/` | 50 | 9 | M |  |
 | `src/context-manager/` | 47 | 24 | L |  |
 | `src/auth/` | 45 | 15 | L |  |
 | `src/autonomy/` | 45 | 9 | M |  |

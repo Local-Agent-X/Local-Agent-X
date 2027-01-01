@@ -17,7 +17,8 @@ beforeEach(() => {
   sent = [];
   const g = globalThis as unknown as Record<string, unknown>;
   g.apiFetch = async (_url: string, init: { body: string }) => { sent.push(JSON.parse(init.body)); return { ok: true }; };
-  order = new Function(`${readFileSync(join(here, "../public/js/personal-agent-order.js"), "utf8")}; return laxAgentOrder;`)() as Order;
+  order = new Function(`${readFileSync(join(here, "../public/js/drag-order.js"), "utf8")};
+${readFileSync(join(here, "../public/js/personal-agent-order.js"), "utf8")}; return laxAgentOrder;`)() as Order;
   document.body.innerHTML = '<div id="list"></div>';
   const list = document.getElementById("list")!;
   for (const [id, name] of [["tpl-mya", "Mya"], ["tpl-donna", "Donna"], ["tpl-bob", "Bob"]]) {
@@ -45,6 +46,19 @@ describe("moving an agent in the user's order", () => {
     press("tpl-bob", "ArrowDown");
     document.querySelector('[data-agent-id="tpl-donna"]')!.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowUp", bubbles: true }));
     expect(sent).toEqual([]);
+  });
+
+  it("dragged past the next one, it is saved there and the list stays as dropped", () => {
+    const row = (id: string) => document.querySelector(`[data-agent-id="${id}"]`)!;
+    for (const [i, id] of ["tpl-mya", "tpl-donna", "tpl-bob"].entries()) {
+      row(id).getBoundingClientRect = () => ({ top: i * 20, height: 20, left: 0, width: 100 }) as DOMRect;
+    }
+    const drag = (id: string, type: string, clientY = 0) => row(id).dispatchEvent(Object.assign(new Event(type, { bubbles: true, cancelable: true }), { clientX: 0, clientY }));
+    drag("tpl-mya", "dragstart");
+    drag("tpl-donna", "dragover", 35);
+    drag("tpl-mya", "dragend");
+    expect(sent).toEqual([{ ids: ["tpl-donna", "tpl-mya", "tpl-bob"] }]);
+    expect([...document.querySelectorAll(".agent-item")].map((el) => el.textContent)).toEqual(["Donna", "Mya", "Bob"]);
   });
 
   it("marks each agent draggable", () => {

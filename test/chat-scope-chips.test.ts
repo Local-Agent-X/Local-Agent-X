@@ -29,7 +29,7 @@ type W = {
   activeChat: Chat | null; projects: unknown[]; codeFolders: unknown[]; desktop?: Record<string, unknown>;
   apiJson: ReturnType<typeof vi.fn>; updateStatusBar: ReturnType<typeof vi.fn>; showInFolder: ReturnType<typeof vi.fn>;
   switchSidePanelTab: ReturnType<typeof vi.fn>; toggleAgentFeeds: ReturnType<typeof vi.fn>; agentFeedsOpen: boolean;
-  saveChats: ReturnType<typeof vi.fn>; renderSidebar: ReturnType<typeof vi.fn>;
+  saveChats: ReturnType<typeof vi.fn>; renderSidebar: ReturnType<typeof vi.fn>; moveChat: ReturnType<typeof vi.fn>;
 };
 const w = window as unknown as W;
 
@@ -48,6 +48,7 @@ function load(answer: Scope | Error): Api {
   w.agentFeedsOpen = false;
   w.saveChats = vi.fn();
   w.renderSidebar = vi.fn();
+  w.moveChat = vi.fn(async () => {});
   w.projects = [{ id: "proj-docs", name: "Tax <2026>" }];
   w.codeFolders = [{ id: "proj-space", name: "Space Game", workspace: SPACE_GAME, codeFolder: true }];
   delete w.desktop;
@@ -94,14 +95,14 @@ describe("a chat's scope: its project picker", () => {
     expect(w.apiJson).not.toHaveBeenCalled();
   });
 
-  it("puts the chat in the project picked, and takes it out again", async () => {
+  // test/sidebar-move-chat.test.ts is what the move does.
+  it("moves the chat the way the sidebar's menu does, and shows where it is after", async () => {
     const api = load({ folder: null, branch: null, detached: false });
     w.activeChat = { id: "chat-1" };
     await api.switchProject("proj-docs");
-    expect(w.activeChat.projectId).toBe("proj-docs");
-    expect(w.saveChats).toHaveBeenCalled();
     await api.switchProject("");
-    expect(w.activeChat).not.toHaveProperty("projectId");
+    expect(w.moveChat.mock.calls).toEqual([["chat-1", "proj-docs"], ["chat-1", ""]]);
+    expect(w.updateStatusBar).toHaveBeenCalledTimes(2);
   });
 });
 

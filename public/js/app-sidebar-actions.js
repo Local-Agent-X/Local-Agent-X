@@ -85,7 +85,7 @@ function showAllProjectsMenu(e) {
   document.querySelectorAll('.projects-flyout').forEach(m => m.remove());
   const flyout = document.createElement('div');
   flyout.className = 'projects-flyout';
-  const sorted = [...projects].sort((a, b) => projectSortKey(b) - projectSortKey(a));
+  const sorted = projectsInOrder();
   flyout.innerHTML = sorted.map(p => {
     const count = projectChatsCount(p.id);
     return `<div class="projects-flyout-item" data-project-id="${esc(p.id)}" onclick="openProjectFromFlyout(this.dataset.projectId,event)">`
@@ -135,13 +135,15 @@ function openProjectFromFlyout(id, e) {
   });
 }
 
-// Move to project… in a chat's ⋯ menu (sidebar-menus.js) lands here.
+// Move to project… in a chat's ⋯ menu (sidebar-menus.js) and the composer's
+// project picker (chat-scope-chips.js) land here.
 // The server's copy is what every sync reads back, so the move is made there
 // first and shown once it is saved; an empty projectId takes the chat out.
 async function moveChat(chatId, projectId, e) {
-  e.stopPropagation();
+  if (e) e.stopPropagation();
   const asked = chats.find(c => c.id === chatId);
   if (!asked) return;
+  let filedAt;
   try {
     const r = await apiFetch(`/api/sessions/${encodeURIComponent(chatId)}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ projectId: projectId || null }) });
     // A new chat's first message carries its project.
@@ -149,12 +151,14 @@ async function moveChat(chatId, projectId, e) {
       alert(`Couldn't move the chat: ${await refusalReason(r)}`);
       return;
     }
+    if (r.ok) filedAt = (await r.json()).filedAt;
   } catch (err) { alert('Couldn\'t move the chat: ' + (err?.message || err)); return; }
   // Looked up again: a sync during the request may have replaced the object.
   const chat = chats.find(c => c.id === chatId);
   if (!chat) return;
   if (projectId) chat.projectId = projectId; else delete chat.projectId;
   chat._movedAt = Date.now();
+  if (filedAt) chat._filedAt = filedAt;
   saveChats(); renderSidebar();
 }
 

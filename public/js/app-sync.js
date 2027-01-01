@@ -4,12 +4,18 @@
 // All reads/writes go through the shared script-scope `chats`/`projects`
 // bindings declared in app-state.js.
 
-/** The project a chat is in after a server answer asked for at `askedAt`: this
- *  page's, or the server's when it has none here. An answer asked for before
- *  the chat was last moved (moveChat) may still name the project it left. */
-function projectAfterSync(local, serverProjectId, askedAt) {
+/** The project a chat is in after a server answer `srv` asked for at `askedAt`:
+ *  the server's when the chat was moved there (`filedAt`) since the last move
+ *  this page knows of: by the agent, or in another window. Else this page's, or
+ *  the server's when it has none here. An answer asked for before the chat was
+ *  last moved here (moveChat) may still name the project it left. */
+function projectAfterSync(local, srv, askedAt) {
+  if (srv.filedAt > (local._filedAt || 0)) {
+    local._filedAt = srv.filedAt;
+    return srv.projectId;
+  }
   if (local.projectId || local._movedAt >= askedAt) return local.projectId;
-  return serverProjectId;
+  return srv.projectId;
 }
 
 // Fetch chats from server (source of truth), merge with cache.
@@ -57,8 +63,8 @@ async function syncChatsFromServer() {
         // Heal a local copy that lost its projectId (older cache, or a prior
         // sync that dropped it) from the server's now-durable value. Local is
         // at-or-newer, so don't overwrite an existing local projectId.
-        const projectId = projectAfterSync(local, srv.projectId, askedAt);
-        if (projectId) local.projectId = projectId;
+        const projectId = projectAfterSync(local, srv, askedAt);
+        if (projectId) local.projectId = projectId; else delete local.projectId;
         // The server fixed the mode on the session's first message (src/session/mode.ts).
         if (srv.mode === 'code') local.mode = 'code';
         // The title is the server's: a rename on another device lands there.
@@ -89,8 +95,9 @@ async function syncChatsFromServer() {
         // unscoped project chats. A list older than the chat's last move is
         // not: it may name the project the chat left.
         const movedSince = !!local && local._movedAt >= askedAt;
-        stub.projectId = (!movedSince && srv.projectId) || (local && local.projectId) || undefined;
+        stub.projectId = (movedSince ? projectAfterSync(local, srv, askedAt) : srv.projectId || (local && !srv.filedAt && local.projectId)) || undefined;
         if (movedSince) stub._movedAt = local._movedAt;
+        if (srv.filedAt) stub._filedAt = movedSince ? local._filedAt : srv.filedAt;
         if (srv.mode === 'code' || (local && local.mode === 'code')) stub.mode = 'code';
         if (srv.startedFrom || (local && local.startedFrom)) stub.startedFrom = srv.startedFrom || local.startedFrom;
         if (local) {
@@ -191,7 +198,7 @@ async function hydrateChat(chat, opts) {
     // projectId is now server-durable: prefer the local value (may be a fresh
     // move not yet synced), fall back to the server's so a null local can't
     // wipe the binding. compactedAt stays client-only.
-    session.projectId = projectAfterSync(chat, session.projectId, askedAt);
+    session.projectId = projectAfterSync(chat, session, askedAt);
     session.compactedAt = chat.compactedAt;
     if (chat.archived) session.archived = true;
     // Don't let a stale server snapshot overwrite messages the client just

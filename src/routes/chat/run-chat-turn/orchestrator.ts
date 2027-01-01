@@ -20,6 +20,7 @@ import { windDownTurn } from "./turn-wind-down.js";
 import { BUSY_CONVERSATION, takeTurnSlot, toAnyone, type RefusedTurn } from "./turn-slot.js";
 import { endUnstartedTurn, sayRefused } from "./unstarted-turn.js";
 import { sessionModeOf } from "../../../session/mode.js";
+import { setSessionProject } from "../../../session/project.js";
 import { sessionProjectFolder, stampSessionProjectFolder } from "../../../session/project-folder.js";
 import { anchorOwnCopy } from "../../../agency/chat-own-copy.js";
 import { applyFolderRule } from "../../../agency/orchestrator-role.js";
@@ -80,8 +81,11 @@ async function applyRequestToSession(session: Session, args: RunChatTurnArgs, me
   // client-side sync and seeds future cold loads. The in-memory map (set
   // above) is the live read surface; this is its durable backing. Mirror the
   // request exactly — a chat moved out of a project clears it; a request that
-  // carried no project leaves it.
-  if (args.projectId !== undefined) {
+  // carried no project leaves it. Once the chat has been moved on the server
+  // its record is the answer (session/file-chat.ts): a message sent before the
+  // move reached its page still names the old project.
+  if (session.filedAt !== undefined) setSessionProject(args.sessionId, session.projectId);
+  else if (args.projectId !== undefined) {
     const pid = typeof args.projectId === "string" && args.projectId ? args.projectId : undefined;
     if (session.projectId !== pid) { session.projectId = pid; void args.ctx.saveSession(session); }
   }
@@ -138,12 +142,7 @@ async function historyAfterSalvage(session: Session, model: string): Promise<Cha
  *  session's project, which getOrCreateSession seeds from the durable field. */
 async function stampSessionProject(sessionId: string, projectId: RunChatTurnArgs["projectId"]): Promise<void> {
   if (projectId === undefined) return;
-  try {
-    const { setSessionProject } = await import("../../../session/project.js");
-    setSessionProject(sessionId, typeof projectId === "string" ? projectId : null);
-  } catch (e) {
-    logger.warn(`[chat] failed to set session project: ${(e as Error).message}`);
-  }
+  setSessionProject(sessionId, typeof projectId === "string" ? projectId : null);
 }
 
 /** Fresh user turn → a message while cards were pending means the user

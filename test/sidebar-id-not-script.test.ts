@@ -9,7 +9,7 @@ import { Window } from "happy-dom";
 
 const script = (name: string) => readFileSync(join(process.cwd(), "public", "js", name), "utf-8");
 const scripts = [
-  "shared-escape.js", "sidebar-mode.js", "sidebar-menus.js",
+  "shared-escape.js", "drag-order.js", "sidebar-order.js", "sidebar-mode.js", "sidebar-menus.js",
   "app-sidebar-actions.js", "app-sidebar-render.js",
 ].map(script);
 

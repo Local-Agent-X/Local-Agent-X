@@ -19,6 +19,7 @@
 //   - apiJson, sessionFolderQuery           (shared-api.js)
 //   - chatModeOf                            (sidebar-mode.js)
 //   - codeFolders                           (app-state.js)
+//   - moveChat                              (app-sidebar-actions.js)
 //   - showInFolder                          (shared-dom.js)
 //   - updateStatusBar                       (chat-status-bar.js)
 //   - composerPopAbove, closeModelMenu, closeVoicePop
@@ -60,15 +61,12 @@ function projectPickerHtml(chat) {
 }
 
 async function quickSwitchProject(projectId) {
-  // Persist the project assignment on the active chat. The chat-send
-  // path picks up streamChat.projectId on the next message, so the
-  // selection takes effect from the user's next turn forward.
+  // The same move the sidebar's menu makes, saved on the server, whose record
+  // decides once a chat was moved there. It holds from the next message on.
   if (!window.activeChat) return;
-  if (projectId) window.activeChat.projectId = projectId;
-  else delete window.activeChat.projectId;
-  window.activeChat.updatedAt = Date.now();
-  try { if (typeof window.saveChats === 'function') window.saveChats(); } catch {}
-  try { if (typeof window.renderSidebar === 'function') window.renderSidebar(); } catch {}
+  await moveChat(window.activeChat.id, projectId);
+  // A refused move: the picker shows the project the chat is still in.
+  if (typeof updateStatusBar === 'function') updateStatusBar();
 }
 
 /** What is known of where a code session works: the server's answer, or

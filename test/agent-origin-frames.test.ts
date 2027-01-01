@@ -319,12 +319,12 @@ function loadAppJs(pins: Array<{ name: string; url: string }>) {
 	const noop = () => {};
 	const api = new Function(
 		"document", "AUTH_TOKEN", "fetch", "agentFrameTargetFor",
-		"renderSidebar", "checkAuth", "syncChatsFromServer", "migrateLegacyLocalStorageProjects", "syncProjectsFromServer",
+		"renderSidebar", "startSidebarOrder", "checkAuth", "syncChatsFromServer", "migrateLegacyLocalStorageProjects", "syncProjectsFromServer",
 		"renderChatList", "apiFetch", "esc", "setTimeout", "setInterval",
 		`${read("js/app.js")}\nreturn { navigate, setPins: (p) => { _sidebarPins = p; } };`,
 	)(
 		doc, OP_TOKEN, () => new Promise(noop), md.agentFrameTargetFor,
-		noop, noop, () => Promise.resolve(), () => Promise.resolve(), noop,
+		noop, noop, noop, () => Promise.resolve(), () => Promise.resolve(), noop,
 		noop, () => Promise.reject(new Error("offline")), (s: string) => s, noop, noop,
 	) as { navigate: (route: string) => void; setPins: (p: unknown) => void };
 	api.setPins(pins);

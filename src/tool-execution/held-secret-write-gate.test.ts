@@ -113,7 +113,7 @@ describe("every tool that writes a file is judged", () => {
       "project_create", "project_add_agent", "agent_spawn", "agent_redirect", "agent_pause", "agent_resume", "agent_message", "agent_escalate", "agent_wakeup",
       "work_assign", "mission_schedule_create", "mission_schedule_update", "mission_schedule_toggle", "app_action", "app_permissions", "issue_create", "issue_update",
       "issue_checkout", "issue_release", "update_plan", "wrap_up", "op_submit", "op_submit_async", "op_submit_batch", "op_redirect", "autopilot_start", "sidebar_pin",
-      "sidebar_unpin", "sidebar_clear", "sidebar_restore_chat", "setting", "restart", "session_start",
+      "sidebar_unpin", "sidebar_clear", "sidebar_restore_chat", "sidebar_move_chat", "setting", "restart", "session_start",
     ],
     "a row in a database": ["sql_query"],
     "it asks, lists, reads or searches; it changes no file": [

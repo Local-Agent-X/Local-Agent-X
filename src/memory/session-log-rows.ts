@@ -31,6 +31,8 @@ export interface SessionMetaRow {
   removedAt?: number;
   /** When it was last put back on them (session/remove.ts). */
   restoredAt?: number;
+  /** When it was last moved into or out of a project (session/file-chat.ts). */
+  filedAt?: number;
 }
 
 export interface SessionMessageRow {

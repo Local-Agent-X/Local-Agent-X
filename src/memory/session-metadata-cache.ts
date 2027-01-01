@@ -37,6 +37,8 @@ export interface SessionMetadata {
   removedAt?: number;
   /** Last put back on the chat lists; a window drops its own older note that the chat was deleted. */
   restoredAt?: number;
+  /** Last moved into or out of a project: a window takes this project over its own older note. */
+  filedAt?: number;
 }
 
 /** A journal row: a metadata upsert, or a tombstone for a removed session. */
@@ -72,6 +74,7 @@ export function metadataOf(session: Session): SessionMetadata {
     ...(session.forkedFrom ? { forkedFrom: session.forkedFrom } : {}),
     ...(session.removedAt ? { removedAt: session.removedAt } : {}),
     ...(session.restoredAt ? { restoredAt: session.restoredAt } : {}),
+    ...(session.filedAt ? { filedAt: session.filedAt } : {}),
   };
 }
 

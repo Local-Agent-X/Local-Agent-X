@@ -15,7 +15,7 @@ function setup(projectId?: string) {
   const getOrCreateSession = vi.fn(() => live);
   const ctx = {
     sessionStore: { load: (id: string) => (id === live.id ? { ...live } : null) },
-    projectStore: { get: (id: string) => (id === "proj-b" ? { id } : null) },
+    projectStore: { get: (id: string) => (id === "proj-b" ? { id } : id === "proj-code" ? { id, name: "shop", codeFolder: true } : null) },
     getOrCreateSession, saveSession,
   } as unknown as ServerContext;
   const patch = async (body: unknown, id = live.id) => {
@@ -31,8 +31,9 @@ afterEach(() => _resetSessionProjectsForTest());
 describe("PATCH /api/sessions/<id> with a projectId", () => {
   it("null takes the live chat out of its project, for its tools too, and leaves the rest", async () => {
     const s = setup("proj-a");
-    expect(await s.patch({ projectId: null })).toEqual({ status: 200, body: { ok: true, id: "chat-1", title: "Beds", projectId: null } });
-    expect(s.live).toEqual({ id: "chat-1", title: "Beds", messages: [], createdAt: 1, updatedAt: 2, projectId: undefined });
+    const filedAt = expect.any(Number);
+    expect(await s.patch({ projectId: null })).toEqual({ status: 200, body: { ok: true, id: "chat-1", title: "Beds", projectId: null, filedAt } });
+    expect(s.live).toEqual({ id: "chat-1", title: "Beds", messages: [], createdAt: 1, updatedAt: 2, projectId: undefined, filedAt });
     expect(getSessionProject("chat-1")).toBeUndefined();
     expect(s.saveSession).toHaveBeenCalledWith(s.live);
   });
@@ -42,6 +43,15 @@ describe("PATCH /api/sessions/<id> with a projectId", () => {
     expect((await s.patch({ projectId: "proj-b" })).status).toBe(200);
     expect(s.live.projectId).toBe("proj-b");
     expect(getSessionProject("chat-1")).toBe("proj-b");
+  });
+
+  it("refuses a code folder for an ordinary chat, which neither side would list there", async () => {
+    const s = setup("proj-a");
+    const reply = await s.patch({ title: "Raised beds", projectId: "proj-code" });
+    expect(reply.status).toBe(409);
+    expect(reply.body.error).toContain("shop is a code folder");
+    expect(s.live).toMatchObject({ title: "Beds", projectId: "proj-a" });
+    expect(s.saveSession).not.toHaveBeenCalled();
   });
 
   it("a rename leaves the project alone", async () => {

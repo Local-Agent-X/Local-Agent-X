@@ -11,6 +11,7 @@ import { getRuntimeConfig, patchConfigFile, readConfigFile } from "../../config.
 import { canonicalProviderId } from "../../providers/provider-ids.js";
 import { unsafeWorkspaceReason } from "../../workspace/workspace-location.js";
 import { levenshtein } from "../../edit-distance.js";
+import { saveSidebarOrder, sidebarOrder } from "../../session/sidebar-order.js";
 import { hasOperatorBearer } from "../../server/ws-operator-auth.js";
 
 /**
@@ -161,6 +162,19 @@ const handleSidebarPinRoutes: RouteHandler = async (method, url, req, res, ctx, 
   return false;
 };
 
+/** The order the user dragged the sidebar's lists into (session/sidebar-order.ts). */
+const handleSidebarOrderRoutes: RouteHandler = async (method, url, req, res, ctx, _role) => {
+  if (url.pathname !== "/api/sidebar/order" || (method !== "GET" && method !== "POST")) return false;
+  if (method === "POST") {
+    const body = await safeParseBody(req);
+    const refused = saveSidebarOrder(body?.list, body?.ids);
+    if (refused) { jsonResponse(res, 400, { error: refused }, req); return true; }
+    ctx.broadcastAll({ type: "settings_changed", settings: { sidebarOrder: sidebarOrder() } });
+  }
+  jsonResponse(res, 200, { order: sidebarOrder() }, req);
+  return true;
+};
+
 export const handlePreferencesRoutes: RouteHandler = async (method, url, req, res, ctx, _role) => {
   const json = (status: number, data: unknown) => jsonResponse(res, status, data, req);
 
@@ -262,5 +276,5 @@ export const handlePreferencesRoutes: RouteHandler = async (method, url, req, re
     json(200, { ok: true, deleted: pageName }); return true;
   }
 
-  return handleSidebarPinRoutes(method, url, req, res, ctx, _role);
+  return await handleSidebarPinRoutes(method, url, req, res, ctx, _role) || handleSidebarOrderRoutes(method, url, req, res, ctx, _role);
 };

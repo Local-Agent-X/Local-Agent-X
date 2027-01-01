@@ -15,7 +15,7 @@ import { isListedChat } from "../session/remove.js";
 import { handleSessionRemovalRoutes } from "./session-remove.js";
 import { agentBindings, isStandingChat } from "../session/agent-binding.js";
 import { roomStore } from "../rooms/room-store.js";
-import { setSessionProject } from "../session/project.js";
+import { fileChat } from "../session/file-chat.js";
 
 /** A hit of the cross-session search: where in which chat the text was found. */
 export interface SessionSearchHit {
@@ -66,23 +66,21 @@ async function patchSession(id: string, req: Parameters<RouteHandler>[2], ctx: P
   if (title !== undefined && typeof title !== "string") return [400, { error: "title must be a string" }];
   if (projectId !== undefined && projectId !== null && typeof projectId !== "string") return [400, { error: "projectId must be a string, or null for none" }];
   if (!ctx.sessionStore.load(id)) return [404, { error: "Session not found" }];
-  if (typeof projectId === "string" && !ctx.projectStore.get(projectId)) return [404, { error: "Project not found" }];
+  const project = typeof projectId === "string" ? ctx.projectStore.get(projectId) : null;
+  if (typeof projectId === "string" && !project) return [404, { error: "Project not found" }];
+  // The page reads the list back after a move; behind a queued save it would
+  // still name the old project, so the move is saved before this answers.
+  const refused = projectId !== undefined ? await fileChat(ctx, id, project) : null;
+  if (refused) return [409, { error: refused }];
   // The live copy, the one a running turn saves: changing a copy read from
   // disk lasted only until the chat's next save wrote the old values back.
   const session = ctx.getOrCreateSession(id);
   if (title !== undefined) {
     session.title = title;
     session.updatedAt = Date.now();
+    void ctx.saveSession(session);
   }
-  if (projectId !== undefined) {
-    session.projectId = projectId ?? undefined;
-    setSessionProject(id, projectId);
-  }
-  const saved = ctx.saveSession(session);
-  // The page reads the list back after a move; behind a queued save it would
-  // still name the old project.
-  if (projectId !== undefined) await saved;
-  return [200, { ok: true, id, title: session.title, projectId: session.projectId ?? null }];
+  return [200, { ok: true, id, title: session.title, projectId: session.projectId ?? null, ...(session.filedAt ? { filedAt: session.filedAt } : {}) }];
 }
 
 export const handleSessionRoutes: RouteHandler = async (method, url, req, res, ctx, role) => {

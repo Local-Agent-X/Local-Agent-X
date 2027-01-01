@@ -11,11 +11,17 @@ function projectSortKey(p) {
   return projectLastAccessed[p.id] || p.updatedAt || p.createdAt || 0;
 }
 
+/** The projects in the user's order, or the last opened first (sidebar-order.js). */
+function projectsInOrder() {
+  return inSidebarOrder('projects', [...projects].sort((a, b) => projectSortKey(b) - projectSortKey(a)));
+}
+
 function renderProjectRow(p) {
   const expanded = expandedProjects.has(p.id);
   const count = projectChatsCount(p.id);
-  const pChats = chats.filter(c => c.projectId === p.id && chatModeOf(c) === 'chat');
-  return `
+  const list = `in:${p.id}`;
+  const pChats = inSidebarOrder(list, chats.filter(c => c.projectId === p.id && chatModeOf(c) === 'chat'));
+  return sidebarOrderRow(p.id, `
     <div class="project-item ${expanded ? 'expanded' : ''}" data-project-id="${esc(p.id)}" onclick="toggleProject(this.dataset.projectId)">
       <span class="project-arrow">&#9654;</span>
       <span class="project-name">${esc(p.name)}</span>
@@ -25,38 +31,41 @@ function renderProjectRow(p) {
     </div>
     <div class="project-chats">
       ${expanded && typeof renderProjectDocs === 'function' ? renderProjectDocs(p.id) : ''}
-      ${pChats.map(c => `
+      ${sidebarOrderList(list, pChats.map(c => sidebarOrderRow(c.id, `
         <div class="chat-item ${activeChat && activeChat.id === c.id ? 'active' : ''}" data-chat-id="${esc(c.id)}" onclick="selectChat(this.dataset.chatId)">
           <span class="chat-dot${typeof isChatActive==='function'&&isChatActive(c.id)?' active-pulse':''}"></span>
           <span class="chat-title" title="${esc(chatTitleSettled(c))}">${chatTitleHtml(c)}</span>
           ${sidebarMoreButton("openChatMenu(this.closest('.chat-item').dataset.chatId,event)", chatTitleSettled(c))}
         </div>
-      `).join('')}
+      `)).join(''))}
       ${pChats.length === 0 ? '<div style="padding:4px 8px;font-size:.7rem;color:var(--muted)">No chats</div>' : ''}
     </div>
-  `;
+  `);
 }
 
 function renderProjects() {
   // A folded Projects section hides this list (sidebar-sections.js).
   const el = document.getElementById('project-list');
+  if (sidebarHeldForDrag()) return;
   if (!el) return;
   if (projects.length === 0) {
     el.innerHTML = '<div style="padding:4px 12px;font-size:.72rem;color:var(--muted)">No projects yet</div>';
     return;
   }
-  const sorted = [...projects].sort((a, b) => projectSortKey(b) - projectSortKey(a));
-  const visible = sorted.slice(0, PROJECTS_VISIBLE_LIMIT);
+  const sorted = projectsInOrder();
+  // In the user's own order every project shows: opening one from More could not bring it up.
+  const visible = hasSidebarOrder('projects') ? sorted : sorted.slice(0, PROJECTS_VISIBLE_LIMIT);
   const hiddenCount = Math.max(0, sorted.length - visible.length);
   const moreBtn = hiddenCount > 0
     ? `<div class="project-more" onclick="showAllProjectsMenu(event)">&#8943; More (${hiddenCount})</div>`
     : '';
-  el.innerHTML = visible.map(renderProjectRow).join('') + moreBtn;
+  el.innerHTML = sidebarOrderList('projects', visible.map(renderProjectRow).join('')) + moreBtn;
 }
 
 function renderChatList() {
   const el = document.getElementById('chat-list');
   if (!el) return;
+  if (sidebarHeldForDrag()) return;
   // The code side lists code sessions by folder (sidebar-mode.js).
   if (typeof sidebarMode !== 'undefined' && sidebarMode === 'code') { renderCodeSidebar(el); return; }
 
@@ -134,13 +143,14 @@ function renderChatList() {
   const renderWithSubs = (c) => renderItem(c) + (nested.under[c.id] || []).map(renderSub).join('');
   const renderGroup = (label, items) => {
     if (items.length === 0) return '';
-    return `<div class="chat-group-label">${label}</div>` + items.map(renderWithSubs).join('');
+    return `<div class="chat-group-label">${label}</div>` + items.map(c => sidebarOrderRow(c.id, renderWithSubs(c))).join('');
   };
-  html += renderGroup('Pinned', groups.pinned);
-  html += renderGroup('Today', groups.today);
-  html += renderGroup('Yesterday', groups.yesterday);
-  html += renderGroup('This Week', groups.week);
-  html += renderGroup('Older', groups.older);
+  if (groups.pinned.length) html += sidebarOrderList('pinned-chats', renderGroup(`Pinned${hasSidebarOrder('pinned-chats') ? ' ' + sortByLatestButton('pinned-chats') : ''}`, inSidebarOrder('pinned-chats', groups.pinned)));
+  // One list to move in, whatever day a chat is under. In the user's order the days no longer fit, so they go.
+  const dated = inSidebarOrder('chats', [...groups.today, ...groups.yesterday, ...groups.week, ...groups.older]);
+  html += sidebarOrderList('chats', hasSidebarOrder('chats')
+    ? renderGroup(`Your order ${sortByLatestButton('chats')}`, dated)
+    : renderGroup('Today', groups.today) + renderGroup('Yesterday', groups.yesterday) + renderGroup('This Week', groups.week) + renderGroup('Older', groups.older));
 
   // Archived section — collapsed by default, click label to toggle visibility
   const archivedChats = chats.filter(c => c.archived && chatModeOf(c) === 'chat' && !c.id?.startsWith('wa-') && !c.id?.startsWith('tg-') && !agentChat(c));
@@ -152,7 +162,7 @@ function renderChatList() {
     }
   }
 
-  el.innerHTML = html || '<div style="padding:8px 12px;font-size:.72rem;color:var(--muted)">No chats yet. Click + New Chat.</div>';
+  el.innerHTML = nested.top.length || archivedChats.length ? html : '<div style="padding:8px 12px;font-size:.72rem;color:var(--muted)">No chats yet. Click + New Chat.</div>';
 }
 
 function toggleArchivedSection() {

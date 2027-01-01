@@ -375,6 +375,8 @@ export interface Session {
    * clears it (public/js/app-sync.js). Absent = never restored.
    */
   restoredAt?: number;
+  /** When it was last moved into or out of a project (session/file-chat.ts). Absent = never moved. */
+  filedAt?: number;
   /**
    * A chat compacted by hand before 2026-12-29 holds that summary as a leading `{role:"system", content:"[COMPACTED CONTEXT — …]"}`
    * entry in `messages` (round-tripped through a `summary` row in the

@@ -307,6 +307,8 @@ body.platform-darwin #sidebar-agents-controls{top:3px;right:14px}
 .projects-flyout-name{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .projects-flyout-count{font-size:.65rem;color:var(--muted);font-family:var(--mono)}
 .projects-flyout-empty{padding:10px 12px;font-size:.72rem;color:var(--muted)}
+.chat-order-reset{float:right;background:none;border:none;padding:0;cursor:pointer;color:var(--accent);font:inherit;text-transform:none;letter-spacing:0}
+.chat-order-reset:hover{text-decoration:underline}
 .chat-group-label{padding:6px 12px 2px;font-size:.6rem;font-family:var(--mono);color:var(--muted);text-transform:uppercase;letter-spacing:.5px;margin-top:4px}
 #sidebar-scroll{flex:1;min-height:0;overflow-y:auto;scrollbar-width:thin;scrollbar-color:var(--scroll-thumb) transparent}
 #chats-section{display:flex;flex-direction:column}

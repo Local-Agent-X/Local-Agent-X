@@ -589,6 +589,14 @@ describe("orchestrator project filing", () => {
     await run(ctx, "proj-2");
     expect(session.projectId).toBe("proj-2");
   });
+
+  it.each([null, "proj-old"])("once moved on the server, a message still naming another (%s) does not move it back", async (carried) => {
+    const { ctx, session } = makeCtx(() => {});
+    Object.assign(session, { projectId: "proj-moved", filedAt: 5 });
+    await run(ctx, carried);
+    expect(session.projectId).toBe("proj-moved");
+    expect(setSessionProject).toHaveBeenCalledWith(SESSION_PROJECT, "proj-moved");
+  });
 });
 
 /**

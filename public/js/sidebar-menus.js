@@ -105,6 +105,8 @@ function openProjectMenu(id, e) {
   openSidebarMenu(e, [
     ['New chat', ev => newChatInProject(id, ev)],
     ['Add files…', ev => addProjectFiles(id, ev)],
+    ...sortByLatestItem(`in:${id}`),
+    ...sortByLatestItem('projects', 'Sort projects by latest'),
     null,
     ['Delete project', ev => deleteProject(id, ev), 'remove'],
   ]);
@@ -115,6 +117,8 @@ function openCodeFolderMenu(id, e) {
   openSidebarMenu(e, [
     ['New session', () => newCodeSession(id)],
     ['Copy path', () => copyCodeFolderPath(id)],
+    ...sortByLatestItem(`in:${id}`),
+    ...sortByLatestItem('code-folders', 'Sort folders by latest'),
     null,
     ['Remove from sidebar', ev => removeCodeFolder(id, ev), 'remove'],
   ]);
@@ -142,8 +146,14 @@ function showAppsGroup() {
 /** Apps' ⋯. */
 function openAppsGroupMenu(e) {
   openSidebarMenu(e, [
+    ...sortByLatestItem('apps'),
     ['Hide from sidebar', () => hideAppsGroup()],
   ]);
+}
+
+/** No folder's ⋯, there once its sessions are in the user's order. */
+function openNoFolderMenu(e) {
+  openSidebarMenu(e, sortByLatestItem('no-folder'));
 }
 
 /** A code session's ⋯: rename, and the two kinds of delete (src/session/remove.ts). */

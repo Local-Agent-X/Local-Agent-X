@@ -10,7 +10,8 @@ import { dirname, join } from "node:path";
 const here = dirname(fileURLToPath(import.meta.url));
 // The ⋯ menus and the folder fold the rows call into load right after it; a
 // row draws its title through chat-title-typing.js.
-const src = readFileSync(join(here, "../public/js/sidebar-mode.js"), "utf8")
+const src = readFileSync(join(here, "../public/js/sidebar-order.js"), "utf8")
+  + ";\n" + readFileSync(join(here, "../public/js/sidebar-mode.js"), "utf8")
   + ";\n" + readFileSync(join(here, "../public/js/sidebar-menus.js"), "utf8")
   + ";\n" + readFileSync(join(here, "../public/js/chat-title-typing.js"), "utf8");
 

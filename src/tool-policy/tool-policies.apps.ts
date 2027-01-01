@@ -197,6 +197,9 @@ export const TOOL_POLICIES_APPS: Record<string, ToolPolicyRow> = {
   // Deferred: a user asks for it now and then, and tool_search finds it. Only the owner's turn may
   // name or bring back a chat the owner deleted.
   sidebar_restore_chat: { io: "internal", risk: "workspace-write", capabilities: [], tags: [], wholeToolGrant: true, changesApp: { what: "its chat list" } },
+  // Files a chat under a project, and adds a folder to the Code side when it is not there yet: that
+  // is where the chat works next, so the tool asks the user about a folder they have not added.
+  sidebar_move_chat: { io: "internal", risk: "workspace-write", capabilities: [], tags: [], wholeToolGrant: true, reads: ["session"], placeArgs: [{ arg: "to" }], changesApp: { what: "its chat list" } },
   // Sends the call's camera frames to the chat model the user is on, as a call's glances already do.
   camera_watch:   { io: "internal", risk: "safe", capabilities: [], tags: ["voice-fast"], reads: ["session"], rules: [{ id: "allow-camera-watch", decision: "allow", reason: "Watches the call's camera for what the user asked; speaks on the call", priority: 50 }] },
   // Morphing the sphere is the whole effect: a voice turn that drove a wrap-up

@@ -24,7 +24,7 @@ import type { Session } from "../src/types.js";
 import { mockJsonRequest, mockResponse } from "./helpers/http-mocks.js";
 
 const scripts = [
-  "shared-escape.js", "shared-api.js", "app-state.js", "sidebar-mode.js", "sidebar-menus.js",
+  "shared-escape.js", "shared-api.js", "app-state.js", "drag-order.js", "sidebar-order.js", "sidebar-mode.js", "sidebar-menus.js",
   "app-sync.js", "app-sidebar-actions.js", "app-sidebar-render.js",
   "apps-ide-messaging.js", "apps-ide.js",
 ].map((name) => readFileSync(join(process.cwd(), "public", "js", name), "utf-8"));

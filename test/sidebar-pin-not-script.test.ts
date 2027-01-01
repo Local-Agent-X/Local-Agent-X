@@ -31,6 +31,7 @@ async function drawPins(pins: Array<{ name: string; icon?: string; url: string }
     setTimeout: () => 0,
     setInterval: () => 0,
     renderSidebar: () => {},
+    startSidebarOrder: () => {},
     checkAuth: () => {},
   });
   for (const script of scripts) window.eval(script);

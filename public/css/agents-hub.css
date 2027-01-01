@@ -126,5 +126,5 @@ button.room-strip-face{cursor:pointer}
 .hub-note-when{margin-left:auto;color:var(--muted)}
 .hub-note-text{font-size:.82rem;margin-top:4px;white-space:pre-wrap;color:var(--text)}
 
-/* An agent being dragged into a new place (personal-agent-order.js), in the sidebar or on the hub. */
-.agent-dragging{opacity:.45}
+/* A row being dragged into a new place (drag-order.js): an agent, a project, a chat. */
+.order-dragging{opacity:.45}

@@ -60,6 +60,8 @@ export interface ChangeSetPart {
    *  in, repository-relative, when that is not the whole repository. What lies
    *  outside it may be no part of what ships (tool-execution/publish-outside-findings.ts). */
   runsIn?: string;
+  /** With `runsIn`: the other folders of the repository the command names. */
+  alsoFrom?: string[];
   /** Content identity of this part — refs and shas, plus working-tree hashes. */
   identity: string;
 }

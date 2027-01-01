@@ -64,7 +64,7 @@ function renderPart(part: ChangeSetPart, index: number): string {
   lines.push(`Repository root: ${part.repoRoot}`, `Compared against: ${part.baseLabel}`);
   if (commit) lines.push("Everything the commit could contain is below: every uncommitted and untracked (??) file.");
   else if (part.includesWorkingTree) lines.push("The working tree ships: uncommitted and untracked (??) files below are part of it.");
-  if (part.runsIn) lines.push(`It runs in ${part.runsIn}: which files it uploads is not known, and files outside that folder may not be among them. Look at the files under it first. Give every location as its path from the repository root.`);
+  if (part.runsIn) lines.push(`It runs in ${part.runsIn}${part.alsoFrom ? ` and names ${part.alsoFrom.join(", ")}` : ""}: which files it uploads is not known, and files outside ${part.alsoFrom ? "those folders" : "that folder"} may not be among them. Look at the files under ${part.alsoFrom ? "them" : "it"} first. Give every location as its path from the repository root.`);
   if (part.refs?.length) {
     lines.push("Refs this push would update:");
     for (const r of part.refs) {

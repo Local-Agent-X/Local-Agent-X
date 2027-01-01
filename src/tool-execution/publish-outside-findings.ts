@@ -8,7 +8,7 @@
  * email was held on a type's name in files of a different app (2027-01-01).
  *
  * One rule for every tool, from the one fact each of them has: the folder it runs
- * in. A finding in a changed file outside that folder is marked. It is still shown,
+ * in, with any other the command names. A finding in a changed file outside them is marked. It is still shown,
  * and a red one still needs the user's yes (publish-review-gate.ts), but the agent
  * is not sent to change files for it. It says "may": a deploy can take in code
  * from a folder beside its own.
@@ -16,7 +16,7 @@
  * Not marked, so handled as ever: a file under the folder; one that a push in the
  * same call sends; a location that is none of the changed files, which may be a
  * path written another way; any finding of a deploy that runs at the top of its
- * repository or names a place elsewhere (ChangeSetPart.runsIn).
+ * repository or names a place only the shell knows (ChangeSetPart.runsIn).
  */
 import type { ChangeSet, ChangeSetPart } from "../publish-review/change-set-types.js";
 import type { PublishReview, ReviewFinding } from "../canonical-loop/public/publish-review.js";
@@ -28,6 +28,9 @@ function pathIn(part: ChangeSetPart, location: string): string {
   return path.toLowerCase().startsWith(root.toLowerCase()) ? path.slice(root.length) : path;
 }
 
+const shipsFrom = (part: ChangeSetPart, path: string): boolean =>
+  !part.runsIn || [part.runsIn, ...(part.alsoFrom ?? [])].some((folder) => path.startsWith(`${folder}/`));
+
 /** The finding, marked when every publish of the call that lists its file runs in
  *  a folder the file is outside of. */
 export function outsideDeploy(finding: ReviewFinding, changeSet: ChangeSet): ReviewFinding {
@@ -36,7 +39,7 @@ export function outsideDeploy(finding: ReviewFinding, changeSet: ChangeSet): Rev
     return part.files.some((f) => f.path === path);
   });
   const folder = listing[0]?.runsIn;
-  if (!folder || !listing.every((part) => part.runsIn && !pathIn(part, finding.location).startsWith(`${part.runsIn}/`))) return finding;
+  if (!folder || listing.some((part) => shipsFrom(part, pathIn(part, finding.location)))) return finding;
   return { ...finding, outside: folder, problem: `${finding.problem} (This file is outside ${folder}, so it may not be part of this deploy.)` };
 }
 

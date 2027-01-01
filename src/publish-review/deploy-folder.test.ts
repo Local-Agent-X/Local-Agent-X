@@ -28,14 +28,15 @@ beforeAll(() => {
 });
 afterAll(() => rmSync(repo, { recursive: true, force: true }));
 
-async function runsIn(command: string): Promise<string | undefined> {
+const runsIn = async (command: string) => (await shipsFrom(command)).runsIn;
+async function shipsFrom(command: string): Promise<{ runsIn?: string; alsoFrom?: string[] }> {
   const ops = publishOperations("bash", { command, cwd: repo });
   expect(ops, command).toHaveLength(1);
   const { parts: [part], unknown } = await computeChangeSet(ops);
   expect(unknown, command).toEqual([]);
   // The review still reads everything: the folder only says what may not ship.
   expect(part.files.map((f) => f.path).sort(), command).toEqual(["apps/api/a.ts", "apps/web/b.ts"]);
-  return part.runsIn;
+  return { runsIn: part.runsIn, alsoFrom: part.alsoFrom };
 }
 
 const DEPLOYS = SUBCOMMAND_DEPLOYS.filter((row) => row.kind !== "release").flatMap((row) => row.bins.map((bin) => [bin, ...row.sub, ...(row.onlyWith ?? []).slice(0, 1)].join(" ")));
@@ -51,8 +52,29 @@ describe("the folder a deploy runs in", () => {
     expect(await runsIn(command)).toBe("apps/web");
   });
 
-  it.each(["netlify deploy --dir=../api/dist", "netlify deploy --dir ../api", "npm publish ../api", "fly deploy /srv/app", "fly deploy C:/srv/app", "netlify deploy --dir \"$OUT\"", "fly deploy ./x/../../api"])("is not taken for all of it when the command points elsewhere: %s", async (command) => {
-    expect(await runsIn(`cd apps/web && ${command}`)).toBeUndefined();
+  it.each([
+    ["a folder", "netlify deploy --dir ../api"],
+    ["a file in one", "wrangler deploy --config ../api/a.ts"],
+    ["by a roundabout path", "fly deploy ./x/../../api"],
+    ["the folder around one that is not there", "netlify deploy --dir=../api/gone"],
+    ["what a build is still to write there", "netlify deploy --dir=../api/dist/client"],
+  ])("counts as well any other folder the command names: %s", async (_what, command) => {
+    expect(await shipsFrom(`cd apps/web && ${command}`)).toEqual({ runsIn: "apps/web", alsoFrom: ["apps/api"] });
+  });
+
+  it("a build output that is there counts as the project it was built from", async () => {
+    mkdirSync(join(repo, "apps/api/out"));
+    writeFileSync(join(repo, "apps/api/out/x.js"), "1");
+    writeFileSync(join(repo, ".git/info/exclude"), "out\n");
+    expect(await shipsFrom("cd apps/web && netlify deploy --dir=../api/out")).toEqual({ runsIn: "apps/web", alsoFrom: ["apps/api"] });
+  });
+
+  it.each(["fly deploy /srv/app", "fly deploy C:/srv/app"])("a place outside the repository adds none of its folders: %s", async (command) => {
+    expect(await shipsFrom(`cd apps/web && ${command}`)).toEqual({ runsIn: "apps/web", alsoFrom: undefined });
+  });
+
+  it.each(["netlify deploy --dir \"$OUT\"", "netlify deploy --dir ../..", "wrangler deploy --config ../../wrangler.toml"])("is not all of it when the other place is the whole repository, or not known: %s", async (command) => {
+    expect(await shipsFrom(`cd apps/web && ${command}`)).toEqual({ runsIn: undefined, alsoFrom: undefined });
   });
 
   it("is no matter to a push, which sends commits from anywhere", async () => {
@@ -64,5 +86,6 @@ describe("the folder a deploy runs in", () => {
   it("makes another change set of the same tree, so a verdict is not shared between folders", async () => {
     const of = async (command: string) => (await computeChangeSet(publishOperations("bash", { command, cwd: repo }))).fingerprint;
     expect(await of("cd apps/web && netlify deploy")).not.toBe(await of("cd apps/api && netlify deploy"));
+    expect(await of("cd apps/web && netlify deploy")).not.toBe(await of("cd apps/web && netlify deploy --dir ../api"));
   });
 });

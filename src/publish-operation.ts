@@ -72,9 +72,11 @@ export interface PublishOperation {
   /** A deploy with `uploads`: the first earlier command of the same call that may
    *  write files (`npm run build`), so the folder on disk may not be what ships. */
   ranBefore?: string;
-  /** A deploy or package publish: an argument of the command names a place outside the directory it
-   *  runs in (`../site`, an absolute path), or one only the shell knows (`$DIR`). */
-  namesElsewhere?: true;
+  /** A deploy or package publish: the places outside the directory it runs in that
+   *  its arguments name (`../site`, an absolute path), as absolute paths. */
+  alsoNames?: string[];
+  /** The same, when one is known only to the shell (`$DIR`). */
+  namesUnknownPlace?: true;
   /** The word read as the folder to deploy that may instead be a command the
    *  table does not know (publish-operation-table.ts). */
   unrecognized?: string;
@@ -198,12 +200,14 @@ const KEEPS_NO_OUTPUT = /^(?:&?\d|\/dev\/null|nul|\$null)$/i;
 
 const ELSEWHERE = /^(?:\.\.(?:[\\/]|$)|[\\/~]|[A-Za-z]:[\\/])|[$`]|[\\/]\.\.(?:[\\/]|$)/;
 
-/** Does an argument, or an option's `=value`, name a place outside the directory? */
-function namesElsewhere(args: readonly string[], dirArg: string | undefined): boolean {
-  return args.some((word) => {
-    const value = word.startsWith("-") ? word.slice(word.indexOf("=") + 1) : word;
-    return value !== dirArg && ELSEWHERE.test(value);
-  });
+/** The places outside the directory `from` that the arguments, or an option's
+ *  `=value`, name. */
+function placesNamed(args: readonly string[], dirArg: string | undefined, from: string): Pick<PublishOperation, "alsoNames" | "namesUnknownPlace"> {
+  const named = args.map((word) => (word.startsWith("-") ? word.slice(word.indexOf("=") + 1) : word))
+    .filter((value) => value !== dirArg && ELSEWHERE.test(value))
+    .map((value) => resolveDir(from, value));
+  const places = named.filter((place) => place !== null);
+  return { ...(places.length ? { alsoNames: places } : {}), ...(places.length < named.length ? { namesUnknownPlace: true as const } : {}) };
 }
 
 function shellOperations(tool: string, command: string, start: string, toolEnv: string[]): { publishes: PublishOperation[]; commits: CommitOperation[] } {
@@ -272,7 +276,7 @@ function shellOperations(tool: string, command: string, start: string, toolEnv: 
       ...(match.uploads ? { uploads: match.uploads, ...(ranBefore ? { ranBefore } : {}) } : {}),
       ...(match.unrecognized ? { unrecognized: match.unrecognized } : {}),
       ...(match.unknownCommand ? { unknownCommand: match.unknownCommand } : {}),
-      ...((match.kind === "deploy" || match.kind === "package-publish") && namesElsewhere(pos.words.slice(at + 1), match.dirArg) ? { namesElsewhere: true as const } : {}),
+      ...(match.kind === "deploy" || match.kind === "package-publish" ? placesNamed(pos.words.slice(at + 1), match.dirArg, dir ?? here.dir) : {}),
     });
   }
   return { publishes: found, commits };

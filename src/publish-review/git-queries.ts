@@ -7,7 +7,7 @@
 import { createHash } from "node:crypto";
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { realpath } from "node:fs/promises";
-import { isAbsolute, join, relative } from "node:path";
+import { dirname, isAbsolute, join, relative } from "node:path";
 import { gitErrorLine, runGit } from "./git-exec.js";
 import type { ChangedFile, FileDiff } from "./change-set-types.js";
 
@@ -162,6 +162,23 @@ export async function repoPathOf(root: string, path: string): Promise<string | n
     return rel === ".." || rel.startsWith("../") || isAbsolute(rel) ? null : rel;
   } catch {
     return null;
+  }
+}
+
+/** The folder of the repository that `path` stands for, as repoPathOf gives it: the
+ *  nearest one, itself or above, that holds a file git tracks. What a build writes
+ *  is not tracked (`apps/site/dist`, there or still to be built), and it is made
+ *  from the project around it. null for a place outside the repository. */
+export async function projectFolderOf(root: string, path: string): Promise<string | null> {
+  for (let at = path; ; at = dirname(at)) {
+    const folder = await repoPathOf(root, at);
+    if (folder === "") return "";
+    if (folder !== null && statSync(at).isDirectory()) {
+      const tracked = await runGit(root, ["ls-files", "-z", "--", `:(literal)${folder}`]);
+      if (tracked.stdout !== "") return folder;
+    }
+    if (folder === null && existsSync(at)) return null;
+    if (dirname(at) === at) return null;
   }
 }
 

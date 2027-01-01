@@ -34,6 +34,7 @@ describe("buildPublishReviewBrief", () => {
 
   it("says which folder a deploy runs in, when the review reads more than that", () => {
     expect(buildPublishReviewBrief(cs([part({ kind: "deploy", includesWorkingTree: true, runsIn: "apps/landing" })]))).toContain("It runs in apps/landing: which files it uploads is not known");
+    expect(buildPublishReviewBrief(cs([part({ kind: "deploy", includesWorkingTree: true, runsIn: "apps/landing", alsoFrom: ["apps/api"] })]))).toContain("It runs in apps/landing and names apps/api: which files it uploads is not known, and files outside those folders");
     expect(buildPublishReviewBrief(cs([part()]))).not.toContain("It runs in");
   });
 

@@ -806,6 +806,7 @@ describe("findings in files outside the folder a deploy runs in", () => {
 
   it.each([
     ["a push in the same call sends that file", { parts: (p: ChangeSet["parts"][0]) => [p, { ...p, kind: "git-push" as const, label: "git push", runsIn: undefined }] }, OUT],
+    ["the command names that folder too", { parts: (p: ChangeSet["parts"][0]) => [{ ...p, alsoFrom: ["apps/api"] }] }, OUT],
     ["the deploy runs at the top of its repository", { parts: (p: ChangeSet["parts"][0]) => [{ ...p, runsIn: undefined }] }, OUT],
     ["the location is none of the changed files", { parts: (p: ChangeSet["parts"][0]) => [p] }, "index.html:2"],
     ["a folder's name only starts the same", { parts: (p: ChangeSet["parts"][0]) => [{ ...p, runsIn: "apps/land", files: [{ status: "M", path: "apps/land/a.ts" }] }] }, "apps/land/a.ts:1"],

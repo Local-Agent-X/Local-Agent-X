@@ -39,7 +39,7 @@ import type { ChangeSet, ChangeSetPart, RefUpdate } from "./change-set-types.js"
 import { pushDryRun } from "./push-dry-run.js";
 import {
   anyIgnored, baseBeforeUnpushed, ChangeUnreadableError, commitOf, commitsIn, currentBranch, diffBetween, emptyTree, mergeBase,
-  pathspecs, pickRemote, previousTag, remoteDefaultRef, repoPathOf, repoRootOf, untrackedFiles, upstreamOf,
+  pathspecs, pickRemote, previousTag, remoteDefaultRef, projectFolderOf, repoPathOf, repoRootOf, untrackedFiles, upstreamOf,
 } from "./git-queries.js";
 import { firebaseDeployPaths } from "./firebase-deploy-scope.js";
 import { supabaseDeployPaths } from "./supabase-deploy-scope.js";
@@ -59,7 +59,7 @@ export async function computeChangeSet(ops: PublishOperation[]): Promise<ChangeS
   const unknown: ChangeSet["unknown"] = [];
   const seen = new Set<string>();
   for (const op of ops) {
-    const key = JSON.stringify([op.kind, op.cwd, op.pushArgs ?? [], op.gitOptions ?? [], op.gitEnv ?? [], op.explicitTarget ?? "", op.repoChangedBefore ?? "", op.uploads ?? null, op.ranBefore ?? "", op.namesElsewhere ?? false, op.unrecognized ?? "", op.unknownCommand ?? ""]);
+    const key = JSON.stringify([op.kind, op.cwd, op.pushArgs ?? [], op.gitOptions ?? [], op.gitEnv ?? [], op.explicitTarget ?? "", op.repoChangedBefore ?? "", op.uploads ?? null, op.ranBefore ?? "", op.alsoNames ?? [], op.namesUnknownPlace ?? false, op.unrecognized ?? "", op.unknownCommand ?? ""]);
     if (seen.has(key)) continue;
     seen.add(key);
     const result = await partFor(op).catch(unreadable);
@@ -192,7 +192,7 @@ async function workingTreePart(op: PublishOperation, root: string): Promise<Part
   const { base, baseLabel } = await compareBase(root, head);
   const empty = await emptyTree(root);
   const upload = await uploadScope(op, root);
-  const runsIn = upload && "paths" in upload ? null : await folderItRunsIn(op, root);
+  const from = upload && "paths" in upload ? null : await foldersItShipsFrom(op, root);
   const scope = upload && "paths" in upload ? upload.paths : null;
   const wholeBecause = upload && "why" in upload ? `; the whole working tree and not only the folder it names, because ${upload.why}` : "";
   const commitRange = base ? [`${base}..${head}`] : [head ?? "", "--not", "--remotes"];
@@ -207,18 +207,23 @@ async function workingTreePart(op: PublishOperation, root: string): Promise<Part
     fileDiffs: [...diff.fileDiffs, ...untracked.fileDiffs],
     diffTruncated: diff.truncated,
     includesWorkingTree: true,
-    ...(runsIn ? { runsIn } : {}),
-    identity: `tree|${root}|${head ?? "unborn"}|${base ?? "empty"}|${runsIn ? `in:${runsIn}|` : ""}${scope ? `only:${scope.join(",")}|` : ""}${diff.sha256}|${untracked.identity}`,
+    ...from,
+    identity: `tree|${root}|${head ?? "unborn"}|${base ?? "empty"}|${from ? `in:${[from.runsIn, ...(from.alsoFrom ?? [])].join(",")}|` : ""}${scope ? `only:${scope.join(",")}|` : ""}${diff.sha256}|${untracked.identity}`,
   };
 }
 
-/** The folder a deploy or package publish runs in, when it is less than the
- *  repository and nothing on the command points outside it: every such tool takes
- *  its project from there, whatever it is called. A push sends commits, from
- *  wherever it runs. */
-async function folderItRunsIn(op: PublishOperation, root: string): Promise<string | null> {
-  if ((op.kind !== "deploy" && op.kind !== "package-publish") || op.namesElsewhere) return null;
-  return (await repoPathOf(root, op.cwd)) || null;
+/** The folder a deploy or package publish runs in, and the others its command names
+ *  (`--dir=../site`), when together they are less than the repository: every such
+ *  tool takes its project from there, whatever it is called. null when one of them
+ *  is the whole repository, or is known only to the shell. A push sends commits,
+ *  from wherever it runs. */
+async function foldersItShipsFrom(op: PublishOperation, root: string): Promise<{ runsIn: string; alsoFrom?: string[] } | null> {
+  if ((op.kind !== "deploy" && op.kind !== "package-publish") || op.namesUnknownPlace) return null;
+  const runsIn = await repoPathOf(root, op.cwd);
+  const named = await Promise.all((op.alsoNames ?? []).map((place) => projectFolderOf(root, place)));
+  if (!runsIn || named.includes("")) return null;
+  const alsoFrom = [...new Set(named.filter((folder) => folder !== null))];
+  return { runsIn, ...(alsoFrom.length ? { alsoFrom } : {}) };
 }
 
 /** The files a deploy uploads, when its command names them: one scope module per

@@ -15,6 +15,15 @@
  * dropped chats and the phone and WhatsApp links and left no record of what
  * blocked. Sampling every 5 ms costs little; a stall with no profile costs a
  * guess.
+ *
+ * Except on macOS, where sampling can BE the stall, so nothing samples there
+ * unless LAX_LOOP_SENTINEL_ROLLING=1. V8 samples by signalling the main thread,
+ * and a signal makes the kernel restart an open() that is waiting for macOS to
+ * approve access to a protected folder (Documents, where the workspace is).
+ * Each restart asks again from the start. When an answer takes longer than one
+ * sampling interval, the open never returns: a write hung the server for nine
+ * minutes, asking every 6 ms, and the requests it left queued in sandboxd hung
+ * the next start too (2027-01-01). The post-stall profile signals the same way.
  */
 import { mkdirSync, writeFile } from "node:fs";
 import { join } from "node:path";
@@ -87,10 +96,16 @@ function startRolling(log: Logger): Rolling | null {
 }
 
 /** The sentinel's profile capture: rolling unless turned off or unavailable,
- *  the post-stall one otherwise. `recordsStall` says which: only a rolling
- *  profile holds the stall itself, so only it is worth taking for a short one. */
-export function defaultStallCapture(log: Logger): { capture: Capture; recordsStall: boolean } {
-  if (process.env.LAX_LOOP_SENTINEL_ROLLING !== "0") {
+ *  the post-stall one otherwise, and null on macOS unless asked for (see the
+ *  header). `recordsStall` says which: only a rolling profile holds the stall
+ *  itself, so only it is worth taking for a short one. */
+export function defaultStallCapture(
+  log: Logger,
+  platform: NodeJS.Platform = process.platform,
+): { capture: Capture; recordsStall: boolean } | null {
+  const setting = process.env.LAX_LOOP_SENTINEL_ROLLING;
+  if (platform === "darwin" && setting !== "1") return null;
+  if (setting !== "0") {
     rolling ??= startRolling(log);
     if (rolling) return { capture: rolling.flush, recordsStall: true };
   }

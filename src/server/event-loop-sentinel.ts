@@ -48,6 +48,8 @@
  *                                  one (rolling-stall-profile.ts), which holds
  *                                  the stall itself
  *   LAX_LOOP_SENTINEL_ROLLING=0    use the post-stall profile, not the rolling one
+ *   LAX_LOOP_SENTINEL_ROLLING=1    profile on macOS, where no CPU profile is taken
+ *                                  otherwise (rolling-stall-profile.ts says why)
  *   LAX_LOOP_SENTINEL_STARTUP_WARN_MS    shortest start-up pause logged, default 500
  *   LAX_LOOP_SENTINEL_STARTUP_WINDOW_MS  how long after start they are, default 180000
  *   LAX_LOOP_SENTINEL_PROFILE=0    disable CPU-profile capture entirely

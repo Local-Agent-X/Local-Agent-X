@@ -13,7 +13,7 @@ code lines (comments and blank lines are free; tiers, not raw counts, so trivial
 *Oversized*: non-test files over 350 code lines and functions (`file#function`) over 100 of
 their own — the source-hygiene caps; each is held at its size in `.code-size-ratchet`.
 
-**Totals:** 87 top-level dirs · 87 live · 0 with no live importer · 2986 non-test source files · 13 oversized · 365 nearing the size cap.
+**Totals:** 87 top-level dirs · 87 live · 0 with no live importer · 2990 non-test source files · 13 oversized · 366 nearing the size cap.
 
 ## Live directories (by how wired-in they are)
 
@@ -23,18 +23,18 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 | `src/security/` | 272 | 100 | XL | 2 |
 | `src/session/` | 240 | 32 | L |  |
 | `src/tools/` | 238 | 345 | XL | 3 |
-| `src/tool-execution/` | 179 | 142 | XL | 1 |
-| `src/canonical-loop/` | 136 | 381 | XL |  |
+| `src/tool-execution/` | 180 | 143 | XL | 1 |
+| `src/canonical-loop/` | 136 | 382 | XL |  |
 | `src/providers/` | 127 | 33 | L |  |
 | `src/util/` | 126 | 8 | S |  |
-| `src/memory/` | 113 | 197 | XL | 1 |
+| `src/memory/` | 114 | 197 | XL | 1 |
 | `src/workspace/` | 113 | 4 | M |  |
 | `src/data-lineage/` | 84 | 18 | L |  |
 | `src/browser/` | 82 | 143 | XL | 1 |
 | `src/agency/` | 77 | 68 | XL |  |
 | `src/chat-ws/` | 75 | 30 | L |  |
 | `src/broker-transport/` | 64 | 60 | XL | 1 |
-| `src/local-runtimes/` | 62 | 39 | XL |  |
+| `src/local-runtimes/` | 62 | 40 | XL |  |
 | `src/tool-policy/` | 61 | 22 | L |  |
 | `src/threat/` | 51 | 18 | L |  |
 | `src/agent-store/` | 50 | 9 | M |  |
@@ -51,7 +51,7 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 | `src/net/` | 34 | 15 | L |  |
 | `src/classifiers/` | 33 | 20 | L |  |
 | `src/protocols/` | 32 | 54 | XL |  |
-| `src/integrations/` | 27 | 38 | L |  |
+| `src/integrations/` | 29 | 39 | XL |  |
 | `src/persistence/` | 27 | 4 | M |  |
 | `src/voice/` | 27 | 90 | XL |  |
 | `src/sandbox/` | 26 | 19 | L |  |
@@ -69,10 +69,10 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 | `src/auto-build/` | 16 | 113 | XL |  |
 | `src/sync/` | 15 | 30 | L |  |
 | `src/app-scaffold/` | 12 | 7 | M |  |
+| `src/agent-guards/` | 11 | 15 | L |  |
 | `src/calendar/` | 11 | 10 | M |  |
 | `src/codex-client/` | 11 | 8 | M |  |
 | `src/whatsapp-bridge/` | 11 | 9 | M |  |
-| `src/agent-guards/` | 10 | 15 | L |  |
 | `src/bridge-voice/` | 10 | 6 | M |  |
 | `src/publish-review/` | 10 | 12 | L |  |
 | `src/android/` | 9 | 8 | M |  |
@@ -148,6 +148,7 @@ Loose files at the root of `src/` (entry + cross-cutting surfaces).
 | `src/crash-analytics.ts` | S |
 | `src/datadir-lock.ts` | S |
 | `src/db-migrations.ts` | S |
+| `src/default-temperature.ts` | S |
 | `src/demo-recorder.ts` | S |
 | `src/desktop-bridge.ts` | S |
 | `src/desktop-prebuild-marker.ts` | S |
@@ -390,6 +391,7 @@ job. Comments are free: never cut them to fit.
 - `src/app-runtime/registry.ts` — 280+ code lines (cap 350)
 - `src/auto-build/finish-gates/run.ts` — 280+ code lines (cap 350)
 - `src/browser/single-press.ts` — 280+ code lines (cap 350)
+- `src/canonical-loop/adapters/openai-compat.ts` — 280+ code lines (cap 350)
 - `src/canonical-loop/index.ts` — 280+ code lines (cap 350)
 - `src/canonical-loop/process-relay-journal.ts` — 280+ code lines (cap 350)
 - `src/canonical-loop/runtime-failover.ts` — 280+ code lines (cap 350)

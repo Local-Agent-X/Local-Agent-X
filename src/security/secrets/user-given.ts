@@ -67,6 +67,12 @@ export function carriesOnly(sent: string, values: readonly string[]): boolean {
   return carries && !holdsLargerSecret(sent, free);
 }
 
+/** The known values in `sent`, plain or encoded, that only an output masker's
+ *  guess ever took for a secret. */
+export function guessedSecretsIn(sent: string): string[] {
+  return [...new Set(plainViews(sent).flatMap(knownSecretsIn))].filter((value) => hasSecretEffect(knownEvidence(value), "hold:known-guess"));
+}
+
 /** Did the owner type what stands in `sent`, in this chat? */
 export function userGaveSecret(sessionId: string, sent: string): boolean {
   return carriesOnly(sent, given.get(sessionId) ?? []);

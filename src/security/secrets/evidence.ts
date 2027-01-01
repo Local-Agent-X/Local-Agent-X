@@ -20,8 +20,12 @@ export type SecretEvidence =
   /** Read from a project's dotenv file or a command's output, and proven a
    *  credential there (env-secrets.ts). */
   | "sourced"
-  /** An output masker hid it once: nobody vouches for it, so it may be a guess. */
+  /** An output masker hid it once, by what said it is a credential: the name of its
+   *  field or record, a format a vendor confirms (row `seen:for-a-fact`). */
   | "seen"
+  /** An output masker hid it once, by a guess: a label beside it, a prefix. Nobody
+   *  vouches for it. */
+  | "guessed"
   /** The page an evaluate script ran on holds it: that page's secret, not the user's. */
   | "page-held"
   /** The value of a field, or of a store's record, that is named as a credential. */
@@ -72,7 +76,7 @@ export function restsAlsoOn(finding: SecretFinding, evidence: readonly SecretEvi
 }
 
 /** Values the registry holds. */
-const KNOWN = ["held", "sourced", "seen"] as const;
+const KNOWN = ["held", "sourced", "seen", "guessed"] as const;
 /** What only the full scan finds, not the registry's own pass. */
 const SHAPES = ["exact", "format", "prefix", "marker", "connection", "label", "disguised-format", "disguised-guess"] as const;
 /** Everything scanForSecrets can report, and the same less what only looks random. */
@@ -114,8 +118,10 @@ const EFFECTS = {
   /** A command's output, when the value can reach a program that re-wraps it. */
   "withhold:reshaped": ["sourced"],
   // ── Registered: masked and refused from then on, in every chat ──
-  /** By the masker, as `seen`. What the registry already holds is not registered again. */
+  /** By the masker, as `seen` or `guessed`. What the registry already holds is not registered again. */
   "remember:output": ["field", "format", "prefix", "connection", "label", "disguised-format", "disguised-guess", "uninspected"],
+  /** Which of them as `seen`: anything here it rests on is more than a guess. */
+  "seen:for-a-fact": ["field", "exact", "format", "connection", "disguised-format", "uninspected"],
   "remember:file": ["uninspected"],
   "remember:template": [],
   /** By a credential file's own mask, under that file. */
@@ -145,7 +151,11 @@ const EFFECTS = {
   "hold:publish": ANY,
   /** The same, in a file that may be no part of the deploy: sent back to the agent
    *  to take out first, where a guess goes straight to the user. */
-  "hold:publish-outside": ["held", "sourced", "exact", "format"],
+  "hold:publish-outside": ["held", "sourced", "seen", "exact", "format"],
+  /** In a call that would leave the machine, in a chat with somebody there: put to
+   *  them once, where it is otherwise refused (pasted-secret-gate.ts). Nobody
+   *  vouches for one, so it may be no secret. */
+  "hold:known-guess": ["guessed"],
   /** A self-edit's merge. */
   "hold:self-edit": ANY,
   // ── The chat ──
@@ -168,7 +178,7 @@ export type SecretEffect = keyof typeof EFFECTS;
 
 /** A send, judged before it is made: refused, put to the user, or passed. */
 const SEND: Readonly<Record<SecretEvidence, "refuse" | "ask" | "pass">> = {
-  held: "refuse", sourced: "refuse", seen: "refuse", uninspected: "refuse",
+  held: "refuse", sourced: "refuse", seen: "refuse", guessed: "refuse", uninspected: "refuse",
   exact: "ask", format: "ask", prefix: "ask", marker: "ask", connection: "ask", label: "ask", "disguised-format": "ask", "disguised-guess": "ask", random: "ask",
   // The scan of a send finds none of these.
   "page-held": "pass", field: "pass", "setting-guess": "pass",
@@ -188,7 +198,7 @@ const CLEARANCES = {
   "shown-by-site": ["random"],
   /** The user typed the value that stands there (user-given.ts): never one
    *  that is held, nor what nobody could look inside. */
-  "user-typed": ["sourced", "seen", ...SHAPES, "random"],
+  "user-typed": ["sourced", "seen", "guessed", ...SHAPES, "random"],
 } as const satisfies Record<string, readonly SecretEvidence[]>;
 
 export type SecretClearance = keyof typeof CLEARANCES;

@@ -40,6 +40,12 @@ Since then (current as of 2026-11-22):
 - 2026-12-25: one list of shapes, `credential-patterns.ts`. The exact vendor
   formats that were only masked (Groq, Hugging Face and others) are found by the
   scan like every other key, so they stop a send too.
+- 2027-01-01: a known value that only an output masker's guess took for a secret, a label
+  beside it or a prefix (`guessed`),
+  is put to the user once for each place it goes, where somebody is there to ask
+  (`src/tool-execution/pasted-secret-gate.ts`, row `hold:known-guess`). With nobody
+  there it is refused as before, and so, always, is what the vault, the app, a
+  dotenv file holds or a store's own field named a credential (`seen`).
 
 ## Context
 

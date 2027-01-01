@@ -8,7 +8,7 @@ import {
   detectSecretsInOutput,
 } from "./index.js";
 import { runSandboxedPhase } from "../tool-execution/run-sandboxed.js";
-import { unregisterRedactedSecretValue } from "../security/secrets/index.js";
+import { GUESSED_SOURCE, unregisterRedactedSecretValue } from "../security/secrets/index.js";
 import type { ToolCallContext } from "../tool-execution/context.js";
 import type { ToolDefinition } from "../types.js";
 
@@ -140,7 +140,7 @@ describe("run-sandboxed redacts sensitive results before delivery (no taint on s
     expect(ctx.result!.status).not.toBe("blocked");
     expect(ctx.result!.metadata?.secrets_masked).toBe(1);
     expect(checkEgressTaint(sessionId).blocked).toBe(false);
-    unregisterRedactedSecretValue(secret);
+    unregisterRedactedSecretValue(secret, GUESSED_SOURCE);
   });
 
   // The run-killer fix: a secret-shaped span in UNTRUSTED INBOUND web content
@@ -411,7 +411,7 @@ describe("run-sandboxed redacts sensitive results before delivery (no taint on s
     expect(ctx.result!.content).toMatch(/1 secret value masked/);
     expect(ctx.result!.status).not.toBe("blocked");
     expect(checkEgressTaint(sessionId).blocked).toBe(false);
-    unregisterRedactedSecretValue(secret);
+    unregisterRedactedSecretValue(secret, GUESSED_SOURCE);
   });
 
   // 2026-09-18: two email_read calls were stubbed whole on message-id-shaped
@@ -452,7 +452,7 @@ describe("run-sandboxed redacts sensitive results before delivery (no taint on s
     expect(ctx.result!.content).toContain("recalled: stored token");
     expect(ctx.result!.status).not.toBe("blocked");
     expect(checkEgressTaint(sessionId).blocked).toBe(false);
-    unregisterRedactedSecretValue(secret);
+    unregisterRedactedSecretValue(secret, GUESSED_SOURCE);
   });
 
   it("memory_search output containing only a high-entropy identifier does not taint", async () => {

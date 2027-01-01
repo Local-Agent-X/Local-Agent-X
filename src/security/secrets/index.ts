@@ -9,7 +9,7 @@ export {
 	isSecretShaped,
 	isEmailAddress,
 	knownSecretValues,
-	registerRedactedSecretValue,
+	GUESSED_SOURCE, registerRedactedSecretValue,
 	unregisterRedactedSecretValue,
 	isHeldSecret,
 	knownEvidence,
@@ -43,7 +43,7 @@ export { outboundPayloadParts } from "./outbound-payload.js";
 export { isShownInFiles } from "./public-values.js";
 export { envCredentials, envSecretEvidence } from "./env-secrets.js";
 export { isStoredSetting } from "./stored-setting.js";
-export { carriesOnly, holdsLargerSecret, recordUserGiven, userGaveSecret, vaultEntriesNote } from "./user-given.js";
+export { carriesOnly, guessedSecretsIn, holdsLargerSecret, recordUserGiven, userGaveSecret, vaultEntriesNote } from "./user-given.js";
 export type { EnvCredential, EnvSecret, Setting } from "./env-secrets.js";
 export { parseEnvFile, assignmentIn, maskFrom, ValueReader, ENV_VALUE_MASK } from "./env-file.js";
 export type { EnvAssignment, EnvFile, EnvLine } from "./env-file.js";

@@ -112,6 +112,9 @@ export function isContainerSecretsMountPath(segments: readonly string[]): boolea
 // is a secret in every channel and every session, and it leaves only when no
 // source still vouches for it: a `seen` one, never, until the app restarts.
 const SEEN = "seen";
+/** What only a masker's guess took for a secret: `seen` in all but that the user may
+ *  say it is none (tool-execution/pasted-secret-gate.ts). */
+export const GUESSED_SOURCE = "guessed";
 const REGISTERED = new Map<string, Set<string>>();
 /** The same claims by who makes them. */
 const BY_SOURCE = new Map<string, Set<string>>();
@@ -242,12 +245,14 @@ export function isHeldSecret(value: string): boolean {
 }
 
 const ENV_SOURCE = "env:";
-const isHolder = (source: string): boolean => source !== SEEN && !source.startsWith(ENV_SOURCE);
+const isHolder = (source: string): boolean => source !== SEEN && source !== GUESSED_SOURCE && !source.startsWith(ENV_SOURCE);
 
 /** What is known of a registered value, by the strongest of those who vouch for it. */
-export function knownEvidence(value: string): Extract<SecretEvidence, "held" | "sourced" | "seen"> {
+export function knownEvidence(value: string): Extract<SecretEvidence, "held" | "sourced" | "seen" | "guessed"> {
   const sources = [...(REGISTERED.get(value) ?? [])];
-  return sources.some(isHolder) ? "held" : sources.some((source) => source !== SEEN) ? "sourced" : "seen";
+  if (sources.some(isHolder)) return "held";
+  if (sources.some((source) => source.startsWith(ENV_SOURCE))) return "sourced";
+  return sources.length > 0 && sources.every((source) => source === GUESSED_SOURCE) ? "guessed" : "seen";
 }
 
 /**

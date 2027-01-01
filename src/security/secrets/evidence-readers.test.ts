@@ -20,7 +20,7 @@ const FINDERS = [
   "envCredentials", "isStrongValue", "isPlainValue", "isStoredSetting", "identifierStanding",
   "isPublicName", "isPublicSetting", "isPublicValue", "isShownInFiles",
   "isSecretShaped", "isHeldSecret", "knownEvidence", "knownSecretsIn", "knownSecretValues", "hasKnownSecretValues", "heldSecretsIn", "redactKnownSecrets",
-  "carriesOnly", "holdsLargerSecret", "userGaveSecret", "addsNothingTo",
+  "carriesOnly", "guessedSecretsIn", "holdsLargerSecret", "userGaveSecret", "addsNothingTo",
 ];
 /** Its other exports: the table, text mechanics, sources, names of files. */
 const NOT_FINDERS = [
@@ -33,7 +33,7 @@ const NOT_FINDERS = [
   "ENCODED_SCHEMES", "decodeBudgetFor", "decodedFromAnyStart", "peelEncodedRuns", "decodedPayloadViews", "buildNormalizedView", "uninspectedMatch",
   "renderingsOf", "replaceStanding", "standsIn", // where a value they are given stands
   "APP_AT_REST_SECRET_BASENAMES", "CONTAINER_SECRETS_MOUNT", "PROJECTION_ROOT_DIRNAME", "PROJECTION_SECRETS_DIRNAME", "isAppAtRestSecretBasename", "isContainerSecretsMountPath", "isProjectedSecretsRelPath",
-  "appSecretSource", "envSecretSource", "sessionOutputSource", "vaultNameOf", "vaultSecretSource", "vaultEntriesNote", "keepOnlyFromSource", "registerRedactedSecretValue", "unregisterRedactedSecretValue", "recordUserGiven",
+  "GUESSED_SOURCE", "appSecretSource", "envSecretSource", "sessionOutputSource", "vaultNameOf", "vaultSecretSource", "vaultEntriesNote", "keepOnlyFromSource", "registerRedactedSecretValue", "unregisterRedactedSecretValue", "recordUserGiven",
 ];
 /** Finders built on them elsewhere, and where. */
 const FINDERS_ELSEWHERE: Record<string, string> = {
@@ -60,7 +60,7 @@ const ASKS: Record<string, Listed> = {
   "src/browser/secret-on-screen.ts": { uses: ["namesCredential", "secretsWithEffect"], asks: ["refuse:screenshot", "refuse:screenshot-credential-field"], reads: NAMES_IT, why: "the field's name picks which of the two rows it asks" },
   "src/browser/site-provenance.ts": { uses: ["detectHighEntropyTokens", "scanForSecrets", "unvouchedSecretMatches"], asks: ["shown-by-site", "user-typed"], why: "records the random-looking text a site showed; the caller asks for the effect" },
   "src/data-lineage/paths.ts": { uses: ["detectSecretsInOutput", "envCredentials", "isCredentialShapedFile", "isSensitiveAttachmentPath", "scanForSecrets", "secretsWithEffect"], asks: ["refuse:template-file", "seal:undo-copy"], reads: NAMES_IT, why: "detectSecretsInOutput asks for the row its caller names" },
-  "src/data-lineage/secret-values.ts": { uses: ["isSecretShaped", "isShownInFiles", "isVendorsKey", "knownKeyFormatSpans", "maskHeldValues", "maskSecretValues", "namesCredential", "scanForSecrets", "scanHeldValues", "scanKnownSecretValues", "withholdSecretValues"], asks: ["hide:output", "ordinary-setting", "public"], reads: ["SecretFinding.evidence", "SecretFinding.evidence compared", "SecretFinding.also", ...NAMES_IT], why: "the lane's row is worked out from the result (lanesOf); two findings over one text are one, that rests on both; a template, and what clears a value, go by what it rests on first" },
+  "src/data-lineage/secret-values.ts": { uses: ["isSecretShaped", "isShownInFiles", "isVendorsKey", "knownKeyFormatSpans", "maskHeldValues", "maskSecretValues", "namesCredential", "scanForSecrets", "scanHeldValues", "scanKnownSecretValues", "withholdSecretValues"], asks: ["hide:output", "ordinary-setting", "public", "seen:for-a-fact"], reads: ["SecretFinding.evidence", "SecretFinding.evidence compared", "SecretFinding.also", ...NAMES_IT], why: "the lane's row is worked out from the result (lanesOf); two findings over one text are one, that rests on both; a template, and what clears a value, go by what it rests on first" },
   "src/net/egress-send.ts": { uses: ["holdsLargerSecret", "scanKnownSecretValues", "userGaveSecret"], asks: ["refuse:wire", "user-typed"], why: "a secret with an approved one inside it is looked for before the approved one is taken out" },
   "src/net/egress-user-channel.ts": { uses: ["scanForSecrets"], asks: ["refuse:user-channel"], reads: ["ScanResult.clean"], why: "`clean` is the answer only while the row covers whatever is found (hasEffectWhateverFound)" },
   "src/ops/redacted-ends.ts": { uses: ["secretsWithEffect"], asks: ["hide:record"], why: "where a cut may come without halving what redactor.ts then masks" },
@@ -75,7 +75,7 @@ const ASKS: Record<string, Listed> = {
   "src/tool-execution/printed-files.ts": { uses: ["detectSecretsInOutput", "maskSecretValues"], asks: ["withhold:work-root-env"] },
   "src/tool-execution/publish-key-findings.ts": { uses: ["secretsWithEffect"], asks: ["hold:publish", "hold:publish-outside"] },
   "src/tool-execution/sensitive-read-taint.ts": { uses: ["detectSecretsInOutput", "withholdSecretValues"], asks: ["withhold:work-root-env"] },
-  "src/tool-execution/shell-block-guidance.ts": { uses: ["carriesOnly", "detectSecretsInOutput", "knownSecretsIn", "scanKnownSecretValues"], asks: ["refuse:command", "refuse:tainted-command", "user-typed"], why: "knownSecretsIn reads what the owner typed" },
+  "src/tool-execution/shell-block-guidance.ts": { uses: ["carriesOnly", "detectSecretsInOutput", "guessedSecretsIn", "knownSecretsIn", "scanKnownSecretValues"], asks: ["refuse:command", "refuse:tainted-command", "user-typed"], why: "knownSecretsIn reads what the owner typed" },
   "src/tool-execution/taint-scope.ts": { uses: ["detectSecretsInOutput"], asks: ["keep-taint"] },
   "src/tools/http-egress-guard.ts": { uses: ["classifyData", "isSensitiveAttachmentPath", "secretsWithEffect", "unvouchedSecretMatches"], asks: ["refuse:attachment", "send"], reads: NAMES_IT, why: "classifyData finds card numbers here, not credentials" },
 };
@@ -149,7 +149,7 @@ const OWN_ASKS: Record<string, readonly string[]> = {
   "error-text-mask.ts": ["hide:error-text"],
   "known-secrets.ts": ["(given)"], // redactKnownSecrets: hide:known, or hide:error-text
   "secret-scanner.ts": ["(given)", "hide:record", "send"],
-  "user-given.ts": ["outlive:cleared-part", "user-typed"],
+  "user-given.ts": ["hold:known-guess", "outlive:cleared-part", "user-typed"],
 };
 
 const LISTED: Record<string, Listed> = {

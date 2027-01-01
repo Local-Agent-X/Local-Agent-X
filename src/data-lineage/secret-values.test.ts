@@ -10,7 +10,7 @@
 import { describe, it, expect, afterEach } from "vitest";
 import { maskSecretValues, maskHeldValues, withholdSecretValues, isSecretEndpointUrl, checkEgressTaint } from "./index.js";
 import { SECRET_SCAN_CAP } from "./paths.js";
-import { scanForSecrets, unregisterRedactedSecretValue, knownSecretValues } from "../security/secrets/index.js";
+import { GUESSED_SOURCE, knownEvidence, scanForSecrets, unregisterRedactedSecretValue, knownSecretValues } from "../security/secrets/index.js";
 import { egressGuardGate } from "../tool-execution/enforce-policy.js";
 import { makeCtx } from "../tool-execution/capability-class-gates.test-helper.js";
 
@@ -212,6 +212,31 @@ describe("withholdSecretValues — masked values are registered and refused at e
 // record around it says it is a credential. None of these URLs is a secrets
 // endpoint by isSecretEndpointUrl, so before the record rule each reached the
 // model whole.
+// A guess may be put to the user, where a fact stays refused (pasted-secret-gate.ts).
+describe("what a masked value is remembered as", () => {
+  const LABELLED = "TokenIdentityForSessions";
+  const NAMED = "correct-horse-battery-staple-99";
+  const sources = [undefined, GUESSED_SOURCE];
+  afterEach(() => { for (const v of [LABELLED, NAMED]) for (const s of sources) unregisterRedactedSecretValue(v, s); });
+
+  it("a guess for a label beside it, a fact for a credential's own field or record", () => {
+    withholdSecretValues(`password=${LABELLED}`);
+    expect(knownEvidence(LABELLED)).toBe("guessed");
+    withholdSecretValues(JSON.stringify([{ name: "DB_PASSWORD", value: NAMED }]));
+    expect(knownEvidence(NAMED)).toBe("seen");
+  });
+
+  it("a fact, once any result shows it as one, in whichever order, and in one result too", () => {
+    withholdSecretValues(`password=${LABELLED}`);
+    withholdSecretValues(JSON.stringify({ access_token: LABELLED }));
+    expect(knownEvidence(LABELLED)).toBe("seen");
+    withholdSecretValues(`password=${LABELLED}`);
+    expect(knownEvidence(LABELLED)).toBe("seen");
+    withholdSecretValues(`password=${NAMED}\n${JSON.stringify({ access_token: NAMED })}`);
+    expect(knownEvidence(NAMED)).toBe("seen");
+  });
+});
+
 describe("a secrets store's records are judged by their own name and type, whatever URL served them", () => {
   const SECRET = "q8Zr2mWx9TfLk3Vb7NcPy4Hd";
 

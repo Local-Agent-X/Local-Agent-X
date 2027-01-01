@@ -183,7 +183,7 @@ function knownValueMatch(start: number, end: number, pattern: string, evidence: 
 }
 
 /** An encoded run that hides several values answers for the strongest. */
-const STRONGEST_FIRST = ["held", "sourced", "seen", "page-held"] as const;
+const STRONGEST_FIRST = ["held", "sourced", "seen", "guessed", "page-held"] as const;
 
 /**
  * Detect any registered known secret value in `text` — raw, in a decoded

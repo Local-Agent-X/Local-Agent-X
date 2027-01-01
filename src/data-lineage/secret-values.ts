@@ -37,7 +37,7 @@ import {
   scanForSecrets,
   scanHeldValues,
   scanKnownSecretValues,
-  registerRedactedSecretValue,
+  GUESSED_SOURCE, registerRedactedSecretValue,
   isSecretShaped,
   maskForDisplay,
   isMaskedDisplay,
@@ -153,6 +153,8 @@ export interface MaskedSecrets {
   kinds: string[];
   /** The plaintext values to register, for registration only. Never log or return to the model. */
   values: string[];
+  /** Those of them that only a guess took for a secret, wherever they stood. */
+  guessed: string[];
   /** Each value hidden and what stands in its place. Never log or return to the model. */
   hidden: Array<{ value: string; shown: string }>;
 }
@@ -243,7 +245,7 @@ function keyFormatSpans(head: string, opts: MaskOptions): Span[] {
  * through unchanged — the accepted edge for a >256KB output).
  */
 export function maskSecretValues(text: string, opts: MaskOptions = {}): MaskedSecrets {
-  if (!text || typeof text !== "string") return { text: text ?? "", masked: 0, kinds: [], values: [], hidden: [] };
+  if (!text || typeof text !== "string") return { text: text ?? "", masked: 0, kinds: [], values: [], guessed: [], hidden: [] };
   const head = text.length > SECRET_SCAN_CAP ? text.slice(0, SECRET_SCAN_CAP) : text;
   const tail = text.length > SECRET_SCAN_CAP ? text.slice(SECRET_SCAN_CAP) : "";
 
@@ -252,11 +254,14 @@ export function maskSecretValues(text: string, opts: MaskOptions = {}): MaskedSe
   const { text: out, kept, beside } = replaceSpans(head, spans);
   const kinds = new Set<string>();
   const values = new Set<string>();
+  const facts = new Set<string>();
   for (const s of [...kept, ...beside]) {
     kinds.add(s.kind);
-    if (s.value !== null && hasSecretEffect(s.finding, remember)) values.add(s.value);
+    if (s.value === null || !hasSecretEffect(s.finding, remember)) continue;
+    values.add(s.value);
+    if (hasSecretEffect(s.finding, "seen:for-a-fact")) facts.add(s.value);
   }
-  return { text: out + tail, masked: kept.length, kinds: [...kinds], values: [...values], hidden: kept.map((s) => ({ value: head.slice(s.start, s.end), shown: s.replacement })) };
+  return { text: out + tail, masked: kept.length, kinds: [...kinds], values: [...values], guessed: [...values].filter((v) => !facts.has(v)), hidden: kept.map((s) => ({ value: head.slice(s.start, s.end), shown: s.replacement })) };
 }
 
 /** `text` with each span replaced. Earliest start first, longest first on a
@@ -320,7 +325,11 @@ export function maskHeldValues(text: string, values: readonly string[], kind: st
  */
 export function withholdSecretValues(text: string, opts: MaskOptions = {}): { text: string; masked: number; kinds: string[] } {
   const r = maskSecretValues(text, opts);
-  for (const v of r.values) registerRedactedSecretValue(v);
+  const guessed = new Set(r.guessed);
+  for (const v of r.values) {
+    if (guessed.has(v)) registerRedactedSecretValue(v, GUESSED_SOURCE);
+    else registerRedactedSecretValue(v);
+  }
   if (r.masked > 0) {
     logger.info(`${r.masked} secret value(s) masked before delivery, ${r.values.length} registered as known secrets (${r.kinds.join(", ")})`);
   }

@@ -6,7 +6,7 @@
 import { USER_HINTS, type ToolResult } from "../types.js";
 import { hasCapability } from "../tool-registry.js";
 import { findTaintInPayload, detectSecretsInOutput } from "../data-lineage/index.js";
-import { canClearSecret, carriesOnly, hasSecretEffect, knownSecretsIn, scanKnownSecretValues, vaultEntriesNote } from "../security/secrets/index.js";
+import { canClearSecret, carriesOnly, guessedSecretsIn, hasSecretEffect, knownSecretsIn, scanKnownSecretValues, vaultEntriesNote } from "../security/secrets/index.js";
 import { commandSinksOnlyLocal } from "../security/layer/shell-local-sink.js";
 import { WORKER_CONTEXTS } from "../security/layer/index.js";
 import { UNTRUSTED_CONTENT_SOURCES } from "./taint-scope.js";
@@ -127,24 +127,34 @@ export function knownSecretShellBlockReason(toolName: string, args: unknown, use
   );
 }
 
+/** A known value a call would use, each way it stands there (plain or encoded). */
+export interface AskedSecret {
+  value: string;
+  sent: string[];
+  /** Only an output masker took it for a secret; else the user pasted it. */
+  guess?: true;
+}
+
 /**
- * The known values a call would use that the user only pasted, each as it stands in
- * the call (`sent`, plain or encoded): the user is asked first (pasted-secret-gate.ts).
+ * The known values a call would use that the user only pasted, and those nobody gave
+ * that are only a masker's guess: the user is asked first (pasted-secret-gate.ts).
  * Only where a typed one makes a difference: on a command line that reaches past
  * this machine, and in what a tool sends. `words` is read only for a call that
  * carries a known value at all: a long chat's pastes are megabytes.
  */
-export function onlyPastedSecrets(toolName: string, args: unknown, words: () => { typed: string; pasted: string }): Array<{ value: string; sent: string[] }> {
+export function secretsToAskAbout(toolName: string, args: unknown, words: () => { typed: string; pasted: string }): AskedSecret[] {
   const shell = hasCapability(toolName, "shell");
   if (!shell && !hasCapability(toolName, "egress")) return [];
   const payload = shell ? shellCommandPayload(args) : textsIn(args).join("\n");
   const carried = scanKnownSecretValues(payload).filter((m) => canClearSecret(m, "user-typed")).map((m) => payload.slice(m.startIndex, m.endIndex));
   if (carried.length === 0) return [];
   const { typed, pasted } = words();
-  if (!pasted || (shell && !knownSecretShellBlockReason(toolName, args, typed))) return [];
+  if (shell && !knownSecretShellBlockReason(toolName, args, typed)) return [];
   const own = knownSecretsIn(typed);
-  return knownSecretsIn(pasted).filter((value) => !own.includes(value))
-    .map((value) => ({ value, sent: carried.filter((sent) => carriesOnly(sent, [value])) })).filter(({ sent }) => sent.length > 0);
+  const given = knownSecretsIn(pasted).filter((value) => !own.includes(value));
+  const guessed = [...new Set(carried.flatMap(guessedSecretsIn))].filter((value) => !own.includes(value) && !given.includes(value));
+  return [...given.map((value) => ({ value })), ...guessed.map((value) => ({ value, guess: true as const }))]
+    .map((asked) => ({ ...asked, sent: carried.filter((sent) => carriesOnly(sent, [asked.value])) })).filter(({ sent }) => sent.length > 0);
 }
 
 /** Every text in a call's arguments, however deep. */

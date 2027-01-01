@@ -7,7 +7,7 @@
  */
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 // The sensitive-page decision reads browserSecrecy; the path resolver still
@@ -62,8 +62,10 @@ describe("browser action registration: upload", () => {
       { arg: "paths", action: "read", whenGiven: true },
     ]));
     expect(hasCapability("browser", "egress")).toBe(true);
-    expect(egressPayload("browser", { action: "upload", ref: 3, path: "C:\\docs\\cv.pdf" }).attachmentPaths).toEqual(["C:\\docs\\cv.pdf"]);
-    expect(egressPayload("browser", { action: "upload", ref: 3, paths: ["C:\\a.png", "C:\\b.png"] }).attachmentPaths).toEqual(["C:\\a.png", "C:\\b.png"]);
+    // Absolute on the system the test runs on: a relative path is read inside the workspace.
+    const [cvPath, a, b] = ["/docs/cv.pdf", "/a.png", "/b.png"].map((path) => resolve(path));
+    expect(egressPayload("browser", { action: "upload", ref: 3, path: cvPath }).attachmentPaths).toEqual([cvPath]);
+    expect(egressPayload("browser", { action: "upload", ref: 3, paths: [a, b] }).attachmentPaths).toEqual([a, b]);
     // No path, no attachment: a click still reads as carrying nothing.
     expect(egressPayload("browser", { action: "click", ref: 3 }).attachmentPaths).toEqual([]);
     expect(isReadOnlyCall("browser", { action: "upload", ref: 3, path: "C:\\docs\\cv.pdf" })).toBe(false);

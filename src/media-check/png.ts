@@ -2,7 +2,7 @@
 import { crc32 } from "node:zlib";
 import { readColourProfile, readExif, readPhotoshop, readXmp } from "./picture-notes.js";
 import { readJpeg } from "./jpeg.js";
-import type { MediaReading } from "./reading.js";
+import { isZeros, type MediaReading } from "./reading.js";
 import { readSignedRecord } from "./signed-record.js";
 
 /** The parts that are a few numbers, and their sizes. Any other part that is not
@@ -63,23 +63,42 @@ function readText(r: MediaReading, type: string, data: Buffer): void {
   if (called === "XML:com.adobe.xmp") readXmp(r, words); else r.text("text", words);
 }
 
-/** All that a PNG keeps packed, as far as its parts can be told apart, whatever else is
- *  wrong with it, each in its pieces: its pixels, its frames, its texts, its profile. */
-export function packedInPng(bytes: Buffer): Buffer[][] {
-  const out: Buffer[][] = [], pixels: Buffer[][] = [];
-  let last = "";
-  const behind = (data: Buffer, zeros: number): number => { let at = 0; for (let i = 0; i < zeros && at >= 0; i++) at = data.indexOf(0, at) + 1 || -1; return at; };
+/** Where the bytes of `data` start that stand behind `zeros` zeros, or -1. */
+function behind(data: Buffer, zeros: number): number {
+  let at = 0;
+  for (let i = 0; i < zeros; i++) { at = data.indexOf(0, at) + 1; if (at === 0) return -1; }
+  return at;
+}
+
+/** The parts that are packed, and where in each that begins: -1 when it can't be told,
+ *  null for one that says it is not packed. */
+export const PNG_PACKED: Record<string, (data: Buffer) => number | null> = {
+  IDAT: () => 0,
+  fdAT: () => 4,
+  zTXt: (data) => { const name = behind(data, 1); return name < 0 ? -1 : name + 1; },
+  iCCP: (data) => { const name = behind(data, 1); return name < 0 ? -1 : name + 1; },
+  iTXt: (data) => { const name = behind(data, 1); if (name > 0 && !data[name]) return null; const from = name < 0 ? -1 : behind(data.subarray(name + 2), 2); return from < 0 ? -1 : name + 2 + from; },
+};
+/** What goes on from one part to the next: a picture's pixels, and those of its frames. */
+const IN_PIECES = new Set(["IDAT", "fdAT"]);
+
+/** All that the PNG at the start of `bytes` keeps packed, whatever else is wrong with it,
+ *  each in its pieces. `told`: its parts could be told apart to its end. `raw`: it is one
+ *  made for an iPhone. */
+export function packedInPng(bytes: Buffer): { packed: Buffer[][]; told: boolean; raw: boolean } {
+  const pixels: Record<string, Buffer[]> = {}, others: Buffer[][] = [];
+  let told = true, raw = false;
   for (let at = 8; at + 8 <= bytes.length;) {
-    const size = bytes.readUInt32BE(at), type = bytes.toString("latin1", at + 4, at + 8), data = bytes.subarray(at + 8, at + 8 + size);
-    const part = type === "fdAT" ? data.subarray(4) : data;
-    if (type === "IDAT" || type === "fdAT") { if (last === type) pixels[pixels.length - 1].push(part); else pixels.push([part]); }
-    if (type === "zTXt" || type === "iCCP") { const from = behind(data, 1); if (from > 0) out.push([data.subarray(from + 1)]); }
-    if (type === "iTXt") { const name = behind(data, 1), from = name > 0 ? behind(data.subarray(name + 2), 2) : -1; if (from > 0 && data[name] !== 0) out.push([data.subarray(name + 2 + from)]); }
-    last = type;
+    const type = bytes.toString("latin1", at + 4, at + 8);
+    if (!/^[A-Za-z]{4}$/.test(type)) { told = isZeros(bytes.subarray(at)); break; }
+    const size = bytes.readUInt32BE(at), data = bytes.subarray(at + 8, at + 8 + size), from = PNG_PACKED[type]?.(data) ?? null;
+    if (from !== null && from < 0) told = false;
+    else if (from !== null) { const part = data.subarray(from); if (IN_PIECES.has(type)) (pixels[type] ??= []).push(part); else others.push([part]); }
+    raw ||= type === "CgBI";
+    if (type === "IEND") break;
     at += 12 + size;
   }
-  // Pixels in two places go on from each other to some who show them.
-  return [...pixels, ...(pixels.length > 1 ? [pixels.flat()] : []), ...out];
+  return { packed: [...Object.values(pixels), ...others], told, raw };
 }
 
 export async function readPng(r: MediaReading, bytes: Buffer): Promise<void> {

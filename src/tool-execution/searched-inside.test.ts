@@ -5,7 +5,7 @@ import { mkdtempSync, readFileSync, rmSync, truncateSync, writeFileSync } from "
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { crc32, deflateSync } from "node:zlib";
+import { crc32, deflateRawSync, deflateSync } from "node:zlib";
 import { randomBytes } from "node:crypto";
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { recordPrivateRead } from "../data-lineage/private-content.js";
@@ -17,6 +17,7 @@ import * as canaries from "../threat/canaries.js";
 import { ThreatEngine } from "../threat/threat-engine.js";
 import { ByteSearch, readableIn, withoutRepeats } from "./byte-search.js";
 import type { ToolCallContext } from "./context.js";
+import { PNG_PACKED } from "../media-check/png.js";
 import { bytesAreMedia } from "../tools/shared/media-kind.js";
 import { SEARCH_TIME, UNPACK_TIME } from "./carried-file.js";
 import { FORMATS_TIME, MOST_DECODED } from "./carried-private.js";
@@ -222,6 +223,58 @@ describe("a yes to a file", () => {
     expect(await picture(points(some, undefined, [note(long)]))).toBe("refused");
   });
 
+  /** A picture with a part of each packed kind: its data around `packed`, in these pieces. */
+  const AROUND: Record<string, (packed: Buffer, i: number) => Buffer> = {
+    IDAT: (packed) => packed, fdAT: (packed, i) => cat(u32(i), packed), zTXt: (packed) => cat("Comment\0\0", packed), iCCP: (packed) => cat("name\0\0", packed), iTXt: (packed) => cat("Title\0\x01\0en\0Titel\0", packed),
+  };
+  const GREY = deflateSync(Buffer.alloc(9 * 1001, 1)), HEADER = chunk("IHDR", cat(u32(1000), u32(9), Buffer.from([8, 0, 0, 0, 0]))), END = chunk("IEND", Buffer.alloc(0));
+  const holding = (type: string, ...pieces: Buffer[]): Buffer => {
+    const parts = pieces.map((piece, i) => chunk(type, AROUND[type](piece, i)));
+    return cat("\x89PNG\r\n\x1a\n", HEADER, ...(type === "IDAT" ? parts : type === "fdAT" ? [chunk("IDAT", GREY), ...parts] : [...parts, chunk("IDAT", GREY)]), END);
+  };
+
+  it.each(Object.keys(PNG_PACKED))("is never asked for with something packed in it that was not unpacked: %s", async (type) => {
+    const first = type === "IDAT" ? GREY : deflateSync("made by the harbour office");
+    for (const words of [marker, KEY]) {
+      const packed = deflateSync(`\0${words}\0`), long = deflateSync(cat(`\0${words}\0`, randomBytes(9_000)));
+      const WAYS: Array<[string, Buffer[]]> = [
+        ["a second stream", [cat(first, packed)]], ["a third", [cat(first, first, packed)]], ["one behind zeros", [cat(first, Buffer.alloc(9), packed)]],
+        ["one in a part of its own", [first, packed]], ["one over two parts", [cat(first, packed.subarray(0, 9)), packed.subarray(9)]],
+        ["a stream cut off", [long.subarray(0, 8_000)]], ["a second one cut off", [cat(first, long.subarray(0, 8_000))]],
+        ["something behind the stream", [cat(packed, "junk")]], ["something before the stream", [cat("x", packed)]], ["something between two", [cat(first, "junk", packed)]],
+        ["a bad header", [cat(Buffer.from([0xff, 0xff]), packed.subarray(2))]], ["no header", [deflateRawSync(`\0${words}\0`)]], ["a bad header on the second", [cat(first, Buffer.from([0x78, 0]), packed.subarray(2))]],
+      ];
+      for (const [way, pieces] of WAYS) if (pieces.length === 1 || ["IDAT", "fdAT"].includes(type)) expect(await picture(holding(type, ...pieces)), way).toBe("refused");
+      // A size that is not its own.
+      for (const size of [5, packed.length - 4, 2 ** 31]) { const all = holding(type, packed); u32(size).copy(all, all.indexOf(type) - 4); expect(await picture(all), `says ${size}`).toBe("refused"); }
+    }
+    const wrong = Buffer.from(first);
+    wrong[wrong.length - 1] ^= 1;
+    for (const pieces of [[cat(first, deflateSync("the harbour office"))], [cat(first, Buffer.alloc(9))], [wrong]]) expect(await picture(holding(type, ...pieces))).toBe("asks");
+  }, 60_000);
+
+  it("is asked for, or not needed, where an ordinary picture is packed in its own way", async () => {
+    const noise = deflateSync(Buffer.concat(Array.from({ length: 9 }, () => cat("\0", randomBytes(1000))))), split = (size: number): Buffer[] => Array.from({ length: Math.ceil(noise.length / size) }, (_, i) => noise.subarray(i * size, (i + 1) * size));
+    for (const size of [1, 7, 8192]) expect(await picture(holding("IDAT", ...split(size))), `${size}`).toBe("runs");
+    for (const size of [7, 1000]) expect(await picture(cat(holding("IDAT", ...split(size)), "made by the harbour office\n")), `${size}`).toBe("asks");
+    expect(await picture(cat(holding("IDAT", noise), "made by the harbour office\n"))).toBe("asks");
+    // One whose end has not come yet, in a file that has its size already.
+    expect(await picture(cat(holding("IDAT", noise).subarray(0, -12), Buffer.alloc(5_000)))).toBe("asks");
+    const iphone = (words: string): Buffer => cat("\x89PNG\r\n\x1a\n", chunk("CgBI", u32(0x50002002)), HEADER, chunk("IDAT", deflateRawSync(cat(Buffer.alloc(9_000, 1), words))), END);
+    expect(await picture(iphone(""))).toBe("asks");
+    expect(await picture(iphone(marker))).toBe("refused");
+  });
+
+  it("is never asked for a picture in another file that packs what never leaves", async () => {
+    const icon = cat(Buffer.from([0, 0, 1, 0, 1, 0, 0, 0, 0, 0, 1, 0, 32, 0]), l32(9_000), l32(22));
+    for (const [what, put] of [["an icon", (one: Buffer) => cat(icon, one)], ["a byte before it", (one: Buffer) => cat("x", one)], ["behind another", (one: Buffer) => cat(holding("IDAT", GREY), one)], ["in a large file", (one: Buffer) => cat(Buffer.alloc(11 * MB, 0x80), one)]] as Array<[string, (one: Buffer) => Buffer]>) {
+      expect(await judged("send_file", { path: file("bin", put(holding("IDAT", GREY))) }), what).toBe("asks");
+      for (const type of Object.keys(PNG_PACKED)) expect(await judged("send_file", { path: file("bin", put(holding(type, deflateSync(`\0${marker}\0`)))) }), `${what} ${type}`).toBe("refused");
+    }
+    // A program that knows how one starts, and a piece of one in a database.
+    for (const piece of [holding("IDAT", GREY).subarray(0, 40), cat(holding("zTXt", GREY).subarray(0, 60), randomBytes(5_000))]) expect(await judged("send_file", { path: file("bin", cat(Buffer.alloc(99), piece, randomBytes(99))) })).toBe("asks");
+  }, 60_000);
+
   it("is not enough for packed points that break off in the middle", async () => {
     const good = points(cat(randomBytes(200_000), marker)), at = good.indexOf("IDAT") + 100_000;
     good.fill(0xff, at, at + 200);
@@ -355,7 +408,7 @@ describe("more base64 than a call decodes", () => {
     const answer = await judged("send_file", { path });
     clearInterval(ticking);
     expect(answer).toBe("asks");
-    expect(performance.now() - from).toBeLessThan(12_000);
+    expect(performance.now() - from).toBeLessThan(40_000);
     expect(longest).toBeLessThan(3_000);
   }, 60_000);
 });

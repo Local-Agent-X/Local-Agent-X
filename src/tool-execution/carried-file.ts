@@ -29,7 +29,7 @@ const MB = 1024 * 1024;
 export const MOST_AT_ONCE = 10 * MB;
 /** The most one file may be to be searched: what the app can read of one at all. */
 export const MOST_SEARCHED = 2048 * MB - 1;
-/** The most a picture with packed pixels may be to be unpacked. */
+/** The most a file may be for the pictures in it to be unpacked. */
 const MOST_UNPACKED = 256 * MB;
 /** Time for the search of what one file unpacks to. */
 export const UNPACK_TIME = { ms: 60_000 };
@@ -114,15 +114,14 @@ function startOf(path: string): Buffer {
  *  searched, whether or not the file is whole. */
 export async function readByFormat(path: string, file: PlainFile, until: number, look: LooksFor): Promise<GenuineMedia & { ended: boolean }> {
   const read = file.bytes ? await readGenuineMedia(path, file.bytes, until, look) : { whole: false, genuine: false, found: null, words: [], notes: "" };
-  if (read.found !== null || read.whole) return { ...read, ended: true };
+  if (read.found !== null || file.readsAsText) return { ...read, ended: performance.now() <= until };
   try {
     let bytes = file.bytes;
     if (!bytes) {
-      if (!packsItsPixels(startOf(path))) return { ...read, ended: true };
-      if (statSync(path).size > MOST_UNPACKED) return { ...read, ended: false };
+      if (statSync(path).size > MOST_UNPACKED) return { ...read, ended: !packsItsPixels(startOf(path)) };
       bytes = readFileSync(path);
       if (createHash("sha256").update(bytes).digest("hex") !== file.digest) return { ...read, ended: false };
     }
-    return { ...read, ...await searchPacked(bytes, new ByteSearch(look), until) };
+    return { ...read, ...await searchPacked(bytes, new ByteSearch(look), until, read.whole) };
   } catch { return { ...read, ended: false }; }
 }

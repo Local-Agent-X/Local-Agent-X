@@ -29,26 +29,40 @@ export interface Seen { take(bytes: Buffer): string | null; /** What comes next 
 
 const LINE = Buffer.from("\n");
 
-/** Searches all that `packed` unpacks to, whatever it is and however much. False when it
- *  was not searched to its end: it breaks off in the middle, or takes past `until`. What
- *  is not packed this way at all has nothing in it that its own bytes don't show. */
-export async function searchUnpacked(pieces: readonly Buffer[], seen: Seen, until: number): Promise<boolean> {
-  const packed = Buffer.concat(pieces), named = packed.length > 2 && (packed[0] & 0x0f) === 8 && packed.readUInt16BE(0) % 31 === 0;
-  const inflate = (named ? createInflate : createInflateRaw)({ chunkSize: 128 * 1024, finishFlush: constants.Z_SYNC_FLUSH });
-  let found = false, late = false, came = 0;
-  const whole = await new Promise<boolean>((done) => {
-    inflate.on("data", (piece: Buffer) => {
-      came += piece.length;
-      found ||= seen.take(piece) !== null;
-      late ||= performance.now() > until;
-      if (found || late) { inflate.destroy(); done(found); }
-    });
-    inflate.on("end", () => done(true));
-    inflate.on("error", () => done(!named && came === 0));
+/** What the first stream in `packed` unpacks to, searched: how many bytes it took, or
+ *  -1 when it can't be unpacked. One that breaks off where the bytes do is unpacked as
+ *  far as it goes. `stop`: is it over, whatever is left? */
+function searchStream(packed: Buffer, seen: Seen, stop: () => boolean): Promise<number> {
+  const inflate = createInflateRaw({ chunkSize: 128 * 1024, finishFlush: constants.Z_SYNC_FLUSH });
+  return new Promise<number>((done) => {
+    inflate.on("data", (piece: Buffer) => { if (seen.take(piece) !== null || stop()) { inflate.destroy(); done(-1); } });
+    inflate.on("end", () => done(inflate.bytesWritten));
+    inflate.on("error", () => done(-1));
     inflate.end(packed);
   });
+}
+
+/** Two bytes before a stream name it, and four behind it are its sum. That is not checked:
+ *  with a wrong one, all it unpacks to is there just the same. */
+const NAME = 2, SUM = 4;
+
+/** Searches all that a part which says it is packed unpacks to, however much: one stream
+ *  after another, until nothing but zeros is left. False when some of its bytes are no
+ *  stream, or it takes past `until`: not all in it was searched. `raw`: its streams may
+ *  have no name of their own, as in a picture made for an iPhone. */
+export async function searchUnpacked(pieces: readonly Buffer[], raw: boolean, seen: Seen, until: number): Promise<boolean> {
+  const late = (): boolean => performance.now() > until;
+  let rest: Buffer = Buffer.concat(pieces), all = true;
+  while (all && !isZeros(rest)) {
+    const named = rest.length > 1 && (rest[0] & 0x0f) === 8 && rest.readUInt16BE(0) % 31 === 0;
+    let took = named ? await searchStream(rest.subarray(NAME), seen, late) : -1;
+    if (took > 0) took += NAME + SUM;
+    else if (raw && !late()) took = await searchStream(rest, seen, late);
+    all = took > 0 && !late();
+    rest = rest.subarray(Math.max(took, 0));
+  }
   seen.next();
-  return whole;
+  return all;
 }
 
 /** Text in letters of two bytes. */

@@ -36,12 +36,23 @@ function readBytes(r: MediaReading, bytes: Buffer): void | Promise<void> {
   return readMp4(r, bytes);
 }
 
-/** Searches all that a picture keeps packed, for one that is not whole or too large to
- *  be read: of the formats here only a PNG keeps anything so. False when that was not
- *  searched to its end. */
-export async function searchPacked(bytes: Buffer, seen: Seen, until: number): Promise<{ found: string | null; ended: boolean }> {
+const PNG_START = "\x89PNG\r\n\x1a\n\0\0\0\rIHDR";
+
+/** Searches all that the PNGs in a file keep packed: of the formats here only a PNG
+ *  keeps anything so. For a file that is a PNG and not `whole`, or too large to be read,
+ *  and for any that stands in another file as it is. `ended`: that was searched to its
+ *  end, where the file says it is a PNG. What only looks like one within something else
+ *  may be a piece of one, and says nothing of the rest. */
+export async function searchPacked(bytes: Buffer, seen: Seen, until: number, whole: boolean): Promise<{ found: string | null; ended: boolean }> {
   let ended = true;
-  for (const pieces of packsItsPixels(bytes) ? packedInPng(bytes) : []) ended = await searchUnpacked(pieces, seen, until) && ended;
+  const search = async (at: number): Promise<boolean> => {
+    const { packed, told, raw } = packedInPng(bytes.subarray(at));
+    let all = told;
+    for (const pieces of packed) all = await searchUnpacked(pieces, raw, seen, until) && all;
+    return all;
+  };
+  if (!whole && packsItsPixels(bytes)) ended = await search(0);
+  for (let at = bytes.indexOf(PNG_START, 1, "latin1"); at > 0 && performance.now() <= until; at = bytes.indexOf(PNG_START, at + 1, "latin1")) await search(at);
   return { found: seen.end(), ended: ended && performance.now() <= until };
 }
 export const packsItsPixels = (bytes: Buffer): boolean => nameAt(bytes, 0) === "\x89PNG";

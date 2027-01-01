@@ -13,7 +13,8 @@ import { nativeTheme } from "electron";
 import { bgForTheme } from "./theme";
 import type { DesktopSettings } from "./settings";
 
-export function buildSplashDataUrl(theme: DesktopSettings["theme"]): string {
+/** Every color the loading screen paints with, for one theme setting. */
+function splashColors(theme: DesktopSettings["theme"]) {
   // Resolve "system" via the OS (same rule as overlayForTheme) and paint the
   // page from bgForTheme — the SAME source as the window backgroundColor and
   // the boot-phase titleBarOverlay fallback, so all three boot surfaces match
@@ -26,11 +27,20 @@ export function buildSplashDataUrl(theme: DesktopSettings["theme"]): string {
   const ringTrack = isLight ? "rgba(26,26,46,0.10)" : "rgba(221,221,232,0.10)";
   const btnBg = isLight ? "rgba(26,26,46,0.06)" : "rgba(221,221,232,0.08)";
   const btnHover = isLight ? "rgba(26,26,46,0.12)" : "rgba(221,221,232,0.14)";
-  const accent = "#3a7";
+  // Aurora, the app's default palette (public/css/app.css); the splash is a data:
+  // URL and can't read it, so splash-accent.test.ts holds the two equal.
+  const accent = isLight ? "#0090a5" : "#40f0f0";
+  const onAccent = isLight ? "#ffffff" : "#0a0a0f";
   // Peak alpha for the phrase-rain backdrop — kept well under the card text
   // so the rain reads as atmosphere, not content. Light themes need less.
   const rainAlpha = isLight ? "0.22" : "0.38";
+  return { bg, fg, dim, dimmer, ringTrack, btnBg, btnHover, accent, onAccent, rainAlpha };
+}
+
+export function buildSplashDataUrl(theme: DesktopSettings["theme"]): string {
+  const { bg, fg, dim, dimmer, ringTrack, btnBg, btnHover, accent, onAccent, rainAlpha } = splashColors(theme);
   const html = `<!DOCTYPE html><html><head><meta charset="UTF-8"><title>Local Agent X</title><style>
+:root{--accent:${accent};}
 html,body{margin:0;height:100%;background:${bg};color:${fg};font-family:"Segoe UI",-apple-system,system-ui,sans-serif;-webkit-app-region:drag;overflow:hidden;}
 #rain{position:fixed;inset:0;pointer-events:none;}
 .wrap{position:relative;z-index:1;height:100%;display:flex;align-items:center;justify-content:center;}
@@ -45,8 +55,8 @@ html,body{margin:0;height:100%;background:${bg};color:${fg};font-family:"Segoe U
 .actions.show{display:flex;}
 .actions button{font:inherit;font-size:0.78rem;color:${fg};background:${btnBg};border:0;border-radius:6px;padding:0.55rem 1.1rem;cursor:pointer;transition:background 0.15s;}
 .actions button:hover{background:${btnHover};}
-.actions button.primary{background:${accent};color:#fff;}
-.actions button.primary:hover{background:#4c9;}
+.actions button.primary{background:${accent};color:${onAccent};}
+.actions button.primary:hover{background:${accent};filter:brightness(1.12);}
 @keyframes spin{to{transform:rotate(360deg);}}
 </style></head><body><div class="wrap"><div class="card">
 <div class="brand">LOCAL AGENT X</div>

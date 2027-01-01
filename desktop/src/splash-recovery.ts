@@ -61,7 +61,7 @@ export function setSplashProgress(fraction: number | null): void {
     `(()=>{let b=document.getElementById('p');const st=document.querySelector('.status');` +
     `if(!b&&st){b=document.createElement('div');b.id='p';b.setAttribute('role','progressbar');` +
     `b.style.cssText='width:260px;height:4px;margin:0.8rem auto 0;border-radius:2px;background:rgba(127,127,127,0.18);overflow:hidden;';` +
-    `const f=document.createElement('div');f.style.cssText='height:100%;width:0;background:#3a7;transition:width 0.4s;';b.appendChild(f);st.after(b);}` +
+    `const f=document.createElement('div');f.style.cssText='height:100%;width:0;background:var(--accent);transition:width 0.4s;';b.appendChild(f);st.after(b);}` +
     `if(!b)return;const p=${pct};b.style.display=p<0?'none':'block';if(p>=0){b.firstChild.style.width=p+'%';b.setAttribute('aria-valuenow',String(p));}})()`
   ).catch(() => {});
 }

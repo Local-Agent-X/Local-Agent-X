@@ -1,5 +1,5 @@
-// ── Phrase rain (vertical "digital rain") ─────────────────────────────────
-// Classic Matrix-style falling columns, but the glyphs are the LETTERS of the
+// ── Phrase rain ─────────────────────────────────────────────────────────
+// Columns of text falling down the window. The glyphs are the LETTERS of the
 // agent's own covert-ops phrases (thinking-phrases.js) streamed downward — so
 // each column spells our words vertically as it falls, in the CURRENT accent
 // color (palette-aware). Not readable across; readable (barely) down.

@@ -39,4 +39,13 @@ describe("the secret scan stays quiet on real, harmless names", () => {
     const alarms = corpus.flatMap((text) => scanForSecrets(text).matches.map((m) => `${m.pattern}: ${text.slice(m.startIndex, m.endIndex)}  (${text})`));
     expect(alarms).toEqual([]);
   });
+
+  it("is not held up by a name with a long row of digits in it", () => {
+    for (const digits of [40, 400, 40_000]) for (const end of ["_x", "_Name", "whsec_aB3"]) {
+      const from = performance.now();
+      scanForSecrets(`report${"2".repeat(digits)}${end}`);
+      expect(performance.now() - from, `${digits} ${end}`).toBeLessThan(1_000);
+    }
+    expect(scanForSecrets("see Calcium-HealthProfessional2026 and Calcium123456-HealthProfessional").clean).toBe(true);
+  });
 });

@@ -39,16 +39,15 @@
  * codes, in base64 or hex, or split between two notes that follow each other. It is not
  * known when it is backwards and spelled in codes at once, when its halves stand in the
  * other order, or when every other letter is not its own. A key is known by its vendor's
- * shape, with letters stuck to it too, but for the few that words or a long run of
- * letters come to as well (security/secrets/inside-word.ts): those need a break before
- * them. One with no shape of its own is not known among bytes that are no text.
+ * shape, whatever stands beside it (security/secrets/inside-word.ts). One with no prefix
+ * of its own is not known among bytes that are no text.
  */
 import { closeSync, openSync } from "node:fs";
 import { extname } from "node:path";
 import { readMedia } from "../media-check/index.js";
 import { unplayable } from "../server/byte-range.js";
 import { IMAGE_EXTS, IMAGE_MIME, VIDEO_EXTS, VIDEO_MIME } from "../tools/shared/media-formats.js";
-import { bytesAreOfKind } from "../tools/shared/media-kind.js";
+import { bytesAreOfKind, type MediaKind } from "../tools/shared/media-kind.js";
 import { ByteSearch, type LooksFor } from "./byte-search.js";
 
 /** How a file of another kind starts, or the end of an archive, which is found from
@@ -59,6 +58,9 @@ function served(path: string, type: string): boolean {
   const fd = openSync(path, "r");
   try { return unplayable(fd, path, type) === null; } finally { closeSync(fd); }
 }
+
+/** What these bytes, a whole file, are by how they begin. */
+export const mediaKindOf = (bytes: Buffer): MediaKind | null => (bytesAreOfKind("image", bytes) ? "image" : bytesAreOfKind("video", bytes) ? "video" : null);
 
 /** `found`: what `look` found in the bytes the format unpacks. */
 export interface GenuineMedia { genuine: boolean; found: string | null; words: string[]; notes: string }
@@ -71,7 +73,7 @@ export async function readGenuineMedia(path: string, bytes: Buffer, until: numbe
   const none = { genuine: false, found: null, words: [], notes: "" };
   try {
     const ext = extname(path).slice(1).toLowerCase();
-    const kind = bytesAreOfKind("image", bytes) ? "image" : bytesAreOfKind("video", bytes) ? "video" : null;
+    const kind = mediaKindOf(bytes);
     if (kind === null) return none;
     const search = new ByteSearch(look), { whole, words, notes, found } = await readMedia(bytes, search, until);
     const named = kind === "image" ? IMAGE_EXTS.has(ext) : VIDEO_EXTS.has(ext);

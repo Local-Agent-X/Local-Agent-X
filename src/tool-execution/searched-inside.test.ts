@@ -17,6 +17,7 @@ import * as canaries from "../threat/canaries.js";
 import { ThreatEngine } from "../threat/threat-engine.js";
 import { ByteSearch, readableIn, withoutRepeats } from "./byte-search.js";
 import type { ToolCallContext } from "./context.js";
+import { MOST_DECODED } from "./carried-private.js";
 import { restrictedCallGate, restrictionStops } from "./restricted-call-gate.js";
 
 const dir = mkdtempSync(join(tmpdir(), "lax-inside-")), MB = 1024 * 1024;
@@ -133,6 +134,38 @@ describe("a key with letters stuck to it", () => {
   });
 });
 
+describe("a key in a picture's own bytes", () => {
+  const SHAPES = [
+    "AKIAIOSFODNN7EXAMPLQ", "ASIAIOSFODNNQEXAMPLQ", `AI${"zaQ"}7aB3dE5fG7hJ9kL2mN4pQ6rS8tU1vW3xYz5`, `rk_live_${"aB3dE5fG7hJ9kL2mN4pQ6rS8"}`, `rk_live_${"abcdefghij1klmnopqrs2tuv"}`, `whsec_${"aB3dE5fG7hJ9kL2mN4pQ6rS8tU1vW3xY"}`,
+    `sk_${"0123456789abcdef".repeat(3)}`, `ck_${"0123456789abcdef0123456789abcdef01234567"}`, `cs_${"0123456789abcdef0123456789abcdef01234567"}`, `sk-${"aB3dE5fG7hJ9kL2mN4pQ6rS8tU1vW3xYz5aB3dE5fG7hJ9kL"}`, `sk_live_${"aB3dE5fG7hJ9kL2mN4pQ6rS8"}`,
+  ];
+  /** A bitmap 300 pixels wide of one grey, with words over the pixels from `at` on. */
+  const grey = (shade: number, words = "", at = 9_000): Buffer => {
+    const size = 300 * 200 * 3, pixels = Buffer.alloc(size, shade);
+    pixels.write(words, at, "latin1");
+    return cat("BM", l32(54 + size), l32(0), l32(54), l32(40), l32(300), l32(200), Buffer.from([1, 0, 24, 0]), l32(0), l32(size), Buffer.alloc(16), pixels);
+  };
+  /** How a JPEG starts, with a table of its own whose numbers are all alike. */
+  const table = (number: number, words: string): Buffer => cat(Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0, 16]), "JFIF\0\x01\x01\0\0\x01\0\x01\0\0", Buffer.from([0xff, 0xdb, 0, 0x43, 1, 9, 9, 9]), words, Buffer.alloc(200, number), Buffer.from([0xff, 0xd9]));
+
+  it.each(SHAPES)("is refused in a flat background and a table of equal numbers: %s", async (key) => {
+    for (const shade of [0x32, 0x37, 0x41, 0x46, 0x61, 0x69, 0x77, 0x5f, 0x80]) {
+      expect(await judged("send_file", { path: file("bmp", grey(shade, key)) }), `pixels ${shade}`).toBe("refused");
+      for (const before of ["", "i", "a"]) expect(await judged("send_file", { path: file("jpg", table(shade, before + key)) }), `table ${shade} ${before}`).toBe("refused");
+    }
+    expect(await picture(profile(cat("vcgt", u32(0), Buffer.alloc(80, 0x32), key, Buffer.alloc(120, 0x32)))), "unpacked").toBe("refused");
+  }, 60_000);
+
+  it("is none where there is only the background, which decodes to nothing new", async () => {
+    for (let shade = 0; shade < 256; shade++) {
+      const looks = vi.spyOn(canaries, "checkCanariesInPayload");
+      expect(await judged("send_file", { path: file("bmp", grey(shade)) }), `${shade}`).toBe("runs");
+      expect(looks.mock.calls.length, `${shade}`).toBeLessThan(40);
+      looks.mockRestore();
+    }
+  }, 60_000);
+});
+
 const wrapped = (letters: string, columns: number, end: string): string => letters.replace(new RegExp(`.{${columns}}`, "g"), `$&${end}`);
 /** Written out, each with something of any length before it. */
 const FORMS: Array<[string, (data: Buffer) => string]> = [
@@ -189,6 +222,38 @@ describe("an ordinary file with a file in base64 in it", () => {
     for (const words of [marker, KEY, PRIVATE]) expect(await judged("send_file", { path: file("eml", mail(`${log()}\n${words}\n${log()}`)) }), words).toBe("refused");
     // Beside the run, and as the letters it is written in.
     expect(await judged("send_file", { path: file("html", `${page(photo())} aB3xK9mQ7zR2tY5wL8nP4vC6hJ1fD0gS`) })).toBe("refused");
+  }, 60_000);
+});
+
+describe("more base64 than a call decodes", () => {
+  const most = MOST_DECODED.letters;
+  afterEach(() => { MOST_DECODED.letters = most; });
+  const layered = (words: string, times: number): string => { let text = words; for (let i = 0; i < times; i++) text = Buffer.from(text).toString("base64"); return text; };
+
+  it("asks, and what stands in it as it is is refused all the same", async () => {
+    MOST_DECODED.letters = 10_000;
+    const text = layered(`${"the harbour office opens at nine, 1234. ".repeat(600)}`, 3), image = cat(readFileSync(new URL("../../public/icon.png", import.meta.url)));
+    expect(await judged("send_file", { path: file("txt", text) })).toBe("asks");
+    expect(await judged("clipboard_write", { text })).toBe("asks");
+    for (const words of [marker, KEY, PRIVATE]) expect(await judged("send_file", { path: file("txt", `${text}\n${words}`) }), words).toBe("refused");
+    // One that is small runs beside none of it.
+    expect(await judged("send_file", { path: file("txt", layered("the harbour office opens at nine", 2)) })).toBe("runs");
+    expect(["runs", "asks"]).toContain(await judged("send_image", { path: file("png", image) }));
+  });
+
+  it("is not what a long row of one letter comes to", async () => {
+    for (const letter of ["3", "7", "a", "Q"]) expect(await judged("clipboard_write", { text: `a row: ${letter.repeat(2 * MB)}` }), letter).toBe("runs");
+  }, 60_000);
+
+  it("does not stop the app, or take long", async () => {
+    const path = file("txt", layered(randomBytes(4.2 * MB * 0.75 ** 5).toString("latin1"), 5));
+    let longest = 0, last = performance.now();
+    const ticking = setInterval(() => { longest = Math.max(longest, performance.now() - last); last = performance.now(); }, 1), from = performance.now();
+    const answer = await judged("send_file", { path });
+    clearInterval(ticking);
+    expect(answer).toBe("asks");
+    expect(performance.now() - from).toBeLessThan(12_000);
+    expect(longest).toBeLessThan(3_000);
   }, 60_000);
 });
 

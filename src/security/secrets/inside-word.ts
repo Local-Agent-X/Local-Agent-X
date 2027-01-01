@@ -18,8 +18,10 @@
 // A match found so rests on `disguised-format` or `disguised-guess` (evidence.ts), as one
 // in a decoded text does: it is refused, asked about and hidden in output like those,
 // and a file being read is not masked for it. How often each shape is met by chance is
-// measured in inside-word.test.ts.
+// measured in inside-word.test.ts. Both rules are for text: in a picture's or a video's
+// own bytes, where a row of one colour is a row of one letter, neither holds.
 import { CREDENTIAL_PATTERNS, type CredentialPattern } from "./credential-patterns.js";
+import { isWrittenName } from "./entropy-detector.js";
 import type { MatchInContext } from "./names-not-values.js";
 
 /** An entry that is known in the middle of a word. */
@@ -37,7 +39,35 @@ interface KnownInside {
 }
 /** What an entry of the catalog says of itself: how it is known in the middle of a
  *  word, why it is not, or that it asks for no break to begin with. */
-export type InsideWord = KnownInside | { needsBreak: string } | { asksForNone: true };
+export type InsideWord = KnownInside | { needsBreak: string; /** What it is in bytes that are no text. */ inBytes?: RegExp } | { asksForNone: true };
+
+/** Of the lengths a shape allows, how many are tried from its shortest on. */
+const MOST_LENGTHS = 100;
+
+/** Does this length end in the middle of a word, of what is a name with all of that
+ *  word? What is left of `…ConfigurationHandler` without its last letters reads as none.
+ *  Of what stands behind, no more counts than a word has letters. */
+const cutsAName = (value: string, size: number): boolean => {
+  const rest = /^[a-z]{1,12}/.exec(value.slice(size))?.[0];
+  return rest !== undefined && /[A-Za-z]/.test(value[size - 1]) && isWrittenName(value.slice(0, size) + rest);
+};
+
+/** Is there a key at the start of the match, of any length its shape allows? Letters
+ *  behind a key that its body could have are taken for more of it, and what is one key
+ *  and eighty `2`s is judged to be none. */
+function startsWithOne(match: MatchInContext, whole: RegExp | null, isOne: (match: MatchInContext) => boolean): boolean {
+  if (isOne(match)) return true;
+  if (!whole) return false;
+  const { value, before, after, name } = match;
+  for (let size = 1, tried = 0; size < value.length && tried < MOST_LENGTHS; size++) {
+    const shorter = value.slice(0, size);
+    if (!whole.test(shorter)) continue;
+    tried++;
+    if (cutsAName(value, size)) continue;
+    if (isOne({ whole: shorter, value: shorter, name, before, after: value.slice(size) + after })) return true;
+  }
+  return false;
+}
 
 /** Is a match without a break the key it looks like? */
 function holds(rule: KnownInside, { value, before, after }: MatchInContext): boolean {
@@ -53,11 +83,21 @@ function holds(rule: KnownInside, { value, before, after }: MatchInContext): boo
 
 const withoutBreaks = (regex: RegExp): RegExp => new RegExp(regex.source.replace(/^(?:\\b|\(\?<!\[[^\]]*\]\))|\(\?!\[[^\]]*\]\)$/g, ""), "g");
 
-/** The entries that are found inside a word, each as an entry that is. */
-export const INSIDE_WORD: readonly CredentialPattern[] = CREDENTIAL_PATTERNS.flatMap((entry): CredentialPattern[] => {
-  const rule = entry.insideWord;
+const withoutWords = (rule: InsideWord): InsideWord =>
+  "shape" in rule ? { shape: rule.shape, is: rule.is } : "inBytes" in rule && rule.inBytes ? { shape: rule.inBytes } : rule;
+
+const foundInside = (inBytes: boolean): CredentialPattern[] => CREDENTIAL_PATTERNS.flatMap((entry): CredentialPattern[] => {
+  const rule = inBytes ? withoutWords(entry.insideWord) : entry.insideWord;
   if (!("shape" in rule)) return [];
   const { accept, confirmed, find, type, name, evidence } = entry, regex = rule.shape === "its own" ? withoutBreaks(entry.regex) : rule.shape;
   const isOne = (match: MatchInContext): boolean => (!accept || accept(match.value)) && holds(rule, match);
-  return [{ type, name, evidence, confirmed, insideWord: rule, regex, loose: true, namesNotValue: (match) => !isOne(match), ...(find ? { find } : { overlaps: true }) }];
+  const whole = !find && /\{\d+,\d+\}/.test(regex.source) ? new RegExp(`^(?:${regex.source})$`) : null;
+  return [{ type, name, evidence, confirmed, insideWord: rule, regex, loose: true, namesNotValue: (match) => !startsWithOne(match, whole, isOne), ...(find ? { find } : { overlaps: true }) }];
 });
+
+export const INSIDE_WORD: readonly CredentialPattern[] = foundInside(false);
+/** The same in the bytes of a picture or video, and in what those unpack to. Neither
+ *  prose nor a document in base64, they have no words that end in a key's prefix and
+ *  no blob but their own noise, which comes to no shape: so there every shape with a
+ *  prefix of its own is found, whatever stands beside it. */
+export const INSIDE_BYTES: readonly CredentialPattern[] = foundInside(true);

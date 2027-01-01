@@ -144,7 +144,8 @@ function isSlug(run: string): boolean {
 // own shape. Measured on 300k random 24-48 character keys per alphabet, the
 // keys this rule clears that were flagged before: base64url 0, letters and
 // digits 0, letters with one hyphen 1, letters with one underscore 2.
-const WORDS_NAME = /^[A-Z]?[a-z]{2,}(?:[A-Z][a-z]{2,}|[0-9]{1,4})*$/;
+// One digit at a time: in fours, a long row of them was tried in every way to cut it.
+const WORDS_NAME = /^[A-Z]?[a-z]{2,}(?:[A-Z][a-z]{2,}|[0-9])*$/;
 function isNamePair(parts: string[]): boolean {
   const name = (p: string) => p.length >= 4 && WORDS_NAME.test(p) && (p.match(/[A-Z]?[a-z]+/g) ?? []).every(w => /[aeiou]/i.test(w));
   return parts.every(name);

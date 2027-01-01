@@ -31,6 +31,7 @@ import { checkAttachmentPaths } from "../tools/http-egress-guard.js";
 import { readableIn } from "./byte-search.js";
 import { MOST_SEARCHED, openPlainFile, readByFormat, searchPlainFile, sizeOf, TOO_LARGE } from "./carried-file.js";
 import type { ToolCallContext } from "./context.js";
+import { mediaKindOf } from "./genuine-media.js";
 import { quotedName } from "./card-words.js";
 import { egressPayload } from "./egress-payload.js";
 import { isInternalArgKey, withoutInternalArgs } from "./internal-args.js";
@@ -90,16 +91,28 @@ function namesVaultEntry(value: unknown, arg = ""): boolean {
 
 /** What a text would be refused for as a likely password or key. In the notes of a
  *  picture or video that much is only a guess, so the owner is asked instead. */
-const looksLikeAKey = (text: string): boolean => scanForSecrets(text).matches.some((match) => sendVerdict(match) !== "pass");
+const looksLikeAKey = (text: string, inMedia = false): boolean => scanForSecrets(text, inMedia).matches.some((match) => sendVerdict(match) !== "pass");
 
 /** Letters that base64 and hex in one text may come to, layer in layer, for each
  *  letter of it: more than any does that was not made to be searched for long. */
 const MOST_INSIDE = 32;
+/** Between what two runs decode to. A line's end alone would make one run of them, and
+ *  a row of one letter would decode to itself for ever. */
+const APART = "\n.\n";
+/** Letters that all base64 and hex of a call may come to. Past that no more is decoded:
+ *  the rest is searched as it stands, and what it was in counts as not read, so the
+ *  owner is asked. */
+export const MOST_DECODED = { letters: 4 * MB };
 
 /** Looks through one text after another for what never leaves. */
 class Search {
   /** Did one hold a word or code that could be a password? */
   doubt = false;
+  /** Is what is looked through the bytes of a picture or video? */
+  inMedia = false;
+  /** Was something left that was not decoded? */
+  undecoded = false;
+  private decoded = 0;
   private readonly sessionId: string;
   private readonly typed: TypedWords;
   constructor(private readonly ctx: ToolCallContext) { this.sessionId = ctx.sessionId || "default"; this.typed = passwordsTyped(ctx, this.sessionId); }
@@ -116,9 +129,11 @@ class Search {
   find(texts: readonly string[], unlike: readonly string[], args?: string): string | null {
     let found = this.look(texts, unlike, args), text = [...texts, ...unlike].join("\n");
     for (let room = MOST_INSIDE * (text.length + 1024); found === null;) {
-      text = decodedFromAnyStart(text).map(readableIn).filter((one) => one !== "").join("\n");
+      if (this.decoded > MOST_DECODED.letters) { this.undecoded = true; return null; }
+      text = decodedFromAnyStart(text).map(readableIn).filter((one) => one !== "").join(APART);
       if (text === "") return null;
       room -= text.length;
+      this.decoded += text.length;
       if (room < 0) throw new Error("more letters in letters than are read");
       found = this.look([], [text]);
     }
@@ -133,8 +148,8 @@ class Search {
     }
     if (args !== undefined && (referencedSecretNames(args).length > 0 || namesVaultEntry(withoutInternalArgs(ctx.args)) || TOOL_POLICIES[ctx.tc.name]?.signsInWithVault)) return "a password or key saved in your vault";
     // Bytes that are no text hold random-looking runs of their own.
-    if (looksLikeAKey(texts.join("\n"))
-      || secretsWithEffect(unlike.join("\n"), "refuse:bytes").length > 0
+    if (looksLikeAKey(texts.join("\n"), this.inMedia)
+      || secretsWithEffect(unlike.join("\n"), "refuse:bytes", this.inMedia).length > 0
       || (args !== undefined && fillsCredentialField(withoutInternalArgs(ctx.args)))) return "what looks like a password or key";
     if (carriedWords([...texts, ...unlike], this.typed.passwords)) return "a password you typed in this chat";
     if (findPrivateContent(sessionId, text).length > 0 || findTaintInPayload(sessionId, text).length > 0) return "private text the agent read";
@@ -170,16 +185,17 @@ async function judgeFile(ctx: ToolCallContext, path: string, size: number, searc
   judgedFiles.set(ctx, known);
   if (before) return before;
   const { digest, readsAsText, whole } = file, look = (text: string, asText: boolean): string | null => (asText ? search.find([text], []) : search.find([], [text]));
-  search.doubt = false;
+  search.doubt = search.undecoded = false;
+  search.inMedia = file.bytes !== null && mediaKindOf(file.bytes) !== null;
   let refused = await searchPlainFile(path, file, look), media = false;
   if (refused === null) {
     const from = performance.now(), until = from + left.ms, read = await readByFormat(path, file, until, look);
     const { found, late } = read.found === null ? search.inWords(read.words, until) : { found: read.found, late: false };
     refused = found;
-    media = read.genuine && !late && !looksLikeAKey(read.notes);
+    media = read.genuine && !late && !search.undecoded && !looksLikeAKey(read.notes, true);
     left.ms -= performance.now() - from;
   }
-  const inFile = { digest, refused, readsAsText, whole, media, doubt: search.doubt };
+  const inFile = { digest, refused, readsAsText, whole: whole && !search.undecoded, media, doubt: search.doubt };
   known.set(key, inFile);
   return inFile;
 }
@@ -213,6 +229,7 @@ export async function carriedPrivate(ctx: ToolCallContext, page: OpenPage | null
   try { refused = search.find(texts, [], text); } catch { refused = "text that could not be searched to its end for passwords, keys and private text"; }
   if (refused) return refusedFor(refused);
   let unsure = search.doubt;
+  if (search.undecoded && !unread.includes("all that it would send")) unread.push("all that it would send");
   const left = { ...FORMATS_TIME };
   for (const [i, path] of attachmentPaths.entries()) {
     const size = sizes[i], inFile = size === null ? null : await judgeFile(ctx, path, size, search, left);

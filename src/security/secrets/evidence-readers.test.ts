@@ -14,7 +14,7 @@ import { exportsOfOwners, programOf, rowsAskedByOwners, usesOf, type FileUse } f
 /** This folder's exports that find a secret or say whether something is one. */
 const FINDERS = [
   "scanForSecrets", "scanKnownSecretValues", "scanHeldValues", "scanKnownValues", "scanNormalizedView", "scanEncodedViews", "secretsWithEffect", "redactSecrets",
-  "CREDENTIAL_PATTERNS", "INSIDE_WORD", "CREDENTIAL_KEY_PATTERNS", "CREDENTIAL_KEY_NAMES", "CREDENTIAL_KEY_TERMS", "CREDENTIAL_ENV_PREFIXES", "catalogMatches", "patternEvidence", "isVendorsKey",
+  "CREDENTIAL_PATTERNS", "INSIDE_WORD", "INSIDE_BYTES", "CREDENTIAL_KEY_PATTERNS", "CREDENTIAL_KEY_NAMES", "CREDENTIAL_KEY_TERMS", "CREDENTIAL_ENV_PREFIXES", "catalogMatches", "patternEvidence", "isVendorsKey",
   "namesCredential", "namesWhereCredentialLives", "isPlaceholderValue", "isCodeForCredential", "isStandInValue", "excuseOf", "isDocumentedSignIn", "isFiller", "credentialNameClass", "nameHoldsCredential", "redact", "redactCredentials", "redactEventCredentials", "redactLeaves", "redactReference", "maskErrorText",
   "knownKeyFormatSpans", "maskKnownKeyFormats", "replacePemBlocks", "detectHighEntropyTokens", "looksRandom", "looksLikeKeyMaterial",
   "envCredentials", "isStrongValue", "isPlainValue", "isStoredSetting", "identifierStanding",

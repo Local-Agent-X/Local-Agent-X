@@ -6,7 +6,7 @@ import { maskSecretValues } from "../../data-lineage/secret-values.js";
 import { CREDENTIAL_FREE } from "./credential-free-text.test-helper.js";
 import { catalogMatches, CREDENTIAL_PATTERNS, knownKeyFormatSpans } from "./credential-patterns.js";
 import { hasSecretEffect } from "./evidence.js";
-import { INSIDE_WORD } from "./inside-word.js";
+import { INSIDE_BYTES, INSIDE_WORD } from "./inside-word.js";
 import { scanForSecrets } from "./secret-scanner.js";
 import { credentialsOfGuesses, shapesOfCredentials } from "./synthetic-credentials.test-helper.js";
 
@@ -66,6 +66,39 @@ describe("a key with a letter stuck to it", () => {
     }
     // One of thirty of these has letters alone, which are a word's as well.
     expect(entry.name === "AWS Temporary Key" ? missed.filter((one) => /ASIA[A-Z]*\d/.test(one)) : missed).toEqual([]);
+  });
+
+  // Letters its body could have are taken for more of it.
+  const RANGES = FOUND.filter(([, , entry]) => /\{\d+,\d*\}/.test(INSIDE_WORD.find((p) => p.name === entry.name && p.evidence === entry.evidence)!.regex.source));
+  it("has shapes of more than one length", () => expect(RANGES.length).toBeGreaterThan(12));
+  it.each(RANGES)("is known with up to eighty letters of one kind behind it: %s", (_id, shapes) => {
+    const missed: string[] = [];
+    for (const make of shapes) for (const letter of LETTERS) for (let many = 1; many <= 80; many++) {
+      const key = make();
+      for (const inBytes of [false, true]) if (!scanForSecrets(`x\n${key}${letter.repeat(many)} y`, inBytes).matches.some((m) => hasSecretEffect(m, "refuse:bytes"))) missed.push(`${many} ${letter} behind ${key}`);
+    }
+    expect(missed).toEqual([]);
+  }, 120_000);
+
+  it.each(ENTRIES.filter(({ entry, id }) => "shape" in entry.insideWord || id === "WooCommerce Consumer Secret").map(({ id }) => id))("is known in a picture's bytes whatever stands beside it: %s", (id) => {
+    const missed: string[] = [];
+    for (const make of known[id] ?? [guesses[id]]) for (const letter of LETTERS) for (const many of [1, 5, 17, 65, 200]) {
+      const key = make(), row = letter.repeat(many);
+      for (const text of [`${row}${key}`, `${key}${row}`, `${row}${key}${row}`]) if (!scanForSecrets(text, true).matches.some((m) => hasSecretEffect(m, "refuse:bytes"))) missed.push(`${many} ${letter} beside ${key}`);
+    }
+    expect(missed).toEqual([]);
+  }, 120_000);
+
+  it("is no name cut in the middle of a word, where a key would have ended", () => {
+    for (const name of ["rk_live_Phase2ConfigurationHandler", "rk_test_Phase2ConfigurationHandler", "rk_live_Regional2ConfigurationListener"]) for (const inBytes of [false, true]) expect(scanForSecrets(`see ${name} there`, inBytes).matches, name).toEqual([]);
+  });
+
+  it("does not take long to tell in a text full of prefixes with words behind them", () => {
+    for (const unit of ["sk-proj-", "sk-proj-Regional9", "rk_live_ListenerFactory", "sq0csp-Handler-", "ya29.Handler."]) {
+      const from = performance.now();
+      scanForSecrets(unit.repeat(Math.ceil(128 * 1024 / unit.length)));
+      expect(performance.now() - from, unit).toBeLessThan(3_000);
+    }
   });
 
   it("is known in a view of the text too: decoded, or with its letters swapped for look-alikes", () => {

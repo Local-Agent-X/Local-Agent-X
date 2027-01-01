@@ -25,6 +25,9 @@ const REVIEW_SECTIONS: ReadonlySet<string> = new Set([
 ]);
 const SIGN_IN_SECTIONS: ReadonlySet<string> = new Set(["credential", "http"]);
 const PROGRAM_FOR_REMOTE = /^core\.(?:sshcommand|askpass|gitproxy)$/i;
+// A proxy for a remote may hold a login written with no scheme in front, and a git
+// with no sign-in reaches no remote.
+const PROXY_FOR_REMOTE = /^remote\..+\.proxy(?:authmethod)?$/is;
 
 /**
  * `settings` as the git that reviews a push may have them: no login in any. A
@@ -35,7 +38,7 @@ export function signedOutSettings(settings: readonly GitSetting[]): GitSetting[]
   return settings.flatMap(({ key, value }): GitSetting[] => {
     const section = key.split(".", 1)[0].toLowerCase();
     if (SIGN_IN_SECTIONS.has(section)) return [{ key: withoutLogin(key), value: "" }];
-    if (!REVIEW_SECTIONS.has(section) || PROGRAM_FOR_REMOTE.test(key)) return [];
+    if (!REVIEW_SECTIONS.has(section) || PROGRAM_FOR_REMOTE.test(key) || PROXY_FOR_REMOTE.test(key)) return [];
     if (value === null) return [{ key: withoutLogin(key), value }];
     const shown = withoutLogin(value);
     // A rewrite rule for addresses that hold a login would match none without it,

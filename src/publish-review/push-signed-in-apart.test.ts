@@ -358,7 +358,7 @@ describe("the folder the app signs in from", () => {
     let onDisk = "";
     const watched = await serveRepositories(root, LOGIN, { asked: () => { onDisk += settingsOnDisk(join(root, "data", "git-sign-in")); } });
     git(work, "remote", "set-url", "origin", `${watched.origin}/remote.git`);
-    onDisk += standInConfig([{ key: "http.extraheader", value: "the-sign-in" }, { key: "remote.spare.url", value: "https://me:the-sign-in@example.invalid/x.git" }]);
+    onDisk += standInConfig([{ key: "http.extraheader", value: "the-sign-in" }, { key: "remote.spare.url", value: "https://me:the-sign-in@example.invalid/x.git" }, { key: "remote.spare.proxy", value: "me:the-sign-in@127.0.0.1:9" }]);
     expect(await dryRun()).toEqual(MAIN_MOVES);
     await watched.close();
     expect(onDisk).toContain("spare");

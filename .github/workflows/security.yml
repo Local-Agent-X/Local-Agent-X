@@ -155,6 +155,10 @@ jobs:
         if: matrix.os == 'windows-latest'
         run: npm run test:unit
 
+      # test:coverage runs every file, two of them apart and without coverage:
+      # searched-inside and carried-file hold the search of a file to the app's
+      # own time limit, and recording coverage slows that search about tenfold, so
+      # with it on the limit refused files it allows (2027-01-01).
       - name: Unit tests + coverage floor (vitest)
         if: matrix.os == 'ubuntu-latest'
         run: npm run test:coverage

@@ -111,8 +111,10 @@ jobs keep the provider they were set to. What can still answer afterwards:
   Disconnect; one that fails part-way says what still connects it.
 - Claude Code's sign-in when it ran out and could not be signed out: Claude Code
   may renew it. That is refused too, never called disconnected.
-- App builds and self-edits through a sign-in the user made in the Codex or Grok
-  CLI itself. It is theirs and stays; the answer says so.
+- App builds and self-edits through a sign-in the Codex or Grok CLI still holds.
+  It may be one the user made there, so it stays; for Codex it may also be a copy
+  a build left that Codex has renewed since. The answer says it is there, and for
+  Codex that `codex logout` removes it.
 - Grok through a saved `XAI_API_KEY`. The list then shows it connected by key.
 - A probe or an eval server on another app's sign-in never signs that one out.
 

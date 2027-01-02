@@ -9,8 +9,8 @@
  * it may finish: cutting a build or a change to the app off half-way would leave it broken.
  *
  * Claude also runs on Claude Code's own sign-in when it has none here (anthropicCliSignIn),
- * so that one is signed out with it. A Codex or Grok command line the user signed in by
- * itself is left alone, and said to be: app builds (app-build CLI) and changes to the app
+ * so that one is signed out with it. A sign-in the Codex or Grok command line still holds
+ * is left alone, as it may be the user's own, and said to be there: app builds (app-build CLI) and changes to the app
  * (self-edit) use those. An xAI API key is no sign-in and stays.
  */
 import { exec } from "node:child_process";
@@ -67,17 +67,19 @@ const SIGN_OUTS: Record<SignInProvider, SignOut> = {
       dropCodexCopy(tokens);
       forgetProviderUsage("codex");
     },
-    endOthers: () => codexCliHasSignIn() ? ownSignIn("ChatGPT", "Codex", "app builds and changes to Local Agent X") : null,
+    endOthers: () => codexCliHasSignIn() ? CODEX_STILL_HOLDS_ONE : null,
   },
   xai: {
     cancel: cancelXaiLogin,
     forget: deleteXaiTokens,
-    endOthers: () => existsSync(join(homedir(), ".grok", "auth.json")) ? ownSignIn("Grok", "Grok", "changes to Local Agent X") : null,
+    endOthers: () => existsSync(join(homedir(), ".grok", "auth.json")) ? GROK_CLI_HOLDS_ONE : null,
   },
 };
 
-const ownSignIn = (label: string, cli: string, uses: string): string =>
-  `${label} is disconnected from your chats, but the ${cli} command line on your computer has its own sign-in, which ${uses} can still use. Sign out of it there to end that too.`;
+/** Whose it is can't be told: the user's `codex login`, or a copy of LAX's that a build left and Codex
+ *  has renewed since (dropCodexCopy knows its own only by the token). */
+const CODEX_STILL_HOLDS_ONE = "ChatGPT is disconnected from your chats, but Codex on your computer still holds a ChatGPT sign-in, perhaps left by an app build. App builds and changes to Local Agent X can still use it. To remove it, run \"codex logout\" in a terminal there.";
+const GROK_CLI_HOLDS_ONE = "Grok is disconnected from your chats, but the Grok command line on your computer has its own sign-in, which changes to Local Agent X can still use. Sign out of it there to end that too.";
 
 /** Yes too while it is not known yet where npm puts programs: looking takes a second or two. */
 function mayRunClaudeCode(): boolean {

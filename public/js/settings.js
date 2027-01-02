@@ -98,24 +98,24 @@ function loadAiAccounts() {
 
 /**
  * Disconnect on any of the cards. The server signs out (src/auth/sign-out.ts) and answers
- * with a sentence when something still connects the account; the card is read again and says
- * that, or that a saved API key goes on answering.
+ * with a sentence when something still holds a sign-in of the account; the card is read again
+ * and shows that, and that a saved API key goes on answering.
  */
 async function disconnectAiAccount({ name, path, button, said, read, also = '' }) {
-  if (!confirm(`Disconnect ${name}? ${also}Once nothing connects it, chats, agents and scheduled jobs that use it won't run until you connect it again or choose another AI.`)) return;
+  if (!confirm(`Disconnect ${name}? ${also}Once nothing connects it, chats, agents and scheduled jobs that use it won't run until you connect it again or choose another AI. Work that is already running on it, such as an app build, may finish first.`)) return;
   const btn = document.getElementById(button);
   const line = document.getElementById(said);
   if (btn) btn.disabled = true;
   line.textContent = '';
-  let problem = '';
+  const told = [];
   try {
     const reply = await apiPost(path, {});
-    if (!reply?.ok) problem = reply?.error || 'the server did not confirm it';
-  } catch (e) { problem = e?.message || 'the server did not answer'; }
+    if (!reply?.ok) told.push(reply?.error || `${name} may still be connected: the server did not confirm it.`);
+  } catch { told.push(`${name} may still be connected: the server did not answer.`); }
   const now = await read();
   if (btn) btn.disabled = false;
-  if (problem) line.textContent = `${name} was not fully disconnected: ${problem}`;
-  else if (now?.method === 'api_key') line.textContent = `Your subscription is disconnected. ${name} is still connected with the saved API key, billed per use.`;
+  if (now?.method === 'api_key') told.push(`${name} is still connected with the saved API key, billed per use.`);
+  line.textContent = told.join(' ');
   if (typeof checkAuth === 'function') checkAuth();
   window.refreshProviderPicker?.();
 }

@@ -174,7 +174,7 @@ describe("Disconnect", () => {
     const page = await connected();
     posted.mockImplementationOnce(async () => { answer = { authenticated: false, method: "none" }; return { ok: true }; });
     await PRESS[name].press(page);
-    expect(confirmed.mock.calls[0]?.[0]).toMatch(new RegExp(`^Disconnect ${name}\\?.*won't run until you connect it again`));
+    expect(confirmed.mock.calls[0]?.[0]).toMatch(new RegExp(`^Disconnect ${name}\\?.*won't run until you connect it again.*already running on it, such as an app build, may finish first`));
     expect(posted.mock.calls).toEqual([[PRESS[name].path, {}]]);
     expect(el(badge).textContent).toContain("Not connected");
     expect([isShown(disconnect), el(PRESS[name].said).textContent]).toEqual([false, ""]);
@@ -184,7 +184,7 @@ describe("Disconnect", () => {
     const page = await connected();
     posted.mockResolvedValueOnce({ error: "It is still connected through <b>something else</b>." });
     await PRESS[name].press(page);
-    expect(el(PRESS[name].said).textContent).toBe(`${name} was not fully disconnected: It is still connected through <b>something else</b>.`);
+    expect(el(PRESS[name].said).textContent).toBe("It is still connected through <b>something else</b>.");
     expect(el(badge).textContent).toContain("Connected");
     expect((el(disconnect) as HTMLButtonElement).disabled).toBe(false);
   });

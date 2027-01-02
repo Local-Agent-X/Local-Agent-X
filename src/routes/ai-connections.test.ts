@@ -514,12 +514,22 @@ const lostNotices = () => listInbox().items.filter((item) => item.title.includes
 
 describe.each(SUBSCRIPTIONS)("disconnecting %s", (id) => {
   const LOGOUT = { anthropic: "/api/auth/anthropic/logout", codex: "/api/auth/logout", xai: "/api/auth/xai/logout" } as const;
-  const onDesktopButton = async (): Promise<number> => {
-    let status = 0;
-    const res = { writeHead: (s: number) => { status = s; return res; }, setHeader: () => res, end: () => res };
+  const onDesktopButton = async (): Promise<number> => (await desktopAnswer()).status;
+  const desktopAnswer = async (): Promise<{ status: number; text: string }> => {
+    let status = 0, text = "";
+    const res = { writeHead: (s: number) => { status = s; return res; }, setHeader: () => res, end: (body?: string) => { text = body ?? ""; return res; } };
     await ON_DESKTOP[id][0]("POST", new URL(`http://127.0.0.1${LOGOUT[id]}`), { headers: {} } as Parameters<Handler>[2], res as unknown as Parameters<Handler>[3], { broadcastAll } as unknown as Parameters<Handler>[4], "operator");
-    return status;
+    return { status, text };
   };
+
+  it("tells its button on the computer, in whole, what still holds a sign-in", async () => {
+    const { StillConnectedError } = await import("../auth/sign-out.js");
+    const sentence = `${"Something else still holds it. ".repeat(10)}Sign out there.`;
+    store(id, "old");
+    broadcastAll.mockImplementationOnce(() => { throw new StillConnectedError(sentence); });
+    expect(await desktopAnswer()).toEqual({ status: 409, text: JSON.stringify({ error: sentence }) });
+  });
+
   const ranOut = () => { store(id, "old"); vi.useFakeTimers({ toFake: ["Date"], now: Date.now() + 1e7 }); };
 
   it("signs this computer out of it, says so, and another account can be connected", async () => {
@@ -648,7 +658,7 @@ describe("disconnecting where something else still answers", () => {
     store(id, "old");
     const theirs = JSON.stringify({ tokens: { access_token: "theirs", refresh_token: "theirs" } });
     writeFileSync(cliFile(cli), theirs);
-    expect(await disconnect(id)).toMatchObject({ status: 409, json: { error: expect.stringContaining("has its own sign-in") } });
+    expect(await disconnect(id)).toMatchObject({ status: 409, json: { error: expect.stringMatching(id === "codex" ? /still holds a ChatGPT sign-in, perhaps left by an app build.*run "codex logout"/ : /has its own sign-in/) } });
     expect(readFileSync(cliFile(cli), "utf8")).toBe(theirs);
     expect(stored[id]()).toBeNull();
     expect((await rows())[id]).toMatchObject({ state: "not_connected" });

@@ -1,7 +1,7 @@
 import type { RouteHandler } from "../../../server-context.js";
 import { jsonResponse, safeParseBody, safeErrorMessage } from "../../../server-utils.js";
 import { createLogger } from "../../../logger.js";
-import { aiConnectionsChanged, finishClaudeSignIn, signedIn, signOutOf, startClaudeSignIn } from "./sign-in-flows.js";
+import { aiConnectionsChanged, finishClaudeSignIn, signedIn, signOutAnswer, startClaudeSignIn } from "./sign-in-flows.js";
 import { cliVersionOutput, npmAugmentedEnv, resetNpmAugmentedEnvCache, resolveNpmGlobalBin } from "../../../anthropic-client/cli-path.js";
 
 const logger = createLogger("routes.bridges.auth");
@@ -10,8 +10,7 @@ export const handleAnthropicAuthRoutes: RouteHandler = async (method, url, req, 
   const json = (status: number, data: unknown) => jsonResponse(res, status, data, req);
 
   if (method === "POST" && url.pathname === "/api/auth/anthropic/logout") {
-    try { await signOutOf(ctx, "anthropic"); json(200, { ok: true }); }
-    catch (e) { json(500, { error: safeErrorMessage(e) }); }
+    const { status, body } = await signOutAnswer(ctx, "anthropic"); json(status, body);
     return true;
   }
   if (method === "POST" && url.pathname === "/api/auth/anthropic/cli-logout") {

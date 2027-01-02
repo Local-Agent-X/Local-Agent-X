@@ -73,6 +73,22 @@ describe("where the sign-in cards are", () => {
     expect(first.querySelector("#cfg-provider")).toBeNull();
   });
 
+  it("names each card plainly, and folds where the sign-in is stored away", () => {
+    const cards = [...document.querySelectorAll(".ai-account")];
+    expect(cards.map((card) => card.querySelector(".section-title")?.textContent)).toEqual(ACCOUNTS.map((a) => a.name));
+    for (const card of cards) {
+      const stored = [...card.querySelectorAll("code")].filter((code) => code.textContent?.startsWith("~/.lax/"));
+      expect(stored).toHaveLength(1);
+      expect(stored[0].closest("details")?.querySelector("summary")?.textContent).toBe("Details");
+    }
+  });
+
+  it("keeps in sight what a sign-in costs and when it does not work", () => {
+    const inSight = (id: string) => el(id).closest(".ai-account")?.querySelector(".section-desc")?.textContent ?? "";
+    expect(inSight("btn-anthropic-cli-login")).toMatch(/Agent SDK credit pool.*\$200\/mo/);
+    expect(inSight("btn-xai-login")).toMatch(/refused \(error 403\): those need an API key/);
+  });
+
   it("is what the tabs say they hold", () => {
     const about = (id: string) => settingsTabsIn(appHtml).find((tab) => tab.id === id)?.description ?? "";
     for (const { name } of ACCOUNTS) {

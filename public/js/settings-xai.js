@@ -19,14 +19,14 @@ async function checkXaiAuth() {
     if (d.authenticated) {
       el.className = 'status-badge ok';
       let label;
-      if (d.method === 'oauth') label = 'Connected — SuperGrok / X Premium+ OAuth';
-      else if (d.method === 'api_key') label = 'Connected — XAI_API_KEY (paste OAuth above to switch)';
+      if (d.method === 'oauth') label = 'Connected — SuperGrok / X Premium+';
+      else if (d.method === 'api_key') label = 'Connected — API key, billed per use';
       else label = 'Connected';
       el.innerHTML = '<span class="status-dot"></span> ' + label;
       if (loginBtn) {
         // A saved API key leaves the sign-in on offer: it can be switched to.
         loginBtn.style.display = d.method === 'oauth' ? 'none' : '';
-        loginBtn.textContent = 'Sign in with xAI (SuperGrok / X Premium+)';
+        loginBtn.textContent = 'Sign in with Grok';
         loginBtn.disabled = false;
       }
       // Disconnect button shows when we have OAuth tokens to clear.
@@ -34,7 +34,7 @@ async function checkXaiAuth() {
     } else {
       el.className = 'status-badge err';
       el.innerHTML = '<span class="status-dot"></span> ' + (d.signInAgain ? 'Sign in again to use it' : 'Not connected');
-      if (loginBtn) { loginBtn.style.display = ''; loginBtn.textContent = 'Sign in with xAI (SuperGrok / X Premium+)'; loginBtn.disabled = false; }
+      if (loginBtn) { loginBtn.style.display = ''; loginBtn.textContent = 'Sign in with Grok'; loginBtn.disabled = false; }
       if (discBtn) discBtn.style.display = 'none';
     }
     // Grok Build CLI badge — separate credential store (~/.grok/auth.json)

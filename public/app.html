@@ -504,8 +504,8 @@
           <div class="section-desc">Connect the subscriptions you already pay for, or disconnect one. Then choose which one answers under Model Provider below.</div>
           <div class="ai-accounts-grid">
             <div class="ai-account">
-              <div class="section-title" data-local-only-auth-title>Anthropic Authentication</div>
-              <div class="section-desc">Connect to Claude (Sonnet, Opus, Haiku) with your Claude subscription. Sign-in happens in the browser — nothing is installed and no command line is involved. Starting 2026-06-15 LAX usage draws from your subscription's <strong>Agent SDK credit pool</strong> (Max 20x = $200/mo), separate from interactive Claude.ai.</div>
+              <div class="section-title" data-local-only-auth-title>Claude</div>
+              <div class="section-desc">Use Claude with your Claude subscription. What LAX uses comes out of your plan's <strong>Agent SDK credit pool</strong> (Max 20x = $200/mo), separate from Claude.ai.</div>
               <div id="anthropic-auth-status" class="status-badge warn"><span class="status-dot"></span> Checking...</div>
               <div id="claude-cli-status" class="status-badge warn cli-connect-legacy" style="margin-top:6px"><span class="status-dot"></span> Checking Claude CLI...</div>
               <div id="anthropic-already-connected" style="margin-top:8px;display:none">
@@ -522,48 +522,51 @@
                     <button class="action-btn secondary" onclick="window.open('https://claude.ai/settings/usage','_blank')" title="Open Claude.ai usage dashboard">View Usage ↗</button>
                   </div>
                   <div id="claude-cli-update-status" class="field-hint cli-connect-legacy" style="margin-top:6px;display:none"></div>
-                  <div id="anthropic-cli-login-status" class="field-hint" style="margin-top:8px">Signing in opens a browser tab to approve; you paste the code it shows back here. LAX stores the grant as an encrypted envelope at <code>~/.lax/anthropic-auth.json</code> and refreshes it automatically.</div>
+                  <div id="anthropic-cli-login-status" class="field-hint" style="margin-top:8px">Signing in opens a browser tab; you paste the code it shows back here.</div>
                 </div>
-                <details style="font-size:.85rem">
-                  <summary style="cursor:pointer;color:var(--muted)">Already have a setup-token? Paste it instead</summary>
+                <details class="ai-account-more">
+                  <summary>Already have a setup-token? Paste it instead</summary>
                   <div style="display:flex;flex-wrap:wrap;gap:8px;margin-top:8px">
                     <input class="field-input" id="anthropic-setup-token" type="password" placeholder="Paste token from claude setup-token" autocomplete="off" style="flex:1 1 180px;min-width:0"/>
                     <button id="btn-anthropic-save-token" class="action-btn primary" onclick="saveAnthropicSetupToken()">Save Token</button>
                   </div>
-                  <div class="field-hint">For users who already have a long-lived token from <code>claude setup-token</code>. LAX stores it as an encrypted envelope at <code>~/.lax/anthropic-auth.json</code>. Signing in above needs no terminal and is the recommended path.</div>
+                  <div class="field-hint">A long-lived token from <code>claude setup-token</code>. Signing in above is easier and needs no terminal.</div>
                 </details>
-                <div class="field" style="margin-top:14px">
-                  <div class="btn-row">
-                    <button id="btn-install-claude-cli" class="action-btn cli-connect-legacy" onclick="installClaudeCli()" style="display:none">Install Claude CLI</button>
-                  </div>
-                </div>
+                <details class="ai-account-more">
+                  <summary>Details</summary>
+                  <div class="field-hint">Nothing is installed. The sign-in, or a setup-token, is stored as an encrypted envelope at <code>~/.lax/anthropic-auth.json</code>; a sign-in is refreshed automatically.</div>
+                </details>
+                <button id="btn-install-claude-cli" class="action-btn cli-connect-legacy" onclick="installClaudeCli()" style="display:none">Install Claude CLI</button>
               </div>
             </div>
             <div class="ai-account">
-              <div class="section-title" data-local-only-auth-title>OpenAI Authentication</div>
-              <div class="section-desc">Connect to OpenAI via OAuth to use GPT/Codex models. LAX stores this sign-in as an encrypted envelope at <code>~/.lax/auth.json</code>.</div>
+              <div class="section-title" data-local-only-auth-title>ChatGPT</div>
+              <div class="section-desc">Use GPT and Codex models with your ChatGPT account, instead of paying per use with an API key.</div>
               <div id="auth-status" class="status-badge warn"><span class="status-dot"></span> Checking...</div>
               <div id="codex-cli-status" class="status-badge warn cli-connect-legacy" style="margin-top:6px"><span class="status-dot"></span> Checking Codex CLI...</div>
               <div class="btn-row" style="margin-top:10px">
-                <button id="btn-login" class="action-btn primary" onclick="doLogin()">Sign In with OpenAI</button>
+                <button id="btn-login" class="action-btn primary" onclick="doLogin()">Sign in with ChatGPT</button>
                 <button id="btn-disconnect" class="action-btn danger" onclick="doDisconnect()" style="display:none">Disconnect</button>
                 <button id="btn-install-codex-cli" class="action-btn cli-connect-legacy" onclick="installCodexCli()" style="display:none">Install Codex CLI</button>
                 <button id="btn-codex-cli-login" class="action-btn cli-connect-legacy" onclick="doCodexCliLogin()" style="display:none">Sign in via Codex CLI</button>
                 <button class="action-btn secondary" onclick="window.open('https://chatgpt.com/codex/settings/usage','_blank')" title="Open ChatGPT/Codex usage dashboard">View Usage ↗</button>
               </div>
               <div id="openai-sign-in-paste"></div>
+              <details class="ai-account-more">
+                <summary>Details</summary>
+                <div class="field-hint">Signing in opens a browser tab. The sign-in is stored as an encrypted envelope at <code>~/.lax/auth.json</code>.</div>
+              </details>
               <div class="field-hint cli-connect-legacy" style="margin-top:8px">The Codex CLI enables reliable app building via subprocess. A separate <code>codex login</code> uses the CLI-native <code>~/.codex/auth.json</code>, which LAX does not encrypt. LAX never overwrites an existing CLI store by default. When none exists, an app build may create a temporary plaintext mirror from your encrypted LAX sign-in and remove it afterward.</div>
             </div>
             <div class="ai-account">
-              <div class="section-title" data-local-only-auth-title>xAI Grok Authentication</div>
-              <div class="section-desc">Sign in with your <strong>SuperGrok</strong> or <strong>X Premium+</strong> subscription to use Grok models without burning API credit. OAuth wins when both are configured. xAI's backend allowlists OAuth API access by tier — if login succeeds but inference returns 403, fall back to an <code>XAI_API_KEY</code> under Model Provider below.</div>
+              <div class="section-title" data-local-only-auth-title>Grok</div>
+              <div class="section-desc">Use Grok with your <strong>SuperGrok</strong> or <strong>X Premium+</strong> subscription, instead of paying per use with an API key. Some plans sign in but are then refused (error 403): those need an API key, under Model Provider below.</div>
               <div id="xai-auth-status" class="status-badge warn"><span class="status-dot"></span> Checking...</div>
               <div class="btn-row" style="margin-top:10px">
-                <button id="btn-xai-login" class="action-btn primary" onclick="doXaiLogin()">Sign in with xAI (SuperGrok / X Premium+)</button>
+                <button id="btn-xai-login" class="action-btn primary" onclick="doXaiLogin()">Sign in with Grok</button>
                 <button id="btn-xai-disconnect" class="action-btn danger" onclick="doXaiDisconnect()" style="display:none">Disconnect</button>
                 <button class="action-btn secondary" onclick="window.open('https://grok.com/?_s=usage','_blank')" title="Open SuperGrok subscription usage">View Usage ↗</button>
               </div>
-              <div class="field-hint" style="margin-top:8px">Opens accounts.x.ai in your browser. LAX stores the OAuth tokens as an encrypted envelope at <code>~/.lax/xai-auth.json</code> and refreshes them automatically.</div>
               <div id="xai-cli-status" class="status-badge warn cli-connect-legacy" style="margin-top:10px"><span class="status-dot"></span> Checking Grok Build CLI...</div>
               <div class="btn-row cli-connect-legacy" style="margin-top:8px">
                 <button id="btn-install-grok-cli" class="action-btn" onclick="installGrokCli()" style="display:none">Install Grok Build CLI</button>
@@ -571,13 +574,17 @@
               </div>
               <div class="field-hint cli-connect-legacy" style="margin-top:6px">The Grok Build CLI (<code>grok</code>) lets <code>self_edit</code> do code surgery on your SuperGrok / X Premium+ subscription. This separate sign-in uses the CLI-native store at <code>~/.grok/auth.json</code>, which LAX does not encrypt.</div>
               <div id="xai-open-fallback" style="display:none;margin-top:8px;font-size:.85rem"></div>
-              <details style="margin-top:10px;font-size:.85rem">
-                <summary style="cursor:pointer;color:var(--muted)">Browser couldn't reach the app? Paste the code from xAI</summary>
+              <details class="ai-account-more">
+                <summary>Browser couldn't reach the app? Paste the code from xAI</summary>
                 <div class="btn-row" style="margin-top:8px;align-items:stretch;gap:6px">
                   <input type="text" id="xai-manual-code" placeholder="paste code from xAI consent page" style="flex:1;padding:8px;border-radius:8px;border:1px solid var(--border);background:var(--surface);color:var(--text);font-family:var(--mono);font-size:.85rem">
                   <button class="action-btn secondary" onclick="doXaiExchangeCode()" style="padding:6px 16px">Submit Code</button>
                 </div>
                 <div id="xai-manual-status" class="field-hint" style="margin-top:6px"></div>
+              </details>
+              <details class="ai-account-more">
+                <summary>Details</summary>
+                <div class="field-hint">Signing in opens accounts.x.ai in your browser. The sign-in is stored as an encrypted envelope at <code>~/.lax/xai-auth.json</code> and refreshed automatically. With both a sign-in and a saved <code>XAI_API_KEY</code>, the sign-in is used.</div>
               </details>
             </div>
           </div>
@@ -2281,7 +2288,7 @@
 <script src="/js/protocols-archive.js"></script>
 <script src="/js/protocols-packs.js"></script>
 <script src="/js/protocols.js"></script>
-<script src="/js/notifications.js?v=v5"></script>
+<script src="/js/notifications.js?v=v6"></script>
 <script src="/js/inbox-agents.js?v=v3"></script>
 <script src="/js/inbox-reply.js?v=v1"></script>
 <script src="/js/inbox-draft-edit.js?v=v1"></script>

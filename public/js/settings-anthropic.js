@@ -33,9 +33,8 @@ async function checkAnthropicAuth() {
     if (hasValidAuth) {
       el.className = 'status-badge ok';
       const label =
-        d.method === 'token' ? 'Connected — setup-token · direct HTTPS, plan-billed' :
-        usingCliSession ? 'Connected — Claude subscription · direct HTTPS, plan-billed' :
-        'Connected — Claude subscription · direct HTTPS, plan-billed';
+        d.method === 'token' ? 'Connected — setup-token, billed to your plan' :
+        'Connected — Claude subscription';
       el.innerHTML = '<span class="status-dot"></span> ' + label;
       // Connected on the subscription: signing in again is still offered, quietly.
       if (cliLoginBtn) {
@@ -152,7 +151,7 @@ async function doClaudeCliLogin() {
     });
   } catch (e) {
     status.innerHTML = '<span style="color:var(--err,#c33)">' + esc(e.message || 'Login failed') + '</span>';
-    btn.disabled = false; btn.textContent = 'Sign in via Claude CLI';
+    btn.disabled = false; btn.textContent = 'Sign in with Claude subscription';
   }
 }
 
@@ -162,7 +161,7 @@ async function cancelClaudeCliLogin() {
   const status = document.getElementById('anthropic-cli-login-status');
   try { await apiPost('/api/auth/anthropic/cli-login-cancel', {}); } catch {}
   if (cancelBtn) cancelBtn.style.display = 'none';
-  if (btn) { btn.style.display = ''; btn.disabled = false; btn.textContent = 'Sign in via Claude CLI'; }
+  if (btn) { btn.style.display = ''; btn.disabled = false; btn.textContent = 'Sign in with Claude subscription'; }
   if (status) status.innerHTML = 'Cancelled. Click to try again.';
 }
 

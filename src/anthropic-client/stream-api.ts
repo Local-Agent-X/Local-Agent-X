@@ -43,7 +43,7 @@ const warnedEffortDropped = new Set<string>();
  *  refresh did not help. Exported so the test pins it against the UI label. */
 export const SIGN_IN_AGAIN_MESSAGE =
   "Your Claude sign-in is no longer accepted by Anthropic (401), and refreshing it did not help. " +
-  "Open Settings → AI & Models → Anthropic Authentication and click \"Sign in with Claude subscription\" to reconnect, then send your message again.";
+  "Open Settings → AI & Models → Claude and click \"Sign in with Claude subscription\" to reconnect, then send your message again.";
 
 type ForcedToolChoice = { type: "tool"; name: string } | { type: "any" };
 
@@ -441,7 +441,7 @@ export async function* streamViaAPI(options: StreamOptions): AsyncGenerator<Stre
       const { text: errorText, fields } = await readErrorBody(response);
       if (response.status === 401 && oauth) {
         // Nothing left to retry with. The message names the control as the
-        // UI labels it (public/app.html "Anthropic Authentication"), because
+        // UI labels it (public/app.html, the Claude card), because
         // recovery text a user follows is a UI contract.
         yield { type: "error", error: SIGN_IN_AGAIN_MESSAGE, statusCode: 401 };
         return;

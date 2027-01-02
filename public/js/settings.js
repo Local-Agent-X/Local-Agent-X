@@ -217,12 +217,12 @@ async function checkSettingsAuth() {
     const cliLoginBtn = document.getElementById('btn-codex-cli-login');
     if (!el) return;
     if (d.authenticated) {
-      el.className = 'status-badge ok'; el.innerHTML = '<span class="status-dot"></span> Connected — ' + (d.method === 'oauth' ? 'OpenAI OAuth' : 'API Key');
+      el.className = 'status-badge ok'; el.innerHTML = '<span class="status-dot"></span> Connected — ' + (d.method === 'oauth' ? 'ChatGPT account' : 'API key, billed per use');
       if (loginBtn) loginBtn.style.display = 'none';
       if (discBtn) discBtn.style.display = '';
     } else {
       el.className = 'status-badge err'; el.innerHTML = '<span class="status-dot"></span> ' + (d.signInAgain ? 'Sign in again to use it' : 'Not connected');
-      if (loginBtn) { loginBtn.style.display = ''; loginBtn.textContent = d.signInAgain ? 'Sign in again' : 'Sign In with OpenAI'; }
+      if (loginBtn) { loginBtn.style.display = ''; loginBtn.textContent = d.signInAgain ? 'Sign in again' : 'Sign in with ChatGPT'; }
       if (discBtn) discBtn.style.display = 'none';
     }
     // CLI installation and persistent CLI-native sign-in are separate from

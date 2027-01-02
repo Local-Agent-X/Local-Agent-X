@@ -71,7 +71,7 @@ function openSettings() {
 const SAVED = {
   token: "",
   badge: "status-badge ok",
-  says: "Connected — setup-token · direct HTTPS, plan-billed",
+  says: "Connected — setup-token, billed to your plan",
   button: ["Save Token", false],
   pickerRefreshes: 1,
 };

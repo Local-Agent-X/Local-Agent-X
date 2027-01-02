@@ -176,7 +176,7 @@ export async function getAnthropicApiKey(): Promise<string> {
     throw new Error("The Claude sign-in could not be renewed: the sign-in server could not be reached.", { cause: renewalFailure });
   }
 
-  throw new Error("Not signed in to a Claude subscription. Sign in via Settings → Account.");
+  throw new Error("Not signed in to a Claude subscription. Sign in via Settings → AI & Models.");
 }
 
 /**

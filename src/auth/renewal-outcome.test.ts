@@ -113,7 +113,7 @@ describe.each(Object.keys(SIGNED_IN) as Subscription[])("%s", (id) => {
     for (const minute of [0, 0.9, 1, 2.9, 3, 6.9]) expect(await readAt(minute)).toBeNull();
     expect(asked).toHaveBeenCalledTimes(3); // at 0, 1 and 3 minutes
     for (const said of refusals(id)) {
-      expect(said).toMatch(/couldn't tell why\. Sign in again in Settings → Account/);
+      expect(said).toMatch(/couldn't tell why\. Sign in again in Settings → AI & Models/);
       expect(said).not.toMatch(/don't need to sign in again|expired/);
     }
     expect(new ProviderNotConnectedError(id).isInterrupted).toBe(false);

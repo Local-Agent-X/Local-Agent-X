@@ -33,4 +33,4 @@ export function isAnthropicCliTransportEnabled(): boolean {
 /** Human-readable reason surfaced when a caller asks for a path that is hidden. */
 export const CLI_TRANSPORT_HIDDEN_REASON =
   "The Claude CLI transport is disabled. Anthropic subscription auth now uses the "
-  + "direct HTTPS path — sign in again under Settings → Account → Anthropic if this persists.";
+  + "direct HTTPS path — sign in again under Settings → AI & Models → Anthropic if this persists.";

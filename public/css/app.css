@@ -1199,6 +1199,16 @@ button.diff-path:hover{color:var(--accent);text-decoration:underline}
   #integrations-list{grid-template-columns:1fr}
 }
 #stab-memory.tab-pane{max-width:1280px}
+/* AI & Models opens with the sign-ins: one card, an account beside the next
+   where three fit, stacked below that. Each is its own panel, not a
+   .section-card, so settings search and local-only mode take the group whole. */
+#stab-ai.tab-pane{max-width:1280px}
+.ai-accounts-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+.ai-account{min-width:0;background:var(--bg);border:1px solid var(--border);border-radius:10px;padding:16px 18px;overflow-wrap:anywhere}
+.ai-account .action-btn{white-space:normal}
+.ai-account a{color:var(--accent)}
+.ai-accounts-moved{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;font-size:.8rem;color:var(--text)}
+@media (max-width:1240px){.ai-accounts-grid{grid-template-columns:1fr}}
 .mem-core-fullrow{display:block;margin-bottom:4px}
 .mem-core-fullrow .mb-core-card{width:100%}
 .mb-core-bannercard{padding:0;overflow:hidden}

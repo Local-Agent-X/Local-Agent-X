@@ -74,7 +74,7 @@ interface Answer { status: number; body: AiSignInStart | { ok: true } | { error:
 
 const refuse = (status: number, error: string, code?: AiSignInRefusal): Answer => ({ status, body: { error, ...(code ? { code } : {}) } });
 const alreadyConnected = (label: string): Answer =>
-  refuse(409, `${label} is already connected. To change that, use Settings → Account on your computer.`, "already_connected");
+  refuse(409, `${label} is already connected. To change that, use Settings → AI & Models on your computer.`, "already_connected");
 const BUSY = refuse(409, "Your computer is still finishing another try at this sign-in. Wait a moment.");
 const EXPIRED = refuse(410, "This sign-in has ended. Start again.", "expired");
 
@@ -153,11 +153,11 @@ export const handleAiConnectionRoutes: RouteHandler = async (method, url, req, r
   const signIn = method === "POST" ? SIGN_IN.exec(url.pathname) : null;
   if (!isList && !signIn) return false;
   const json = (status: number, data: unknown) => jsonResponse(res, status, data, req);
-  if (role !== "operator") { json(403, { error: "Only the owner sees and connects AI providers, in Settings → Account or from the paired phone." }); return true; }
+  if (role !== "operator") { json(403, { error: "Only the owner sees and connects AI providers, in Settings → AI & Models or from the paired phone." }); return true; }
   if (!signIn) { json(200, { providers: aiConnections(credentialCtx(ctx)) }); return true; }
 
   const how = phoneSignInOf(signIn[1]!);
-  if (!how) { json(404, { error: "This one is connected on your computer, in Settings → Account." }); return true; }
+  if (!how) { json(404, { error: "This one is connected on your computer, in Settings → AI & Models." }); return true; }
   const answer = signIn[2] === "finish" ? await finish(how, req, ctx) : signIn[2] === "cancel" ? await cancel(how, req) : await start(how, ctx);
   json(answer.status, answer.body);
   return true;

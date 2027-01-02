@@ -28,7 +28,7 @@ async function whyNoSummary(sessionId: string): Promise<string> {
   }
   const provider = pinnedRequestOverrides(sessionId).providerOverride ?? getSetting<string>("provider") ?? "";
   return renewalTrouble(provider)
-    ?? `The summary could not be written: ${provider ? providerLabel(provider) : "no AI provider"} ${provider ? "isn't" : "is"} connected. Connect it in Settings → Account, then try again.`;
+    ?? `The summary could not be written: ${provider ? providerLabel(provider) : "no AI provider"} ${provider ? "isn't" : "is"} connected. Connect it in Settings → AI & Models, then try again.`;
 }
 
 /**

@@ -78,7 +78,7 @@ again.
 The paired phone's Settings lists which providers this computer is connected to
 and runs a subscription sign-in (Claude, ChatGPT, Grok) for one that is not
 connected or whose sign-in was lost (`src/routes/ai-connections.ts`). It uses
-the same flows as Settings → Account; what both do once signed in is in
+the same flows as Settings → AI & Models; what both do once signed in is in
 `src/routes/bridges/auth/sign-in-flows.ts`. The PKCE verifier, the `state` and
 the tokens never leave this computer: the phone opens the provider's page and
 sends back the code, or the address, its browser ended on. A sign-in belongs to

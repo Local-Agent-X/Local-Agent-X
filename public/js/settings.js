@@ -69,9 +69,7 @@ async function settingsApplyUpdate() {
 function init_settings() {
   loadSettings();
   loadSyncConfig();
-  checkSettingsAuth();
-  checkAnthropicAuth();
-  checkXaiAuth();
+  loadAiAccounts();
   checkServer('image');
   checkServer('video');
   checkVoiceCaps();
@@ -90,6 +88,13 @@ function init_settings() {
   if (window.laxBotChannels) window.laxBotChannels.init();
 }
 
+/** The sign-in cards on AI & Models: each reads whether its account is connected. */
+function loadAiAccounts() {
+  checkAnthropicAuth();
+  checkSettingsAuth();
+  checkXaiAuth();
+}
+
 function switchTab(id) {
   document.querySelectorAll('.tab-pane').forEach(el => el.classList.remove('active'));
   document.querySelectorAll('.tab-pill').forEach(el => el.classList.remove('active'));
@@ -100,6 +105,7 @@ function switchTab(id) {
     || document.querySelector('.tab-pill[data-tab="' + id + '"]');
   if (pill) pill.classList.add('active');
   if (id === 'hq' && typeof hqLoad === 'function') hqLoad();
+  if (id === 'ai') loadAiAccounts();
   if (id === 'ai' && typeof loadLocalRuntimesEditor === 'function') loadLocalRuntimesEditor();
   if (id === 'ai' && typeof loadAndroidSdkStatus === 'function') loadAndroidSdkStatus();
   if (id === 'image' && typeof refreshVoiceSetup === 'function') refreshVoiceSetup();
@@ -212,11 +218,11 @@ async function checkSettingsAuth() {
     if (!el) return;
     if (d.authenticated) {
       el.className = 'status-badge ok'; el.innerHTML = '<span class="status-dot"></span> Connected — ' + (d.method === 'oauth' ? 'OpenAI OAuth' : 'API Key');
-      if (loginBtn) { loginBtn.textContent = 'Already Connected'; loginBtn.disabled = true; }
+      if (loginBtn) loginBtn.style.display = 'none';
       if (discBtn) discBtn.style.display = '';
     } else {
       el.className = 'status-badge err'; el.innerHTML = '<span class="status-dot"></span> ' + (d.signInAgain ? 'Sign in again to use it' : 'Not connected');
-      if (loginBtn) { loginBtn.disabled = false; if (d.signInAgain) loginBtn.textContent = 'Sign in again'; }
+      if (loginBtn) { loginBtn.style.display = ''; loginBtn.textContent = d.signInAgain ? 'Sign in again' : 'Sign In with OpenAI'; }
       if (discBtn) discBtn.style.display = 'none';
     }
     // CLI installation and persistent CLI-native sign-in are separate from

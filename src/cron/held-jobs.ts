@@ -173,7 +173,7 @@ export function holdUnlessRan(svc: CronService, job: CronJob, failure: unknown, 
   if (isToHold) changeHold(svc, job.id, { provider: failure.provider, since: before?.since ?? run.scheduledAt, schedule: job.schedule, tz: job.tz || "" });
   job.lastStatus = run.manual ? "error" : "skipped";
   job.lastErrorMessage = !isToHold ? failure.message
-    : `${WAITING}${label}, which isn't connected. Connect ${label} in Settings → Account, or pick another provider.`;
+    : `${WAITING}${label}, which isn't connected. Connect ${label} in Settings → AI & Models, or pick another provider.`;
   svc.saveJobs();
   if (isToHold) tellWorkWaits(failure.provider, "job");
   if (isToHold && before) return true;

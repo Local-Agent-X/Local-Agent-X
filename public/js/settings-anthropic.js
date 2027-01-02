@@ -27,8 +27,8 @@ async function checkAnthropicAuth() {
     const hasValidAuth = d.authenticated && (usingCliSession || !d.expired);
     const optionsBlock = document.getElementById('anthropic-options');
     // Always show the options block — even when connected, the user may want
-    // to switch auth methods (CLI login ↔ setup-token). Connected buttons
-    // render as "Already Connected" (disabled) per the OpenAI pattern.
+    // to switch auth methods (CLI login ↔ setup-token) or sign in again before
+    // a sign-in runs out.
     if (optionsBlock) optionsBlock.style.display = '';
     if (hasValidAuth) {
       el.className = 'status-badge ok';
@@ -37,9 +37,12 @@ async function checkAnthropicAuth() {
         usingCliSession ? 'Connected — Claude subscription · direct HTTPS, plan-billed' :
         'Connected — Claude subscription · direct HTTPS, plan-billed';
       el.innerHTML = '<span class="status-dot"></span> ' + label;
-      // Sign-in button: when a subscription grant is the active auth, mark "Already Connected".
+      // Connected on the subscription: signing in again is still offered, quietly.
       if (cliLoginBtn) {
-        cliLoginBtn.textContent = usingCliSession ? 'Already Connected' : 'Sign in with Claude subscription';
+        const onSetupToken = d.method === 'token';
+        cliLoginBtn.textContent = onSetupToken ? 'Sign in with Claude subscription' : usingCliSession ? 'Already Connected' : 'Re-sign in';
+        cliLoginBtn.classList.toggle('primary', onSetupToken);
+        cliLoginBtn.classList.toggle('secondary', !onSetupToken);
         cliLoginBtn.disabled = usingCliSession;
       }
       // Disconnect always visible while connected. The handler routes to the
@@ -48,7 +51,7 @@ async function checkAnthropicAuth() {
     } else {
       el.className = 'status-badge err';
       el.innerHTML = '<span class="status-dot"></span> ' + (d.signInAgain ? 'Sign in again to use it' : 'Not connected');
-      if (cliLoginBtn) { cliLoginBtn.textContent = 'Sign in with Claude subscription'; cliLoginBtn.disabled = false; }
+      if (cliLoginBtn) { cliLoginBtn.textContent = 'Sign in with Claude subscription'; cliLoginBtn.classList.replace('secondary', 'primary'); cliLoginBtn.disabled = false; }
       if (discBtn) discBtn.style.display = 'none';
     }
     // Claude CLI status
@@ -124,9 +127,9 @@ async function doClaudeCliLogin() {
       '<div style="margin-bottom:6px"><strong>Step 1.</strong> Approve in the browser tab that just opened ' +
       '(or <a href="' + esc(d.authUrl) + '" target="_blank" rel="noopener">open it again</a>).</div>' +
       '<div style="margin-bottom:6px"><strong>Step 2.</strong> Copy the code the page shows and paste it here:</div>' +
-      '<div style="display:flex;gap:8px;max-width:520px">' +
-      '  <input id="anthropic-cli-code" class="field-input" type="text" placeholder="paste code from the authorization page" autocomplete="off" style="flex:1" />' +
-      '  <button id="btn-anthropic-cli-paste" class="action-btn" title="Paste the copied code from your clipboard">Paste</button>' +
+      '<div style="display:flex;flex-wrap:wrap;gap:8px;max-width:520px">' +
+      '  <input id="anthropic-cli-code" class="field-input" type="text" placeholder="paste code from the authorization page" autocomplete="off" style="flex:1 1 180px;min-width:0" />' +
+      '  <button id="btn-anthropic-cli-paste" class="action-btn secondary" title="Paste the copied code from your clipboard">Paste</button>' +
       '  <button id="btn-anthropic-cli-submit" class="action-btn primary">Finish sign-in</button>' +
       '</div>' +
       '<div id="anthropic-cli-code-msg" class="field-hint" style="margin-top:6px"></div>';

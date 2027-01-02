@@ -148,7 +148,7 @@ function mcpRoute(entry: MCPCatalogEntry, has: HasSecret): ConnectionRoute {
 function providerRoute(provider: ProviderMeta, connected: boolean): ConnectionRoute {
   const label = signInLabel(provider.id);
   const places = [
-    ...(label ? ["sign in at Settings → Account"] : []),
+    ...(label ? ["sign in at Settings → AI & Models"] : []),
     ...(provider.envKey ? [`save its key as ${provider.envKey} (request_secret)`] : []),
   ];
   return {

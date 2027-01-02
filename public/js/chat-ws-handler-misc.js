@@ -34,7 +34,7 @@ function refreshChangedPanels(msg) {
   if (msg.settings.aiConnections) refreshAiConnections();
 }
 
-/** An AI was connected or disconnected (the paired phone, another tab): Settings → Account,
+/** An AI was connected or disconnected (the paired phone, another tab): Settings → AI & Models,
  *  the sidebar's sign-in line and the model picker re-read. */
 function refreshAiConnections() {
   for (const read of ['checkSettingsAuth', 'checkAnthropicAuth', 'checkXaiAuth', 'checkAuth', 'refreshProviderPicker']) {

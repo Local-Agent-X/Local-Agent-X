@@ -50,7 +50,7 @@ export function tellWorkWaits(id: string, by: Told["by"] = "side work"): void {
     kind: "notice", needsYou: true, key: keyOf(provider) + at,
     title: `${label} isn't connected, so its work is waiting`,
     body: `Nothing was moved to another AI. Chat titles, summaries and what the app learns from your chats wait, and so does a scheduled job that runs on ${label}.\n\n` +
-      "Connect it in Settings → Account, or pick another provider.",
+      "Connect it in Settings → AI & Models, or pick another provider.",
   }) !== null;
   if (isTold) store().mutate((draft) => { draft.told[provider] = { at, by, chosen: getSetting<string>("provider") || "" }; });
 }

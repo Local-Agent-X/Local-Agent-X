@@ -130,12 +130,9 @@ export function ensureWorkspaceLink(workspace: string, linkOverride?: string): v
   const link = resolve(linkOverride ?? "workspace");
   if (link === target) return; // dev default — already one directory
   // Already the same physical directory via a junction/symlink (in EITHER
-  // direction — e.g. Documents\Local Agent X → repo\workspace)? realpathSync
-  // resolves the link so we recognize it and skip, instead of trying to
-  // migrate a directory onto itself.
-  try {
-    if (existsSync(link) && existsSync(target) && realpathSync(link) === realpathSync(target)) return;
-  } catch { /* not resolvable yet — fall through to link creation */ }
+  // direction — e.g. Documents\Local Agent X → repo\workspace)? Then there
+  // is nothing to move or link.
+  if (isOneDirectory(link, target)) return;
   // Guard: never point the workspace at a git checkout root. A server launched
   // with LAX_WORKSPACE aimed at a repo (soak/qualification runs do this from
   // the repo cwd) would otherwise migrate the user's ENTIRE real workspace
@@ -202,6 +199,18 @@ export function ensureWorkspaceLink(workspace: string, linkOverride?: string): v
   }
 }
 
+/** Do two paths, however spelled, reach the same folder on disk? Judged by the
+ *  folder's own id, so a link, a junction and another letter case all count. */
+function isOneDirectory(a: string, b: string): boolean {
+  try {
+    // Exact ids: a number `ino` can round two different folders to one.
+    const x = statSync(a, { bigint: true }), y = statSync(b, { bigint: true });
+    return x.dev === y.dev && x.ino === y.ino;
+  } catch {
+    return false; // one of them is not there
+  }
+}
+
 // Version-control and dependency trees are NEVER migrated: relocating a .git
 // object store (or a package tree with junctions that loop back into one)
 // physically severs the repo — the 2026-07-22 incident where the migration,
@@ -215,7 +224,10 @@ const MIGRATE_NEVER = new Set([".git", ".worktrees", "node_modules", ".pnpm-stor
 // rename would cross devices. Best-effort — a failed entry is logged and
 // skipped rather than aborting startup.
 export function migrateWorkspace(oldWorkspace: string, newWorkspace: string): void {
-  if (oldWorkspace === newWorkspace) return;
+  // A folder is never merged into itself: every file is its own collision and
+  // stays, but every empty folder is deleted (2027-01-01: ./workspace, a link to
+  // the Documents workspace, was migrated to that workspace).
+  if (oldWorkspace === newWorkspace || isOneDirectory(oldWorkspace, newWorkspace)) return;
   // A source checkout is NEVER a user workspace. If the resolved "old workspace"
   // is itself a git repo root (has .git), refuse to migrate FROM it — moving its
   // files out guts the checkout. 2026-07-22: the server's cwd is the dev repo, so
@@ -256,7 +268,7 @@ export function migrateWorkspace(oldWorkspace: string, newWorkspace: string): vo
       // workspace (apps written to cwd, served from config.workspace). A
       // file-vs-anything collision is still left in place (never clobber).
       try {
-        if (statSync(from).isDirectory() && statSync(to).isDirectory()) {
+        if (statSync(from).isDirectory() && statSync(to).isDirectory() && !isOneDirectory(from, to)) {
           migrateWorkspace(from, to);
           if (readdirSync(from).length === 0) rmSync(from, { recursive: true, force: true });
         }

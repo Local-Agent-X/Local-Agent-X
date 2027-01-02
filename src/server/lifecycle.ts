@@ -188,18 +188,20 @@ export function wireWsChat(deps: {
   });
 }
 
-export function startConfigWatcher(dataDir: string): void {
+export function startConfigWatcher(dataDir: string): ConfigWatcher {
   // Reload from disk via loadConfig() so the freshly-validated LAXConfig (with
   // profile defaults, schema parse, generated authToken) is what gets handed
   // to reloadRuntimeConfig. Without this call, in-memory ctx.config stays stale
   // forever and a UI toggle (enableShell / toolApproval / etc.) writes to
   // config.json but the running gate keeps using the old value — observable
   // as "I turned shell OFF but bash still runs" until process restart.
-  new ConfigWatcher().start(join(dataDir, "config.json"), () => {
+  const watcher = new ConfigWatcher();
+  watcher.start(join(dataDir, "config.json"), () => {
     try {
       const previousBrowserMode = getRuntimeConfig().browserMode;
       const previousLocalOnlyMode = getRuntimeConfig().localOnlyMode;
-      const nextConfig = loadConfig();
+      // A new workspace location waits for the next start, which moves the files.
+      const nextConfig = { ...loadConfig(), workspace: getRuntimeConfig().workspace };
       reloadRuntimeConfig(nextConfig);
       if (nextConfig.browserMode !== previousBrowserMode) {
         void closeAllBrowsers().catch((error) => {
@@ -216,6 +218,7 @@ export function startConfigWatcher(dataDir: string): void {
       logger.warn(`[config] Hot-reload load failed: ${(e as Error).message}`);
     }
   });
+  return watcher;
 }
 
 // Session taint (data-lineage) and the run rules' state are process memory, so

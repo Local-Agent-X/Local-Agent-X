@@ -196,7 +196,7 @@ logger.info(`
   ╚═══════════════════════════════════╝
 `);
 
-const config = loadConfig();
+const config = loadConfig({ settleWorkspace: true });
 
 // One-time migration for installs that hit the silent-drift bug: if
 // ~/.lax/settings.json has a runtime field (toolApproval, maxIterations,

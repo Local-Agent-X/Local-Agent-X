@@ -184,7 +184,7 @@ describe("browser identity isolation config migration", () => {
         OPENAI_API_KEY: "ENV_OPENAI_SENTINEL",
         LAX_MODEL: "ENV_MODEL_SENTINEL",
       }, () => {
-        const runtime = loadConfig();
+        const runtime = loadConfig({ settleWorkspace: true });
         expect(runtime.authToken).toBe("ENV_AUTH_SENTINEL");
         expect(runtime.openaiApiKey).toBe("ENV_OPENAI_SENTINEL");
         expect(runtime.model).toBe("ENV_MODEL_SENTINEL");

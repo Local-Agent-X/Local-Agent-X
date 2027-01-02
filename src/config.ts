@@ -122,8 +122,14 @@ export function rotateAuthToken(): string {
   return config.authToken;
 }
 
+/** The workspace for a process that is not the app starting: where config.json
+ *  says, or the default for a place no workspace may have. Nothing on disk changes. */
+function readWorkspaceLocation(config: ReturnType<typeof configSchema.parse>): void {
+  if (unsafeWorkspaceReason(resolve(config.workspace))) config.workspace = "./workspace";
+}
+
 /**
- * Decide where the agent's workspace lives and set `config.workspace` to it:
+ * The app's own start: decide where the agent's workspace lives and set `config.workspace` to it:
  * move a legacy or cloud-synced workspace onto local disk, refuse an unsafe
  * one, and link <cwd>/workspace to the result. A new location is recorded
  * through `applyDiskMutation`; one set by LAX_WORKSPACE (`workspaceEnv`)
@@ -215,7 +221,13 @@ function settleWorkspaceLocation(
   if (allowWorkspaceMutation) ensureWorkspaceLink(config.workspace);
 }
 
-export function loadConfig(): LAXConfig {
+/**
+ * Read config.json into a validated config. Only the app's start passes
+ * `settleWorkspace`: it may move the workspace, relink it and record the new
+ * place. A reload in the running app, or a script that imports this code, would
+ * do that to a folder in use (2027-01-01).
+ */
+export function loadConfig({ settleWorkspace = false } = {}): LAXConfig {
   const configPath = getConfigPath();
   let diskRaw: Record<string, unknown> = {};
   let raw: Record<string, unknown> = {};
@@ -347,7 +359,8 @@ export function loadConfig(): LAXConfig {
     deleteDiskKeys("browserPerSessionContext", "browserPerSessionContextMigrated");
   }
 
-  settleWorkspaceLocation(config, diskRaw, workspaceEnv, applyDiskMutation);
+  if (settleWorkspace) settleWorkspaceLocation(config, diskRaw, workspaceEnv, applyDiskMutation);
+  else readWorkspaceLocation(config);
 
   // Inject actual app URL into system prompt (works with any port)
   const appUrl = `http://127.0.0.1:${config.port}`;
@@ -384,8 +397,10 @@ export function saveConfig(config: LAXConfig): void {
   // would silently drop those on every settings save, so merge over the
   // on-disk JSON — unknown keys survive, server-known keys take the runtime
   // value. Migrations that must REMOVE a key go through deleteDiskKeys in
-  // loadConfig, not here.
-  writeConfigFile({ ...readConfigFile(getConfigPath()), ...config });
+  // loadConfig, not here. The workspace on disk also stays: it is where the
+  // next start moves to, and the running config holds where this one works.
+  const onDisk = readConfigFile(getConfigPath());
+  writeConfigFile({ ...onDisk, ...config, ...(onDisk.workspace === undefined ? {} : { workspace: onDisk.workspace }) });
 }
 
 /**

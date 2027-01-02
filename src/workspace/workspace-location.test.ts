@@ -70,7 +70,7 @@ describe("unsafeWorkspaceReason", () => {
 // The load path: a refused workspace in config.json is ignored at start, the
 // default takes its place on disk, and nothing is moved. Qualification boot
 // keeps loadConfig from relinking or migrating this checkout's workspace.
-describe("loadConfig ignores a workspace no write zone may have", () => {
+describe("the app's start ignores a workspace no write zone may have", () => {
   let dataDir = "";
   const saved: Record<string, string | undefined> = {};
   const ENV = ["LAX_DATA_DIR", "LAX_WORKSPACE", "LAX_DOCUMENTS_DIR", "LAX_LOCAL_MODEL_QUALIFICATION_BOOT"];
@@ -101,7 +101,7 @@ describe("loadConfig ignores a workspace no write zone may have", () => {
     ["a folder of the engine", () => join(platformRoot(), "src")],
   ])("falls back to the default for %s", (_label, location) => {
     writeWorkspace(location());
-    expect(loadConfig().workspace).toBe("./workspace");
+    expect(loadConfig({ settleWorkspace: true }).workspace).toBe("./workspace");
     expect(persisted()).toBe("./workspace");
   });
 
@@ -109,14 +109,14 @@ describe("loadConfig ignores a workspace no write zone may have", () => {
     const docs = mkdtempSync(join(tmpdir(), "ws-location-docs-"));
     process.env.LAX_DOCUMENTS_DIR = docs;
     writeWorkspace(homedir());
-    expect(loadConfig().workspace).toBe(join(docs, "Local Agent X", "workspace"));
+    expect(loadConfig({ settleWorkspace: true }).workspace).toBe(join(docs, "Local Agent X", "workspace"));
     rmSync(docs, { recursive: true, force: true });
   });
 
   it("keeps an ordinary workspace", () => {
     const ws = join(dataDir, "mine");
     writeWorkspace(ws);
-    expect(loadConfig().workspace).toBe(ws);
+    expect(loadConfig({ settleWorkspace: true }).workspace).toBe(ws);
     expect(persisted()).toBe(ws);
   });
 
@@ -124,7 +124,7 @@ describe("loadConfig ignores a workspace no write zone may have", () => {
     const ws = join(dataDir, "saved");
     writeWorkspace(ws);
     process.env.LAX_WORKSPACE = homedir();
-    expect(loadConfig().workspace).toBe("./workspace");
+    expect(loadConfig({ settleWorkspace: true }).workspace).toBe("./workspace");
     expect(persisted()).toBe(ws);
   });
 });

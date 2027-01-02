@@ -69,6 +69,8 @@ const NOT_STORED_TEXT: Record<string, Record<string, string>> = {
   "artifacts.ts": { "{ artifacts:": "the files and links a chat made, which open only if they are whole", "{ available:": "a flag: whether a desktop app is there to show a file's folder", "{ path: file }": "where a file the chat listed is on this computer" },
   "bridges/cron.ts": { "{ ok: true, schedule:": "the caller's own words as a schedule", "{ ok: true, deleted:": "a flag", "{ ok: true, settings:": "settings" },
   "bridges/cron/reports.ts": { "{ reports: files.map": "file names", "{ ok: true, deleted }": "a count" },
+  "bridges/cron/scheduled-view.ts": {},
+  "bridges/cron/scheduled.ts": { "{ ok: true, started:": "a flag" },
   "bridges/cron/runs.ts": { "{ ok: true, message:": "the job's name", "{ ok: true, cancelled:": "a flag" },
   "chat.ts": {},
   "chat/compact-route.ts": { "{ ok: false, reason:": "a fixed sentence", "await holdTurnsDuring": "counts or a fixed sentence" },

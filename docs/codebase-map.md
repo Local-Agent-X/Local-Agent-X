@@ -13,15 +13,15 @@ code lines (comments and blank lines are free; tiers, not raw counts, so trivial
 *Oversized*: non-test files over 350 code lines and functions (`file#function`) over 100 of
 their own — the source-hygiene caps; each is held at its size in `.code-size-ratchet`.
 
-**Totals:** 87 top-level dirs · 87 live · 0 with no live importer · 2998 non-test source files · 13 oversized · 366 nearing the size cap.
+**Totals:** 87 top-level dirs · 87 live · 0 with no live importer · 3000 non-test source files · 13 oversized · 366 nearing the size cap.
 
 ## Live directories (by how wired-in they are)
 
 | Directory | Importers | Files | Size | Oversized |
 |---|--:|--:|:--:|--:|
+| `src/security/` | 274 | 100 | XL | 2 |
 | `src/ops/` | 273 | 41 | XL |  |
-| `src/security/` | 273 | 100 | XL | 2 |
-| `src/session/` | 242 | 34 | L |  |
+| `src/session/` | 243 | 34 | L |  |
 | `src/tools/` | 239 | 346 | XL | 3 |
 | `src/tool-execution/` | 181 | 145 | XL | 1 |
 | `src/canonical-loop/` | 138 | 382 | XL |  |
@@ -36,14 +36,14 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 | `src/broker-transport/` | 64 | 60 | XL | 1 |
 | `src/local-runtimes/` | 62 | 40 | XL |  |
 | `src/tool-policy/` | 61 | 22 | L |  |
-| `src/agent-store/` | 52 | 9 | M |  |
+| `src/agent-store/` | 54 | 9 | M |  |
 | `src/threat/` | 51 | 18 | L |  |
 | `src/context-manager/` | 47 | 24 | L |  |
 | `src/auth/` | 45 | 15 | L |  |
 | `src/autonomy/` | 45 | 9 | M |  |
 | `src/desktop-contract/` | 45 | 16 | M |  |
-| `src/agents/` | 41 | 52 | XL |  |
-| `src/inbox/` | 40 | 10 | L |  |
+| `src/agents/` | 42 | 52 | XL |  |
+| `src/inbox/` | 41 | 10 | L |  |
 | `src/app-runtime/` | 38 | 20 | L |  |
 | `src/server/` *(entrypoint)* | 36 | 97 | XL |  |
 | `src/agent-request/` | 34 | 23 | L |  |
@@ -54,8 +54,8 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 | `src/integrations/` | 29 | 39 | XL |  |
 | `src/persistence/` | 27 | 4 | M |  |
 | `src/voice/` | 27 | 90 | XL |  |
+| `src/cron/` | 26 | 16 | L |  |
 | `src/sandbox/` | 26 | 19 | L |  |
-| `src/cron/` | 24 | 16 | L |  |
 | `src/agent-loop/` | 23 | 2 | S |  |
 | `src/self-edit/` | 20 | 22 | L | 1 |
 | `src/orchestrator/` | 19 | 24 | L |  |
@@ -63,7 +63,7 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 | `src/mcp-client/` | 18 | 31 | XL | 1 |
 | `src/drive-mode/` | 17 | 8 | M |  |
 | `src/messaging-bridge/` | 17 | 6 | M |  |
-| `src/routes/` | 17 | 168 | XL | 2 |
+| `src/routes/` | 17 | 170 | XL | 2 |
 | `src/anthropic-client/` | 16 | 28 | L |  |
 | `src/app-renderer/` | 16 | 8 | M |  |
 | `src/auto-build/` | 16 | 113 | XL |  |
@@ -337,6 +337,7 @@ job. Comments are free: never cut them to fit.
 - `src/auto-build/workflow-resolver.ts` — 320+ code lines (cap 350)
 - `src/broker-transport/phone-projection.ts` — 320+ code lines (cap 350)
 - `src/canonical-loop/adapters/tool-call-text-corpus.ts` — 320+ code lines (cap 350)
+- `src/cron/cron-service.ts` — 320+ code lines (cap 350)
 - `src/memory/index-facts-mutate.ts` — 320+ code lines (cap 350)
 - `src/memory/tools/forget.ts` — 320+ code lines (cap 350)
 - `src/plugin-system.ts` — 320+ code lines (cap 350)
@@ -351,7 +352,6 @@ job. Comments are free: never cut them to fit.
 - `src/auto-build/agents/chunk-runner.ts` — 310+ code lines (cap 350)
 - `src/canonical-loop/process-execution-backend.ts` — 310+ code lines (cap 350)
 - `src/canonical-loop/scheduler.ts` — 310+ code lines (cap 350)
-- `src/cron/cron-service.ts` — 310+ code lines (cap 350)
 - `src/memory/index-core.ts` — 310+ code lines (cap 350)
 - `src/routes/connector-proxy.ts` — 310+ code lines (cap 350)
 - `src/security/layer/security-audit.ts` — 310+ code lines (cap 350)

@@ -66,6 +66,14 @@ export function getCronFields(date: Date, tz?: string): CronFields {
   return { minute: f.minute, hour, day: f.day, month: f.month, dow };
 }
 
+/** How far `tz`'s clock (the server's own without one) is ahead of UTC at `date`, in minutes. */
+export function utcOffsetMinutes(date: Date, tz?: string): number {
+  const there = getCronFields(date, tz);
+  const minutes = there.hour * 60 + there.minute - (date.getUTCHours() * 60 + date.getUTCMinutes());
+  if (there.dow === date.getUTCDay()) return minutes;
+  return there.dow === (date.getUTCDay() + 1) % 7 ? minutes + 1440 : minutes - 1440;
+}
+
 /** Parse simple interval strings like "5m", "1h", "30s". Returns ms or null. */
 export function parseInterval(schedule: string): number | null {
   const match = schedule.match(/^(\d+)(s|m|h|d)$/);

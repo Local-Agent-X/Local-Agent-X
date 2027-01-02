@@ -36,6 +36,8 @@ describe("device allowlist", () => {
       "POST ^\\/api\\/compact$",
       "GET ^\\/api\\/chat-tool-call$",
       "GET,POST ^\\/api\\/project-names$",
+      "GET ^\\/api\\/scheduled(?:\\/[^/]+(?:\\/runs\\/[^/]+)?)?$",
+      "POST ^\\/api\\/scheduled\\/[^/]+\\/(?:run|paused)$",
     ]);
     expect(isDeviceAllowedRequest("patch", "/api/personal-agents/tpl-1")).toBe(true);
     expect(isDeviceAllowedRequest("GET", "/api/apps")).toBe(true);
@@ -115,6 +117,24 @@ describe("device allowlist", () => {
     }
     for (const p of ["/api/project-names/", "/api/project-names/x", "/api/project-names/proj-1", "/api/project-namesX", "/api/projects", "/api/projects/", "/api/projects/from-starter", "/api/projects/proj-1", "/api/projects/proj-1/agents", "/api/projects/proj-1/files"]) {
       for (const method of ["GET", "POST", "PUT", "PATCH", "DELETE"]) {
+        expect(isDeviceAllowedRequest(method, p), `${method} ${p}`).toBe(false);
+      }
+    }
+  });
+
+  // The phone lists what is scheduled, runs a job now and pauses it. Making, changing
+  // and deleting one, and the full record of it, stay on this computer.
+  it("lets the phone read what is scheduled, run it and pause it, and never reach the jobs themselves", () => {
+    for (const p of ["/api/scheduled", "/api/scheduled/cron_1", "/api/scheduled/cron_1/runs/run_1"]) {
+      expect(isDeviceAllowedRequest("GET", p), p).toBe(true);
+      for (const method of ["POST", "PUT", "PATCH", "DELETE"]) expect(isDeviceAllowedRequest(method, p), `${method} ${p}`).toBe(false);
+    }
+    for (const p of ["/api/scheduled/cron_1/run", "/api/scheduled/cron_1/paused"]) {
+      expect(isDeviceAllowedRequest("POST", p), p).toBe(true);
+      expect(isDeviceAllowedRequest("GET", p), p).toBe(false);
+    }
+    for (const method of ["GET", "POST", "PUT", "PATCH", "DELETE"]) {
+      for (const p of ["/api/cron", "/api/cron/settings", "/api/cron/cron_1", "/api/cron/cron_1/toggle", "/api/cron/cron_1/history", "/api/cron/cron_1/reports", "/api/missions", "/api/schedules", "/api/scheduled/", "/api/scheduledX", "/api/scheduled/cron_1/runs", "/api/scheduled/cron_1/delete"]) {
         expect(isDeviceAllowedRequest(method, p), `${method} ${p}`).toBe(false);
       }
     }

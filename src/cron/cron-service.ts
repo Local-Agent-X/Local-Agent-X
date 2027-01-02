@@ -72,6 +72,8 @@ export const MAX_TIMER_WAIT_MS = 20 * 24 * 3600_000;
 export class CronService {
   private jobs_internal: Map<string, CronJob> = new Map();
   private timers_internal: Map<string, ReturnType<typeof setInterval>> = new Map();
+  /** When each fixed-interval timer was started: its runs fall a whole number of intervals after it. */
+  private intervalSince = new Map<string, number>();
   private dataDir: string;
   private jobsFile: string;
   private settingsFile: string;
@@ -182,6 +184,9 @@ export class CronService {
   /** Computed next-run time for a job, in ISO. Returns null if disabled / unscheduled. */
   getNextRunAt(job: CronJob): string | null {
     if (!job.enabled || !this.settings.enabled) return null;
+    const every = getIntervalMs(job.schedule);
+    const since = this.timers_internal.has(job.id) ? this.intervalSince.get(job.id) : undefined;
+    if (every && since !== undefined) return new Date(since + (Math.floor((Date.now() - since) / every) + 1) * every).toISOString();
     const ms = msUntilNextRun(job.schedule, job.tz);
     if (ms == null) return null;
     return new Date(Date.now() + ms).toISOString();
@@ -222,6 +227,7 @@ export class CronService {
     if (fixedMs) {
       const timer = setInterval(() => this.executeJob(job, { manual: false }), fixedMs);
       this.timers_internal.set(job.id, timer);
+      this.intervalSince.set(job.id, Date.now());
     } else {
       this.scheduleCronRun(job);
     }

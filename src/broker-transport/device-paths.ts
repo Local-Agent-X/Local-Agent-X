@@ -141,6 +141,12 @@ export const DEVICE_HTTP_ROUTES: ReadonlyArray<{ path: RegExp; methods: readonly
   // ordinary project from a name and reads nothing else sent. Changing or deleting
   // one, and all of /api/projects (folders, agents, secrets, tools), stays out.
   { path: /^\/api\/project-names$/, methods: ["GET", "POST"] },
+  // What is scheduled on this computer, for the phone's Scheduled screen (routes/
+  // bridges/cron/scheduled.ts): a list, one job with its runs, one run's report, run
+  // it now, pause it. None says a job's prompt, keys, tools or files. All of
+  // /api/cron, where jobs are made, changed and deleted, stays out.
+  { path: /^\/api\/scheduled(?:\/[^/]+(?:\/runs\/[^/]+)?)?$/, methods: ["GET"] },
+  { path: /^\/api\/scheduled\/[^/]+\/(?:run|paused)$/, methods: ["POST"] },
 ];
 
 /** The prefixes that name a file by its path, whose path is checked here too. */

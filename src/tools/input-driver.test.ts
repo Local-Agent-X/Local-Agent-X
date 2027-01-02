@@ -64,11 +64,9 @@ describe.skipIf(!supported)("pressKeys always releases the chord (no stuck modif
   });
 
   it("releases even when abort fires between press and release", async () => {
-    // Signal is NOT aborted at entry (so the top-of-fn checkAbort passes and
-    // pressKey runs), then flips to aborted so the POST-press checkAbort throws
-    // — the exact window where a modifier would leak without the finally.
-    let reads = 0;
-    const signal = { get aborted() { return ++reads > 1; } } as unknown as AbortSignal;
+    // Aborted from the moment both keys are down, so the POST-press checkAbort
+    // throws — the exact window where a modifier would leak without the finally.
+    const signal = { get aborted() { return held.size === 2; }, addEventListener() {}, removeEventListener() {} } as unknown as AbortSignal;
     await expect(pressKeys(["ctrl", "a"], signal)).rejects.toThrow(/aborted/i);
     // The bug: release skipped → modifier latched. The fix: release still ran.
     expect(held.size).toBe(0);

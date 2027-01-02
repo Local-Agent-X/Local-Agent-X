@@ -98,7 +98,7 @@ describe("playKeyEdges", () => {
       { at: 0, key: "shift", down: true },
       { at: 60_000, key: "space", down: true },
     ], stop.signal);
-    await new Promise((r) => setTimeout(r, 10));
+    await vi.waitFor(() => expect(events).toHaveLength(2), { interval: 2 });
     stop.abort();
     await expect(playing).rejects.toThrow();
     expect(events.map((x) => x.e)).toEqual(["down 1", "down 3", "up 3", "up 1"]);

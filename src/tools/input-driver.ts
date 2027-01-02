@@ -22,7 +22,7 @@
 
 import { createLogger } from "../logger.js";
 import { sleep } from "../util/time.js";
-import { refuseKeysToOwnWindow, refusePressOnOwnWindow, type PressedBy } from "./own-windows.js";
+import { refuseKeysToOwnWindow, refusePressOnOwnWindow, OwnWindowError, type PressedBy } from "./own-windows.js";
 
 const logger = createLogger("tools.input");
 
@@ -217,12 +217,44 @@ export async function clickMouse(
     else await mod.mouse.move(mod.straightTo(new mod.Point(opts.x, opts.y)));
   }
   checkAbort(signal);
-  // Where the pointer is, not where it was sent: a press lands there.
-  if (opts.by !== "owner") await refusePressOnOwnWindow(await mod.mouse.getPosition());
-  checkAbort(signal);
   const button = toButton(mod, opts.button ?? "left");
-  if (opts.double) await mod.mouse.doubleClick(button);
-  else await mod.mouse.click(button);
+  if (opts.by === "owner") {
+    if (opts.double) await mod.mouse.doubleClick(button);
+    else await mod.mouse.click(button);
+    return;
+  }
+  // A double-click is two clicks, as the library's own is, each asked about: the
+  // first can close the window that covered Agent X. Far closer together than
+  // the shortest double-click time Windows and the Mac can be set to (200 ms).
+  for (let n = 0; n < (opts.double ? 2 : 1); n++) {
+    await pressOnceAllowed(mod.mouse, () => refusePressHere(mod), () => mod.mouse.click(button), signal)
+      .catch((e) => { throw n > 0 && e instanceof OwnWindowError ? e.after("The first click of the two was made.") : e; });
+  }
+}
+
+/** Where the pointer is, not where it was sent: a press lands there. */
+async function refusePressHere(mod: typeof import("@nut-tree-fork/nut-js")): Promise<void> {
+  await refusePressOnOwnWindow(await mod.mouse.getPosition());
+}
+
+/** Ask, then press at once. The input library waits before each action, time
+ *  enough for another window to come up under the press, so its wait is taken
+ *  before asking and not again after. */
+async function pressOnceAllowed(
+  device: { config: { autoDelayMs: number } },
+  ask: () => Promise<void>,
+  press: () => Promise<unknown>,
+  signal?: AbortSignal,
+): Promise<void> {
+  const wait = device.config.autoDelayMs;
+  await sleep(wait, signal);
+  checkAbort(signal);
+  await ask();
+  checkAbort(signal);
+  device.config.autoDelayMs = 0; // read as the action starts, so it is put back at once
+  let pressing: Promise<unknown>;
+  try { pressing = press(); } finally { device.config.autoDelayMs = wait; }
+  await pressing;
 }
 
 export async function dragMouse(
@@ -238,9 +270,7 @@ export async function dragMouse(
   const btn = toButton(mod, button);
   await refusePressOnOwnWindow(to); // what is dragged is dropped there
   await mod.mouse.setPosition(new mod.Point(from.x, from.y));
-  await refusePressOnOwnWindow(await mod.mouse.getPosition());
-  checkAbort(signal);
-  await mod.mouse.pressButton(btn);
+  await pressOnceAllowed(mod.mouse, () => refusePressHere(mod), () => mod.mouse.pressButton(btn), signal);
   try {
     await mod.mouse.move(mod.straightTo(new mod.Point(to.x, to.y)));
   } finally {
@@ -285,20 +315,17 @@ export async function scroll(dx: number, dy: number, signal?: AbortSignal): Prom
   else if (dx < 0) await mouse.scrollLeft(-dx);
 }
 
-/** Typed a few characters at a time, and Enter and Tab by themselves, so text
- *  stops where the keyboard moves to a window it must not reach. */
-const TYPED_PIECE = /[\r\n\t]|[^\r\n\t]{1,16}/gu;
-
+/** Typed one character at a time, as the library does, each asked about: any of
+ *  them can close a window or press the button that has the keyboard. */
 export async function typeOnDesktop(text: string, signal?: AbortSignal, by: PressedBy = "model"): Promise<void> {
   assertSupportedOS();
   await assertPermission();
   checkAbort(signal);
   const { keyboard } = await nut();
   if (by === "owner") { await keyboard.type(text); return; }
-  for (const piece of text.match(TYPED_PIECE) ?? []) {
-    await refuseKeysToOwnWindow();
-    checkAbort(signal);
-    await keyboard.type(piece);
+  for (const [n, character] of [...text].entries()) {
+    await pressOnceAllowed(keyboard, () => refuseKeysToOwnWindow(), () => keyboard.type(character), signal)
+      .catch((e) => { throw n > 0 && e instanceof OwnWindowError ? e.after(`The first ${n} characters were typed.`) : e; });
   }
 }
 
@@ -332,8 +359,10 @@ export async function pressKeys(keyNames: string[], signal?: AbortSignal, holdMs
   if (by !== "owner") await refuseKeysToOwnWindow(keyNames);
   const pressed: number[] = [];
   try {
-    for (const key of keys) {
-      await kb.pressKey(key);
+    for (const [i, key] of keys.entries()) {
+      // Each key as it goes down: one before it can have closed the window in front.
+      if (by === "owner") await kb.pressKey(key);
+      else await pressOnceAllowed(mod.keyboard, () => refuseKeysToOwnWindow(keyNames.slice(0, i + 1)), () => kb.pressKey(key), signal);
       pressed.push(key);
     }
     if (holdMs > 0) await sleep(holdMs, signal);
@@ -381,8 +410,7 @@ export async function playKeyEdges(edges: readonly KeyEdge[], signal?: AbortSign
       const n = held.get(code) ?? 0;
       if (edges[i].down) {
         if (n === 0) {
-          await refuseKeysToOwnWindow([...heldNames.values(), edges[i].key]);
-          await kb.pressKey(code);
+          await pressOnceAllowed(mod.keyboard, () => refuseKeysToOwnWindow([...heldNames.values(), edges[i].key]), () => kb.pressKey(code), signal);
         }
         heldNames.set(code, edges[i].key);
         held.set(code, n + 1);

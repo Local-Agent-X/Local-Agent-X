@@ -9,6 +9,7 @@ import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vites
 const APP = 4242, OTHER = 77;
 const NOTEPAD = { pid: OTHER, program: "C:\\Windows\\notepad.exe" };
 const AGENT_X = { pid: APP, program: "C:\\Programs\\Local Agent X\\Local Agent X.exe" };
+const BROWSER = { pid: 88, program: "D:\\Anything\\browser.exe" };
 const POPUP = { pid: 9, program: "C:\\Windows\\SystemApps\\ShellExperienceHost_cw5n1h2txyewy\\ShellExperienceHost.exe" };
 
 const os = vi.hoisted(() => ({
@@ -18,6 +19,7 @@ const os = vi.hoisted(() => ({
   focus: (): { pid: number; program: string } | null => null,
   pointer: { x: 0, y: 0 },
   waiting: 0,
+  noRecord: false,
 }));
 vi.mock("@nut-tree-fork/nut-js", () => ({
   Key: new Proxy({}, { get: (_t, name) => name }),
@@ -43,6 +45,7 @@ vi.mock("@nut-tree-fork/nut-js", () => ({
   },
 }));
 vi.mock("./window-process-win.js", () => ({ processAtPoint: (x: number, y: number) => os.at(x, y), focusedProcess: () => os.focus() }));
+vi.mock("./registered-browsers-win.js", () => ({ isRegisteredBrowser: (program: string) => (os.noRecord || !program ? null : program === "D:\\Anything\\browser.exe") }));
 vi.mock("../approval-manager.js", () => ({ getApprovalManager: () => ({ pendingCount: () => os.waiting }) }));
 vi.mock("./computer-control-glow.js", () => ({ withControlGlow: (f: () => Promise<unknown>) => f() }));
 vi.mock("./computer-frame.js", async (orig) => ({ ...(await orig<typeof import("./computer-frame.js")>()), frontWindow: async () => null }));
@@ -62,7 +65,7 @@ const computer = (args: Record<string, unknown>) => computerTool.execute({ _sess
 
 beforeEach(() => {
   process.env.LAX_PARENT_PID = String(APP);
-  Object.assign(os, { sent: [], at: () => NOTEPAD, focus: () => NOTEPAD, pointer: { x: 0, y: 0 }, waiting: 0 });
+  Object.assign(os, { sent: [], at: () => NOTEPAD, focus: () => NOTEPAD, pointer: { x: 0, y: 0 }, waiting: 0, noRecord: false });
 });
 afterEach(() => { vi.restoreAllMocks(); });
 
@@ -105,12 +108,79 @@ describe("a press on Agent X's own window", () => {
   });
 
   it("text and sequences stop where the keyboard moves to it", async () => {
+    os.focus = () => (os.sent.length < 2 ? NOTEPAD : AGENT_X);
+    const typed = await computer({ action: "type", text: "ok yes" });
+    expect(typed.status).toBe("blocked");
+    expect(typed.content).toMatch(/The first 2 characters were typed/);
+    expect(os.sent).toEqual(["type o", "type k"]);
     os.focus = () => (os.sent.length === 0 ? NOTEPAD : AGENT_X);
-    expect((await computer({ action: "type", text: "hello\nyes" })).status).toBe("blocked");
-    expect(os.sent).toEqual(["type hello"]);
     os.sent = [];
     expect((await computer({ action: "sequence", steps: [{ keys: ["a"] }, { keys: ["enter"], at_ms: 60 }] })).status).toBe("blocked");
     expect(os.sent).toEqual(["down A", "up A"]);
+  });
+});
+
+describe("an action that presses more than once asks before each press", () => {
+  /** The window in front closes at the first press, and Agent X is under it. */
+  const uncovered = (pressed: string) => () => (os.sent.includes(pressed) ? AGENT_X : NOTEPAD);
+
+  it("a double-click whose first click closes what covered Agent X", async () => {
+    os.at = uncovered("click");
+    const r = await computer({ action: "click", x: 5, y: 5, double: true });
+    expect(r.status).toBe("blocked");
+    expect(r.content).toMatch(/The first click of the two was made/);
+    expect(os.sent).toEqual(["click"]);
+  });
+
+  it("a chord whose earlier keys close it", async () => {
+    os.focus = uncovered("down F4");
+    expect((await computer({ action: "press", keys: ["alt", "f4", "enter"] })).status).toBe("blocked");
+    expect(os.sent).toEqual(["down LeftAlt", "down F4", "up F4", "up LeftAlt"]);
+  });
+
+  it("an approval that comes up between the two clicks of a double-click in a browser", async () => {
+    os.at = () => { os.waiting = os.sent.length; return BROWSER; };
+    expect((await computer({ action: "click", x: 5, y: 5, double: true })).status).toBe("blocked");
+    expect(os.sent).toEqual(["click"]);
+  });
+
+  it("both clicks of a double-click land as one, in any other app", async () => {
+    const at: number[] = [];
+    os.at = () => { at.push(performance.now()); return NOTEPAD; };
+    await computer({ action: "click", x: 5, y: 5 });
+    at.length = 0; os.sent = [];
+    expect((await computer({ action: "click", x: 5, y: 5, double: true })).isError).toBeFalsy();
+    expect(os.sent).toEqual(["click", "click"]);
+    expect(at).toHaveLength(2);
+    expect(at[1] - at[0]).toBeLessThan(200); // the shortest double-click time there is
+  });
+
+  it("waits before it asks, never between the answer and the press", async () => {
+    const nut = (await import("@nut-tree-fork/nut-js")) as unknown as { mouse: { config: { autoDelayMs: number }; click: () => Promise<void> } };
+    const pauses: number[] = [];
+    vi.spyOn(nut.mouse, "click").mockImplementation(async () => { pauses.push(nut.mouse.config.autoDelayMs); });
+    await computer({ action: "click", x: 5, y: 5, double: true });
+    expect(pauses).toEqual([0, 0]);
+    expect(nut.mouse.config.autoDelayMs).toBe(30);
+  });
+});
+
+describe("a web browser, where Agent X can be open too", () => {
+  beforeEach(() => { os.at = () => BROWSER; os.focus = () => BROWSER; });
+
+  it.each([...CLICKS, ...KEYS])("%s: refused while an approval waits, and only then", async (_what, args) => {
+    os.waiting = 1;
+    const r = await computer(args);
+    expect(r.status).toBe("blocked");
+    expect(r.content).toMatch(/an approval is waiting.*a web browser's window/);
+    expect(os.sent).toEqual([]);
+    os.waiting = 0;
+    expect((await computer(args)).isError).toBeFalsy();
+  });
+
+  it("any window counts as one while the record of browsers can't be read", async () => {
+    os.at = () => NOTEPAD; os.noRecord = true; os.waiting = 1;
+    expect((await computer({ action: "click", x: 5, y: 5 })).status).toBe("blocked");
   });
 });
 

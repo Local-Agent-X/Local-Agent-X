@@ -11,7 +11,11 @@
  * Where that can't be told, a press is refused only while an approval is
  * waiting, the one time it could be answered by it:
  *   - the OS gave no answer, or the app does not run as a desktop app (then its
- *     page is in an ordinary browser, whose windows are all the browser's);
+ *     page is in an ordinary browser, and no pid says which windows are its own);
+ *   - the window is a web browser's: the page in it may be Agent X's own (the
+ *     app menu's "Open in Browser"), signed in as the owner. Browsers are the
+ *     apps the system has registered to open http addresses, so one that
+ *     nobody registered is taken for any other app;
  *   - the window is the system's notification popup, which shows every app's
  *     notifications, Agent X's "Approval needed" among them, as its own.
  *   - Linux: no answer is asked for, and the driver does not run there at all
@@ -24,6 +28,7 @@
 import { DESKTOP_ENV } from "../desktop-contract/env.js";
 import type { ToolResult } from "../types.js";
 import { focusedProcess, processAtPoint, type WindowProcess } from "./window-process-win.js";
+import { isRegisteredBrowser } from "./registered-browsers-win.js";
 import { readMacFocusedProcess, readMacProcessAtPoint } from "./ui-automation.js";
 
 /** Who makes a press: the model's tool call, or the owner through the app. */
@@ -32,14 +37,16 @@ export type PressedBy = "model" | "owner";
 /** The programs that draw the system's notification popups. */
 const NOTIFICATION_HOSTS = /[\\/](?:ShellExperienceHost\.exe|NotificationCenter)$/i;
 
-/** A press refused because it would land on Agent X itself, or might. */
+/** A press refused because it would land on Agent X itself, or might. `done` is
+ *  what the same action had already pressed, which the refusal must not hide. */
 export class OwnWindowError extends Error {
   readonly result: ToolResult;
-  constructor(message: string, recovery: string) {
+  constructor(message: string, private readonly recovery: string) {
     super(message);
     this.name = "OwnWindowError";
     this.result = { content: message, isError: true, status: "blocked", metadata: { layer: "input-driver", recovery } };
   }
+  after(done: string): OwnWindowError { return new OwnWindowError(`${this.message} ${done}`, this.recovery); }
 }
 
 /** Is this window Agent X's: yes, no, or null when that can't be told. */
@@ -64,15 +71,27 @@ async function asked(win: () => WindowProcess | null, mac: () => Promise<WindowP
   }
 }
 
+/** Is this a web browser's window; null when that can't be told. */
+function isBrowserWindow(win: WindowProcess): boolean | null {
+  try {
+    return process.platform === "win32" ? isRegisteredBrowser(win.program) : win.browser ?? null;
+  } catch {
+    return null;
+  }
+}
+
 async function refuseIfOwn(win: WindowProcess | null, own: string, recovery: string): Promise<void> {
   const mine = isOwnWindow(win);
   if (mine) throw new OwnWindowError(own, recovery);
-  if (mine === null && await approvalWaiting()) {
-    throw new OwnWindowError(
-      "Refused: an approval is waiting for the user, and this could land on it: the computer can't say whose window is there.",
-      "Wait for the user to answer the approval, then try again. You may still look at the screen.",
-    );
-  }
+  if (!await approvalWaiting()) return;
+  const browser = win && mine === false ? isBrowserWindow(win) : null;
+  if (browser === false) return;
+  throw new OwnWindowError(
+    `Refused: an approval is waiting for the user, and this could land on it: ${browser
+      ? "this is a web browser's window, and Local Agent X can be open in it."
+      : "the computer can't say whose window is there."}`,
+    "Wait for the user to answer the approval, then try again. You may still look at the screen, and work in other apps.",
+  );
 }
 
 /** Throws when a mouse press at this desktop point would land on Agent X. */

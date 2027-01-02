@@ -13,8 +13,10 @@ import { createRequire } from "node:module";
 
 type Koffi = typeof import("koffi");
 
-/** The process that owns a window, and its program's path ("" when unreadable). */
-export interface WindowProcess { pid: number; program: string }
+/** The process that owns a window, and its program's path ("" when unreadable).
+ *  `browser`, whether it is a web browser, comes with the Mac's answer only
+ *  (null: can't be told); Windows is asked by the program (registered-browsers-win.ts). */
+export interface WindowProcess { pid: number; program: string; browser?: boolean | null }
 
 interface Win32 {
   WindowFromPoint: (point: { x: number; y: number }) => unknown;

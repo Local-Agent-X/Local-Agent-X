@@ -52,7 +52,7 @@ const ROLE_TYPES: Readonly<Record<string, string>> = {
 };
 const VALUE_TYPES = new Set(["edit", "combobox"]);
 
-interface Mac {
+export interface Mac {
   koffi: Koffi;
   f: Record<string, Fn>;
   strings: Map<string, Ptr>;
@@ -132,7 +132,7 @@ export function cfString(m: Mac, s: string): Ptr {
 
 function typeOf(m: Mac, p: Ptr): unknown { return p ? m.f.CFGetTypeID(p) : undefined; }
 
-function stringOf(m: Mac, p: Ptr): string {
+export function stringOf(m: Mac, p: Ptr): string {
   if (!p || typeOf(m, p) !== m.types.string) return "";
   const size = Number(m.f.CFStringGetMaximumSizeForEncoding(m.f.CFStringGetLength(p), UTF8)) + 1;
   const buf = Buffer.alloc(size);

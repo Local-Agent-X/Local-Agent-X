@@ -32,6 +32,8 @@ describe("getPricing — real rates", () => {
     expect(getPricing("claude-opus-4-8")).toEqual({ input: 5, output: 25 });
     expect(getPricing("gpt-5.4")).toEqual({ input: 2.50, output: 15 });
     expect(getPricing("gemini-3.1-pro-preview")).toEqual({ input: 2, output: 12 });
+    // The Flash intro rate ended 2026-12-31; 3.7 routes to 3.8.
+    for (const id of ["gemini-3.8-flash", "gemini-3.7-flash", "gemini-3.6-flash"]) expect(getPricing(id)).toEqual({ input: 1.5, output: 7.5 });
   });
 
   it("prices the gpt-5.6 tiers at their per-tier rates, not a family default", () => {

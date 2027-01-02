@@ -61,7 +61,36 @@ export interface GeminiNativeRequest {
 // `done` also carries the thought signature of each function call that had one,
 // by call id, for the adapter to keep on the assistant row (row-reasoning.ts).
 export type GeminiTransportEvent = TransportEvent | { type: "thinking"; delta?: string } | GeminiDoneEvent;
-type GeminiDoneEvent = Extract<TransportEvent, { type: "done" }> & { thoughtSignatures?: GeminiCallSignatures };
+type GeminiDoneEvent = Omit<Extract<TransportEvent, { type: "done" }>, "usage"> & { usage?: GeminiUsage; thoughtSignatures?: GeminiCallSignatures };
+
+/** One request's tokens as Google bills them. */
+export interface GeminiUsage {
+  /** The whole prompt, its cached part included. */
+  inputTokens: number;
+  /** The reply and the thinking before it: both are billed as output. */
+  outputTokens: number;
+  /** The part of inputTokens read from Google's cache; absent when not reported. */
+  cachedTokens?: number;
+}
+
+/** generateContent's UsageMetadata, the fields that are billed (its API
+ *  reference, read 2027-01-01). Thoughts are counted beside the candidates,
+ *  not in them. Gemini 4 bills cache writes from 2027-01-12 and no field
+ *  reports how many tokens were written, so they are not recorded. */
+interface GeminiUsageMetadata {
+  promptTokenCount?: number;
+  cachedContentTokenCount?: number;
+  candidatesTokenCount?: number;
+  thoughtsTokenCount?: number;
+}
+
+function geminiUsage(um: GeminiUsageMetadata): GeminiUsage {
+  return {
+    inputTokens: um.promptTokenCount ?? 0,
+    outputTokens: (um.candidatesTokenCount ?? 0) + (um.thoughtsTokenCount ?? 0),
+    ...(um.cachedContentTokenCount !== undefined ? { cachedTokens: um.cachedContentTokenCount } : {}),
+  };
+}
 
 /**
  * Thought signatures (Gemini 3; rules checked 2026-11-13 against Google's
@@ -243,7 +272,7 @@ export function defaultGeminiNativeTransport(): GeminiNativeTransport {
       const decoder = new TextDecoder();
       let buf = "";
       let stopReason: string | undefined;
-      let usage: { inputTokens: number; outputTokens: number } | undefined;
+      let usageMetadata: GeminiUsageMetadata | undefined;
       const signatures: GeminiCallSignatures = {};
       let grounded = false;
 
@@ -251,7 +280,7 @@ export function defaultGeminiNativeTransport(): GeminiNativeTransport {
         let obj: {
           candidates?: Array<{ content?: { parts?: Part[] }; finishReason?: string; groundingMetadata?: { webSearchQueries?: string[] } }>;
           promptFeedback?: { blockReason?: string };
-          usageMetadata?: { promptTokenCount?: number; candidatesTokenCount?: number };
+          usageMetadata?: GeminiUsageMetadata;
         };
         try { obj = JSON.parse(json); } catch { return; }
         const cand = obj.candidates?.[0];
@@ -282,8 +311,8 @@ export function defaultGeminiNativeTransport(): GeminiNativeTransport {
         // only promptFeedback.blockReason (SAFETY, PROHIBITED_CONTENT, …).
         // Report it as the stop so the adapter's refusal mapping sees it.
         else if (!cand && obj.promptFeedback?.blockReason) stopReason = obj.promptFeedback.blockReason;
-        const um = obj.usageMetadata;
-        if (um) usage = { inputTokens: um.promptTokenCount ?? 0, outputTokens: um.candidatesTokenCount ?? 0 };
+        // Each frame's counts are running totals, and a frame may leave one out.
+        if (obj.usageMetadata) usageMetadata = { ...usageMetadata, ...obj.usageMetadata };
       };
 
       try {
@@ -305,7 +334,7 @@ export function defaultGeminiNativeTransport(): GeminiNativeTransport {
       } catch (e) {
         yield { type: "error", code: "stream_exception", message: (e as Error).message, retryable: false, ...providerErrorFieldsOf(e) };
       }
-      yield { type: "done", stopReason, ...(usage ? { usage } : {}), ...(Object.keys(signatures).length > 0 ? { thoughtSignatures: signatures } : {}) };
+      yield { type: "done", stopReason, ...(usageMetadata ? { usage: geminiUsage(usageMetadata) } : {}), ...(Object.keys(signatures).length > 0 ? { thoughtSignatures: signatures } : {}) };
     },
   };
 }

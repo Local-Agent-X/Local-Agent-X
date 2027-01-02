@@ -218,7 +218,7 @@ async function overviewLoadContext() {
   var question = overviewPlanAsked();
   var status;
   try {
-    var res = await apiFetch('/api/sessions/' + encodeURIComponent(overviewChatId()) + '/context?detail=1');
+    var res = await apiFetch('/api/sessions/' + encodeURIComponent(overviewChatId()) + '/context?detail=1', overviewPlanZone());
     var body = await res.json();
     status = res.status === 404 ? { known: false } : body;
     overviewPlanAnswered(question, body);

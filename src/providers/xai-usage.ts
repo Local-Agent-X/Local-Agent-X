@@ -34,8 +34,8 @@ const FRESH_MS = 3 * 60_000;
 const BACK_OFF_MS = 5 * 60_000;
 const MAX_BACK_OFF_MS = 60 * 60_000;
 
-const PERIODS: Record<string, { id: string; label: string }> = {
-  USAGE_PERIOD_TYPE_WEEKLY: { id: "7d", label: "weekly" },
+const PERIODS: Record<string, { id: string; label: string; lengthMs?: number }> = {
+  USAGE_PERIOD_TYPE_WEEKLY: { id: "7d", label: "weekly", lengthMs: 7 * 86_400_000 },
   USAGE_PERIOD_TYPE_MONTHLY: { id: "month", label: "monthly" },
 };
 const SOME_PERIOD = { id: "period", label: "usage" };
@@ -47,8 +47,13 @@ export function xaiUsageWindow(body: unknown): UsageWindow | null {
   if (typeof used !== "number" || !Number.isFinite(used) || used < 0) return null;
   const period = fieldsOf(config.currentPeriod);
   const of = typeof period.type === "string" && Object.hasOwn(PERIODS, period.type) ? PERIODS[period.type] : SOME_PERIOD;
-  const end = typeof period.end === "string" ? Date.parse(period.end) : NaN;
-  return { ...of, usedFraction: Math.min(1, used / 100), ...(end > 0 ? { resetsAt: end } : {}) };
+  const end = timeOf(period.end);
+  const length = end - timeOf(period.start);
+  return { ...of, usedFraction: Math.min(1, used / 100), ...(end > 0 ? { resetsAt: end } : {}), ...(length > 0 ? { lengthMs: length } : {}) };
+}
+
+function timeOf(value: unknown): number {
+  return typeof value === "string" ? Date.parse(value) : NaN;
 }
 
 function fieldsOf(value: unknown): Record<string, unknown> {

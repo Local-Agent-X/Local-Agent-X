@@ -12,6 +12,8 @@
  * chat's, so the 404 for a chat with nothing in it yet carries it too.
  * `?plan=1` says somebody opened it: old numbers a provider has to be asked for
  * are asked for then, in the background, and `planUsage.refreshing` says so.
+ * `planUsage.warning` names days ("tonight", "Sunday") in the viewer's time
+ * zone, which the `X-Time-Zone` header says ("America/Chicago").
  *
  * With the last round the provider counted also comes
  *   breakdown?: { id, label, tokens }[]
@@ -59,6 +61,8 @@ interface ChatModel { provider: string; model: string }
 
 const CONTEXT_PATH = /^\/api\/sessions\/([^/]+)\/context$/;
 
+const TIME_ZONE_HEADER = "x-time-zone";
+
 export async function handleSessionContextRoute(
   method: string,
   url: URL,
@@ -75,7 +79,8 @@ export async function handleSessionContextRoute(
   const turnRunning = hasActiveTurn(id);
   const chat = chatModel(id, ctx);
   if (url.searchParams.get("plan") === "1") refreshOldPlanUsage(chat.provider); // not waited for
-  const planUsage = planUsageOf(chat.provider, chat.model);
+  const timeZone = req.headers[TIME_ZONE_HEADER];
+  const planUsage = planUsageOf(chat.provider, chat.model, Date.now(), typeof timeZone === "string" ? timeZone : undefined);
   // A new chat's first turn may run before anything of it is saved.
   if (!session && !turnRunning) { jsonResponse(res, 404, { error: `Session not found: ${id}`, planUsage }, req); return true; }
 

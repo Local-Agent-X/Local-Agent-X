@@ -22,9 +22,11 @@
 import { claudeSignInRoute } from "../auth/anthropic.js";
 import { loadTokens } from "../auth/index.js";
 import { loadXaiTokens } from "../auth/xai.js";
+import { isLocalOnlyMode } from "../local-only-policy.js";
 import { isCloudModel } from "../ollama-cloud.js";
 import { isCloudModelTarget } from "../session/private-session.js";
 import { getSetting } from "../settings.js";
+import { planWarning, type PlanNumbers, type PlanWarning } from "./plan-pace.js";
 import type { ProviderId } from "./provider-ids.js";
 import { PROVIDERS } from "./registry.js";
 import { providerUsage, usageUnavailable, type UsageProvider, type UsageWindow } from "./usage-windows.js";
@@ -52,6 +54,8 @@ export interface PlanUsage {
   note?: string;
   /** Newer numbers are being asked for: read this again in a few seconds. */
   refreshing?: true;
+  /** A limit will run out before it resets, or has (plan-pace.ts); with `reported` only. */
+  warning?: PlanWarning;
 }
 
 /** Where a chat's plan numbers come from, or why there are none. */
@@ -102,10 +106,31 @@ export function refreshOldPlanUsage(provider: string): void {
   void ASKED.get(provider)?.refresh({ ifOld: true });
 }
 
-/** The plan usage of a chat on `provider` and `model`. */
-export function planUsageOf(provider: string, model: string, now = Date.now()): PlanUsage {
-  const usage = knownPlanUsage(provider, model, now);
+/** The providers that report a plan, by what a person calls it. */
+const PLAN_NAMES: Record<UsageProvider, string> = { anthropic: "Claude", codex: "ChatGPT", xai: "Grok" };
+
+/** The plan usage of a chat on `provider` and `model`, for somebody whose clock is in `timeZone`. */
+export function planUsageOf(provider: string, model: string, now = Date.now(), timeZone?: string): PlanUsage {
+  const known = knownPlanUsage(provider, model, now);
+  const warning = warningOf(known, model, now, timeZone);
+  const usage = warning ? { ...known, warning } : known;
   return ASKED.get(provider)?.isAsked() ? { ...usage, refreshing: true } : usage;
+}
+
+function warningOf({ provider, state }: PlanUsage, model: string, now: number, timeZone: string | undefined): PlanWarning | undefined {
+  const numbers = (of: UsageProvider): PlanNumbers[] => {
+    const usage = knownPlanUsage(of, "", now).state === "reported" && providerUsage(of);
+    return usage ? [{ name: PLAN_NAMES[of], ...usage }] : [];
+  };
+  if (state !== "reported" || !isPlanName(provider)) return undefined;
+  const [mine] = numbers(provider);
+  // In local-only mode no hosted plan is one to go to.
+  const others = isLocalOnlyMode() ? [] : Object.keys(PLAN_NAMES).filter(isPlanName).filter((p) => p !== provider).flatMap(numbers);
+  return mine && planWarning(mine, model, others, now, timeZone);
+}
+
+function isPlanName(provider: string): provider is UsageProvider {
+  return Object.hasOwn(PLAN_NAMES, provider);
 }
 
 function knownPlanUsage(provider: string, model: string, now: number): PlanUsage {

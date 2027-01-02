@@ -376,6 +376,18 @@ describe("Plan usage", () => {
     expect(el.textContent).toContain("As of " + time(at));
   });
 
+  it("warns above the limits, in the server's words, for as long as they hold", () => {
+    const warning = { text: "At this pace you'll run out <tonight>.", suggestion: "Grok has 99% left this week.", until: at + 60_000 };
+    for (const open of [false, true]) {
+      const el = toEl(api.overviewPlanSection({ ...plan, warning }, at, open));
+      const box = el.querySelector(".overview-plan-warning")!;
+      expect([box.firstChild!.textContent, text(box.querySelector(".overview-muted"))]).toEqual([warning.text, warning.suggestion]);
+      expect(box.compareDocumentPosition(el.querySelector("[data-overview-plan]")!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+      expect(toEl(api.overviewPlanSection({ ...plan, warning }, at + 60_000, open)).querySelector(".overview-plan-warning")).toBeNull();
+    }
+    expect(toEl(api.overviewPlanSection({ ...plan, warning: { text: "x", until: at + 1 } }, at, false)).querySelector(".overview-plan-warning .overview-muted")).toBeNull();
+  });
+
   it("drops a limit that has reset, and says why there are no numbers", () => {
     const after = toEl(api.overviewPlanSection(plan, at + 3_600_000, false));
     expect([...after.querySelectorAll(".overview-plan-window")].map(text)).toEqual(["Weekly (Opus) 8% left"]);
@@ -403,8 +415,9 @@ describe("the Plan usage line on the page", () => {
     win.activeChat = { id: "chat-1" };
     win.lastContextStatus = null;
     answer = async () => ({ status: 200, body: { known: false, planUsage: reported(70) } });
-    win.apiFetch = async (path: string) => {
+    win.apiFetch = async (path: string, opts?: { headers?: Record<string, string> }) => {
       asked.push(path);
+      if (path.includes("/context")) expect(opts?.headers?.["X-Time-Zone"]).toBe(Intl.DateTimeFormat().resolvedOptions().timeZone);
       const { status, body } = path.includes("/context") ? await answer() : { status: 200, body: { docs: [], processes: [] } };
       return { status, ok: status < 400, json: async () => body };
     };

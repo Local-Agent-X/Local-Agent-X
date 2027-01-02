@@ -49,6 +49,18 @@ function overviewPlanLeft(w) {
   return '<span class="overview-plan-left' + level + '">' + Number(w.remainingPercent) + '% left</span>';
 }
 
+// Pure: the server's warning that a limit runs out before it resets, in its own
+// words (src/providers/plan-pace.ts), for as long as they hold.
+function overviewPlanWarning(warning, now) {
+  if (!warning || !warning.text || !(warning.until > now)) return '';
+  return '<div class="overview-plan-warning">' + esc(warning.text) + (warning.suggestion ? '<div class="overview-muted">' + esc(warning.suggestion) + '</div>' : '') + '</div>';
+}
+
+// The warning names days, so the server is told whose ("America/Chicago").
+function overviewPlanZone() {
+  return { headers: { 'X-Time-Zone': Intl.DateTimeFormat().resolvedOptions().timeZone } };
+}
+
 // Pure: the section, or '' while there is nothing from the server to say.
 function overviewPlanSection(plan, now, open) {
   if (!plan) return '';
@@ -62,7 +74,7 @@ function overviewPlanSection(plan, now, open) {
   var old = !open && now - p.at > OVERVIEW_PLAN_FRESH_MS ? '<div class="overview-muted">As of ' + esc(overviewPlanTime(p.at, now)) + '</div>' : '';
   var row = '<div class="overview-open" data-overview-plan role="button" tabindex="0" aria-expanded="' + !!open + '" title="When each limit resets">' +
     '<div class="overview-row"><span class="overview-plan-line">' + line + '</span>' + overviewChevron() + '</div>' + old + '</div>';
-  return overviewSection('Plan usage', overviewDropHtml(row, open ? overviewPlanDetail(p, now) : ''));
+  return overviewSection('Plan usage', overviewPlanWarning(p.warning, now) + overviewDropHtml(row, open ? overviewPlanDetail(p, now) : ''));
 }
 
 function overviewPlanDetail(p, now) {
@@ -96,7 +108,7 @@ async function overviewLoadPlan(opened) {
   var question = overviewPlanAsked();
   try {
     // A chat with nothing in it yet is a 404 that says it too.
-    var res = await apiFetch('/api/sessions/' + encodeURIComponent(question.of.chatId) + '/context' + (opened ? '?plan=1' : ''));
+    var res = await apiFetch('/api/sessions/' + encodeURIComponent(question.of.chatId) + '/context' + (opened ? '?plan=1' : ''), overviewPlanZone());
     overviewPlanAnswered(question, await res.json());
   } catch (e) { return; /* what was read last stands */ }
   renderOverview();

@@ -38,6 +38,10 @@ export interface UsageWindow {
   usedFraction: number;
   /** When it resets, epoch ms, when the provider said. */
   resetsAt?: number;
+  /** How long it runs from one reset to the next, when that is known. */
+  lengthMs?: number;
+  /** It limits only the models with this in their name ("opus"). */
+  ofModels?: string;
 }
 
 export type UsageProvider = "anthropic" | "codex" | "xai";
@@ -71,11 +75,11 @@ function fraction(v: string | undefined, scale: number): number | null {
   return Number.isFinite(n) && n >= 0 ? Math.min(1, n) : null;
 }
 
-const ANTHROPIC_WINDOWS: ReadonlyArray<{ id: string; label: string }> = [
-  { id: "5h", label: "5-hour" },
-  { id: "7d", label: "weekly" },
-  { id: "7d_opus", label: "weekly (Opus)" },
-  { id: "7d_sonnet", label: "weekly (Sonnet)" },
+const ANTHROPIC_WINDOWS: readonly Omit<UsageWindow, "usedFraction">[] = [
+  { id: "5h", label: "5-hour", lengthMs: 5 * 3_600_000 },
+  { id: "7d", label: "weekly", lengthMs: 7 * 86_400_000 },
+  { id: "7d_opus", label: "weekly (Opus)", lengthMs: 7 * 86_400_000, ofModels: "opus" },
+  { id: "7d_sonnet", label: "weekly (Sonnet)", lengthMs: 7 * 86_400_000, ofModels: "sonnet" },
 ];
 
 /** Claude's subscription windows from one reply's headers; empty when it carried none. */
@@ -85,7 +89,7 @@ export function anthropicUsageWindows(headers: HeaderSource): UsageWindow[] {
     const used = fraction(header(headers, `anthropic-ratelimit-unified-${w.id}-utilization`), 1);
     if (used === null) continue;
     const reset = Number(header(headers, `anthropic-ratelimit-unified-${w.id}-reset`));
-    out.push({ id: w.id, label: w.label, usedFraction: used, ...(reset > 0 ? { resetsAt: reset * 1000 } : {}) });
+    out.push({ ...w, usedFraction: used, ...(reset > 0 ? { resetsAt: reset * 1000 } : {}) });
   }
   return out;
 }
@@ -111,6 +115,7 @@ export function codexUsageWindows(headers: HeaderSource, now = Date.now()): Usag
       id: minutes > 0 ? `${minutes}m` : slot,
       label: minutes > 0 ? windowLabel(minutes) : slot,
       usedFraction: used,
+      ...(minutes > 0 ? { lengthMs: minutes * 60_000 } : {}),
       ...(resetsAt === undefined ? {} : { resetsAt }),
     });
   }

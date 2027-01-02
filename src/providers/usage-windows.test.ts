@@ -68,8 +68,8 @@ describe("usage windows", () => {
       "anthropic-ratelimit-unified-status": "rejected",
     });
     expect(anthropicUsageWindows(headers)).toEqual([
-      { id: "5h", label: "5-hour", usedFraction: 1, resetsAt: 1_797_400_000_000 },
-      { id: "7d", label: "weekly", usedFraction: 0.26 },
+      { id: "5h", label: "5-hour", lengthMs: 5 * 3_600_000, usedFraction: 1, resetsAt: 1_797_400_000_000 },
+      { id: "7d", label: "weekly", lengthMs: 7 * 86_400_000, usedFraction: 0.26 },
     ]);
   });
 
@@ -82,8 +82,8 @@ describe("usage windows", () => {
       "x-codex-secondary-window-minutes": "10080",
     });
     expect(codexUsageWindows(headers, 1_000)).toEqual([
-      { id: "300m", label: "5-hour", usedFraction: 0.23, resetsAt: 601_000 },
-      { id: "10080m", label: "weekly", usedFraction: 0.415 },
+      { id: "300m", label: "5-hour", lengthMs: 5 * 3_600_000, usedFraction: 0.23, resetsAt: 601_000 },
+      { id: "10080m", label: "weekly", lengthMs: 7 * 86_400_000, usedFraction: 0.415 },
     ]);
   });
 
@@ -100,7 +100,7 @@ describe("usage windows", () => {
     expect(codexUsageWindows(new Headers({
       "x-codex-primary-used-percent": "0", "x-codex-primary-window-minutes": "10080",
       "x-codex-secondary-used-percent": "0", "x-codex-secondary-window-minutes": "0",
-    }))).toEqual([{ id: "10080m", label: "weekly", usedFraction: 0 }]);
+    }))).toEqual([{ id: "10080m", label: "weekly", lengthMs: 7 * 86_400_000, usedFraction: 0 }]);
   });
 
   describe("reach the gauge from a real ChatGPT request", () => {
@@ -120,8 +120,8 @@ describe("usage windows", () => {
         provider: "codex",
         at: expect.any(Number),
         windows: [
-          { id: "300m", label: "5-hour", usedFraction: 0.23, resetsAt: usage.at + 600_000 },
-          { id: "10080m", label: "weekly", usedFraction: 0.415 },
+          { id: "300m", label: "5-hour", lengthMs: 5 * 3_600_000, usedFraction: 0.23, resetsAt: usage.at + 600_000 },
+          { id: "10080m", label: "weekly", lengthMs: 7 * 86_400_000, usedFraction: 0.415 },
         ],
       });
     }
@@ -161,8 +161,8 @@ describe("usage windows", () => {
         provider: "anthropic",
         at: expect.any(Number),
         windows: [
-          { id: "5h", label: "5-hour", usedFraction: 1, resetsAt: 1_797_400_000_000 },
-          { id: "7d", label: "weekly", usedFraction: 0.26 },
+          { id: "5h", label: "5-hour", lengthMs: 5 * 3_600_000, usedFraction: 1, resetsAt: 1_797_400_000_000 },
+          { id: "7d", label: "weekly", lengthMs: 7 * 86_400_000, usedFraction: 0.26 },
         ],
       }]);
     }

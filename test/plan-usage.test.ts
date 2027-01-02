@@ -154,6 +154,48 @@ describe("the plan usage of a chat", () => {
   });
 });
 
+// The words and the bounds: src/providers/plan-pace.test.ts.
+describe("the warning that the plan runs out before it resets", () => {
+  const runsOut = () => {
+    saveAnthropicSetupToken("made-up-setup-token-long-enough");
+    signInToChatGPT();
+    recordProviderUsage("anthropic", new Headers({ "anthropic-ratelimit-unified-7d-utilization": "0.9", "anthropic-ratelimit-unified-7d-reset": seconds(NOW + 48 * HOUR) }), NOW + 5_000);
+    recordProviderUsage("codex", new Headers({ "x-codex-primary-used-percent": "4", "x-codex-primary-window-minutes": "10080", "x-codex-primary-reset-at": seconds(NOW + 72 * HOUR) }), NOW + 5_000);
+  };
+  const shown = (provider: string) => planUsageOf(provider, "x", NOW + 6_000, "UTC").warning;
+
+  it("comes with the plan's numbers, and names another connected one with more left", () => {
+    runsOut();
+    expect(shown("anthropic")).toEqual({ text: expect.stringMatching(/^At this pace you'll run out .*, before .*\.$/), suggestion: "ChatGPT has 96% left this week.", until: expect.any(Number) });
+    for (const other of PROVIDER_IDS.filter((p) => p !== "anthropic")) expect(shown(other)).toBeUndefined();
+  });
+
+  it("names no plan signed out of, and no hosted one in local-only mode", () => {
+    runsOut();
+    const config = getRuntimeConfig();
+    setRuntimeConfig({ ...config, localOnlyMode: true });
+    try { expect(shown("anthropic")).not.toHaveProperty("suggestion"); } finally { setRuntimeConfig(config); }
+    rmSync(getAuthPath(), { force: true });
+    expect(shown("anthropic")).toBeDefined();
+    expect(shown("anthropic")).not.toHaveProperty("suggestion");
+  });
+
+  it("is in the days of whoever asks for the chat's context", async () => {
+    runsOut();
+    sessionModelPins().set("plan-zone", { provider: "anthropic", model: "claude-opus-5-6" });
+    const at = (zone: string, now: number) => {
+      vi.useFakeTimers({ toFake: ["Date"], now });
+      const out = mockResponse();
+      return handleSessionContextRoute("GET", new URL("http://127.0.0.1/api/sessions/plan-zone/context"), mockJsonRequest({}, { "x-time-zone": zone }), out.res, { flushSession: async () => undefined, secretsStore: { get: () => undefined }, sessionStore: { load: () => null }, config: getRuntimeConfig() } as never)
+        .then(() => (JSON.parse(out.body) as { planUsage: PlanUsage }).planUsage.warning!.text);
+    };
+    const now = NOW + 6_000;
+    const days = (await Promise.all(["Pacific/Pago_Pago", "Pacific/Kiritimati"].map((zone) => at(zone, now))));
+    expect(days).toEqual(["Pacific/Pago_Pago", "Pacific/Kiritimati"].map((zone) => planUsageOf("anthropic", "x", now, zone).warning!.text));
+    expect(days[0]).not.toBe(days[1]);
+  });
+});
+
 describe("another account", () => {
   const shown = (provider: string) => planUsageOf(provider, "x").state;
   const known = () => latestProviderUsage().map((p) => p.provider);
@@ -274,7 +316,7 @@ describe("Grok's usage, asked of xAI", () => {
     sessionModelPins().set("plan-opened", { provider: "xai", model: "grok-4.7" });
     const ask = async (query: string) => {
       const out = mockResponse();
-      await handleSessionContextRoute("GET", new URL("http://127.0.0.1/api/sessions/plan-opened/context" + query), mockJsonRequest({}), out.res, { flushSession: async () => undefined, sessionStore: { load: () => null }, config: getRuntimeConfig() } as never);
+      await handleSessionContextRoute("GET", new URL("http://127.0.0.1/api/sessions/plan-opened/context" + query), mockJsonRequest({}), out.res, { flushSession: async () => undefined, secretsStore: { get: () => undefined }, sessionStore: { load: () => null }, config: getRuntimeConfig() } as never);
       return (JSON.parse(out.body) as { planUsage: PlanUsage }).planUsage;
     };
     expect(await ask("")).not.toHaveProperty("refreshing");

@@ -1884,6 +1884,7 @@ button.overview-ctx-row:hover{background:var(--hover)}
 .overview-plan-left{font-variant-numeric:tabular-nums}
 .overview-plan-left.warn{color:var(--warn)}
 .overview-plan-left.low{color:var(--danger)}
+.overview-plan-warning{font-size:.72rem;line-height:1.5;color:var(--text);border-left:2px solid var(--warn);padding-left:8px;margin-bottom:8px}
 .overview-plan-note{font-size:.72rem;line-height:1.5;color:var(--muted)}
 .overview-plan-note span{color:var(--text)}
 .overview-plan-limit{margin-top:10px}

@@ -13,7 +13,7 @@ code lines (comments and blank lines are free; tiers, not raw counts, so trivial
 *Oversized*: non-test files over 350 code lines and functions (`file#function`) over 100 of
 their own — the source-hygiene caps; each is held at its size in `.code-size-ratchet`.
 
-**Totals:** 87 top-level dirs · 87 live · 0 with no live importer · 3037 non-test source files · 14 oversized · 365 nearing the size cap.
+**Totals:** 87 top-level dirs · 87 live · 0 with no live importer · 3042 non-test source files · 13 oversized · 366 nearing the size cap.
 
 ## Live directories (by how wired-in they are)
 
@@ -22,7 +22,7 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 | `src/security/` | 275 | 100 | XL | 2 |
 | `src/ops/` | 274 | 41 | XL |  |
 | `src/session/` | 251 | 35 | L |  |
-| `src/tools/` | 239 | 346 | XL | 3 |
+| `src/tools/` | 239 | 351 | XL | 3 |
 | `src/tool-execution/` | 182 | 146 | XL | 1 |
 | `src/providers/` | 146 | 39 | XL |  |
 | `src/canonical-loop/` | 140 | 382 | XL |  |
@@ -30,7 +30,7 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 | `src/memory/` | 123 | 198 | XL | 1 |
 | `src/workspace/` | 113 | 4 | M |  |
 | `src/data-lineage/` | 84 | 18 | L |  |
-| `src/browser/` | 82 | 143 | XL | 1 |
+| `src/browser/` | 83 | 143 | XL | 1 |
 | `src/agency/` | 79 | 68 | XL |  |
 | `src/chat-ws/` | 77 | 31 | L |  |
 | `src/broker-transport/` | 67 | 61 | XL | 1 |
@@ -42,7 +42,7 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 | `src/threat/` | 51 | 18 | L |  |
 | `src/context-manager/` | 47 | 24 | L |  |
 | `src/inbox/` | 47 | 10 | L |  |
-| `src/desktop-contract/` | 45 | 16 | M |  |
+| `src/desktop-contract/` | 46 | 16 | M |  |
 | `src/agents/` | 43 | 53 | XL |  |
 | `src/agent-request/` | 39 | 24 | L |  |
 | `src/app-runtime/` | 38 | 20 | L |  |
@@ -51,7 +51,7 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 | `src/net/` | 34 | 15 | L |  |
 | `src/classifiers/` | 33 | 20 | L |  |
 | `src/protocols/` | 32 | 54 | XL |  |
-| `src/cron/` | 29 | 23 | L | 1 |
+| `src/cron/` | 31 | 23 | L |  |
 | `src/integrations/` | 29 | 39 | XL |  |
 | `src/persistence/` | 27 | 4 | M |  |
 | `src/voice/` | 27 | 90 | XL |  |
@@ -292,7 +292,6 @@ Burn-down targets: find the job that grew and move it to a module named after it
 
 - `src/broker-transport/vendor/personal-agents.ts`
 - `src/browser/secret-fill.ts#withBrowserLock:callback`
-- `src/cron/cron-service-execute.ts#runJob`
 - `src/mcp-client/manifest.ts#assessMcpManifest`
 - `src/memory/index-schema-migrations.ts#db.transaction:callback`
 - `src/routes/bridges/auth/xai.ts#handleXaiAuthRoutes`
@@ -324,6 +323,7 @@ job. Comments are free: never cut them to fit.
 - `src/server/handler-events.ts` — 340+ code lines (cap 350)
 - `src/tool-execution/unnamed-delete-gate.ts` — 340+ code lines (cap 350)
 - `src/tools/edit-tools.ts` — 340+ code lines (cap 350)
+- `src/tools/input-driver.ts` — 340+ code lines (cap 350)
 - `src/tools/input-tools.ts` — 340+ code lines (cap 350)
 - `src/tools/presentation-tools.ts` — 340+ code lines (cap 350)
 - `src/update-rollback.ts` — 340+ code lines (cap 350)
@@ -373,7 +373,6 @@ job. Comments are free: never cut them to fit.
 - `src/screen-capture.ts` — 300+ code lines (cap 350)
 - `src/security/secrets/credential-patterns.ts` — 300+ code lines (cap 350)
 - `src/settings-schema.controls.ts` — 300+ code lines (cap 350)
-- `src/tools/input-driver.ts` — 300+ code lines (cap 350)
 - `src/tools/process-session.ts` — 300+ code lines (cap 350)
 - `src/voice/voice-session/turn-runner.ts` — 300+ code lines (cap 350)
 - `src/browser/downloads.ts` — 290+ code lines (cap 350)
@@ -416,7 +415,7 @@ job. Comments are free: never cut them to fit.
 - `src/agent-request/prepare-request/build-system-prompt.ts#buildSystemPromptWithTelemetry` — 100+ own code lines (cap 100)
 - `src/canonical-loop/adapters/anthropic-transport.ts#stream` — 100+ own code lines (cap 100)
 - `src/canonical-loop/adapters/anthropic/stream-consume.ts#streamConsume` — 100+ own code lines (cap 100)
-- `src/routes/bridges/cron.ts#handleCronRoutes` — 100+ own code lines (cap 100)
+- `src/routes/bridges/cron.ts#answerMissionRoute` — 100+ own code lines (cap 100)
 - `src/routes/chat/run-chat-turn/orchestrator.ts#runTurnInLine` — 100+ own code lines (cap 100)
 - `src/security/layer/shell-policy.ts#evaluateShellCommand` — 100+ own code lines (cap 100)
 - `src/agency/handler-tools.ts#createHandlerTools` — 90+ own code lines (cap 100)
@@ -445,6 +444,7 @@ job. Comments are free: never cut them to fit.
 - `src/codex-client/index.ts#streamCodexResponse` — 90+ own code lines (cap 100)
 - `src/codex-client/stream-parse.ts#processCodexEvent` — 90+ own code lines (cap 100)
 - `src/config.ts#loadConfig` — 90+ own code lines (cap 100)
+- `src/cron/cron-service-execute.ts#runJob` — 90+ own code lines (cap 100)
 - `src/local-runtimes/certification-runner.ts#runExclusive:callback` — 90+ own code lines (cap 100)
 - `src/memory/extract.ts#runExtraction` — 90+ own code lines (cap 100)
 - `src/memory/tools/save.ts#createSaveTools` — 90+ own code lines (cap 100)

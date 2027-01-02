@@ -6,6 +6,11 @@
 import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 const events: string[] = [];
+// Whose window is in front on the machine running this is not its business (own-windows.test.ts).
+vi.mock("./own-windows.js", async (orig) => ({
+  ...(await orig<typeof import("./own-windows.js")>()),
+  refuseKeysToOwnWindow: async () => {}, refusePressOnOwnWindow: async () => {},
+}));
 vi.mock("@nut-tree-fork/nut-js", () => ({
   Key: { Right: 1, Space: 2, Return: 3 },
   mouse: { config: {} },
@@ -33,6 +38,8 @@ describe("pressKeys with a hold", () => {
     vi.useFakeTimers();
     try {
       const done = pressKeys(["right"], undefined, 1500);
+      await vi.advanceTimersByTimeAsync(6); // the library's pause before a key
+      expect(events).toEqual(["down 1"]);
       await vi.advanceTimersByTimeAsync(1400);
       expect(events).toEqual(["down 1"]);
       await vi.advanceTimersByTimeAsync(100);
@@ -51,7 +58,7 @@ describe("pressKeys with a hold", () => {
   it("ends the hold when stopped, and still releases every key", async () => {
     const stop = new AbortController();
     const done = pressKeys(["right"], stop.signal, 60_000);
-    await new Promise((r) => setTimeout(r, 5));
+    await vi.waitFor(() => expect(events).toEqual(["down 1"]), { interval: 2 });
     stop.abort();
     await expect(done).rejects.toThrow();
     expect(events).toEqual(["down 1", "up 1"]);

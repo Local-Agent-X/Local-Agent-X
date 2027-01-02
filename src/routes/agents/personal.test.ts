@@ -336,6 +336,11 @@ describe("a job on a schedule", () => {
       const { body } = await call("POST", "/api/personal-agents", { name: "Steve", job: "Manage my email." }, "operator");
       const { id, jobs } = body.agent!;
       expect((await call("POST", `/api/personal-agents/${id}/jobs/${jobs[0].id}/run`, {}, "agent")).status).toBe(403);
+      // Like a mission: any sign-in but the owner's is turned away, not only the agent's.
+      for (const role of ["user", "readonly"] as const) {
+        expect((await call("POST", `/api/personal-agents/${id}/jobs/${jobs[0].id}/run`, {}, role)).status, role).toBe(403);
+        expect((await call("PATCH", `/api/personal-agents/${id}`, { name: "Renamed" }, role)).status, role).toBe(403);
+      }
       expect(started).toEqual([]);
       const ran = await call("POST", `/api/personal-agents/${id}/jobs/${jobs[0].id}/run`, {}, "operator");
       expect(ran.status).toBe(200);

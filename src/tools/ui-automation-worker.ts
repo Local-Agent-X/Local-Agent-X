@@ -20,7 +20,9 @@ export type UiAutomationRequest =
   // The Mac's helper only (mac-accessibility-helper.ts): Windows lists and
   // focuses windows in the server itself (desktop-windows-win.ts).
   | { id: number; op: "windows" }
-  | { id: number; op: "focus"; windowId: string };
+  | { id: number; op: "focus"; windowId: string }
+  | { id: number; op: "processAtPoint"; x: number; y: number }
+  | { id: number; op: "focusedProcess" };
 
 export type UiAutomationResponse = { id: number; ok: true; result: unknown } | { id: number; ok: false; message: string };
 

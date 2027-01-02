@@ -22,6 +22,7 @@ import { openAppTool, switchToTool, waitTool, windowsTool } from "./computer-win
 import { aimed, controlsTool } from "./computer-controls.js";
 import { zoomTool } from "./computer-zoom.js";
 import { MAX_HOLD_MS } from "../browser/key-press.js";
+import { OwnWindowError } from "./own-windows.js";
 import { SEQUENCE_STEPS_SCHEMA, sequenceTool } from "./key-sequence.js";
 import {
   clickMouse, dragMouse, getMousePosition, getScreenGeometry, moveMouse, pressKeys, scroll, typeOnDesktop,
@@ -46,6 +47,7 @@ function asButton(v: unknown): MouseButton {
 // unsupported platform is `blocked` (retrying the same call WILL fail — the
 // model should surface it / pivot), not a plain error.
 function fail(e: unknown, signal?: AbortSignal): ToolResult {
+  if (e instanceof OwnWindowError) return e.result;
   if (e instanceof InputPermissionError) {
     return {
       content: e.message,
@@ -321,6 +323,7 @@ export const computerTool: ToolDefinition = collapseFamily({
     "Simpler: pass space:'screenshot' and give the pixel position of what you SEE in your last screenshot; it " +
     "is mapped to the desktop for you (scale and monitor offset included). Pass look:true on an action to get " +
     "the screen back as it is after that action, instead of a separate screen_capture. " +
+    "Clicks and keys on Local Agent X's own windows are refused: only the user presses there. " +
     "For web pages where you have a snapshot with refs, prefer the " +
     "`browser` tool — it's more precise than coordinate clicks. " +
     "While this session has a live in-app browser view open, coordinate actions (move/click/drag) WITHOUT " +

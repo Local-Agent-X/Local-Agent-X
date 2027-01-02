@@ -125,6 +125,8 @@ export const AGENT_DENIED_ROUTES: readonly AgentDeniedRoute[] = [
   // restart the app on a press, and one restarts over running work. The agent's
   // own path is apply_update, which only the owner asks for and which waits.
   { prefix: "/api/updates/phone", place: "Settings → HQ → Updates" },
+  // The same update, from the desktop page's own button.
+  { prefix: "/api/updates/apply", place: "Settings → HQ → Updates" },
 
   // A project's instructions are read by its chats as the user's own words
   // (context/project-instructions-section.ts), and the paired phone or the

@@ -138,7 +138,7 @@ export const handlePersonalAgentRoutes: RouteHandler = async (method, url, req, 
   // POST /api/personal-agents/<id>/jobs/<jobId>/run: run one job now.
   const running = method === "POST" && id !== null ? /^([^/]+)\/jobs\/([^/]+)\/run$/.exec(id) : null;
   if (!creating && !changing && !running) return false;
-  if (role === "agent") { json(403, { error: "Only the user can create, change or run a personal agent" }); return true; }
+  if (role !== "operator") { json(403, { error: "Only the user can create, change or run a personal agent" }); return true; }
 
   try {
     if (running) {

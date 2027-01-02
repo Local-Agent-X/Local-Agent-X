@@ -18,6 +18,7 @@ import { fileURLToPath } from "node:url";
 import type { UiTab, UiWindowRead } from "./ui-automation-win.js";
 import type { UiAutomationRequest, UiAutomationResponse } from "./ui-automation-worker.js";
 import type { MacWindow } from "./mac-accessibility.js";
+import type { WindowProcess } from "./window-process-win.js";
 
 export type { UiControl, UiTab, UiWindowRead } from "./ui-automation-win.js";
 export type { MacWindow } from "./mac-accessibility.js";
@@ -108,6 +109,18 @@ export async function readMacWindows(platform: NodeJS.Platform = process.platfor
 export async function raiseMacWindow(windowId: string, platform: NodeJS.Platform = process.platform): Promise<boolean> {
   if (platform !== "darwin") return false;
   return (await ask({ op: "focus", windowId }, platform)) === true;
+}
+
+/** The process whose window a click at this point would land on (own-windows.ts); null where the Mac can't say. */
+export async function readMacProcessAtPoint(x: number, y: number, platform: NodeJS.Platform = process.platform): Promise<WindowProcess | null> {
+  if (platform !== "darwin") return null;
+  return (await ask({ op: "processAtPoint", x, y }, platform)) as WindowProcess | null;
+}
+
+/** The process that has the keyboard; null where the Mac can't say. */
+export async function readMacFocusedProcess(platform: NodeJS.Platform = process.platform): Promise<WindowProcess | null> {
+  if (platform !== "darwin") return null;
+  return (await ask({ op: "focusedProcess" }, platform)) as WindowProcess | null;
 }
 
 /** The visible controls of a window (`windowId` from listDesktopWindows; the

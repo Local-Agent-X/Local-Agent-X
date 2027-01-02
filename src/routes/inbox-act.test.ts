@@ -82,7 +82,7 @@ describe("who may answer", () => {
 });
 
 describe("Run now on a missed scheduled job", () => {
-  async function runNow(id: string, jobs: string[], role: Role = "user") {
+  async function runNow(id: string, jobs: string[], role: Role = "operator") {
     const { ctx } = mkCtx();
     const executeJob = vi.fn(async () => {});
     Object.assign(ctx, { cronService: { get: (jobId: string) => (jobs.includes(jobId) ? { id: jobId } : null), executeJob } });
@@ -101,6 +101,15 @@ describe("Run now on a missed scheduled job", () => {
     const again = await runNow(id, ["cron_1"]);
     expect(again.status).toBe(404);
     expect(again.executeJob).not.toHaveBeenCalled();
+  });
+
+  it("is the operator's, as running any mission is, and stays open for them", async () => {
+    const id = missed();
+    for (const role of ["user", "readonly", "agent"] as const) {
+      const r = await runNow(id, ["cron_1"], role);
+      expect([r.status, r.executeJob.mock.calls], role).toEqual([403, []]);
+    }
+    expect(inboxStore().get(id)?.resolvedAt).toBeUndefined();
   });
 
   it("runs nothing for the agent, for a deleted job, or from any other item", async () => {

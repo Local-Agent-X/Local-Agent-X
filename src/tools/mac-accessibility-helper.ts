@@ -10,6 +10,7 @@ import type { UiAutomationRequest, UiAutomationResponse } from "./ui-automation-
 // ".js" name for its sibling; built, both are .js.
 const IS_TS_RUNTIME = import.meta.url.endsWith(".ts");
 const mac = (await import(IS_TS_RUNTIME ? "./mac-accessibility.ts" : "./mac-accessibility.js")) as typeof import("./mac-accessibility.js");
+const owners = (await import(IS_TS_RUNTIME ? "./mac-window-process.ts" : "./mac-window-process.js")) as typeof import("./mac-window-process.js");
 
 async function answer(req: UiAutomationRequest): Promise<unknown> {
   switch (req.op) {
@@ -19,6 +20,8 @@ async function answer(req: UiAutomationRequest): Promise<unknown> {
     case "selectTab": return mac.selectMacTab(req.windowId, req.index);
     case "windows": return mac.listMacWindows();
     case "focus": return mac.focusMacWindow(req.windowId);
+    case "processAtPoint": return owners.macProcessAtPoint(req.x, req.y);
+    case "focusedProcess": return owners.macFocusedProcess();
   }
 }
 

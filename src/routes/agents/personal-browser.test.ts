@@ -45,7 +45,7 @@ const broadcastAll = vi.fn();
 const CHAT = "chat-steve-browser-routes";
 let agentId = "";
 
-async function call(method: string, path: string, body: Record<string, unknown> | undefined, role: Role = "user") {
+async function call(method: string, path: string, body: Record<string, unknown> | undefined, role: Role = "operator") {
   const req = Readable.from(body === undefined ? [] : [Buffer.from(JSON.stringify(body))]) as Readable & { headers: Record<string, string> };
   req.headers = {};
   const res = { status: 0, body: "", writeHead(status: number) { res.status = status; return res; }, end(chunk?: string) { if (chunk) res.body = chunk; return res; } };

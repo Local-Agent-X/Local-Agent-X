@@ -2,6 +2,7 @@ import { cronJobView } from "./job-view.js";
 import { displayCopy } from "../../../session/display-copy.js";
 import type { RouteHandler } from "../../../server-context.js";
 import { jsonResponse } from "../../../server-utils.js";
+import { agentRunRefusal } from "../../../cron/job-authority.js";
 
 type JobSubAgent = { id: string; name: string; role: string; status: string; currentTask?: string; tokensUsed: number; elapsed: number; recentTools: string[] };
 
@@ -31,13 +32,15 @@ async function activeSubAgents(id: string): Promise<JobSubAgent[]> {
 }
 
 /** A job's runs: start one, stop it, list the past ones, and what is running now. */
-export const handleCronRunRoutes: RouteHandler = async (method, url, req, res, ctx) => {
+export const handleCronRunRoutes: RouteHandler = async (method, url, req, res, ctx, role) => {
   const json = (status: number, data: unknown) => jsonResponse(res, status, data, req);
 
   if (method === "POST" && url.pathname.match(/^\/api\/cron\/[^/]+\/run$/)) {
     const id = url.pathname.split("/")[3];
     const job = ctx.cronService.get(id);
     if (!job) { json(404, { error: "Job not found" }); return true; }
+    const refusal = role === "agent" ? agentRunRefusal(job) : null;
+    if (refusal) { json(403, { error: refusal }); return true; }
     json(200, { ok: true, message: `Job "${job.name}" triggered` });
     ctx.cronService.executeJob(job, { manual: true }).catch(() => {});
     return true;

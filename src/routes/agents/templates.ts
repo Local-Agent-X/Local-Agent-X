@@ -6,8 +6,14 @@ import { isPersonalAgent, withoutPersonalAgentFields } from "../../agents/person
 import { builtInTemplateDefaults } from "../../agent-store/template-defaults.js";
 import { applyHeartbeat } from "./heartbeat.js";
 
-export const handleAgentTemplateRoutes: RouteHandler = async (method, url, req, res, ctx, _role) => {
+export const handleAgentTemplateRoutes: RouteHandler = async (method, url, req, res, ctx, role) => {
   const json = (status: number, data: unknown) => jsonResponse(res, status, data, req);
+
+  // Making a role, hiring it or starting it is work the user sets going: the
+  // desktop page's sign-in, and no other. The phone has no way here (device-paths.ts).
+  if (method !== "GET" && /^\/api\/agents\/templates(?:\/|$)/.test(url.pathname) && role !== "operator") {
+    json(403, { error: "Only the user can change, hire or start a role" }); return true;
+  }
 
   // Agent templates CRUD — thin wrappers over AgentTemplateStore. The
   // canonical store is the source of truth; these routes exist purely so

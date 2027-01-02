@@ -39,6 +39,9 @@ export const handleUpdateRoutes: RouteHandler = async (method, url, req, res, ct
   }
 
   if (method === "POST" && url.pathname === "/api/updates/apply") {
+    // It replaces the app's own code, so it takes the role the phone's update
+    // buttons do. The agent has apply_update, which only the owner asks for.
+    if (role !== "operator") { json(403, { ok: false, error: "Only the operator updates the app here. An agent has the apply_update tool." }); return true; }
     try {
       const { applyUpdateNow } = await import("../../update-service.js");
       const result = await applyUpdateNow();

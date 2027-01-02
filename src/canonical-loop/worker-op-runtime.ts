@@ -19,6 +19,7 @@ import { getLaxDir } from "../lax-data-dir.js";
 import { getOrInitSecretsStore } from "../secrets.js";
 import { resolveCredential } from "../auth/resolve.js";
 import { resolveProvider } from "../agent-request/resolve-provider.js";
+import { onChosenProvider, resolveWorkerProvider } from "../agent-request/unattended-provider.js";
 import type { SecurityLayer } from "../security/index.js";
 import { loadToolPolicy } from "../tool-policy/index.js";
 import { broadcastToSession } from "../ops/session-bridge.js";
@@ -104,14 +105,12 @@ export interface WorkerOpRuntimeOptions {
 export async function configureWorkerOpRuntime(op: Op, runtimeSessionId: string, options: WorkerOpRuntimeOptions): Promise<void> {
   const dataDir = getLaxDir();
   const chatModel = chatModelForWorkerOp(op);
-  const resolved = await resolveProvider(
-    getRuntimeConfig(),
-    getOrInitSecretsStore(dataDir),
-    dataDir,
-    chatModel?.provider ?? op.contextPack.routing.preferredProvider,
-    chatModel?.model || undefined,
-  );
+  const from = [getRuntimeConfig(), getOrInitSecretsStore(dataDir), dataDir] as const;
+  const resolved = chatModel
+    ? await resolveProvider(...from, chatModel.provider, chatModel.model || undefined)
+    : await resolveWorkerProvider(...from, { hint: op.contextPack.routing.preferredProvider });
   assertRunsOnChatProvider(chatModel, resolved.provider);
+  onChosenProvider(resolved);
   const runtime = await resolveProviderRuntime(resolved.provider as import("../providers/provider-ids.js").ProviderId, resolved.model, {
     apiKey: resolved.apiKey,
     authSource: resolved.authSource ?? (() => { throw new Error("provider credential source was not resolved"); })(),

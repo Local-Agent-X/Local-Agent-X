@@ -14,6 +14,7 @@
  *   - `resolve()` falls back to process.env; `hasCredential()` never does. A
  *     user with only GEMINI_API_KEY in the environment (not the secrets store)
  *     resolves fine but won't be auto-detected — same as before this refactor.
+ *     One exception: ANTHROPIC_OAUTH_TOKEN, the Claude sign-in a turn takes first.
  *   - `custom` and `anthropic-api` resolve from the secrets store ONLY (no env
  *     fallback): an Anthropic key must be entered in LAX to be billed by LAX.
  *   - `anthropic` is the subscription sign-in only; xai OAuth XOR env.
@@ -94,7 +95,7 @@ function anthropicAuth(): AuthProvider {
       }
     },
     hasCredential() {
-      return !!loadAnthropicTokens() || isAnthropicCliAuthenticated();
+      return !!process.env.ANTHROPIC_OAUTH_TOKEN?.trim() || !!loadAnthropicTokens() || isAnthropicCliAuthenticated();
     },
   };
 }

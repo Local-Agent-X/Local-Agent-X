@@ -15,6 +15,7 @@ type Handler = typeof handleAnthropicAuthRoutes;
 const file = getClaudeCredentialsPath();
 
 beforeEach(() => {
+  vi.stubEnv("ANTHROPIC_OAUTH_TOKEN", undefined);
   expect(homedir()).toContain(tmpdir()); // never the real one
   vi.stubEnv("LAX_ANTHROPIC_CLI_TRANSPORT", undefined);
 });

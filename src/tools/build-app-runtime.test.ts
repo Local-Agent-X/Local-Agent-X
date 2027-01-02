@@ -1,4 +1,4 @@
-import { afterAll, afterEach, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -42,6 +42,10 @@ const descriptor: AppBuildRuntimeDescriptor = {
   systemPrompt: "You build apps.",
   tier: "full-stack",
 };
+
+// The builds here run on Grok; one that is not connected gets no adapter.
+beforeEach(() => { vi.stubEnv("XAI_API_KEY", "made-up"); });
+afterEach(() => { vi.unstubAllEnvs(); });
 
 function op(
   id: string,

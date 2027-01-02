@@ -84,6 +84,24 @@ function reportRestartAsked(addRow: ReturnType<typeof createSessionHelpers>["app
     .catch((e) => bootLogger.warn(`[restart-notify] report failed: ${(e as Error).message}`));
 }
 
+/** Wire autopilot tool context — resolves provider/model/key on each invocation
+ *  so auth refreshes don't leave stale credentials inside the autopilot tools. */
+async function wireAutopilotTools({ config, secretsStore, dataDir, allAgentTools }: Pick<ServerContext, "config" | "secretsStore" | "dataDir" | "allAgentTools">): Promise<void> {
+  const { setAutopilotToolsContext } = await import("../autopilot/tools.js");
+  const { resolveProvider } = await import("../agent-request/index.js");
+  const { onChosenProvider } = await import("../agent-request/unattended-provider.js");
+  const { join: pathJoin } = await import("node:path");
+  setAutopilotToolsContext(async () => {
+    const { provider, apiKey, model } = onChosenProvider(await resolveProvider(config, secretsStore, dataDir));
+    return {
+      config, apiKey, model,
+      provider: provider as ProviderId,
+      allTools: allAgentTools,
+      workspaceDir: pathJoin(dataDir, "operations"),
+    };
+  });
+}
+
 export async function startServer(config: LAXConfig) {
   // Per-phase boot timing. Boot has crept up to 60-90s on developer
   // machines and we kept guessing which phase. Now every blocking
@@ -188,23 +206,7 @@ export async function startServer(config: LAXConfig) {
     }
   })();
 
-  // Wire autopilot tool context — resolves provider/model/key on each invocation
-  // so auth refreshes don't leave stale credentials inside the autopilot tools.
-  const { setAutopilotToolsContext } = await import("../autopilot/tools.js");
-  const { resolveProvider } = await import("../agent-request/index.js");
-  const { join: pathJoin } = await import("node:path");
-  setAutopilotToolsContext(async () => {
-    try {
-      const { provider, apiKey, model } = await resolveProvider(config, secretsStore, dataDir);
-      if (!apiKey) return null;
-      return {
-        config, apiKey, model,
-        provider: provider as ProviderId,
-        allTools: allAgentTools,
-        workspaceDir: pathJoin(dataDir, "operations"),
-      };
-    } catch { return null; }
-  });
+  await wireAutopilotTools({ config, secretsStore, dataDir, allAgentTools });
 
   const sessionHelpers = createSessionHelpers({ sessionStore, memoryIndex, dataDir, maxCached: config.maxCachedSessions, onListedChatSaved: announceChatListChanged });
   const { sessions, getOrCreateSession, saveSession, flushSession, dropSession } = sessionHelpers;

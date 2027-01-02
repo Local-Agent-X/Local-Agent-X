@@ -199,13 +199,14 @@ export function registerCronRunner(deps: CronRunnerDeps): void {
     const cleanedPrompt = stripSaveInstructions(stripCronPreamble(prompt));
     const jobMeta = cronService.get(jobId);
     const { prepareAgentRequest } = await import("../../agent-request/index.js");
-    const prepared = await prepareAgentRequest({
+    const { onChosenProvider } = await import("../../agent-request/unattended-provider.js");
+    const prepared = onChosenProvider(await prepareAgentRequest({
       channel: "cron", message: cleanedPrompt, sessionMessages: [], sessionId,
       config, dataDir, memoryIndex, memoryManager, integrations, secretsStore,
       allAgentTools, bridgeTools, skipMemory: true,
       providerOverride: jobMeta?.provider || undefined,
       modelOverride: jobMeta?.model || undefined,
-    });
+    }));
     // Anthropic-pin fallback: cron defaults to sonnet-4-6 instead of opus
     // for cost reasons. Only fires when the user hasn't explicitly chosen
     // a model for this job.

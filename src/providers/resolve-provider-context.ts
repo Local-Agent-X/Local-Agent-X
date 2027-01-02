@@ -24,6 +24,7 @@
  *     classifier fleet when chat itself has rerouted off a stale settings
  *     value (e.g. provider "codex" with no Codex credential while an
  *     Anthropic credential exists — chat self-healed, classifiers didn't).
+ *     A chosen provider whose sign-in ENDED is not rerouted: null.
  *   - Resolves the credential through the canonical `resolveCredential` auth
  *     seam, so OAuth / env / SecretsStore quirks live in one place.
  *   - Does NOT decide a default model. Model selection is caller policy:
@@ -37,6 +38,7 @@
  */
 import { loadSettings } from "../settings.js";
 import { resolveCredential } from "../auth/resolve.js";
+import { signInHasEnded } from "../auth/refresh.js";
 import { getSecretsStoreSingleton } from "../secrets.js";
 import { createLogger } from "../logger.js";
 import { PROVIDER_IDS, canonicalProviderId, unavailableProviderMessage, type ProviderId } from "./provider-ids.js";
@@ -109,6 +111,13 @@ export async function resolveProviderContext(chat?: string): Promise<ProviderCon
 
   if (apiKey) return { provider, apiKey, model };
 
+  // The user is signed out of the provider they chose: that chat is refused, and
+  // its side work is not sent to another provider either.
+  if ((s.provider || pinned) && signInHasEnded(provider)) {
+    logNoReroute(provider);
+    return null;
+  }
+
   // Selected provider has no usable credential. Chat self-heals this class
   // via the shared reroute chain (credential-reroute.ts) — apply the same
   // chain here so classifiers resolve the provider chat EFFECTIVELY runs on
@@ -145,6 +154,11 @@ async function resolveReroutedContext(selected: string): Promise<ProviderContext
 // every classifier call — info ONCE per process per (from→to) pair, debug
 // thereafter, so a dead settings provider doesn't spam the log.
 const loggedReroutes = new Set<string>();
+function logNoReroute(provider: string): void {
+  const line = `the '${provider}' sign-in has ended: no side call runs until it is signed in to again (Settings → Account)`;
+  if (loggedReroutes.has(provider)) logger.debug(line);
+  else { loggedReroutes.add(provider); logger.warn(line); }
+}
 function logReroute(from: string, to: string): void {
   const key = `${from}→${to}`;
   const line =

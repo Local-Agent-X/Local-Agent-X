@@ -86,13 +86,19 @@ a random id for ten minutes and five tries (`src/auth/pending-sign-ins.ts`), one
 per provider, and that id reaches only the flow it began, never one begun on the
 computer since. A provider that is connected is refused, and asked about again
 right before the tokens are written. From any place, a sign-in that was
-replaced, cancelled or timed out stores nothing (`src/auth/sign-in-flow.ts`).
+replaced, cancelled or timed out stores nothing (`src/auth/sign-in-flow.ts`),
+and the tab or paste of a replaced one is told that another took its place.
+One from the phone never replaces one whose code is being exchanged.
 Leaving one on the phone frees the port it listened on. What was pasted is
 never logged or answered. The computer's inbox says when a phone connected
 something. API keys, disconnecting and replacing stay on the computer, the
 agent is refused these routes, and strict local-only mode blocks them.
 
 ## Failure and recovery
+
+Work nobody watches runs on the provider chosen for it or fails naming it
+(`src/agent-request/unattended-provider.ts`); side calls run on none while the
+chosen provider's sign-in is over (`signInHasEnded` in `src/auth/refresh.ts`).
 
 Provider-auth writes fail closed. If LAX cannot obtain a valid master key or
 encrypt a credential, the normal login/setup-token routes refuse the write;

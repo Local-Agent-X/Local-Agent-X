@@ -15,6 +15,7 @@
  *     provider chat would reroute to (shared chain: xai → anthropic → codex),
  *     with the orphaned settings model blanked
  *   - NO provider credentialed → null (unchanged)
+ *   - selected provider's sign-in ENDED → null, whatever else is credentialed
  *   - local needs no credential, and a stored "ollama" is local
  */
 import { describe, it, expect, vi, beforeEach } from "vitest";
@@ -58,11 +59,16 @@ vi.mock("./registry.js", () => {
   return { PROVIDERS };
 });
 
+// Providers whose stored sign-in no longer works (auth/refresh.ts).
+const ended = new Set<string>();
+vi.mock("../auth/refresh.js", () => ({ signInHasEnded: (id: string) => ended.has(id) }));
+
 const { resolveProviderContext } = await import("./resolve-provider-context.js");
 
 beforeEach(() => {
   credsPresent.clear();
   resolvable.clear();
+  ended.clear();
   savedSettings = {};
   secretsSingleton = { get: () => undefined } as unknown as SecretsStore;
 });
@@ -142,5 +148,17 @@ describe("resolveProviderContext — the dead-classifier config class", () => {
 
     const ctx = await resolveProviderContext();
     expect(ctx).toBeNull();
+  });
+});
+
+describe("resolveProviderContext — the selected provider's sign-in has ended", () => {
+  it.each(["anthropic", "codex", "xai"])("%s: no side call runs on another provider", async (selected) => {
+    savedSettings = { provider: selected, model: "m" };
+    ended.add(selected);
+    for (const other of ["anthropic", "anthropic-api", "codex", "xai"].filter((id) => id !== selected)) {
+      credsPresent.add(other);
+      resolvable.set(other, `key-${other}`);
+    }
+    expect(await resolveProviderContext()).toBeNull();
   });
 });

@@ -3,7 +3,8 @@
  * run, and whether its result may leave.
  *
  * Order is load-bearing and is the caller's contract (index.ts):
- *   1. runPreDispatchGates  — download-release approval OR sensitive-page decision
+ *   1. runPreDispatchGates  — Agent X's own interface (own-interface-gate.ts),
+ *       then download-release approval OR sensitive-page decision
  *   2. humanVerificationBlock — challenge on screen blocks advancing actions
  *   2b. askByName (money-press-gate.ts) — a press named as an order or a
  *       payment, or one the app cannot read where a card is taken, waits on
@@ -33,6 +34,7 @@ import type { SensitivePageCategory } from "../../browser/sensitive-pages.js";
 import type { ToolRisk } from "../../autonomy/risk.js";
 import { answeredInInbox, rememberWaiting, siteNameOf, type StatedPayment } from "./money-ask.js";
 import { bindYes, clicksOneControl, controlOfCall, pressesByKey, type PressReads } from "./pressed-control.js";
+import { ownInterfaceBlock } from "./own-interface-gate.js";
 import { pressTargetOf } from "./press-target.js";
 import type { PageLook } from "./unread-button.js";
 import { amongAlike } from "../../browser/single-press.js";
@@ -104,6 +106,8 @@ export async function runPreDispatchGates(
   pressed?: { look: PageLook; reads: PressReads; payment: StatedPayment },
 ): Promise<PreDispatchOutcome> {
   const halt = (result: ToolResult): PreDispatchOutcome => ({ kind: "halt", result });
+  const ownInterface = ownInterfaceBlock(action, manager.getCurrentUrl());
+  if (ownInterface) return halt(ownInterface);
   const nobodyToAsk = !onEvent || unattendedCall(args);
   // Agent in Command's yes answers a card about an action, never one about
   // money: those take the user's own (agent-in-command.ts).

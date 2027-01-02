@@ -1,5 +1,6 @@
 import { deriveFilesLinkCapability, signAgentFilePath } from "../server/agent-file-links.js";
 import { sharedAgentOriginPort } from "../security/layer/agent-origin-port.js";
+import { isThisMachineHost } from "../security/layer/loopback-grant.js";
 
 // Auth token passed via setter instead of process.env to avoid leaking to
 // child processes.
@@ -20,6 +21,17 @@ const DNS_FREE_SELF_HOSTS: ReadonlySet<string> = new Set(["127.0.0.1", "[::1]", 
 
 const AGENT_CONTENT_PATH = /^\/(apps|dashboards|files)\//;
 
+const interfacePort = (): string => _laxPort || process.env.LAX_PORT || "7007";
+
+/** Is this page Agent X's own interface (its chat, settings, inbox), and not an
+ *  app or file the agent made? By any name this computer has: it opens signed
+ *  in as the owner (injectTokenIfLocal), so its buttons are the owner's. */
+export function isOwnInterfacePage(url: string): boolean {
+  if (!URL.canParse(url)) return false;
+  const u = new URL(url);
+  return u.port === interfacePort() && isThisMachineHost(u.hostname) && !AGENT_CONTENT_PATH.test(u.pathname);
+}
+
 /** Give a navigation to this app's own server the real token. Any token
  *  already in the URL is replaced, not kept: the model only ever sees the
  *  token masked, so a URL it copies back carries the mask (or a stale token),
@@ -37,8 +49,7 @@ export function injectTokenIfLocal(url: string): string {
   try {
     const u = new URL(url);
     if (!_laxAuthToken || !DNS_FREE_SELF_HOSTS.has(u.hostname)) return url;
-    const appPort = _laxPort || process.env.LAX_PORT || "7007";
-    if (u.port === appPort) {
+    if (u.port === interfacePort()) {
       if (AGENT_CONTENT_PATH.test(u.pathname)) {
         u.searchParams.delete("token");
         if (u.pathname.startsWith("/files/")) u.searchParams.set("ft", deriveFilesLinkCapability(_laxAuthToken));

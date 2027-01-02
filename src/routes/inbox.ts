@@ -41,6 +41,7 @@ import { getChatHandler } from "../chat-ws/chat-handler.js";
 import type { InboxMutation } from "../chat-ws/inbox-frames.js";
 import { recordExternalIngestion } from "../data-lineage/external.js";
 import { missedJobOf, RUN_NOW } from "../inbox/producers.js";
+import { missionRoleRefusal } from "../cron/job-authority.js";
 import { createLogger } from "../logger.js";
 import { EventBus } from "../event-bus.js";
 
@@ -246,6 +247,8 @@ export const handleInboxRoutes: RouteHandler = async (method, url, req, res, ctx
     return true;
   }
   if (isAct && body.action === RUN_NOW) {
+    const refusal = missionRoleRefusal(role); // as its Run now on the Missions page
+    if (refusal) { json(403, { error: refusal }); return true; }
     if (!runMissedJob(ctx, id)) { json(404, { error: "That scheduled job is gone, or was answered already." }); return true; }
     json(200, { ok: true, ...inboxStore().counts() });
     return true;

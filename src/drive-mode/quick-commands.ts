@@ -120,7 +120,7 @@ export function liveQuickCommandDeps(store: {
 }, log: (line: string) => void): QuickCommandDeps {
   return {
     computerAllowed: () => killSwitchBlock("computer", getRuntimeConfig()) === null,
-    pressKeys: (keys) => withControlGlow(() => pressKeys(keys)),
+    pressKeys: (keys) => withControlGlow(() => pressKeys(keys, undefined, 0, "owner")),
     addToChat: (sessionId, rows) => {
       const session = store.getOrCreateSession(sessionId);
       appendTurnToSession(session, rows);

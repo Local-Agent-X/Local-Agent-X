@@ -18,7 +18,7 @@ import type { Op } from "../ops/types.js";
 import type { RootStarter } from "../ops/op-starter.js";
 import { createLogger } from "../logger.js";
 import { formatAgentDisplayName } from "./agent-display-name.js";
-import { registerRunNameProbe, registerRunningWorkersProbe } from "./running-workers.js";
+import { registerRunNameProbe, registerRunningWorkersProbe, registerSpawnerProbe } from "./running-workers.js";
 
 const logger = createLogger("agency.handler");
 import type {
@@ -65,6 +65,7 @@ export class Handler {
   constructor() {
     this.messageBus = new AgencyMessageBus();
     registerRunningWorkersProbe((parentSessionId) => this.hasRunningWorkersFor(parentSessionId));
+    registerSpawnerProbe((runSessionId) => this.spawnerOf(runSessionId));
     registerRunNameProbe((runSessionId) => this.runNamed(runSessionId));
   }
 
@@ -348,6 +349,12 @@ export class Handler {
       if (!agent.runSessionId && `agent-${agent.id}` === runSessionId) return agent.name;
     }
     return undefined;
+  }
+
+  /** The session that spawned the run whose own session this is (running-workers.ts chatOfSession). */
+  private spawnerOf(runSessionId: string): string | undefined {
+    const run = [...this.agents.values()].find((a) => !a.runSessionId && `agent-${a.id}` === runSessionId);
+    return run?.parentSessionId || undefined;
   }
 
   getAgentStatus(agentId?: string): FieldAgentStatus | FieldAgentStatus[] {

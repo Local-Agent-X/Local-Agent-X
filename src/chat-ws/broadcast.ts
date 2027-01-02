@@ -10,6 +10,7 @@ import { releaseTextBefore, serializeFrame, type GlobalFrame } from "./frames.js
 import { getApprovalManager } from "../approval-manager.js";
 import { stopRecoveredTurn, stopTurn } from "../session/turn-lock.js";
 import { stopLine } from "../session/turn-order.js";
+import { chatOfSession } from "../agency/running-workers.js";
 import { isHiddenFromChatLists } from "../memory/synthetic-sessions.js";
 import { notifySessionEventObservers, sessionObserved } from "./session-event-observers.js";
 import { activeChats, browserClients, clients } from "./state.js";
@@ -150,9 +151,11 @@ export function listActiveChatIds(): string[] {
   );
 }
 
-/** The chats an approval card is waiting in, of those a chat list shows. */
+/** The chats an approval card is waiting in, of those a chat list shows. A card
+ *  of a worker's waits in the chat that started it: the worker has no row. */
 export function listWaitingChatIds(): string[] {
-  return getApprovalManager().waitingSessions().filter((id) => !isHiddenFromChatLists(id));
+  const chats = new Set(getApprovalManager().waitingSessions().map(chatOfSession));
+  return [...chats].filter((id) => !isHiddenFromChatLists(id));
 }
 
 /** What each chat is doing now: sent on connect, and when a turn starts or ends or

@@ -23,6 +23,28 @@ export function chatHasRunningWorkers(parentSessionId: string): boolean {
   return probe?.(parentSessionId) ?? false;
 }
 
+type SpawnerProbe = (runSessionId: string) => string | undefined;
+
+let spawnerProbe: SpawnerProbe | null = null;
+
+/** Called once by the Handler singleton. */
+export function registerSpawnerProbe(fn: SpawnerProbe): void {
+  spawnerProbe = fn;
+}
+
+/** The chat a session's work belongs to, for what is shown on the chat's row: the
+ *  chat that spawned the run, through however many runs in between. A session
+ *  that is no run's own (a chat, one a run borrowed) is itself. */
+export function chatOfSession(sessionId: string): string {
+  const passed = new Set<string>();
+  let at = sessionId;
+  for (let by = spawnerProbe?.(at); by && !passed.has(by); by = spawnerProbe?.(at)) {
+    passed.add(at);
+    at = by;
+  }
+  return at;
+}
+
 type RunNameProbe = (runSessionId: string) => string | undefined;
 
 let nameProbe: RunNameProbe | null = null;

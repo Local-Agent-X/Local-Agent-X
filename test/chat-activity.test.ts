@@ -10,6 +10,7 @@ import type { ServerContext } from "../src/server-context.js";
 const { clients, activeChats } = await import("../src/chat-ws/state.js");
 const { broadcastActiveChats } = await import("../src/chat-ws/broadcast.js");
 const { getApprovalManager, onApprovalAsked, onApprovalSettled } = await import("../src/approval-manager.js");
+const { Handler } = await import("../src/agency/handler.js");
 const { handleSessionRoutes } = await import("../src/routes/sessions.js");
 
 const running = (id: string) => activeChats.set(id, { sessionId: id, events: [], abortController: new AbortController(), startedAt: 1, done: false } as never);
@@ -43,6 +44,30 @@ describe("what a chat is doing", () => {
     activeChats.get("chat-a")!.done = true;
     getApprovalManager().clearSession("chat-b");
     expect(await listed(ids)).toEqual({ "chat-a": "idle", "chat-b": "working", "chat-c": "idle" });
+  });
+
+  it("is an approval where its worker asks, or a worker of that one, and nowhere once it is answered", async () => {
+    Handler.resetInstance();
+    const handler = Handler.getInstance();
+    const run = (name: string, more: object) => `agent-${handler.attachExternalRun({ name, role: "code", task: "t", ...more }).agentId}`;
+    const worker = run("worker", { parentSessionId: "chat-a" });
+    const below = run("its own", { parentSessionId: worker });
+    run("Steve", { parentSessionId: "chat-a", runSessionId: "chat-c" });
+    try {
+      for (const [asking, rows] of [
+        [worker, { "chat-a": "approval", "chat-b": "idle", "chat-c": "idle" }],
+        [below, { "chat-a": "approval", "chat-b": "idle", "chat-c": "idle" }],
+        ["chat-c", { "chat-a": "idle", "chat-b": "idle", "chat-c": "approval" }], // a chat a run borrowed has a row of its own
+      ] as const) {
+        void ask(asking);
+        await vi.waitFor(async () => expect(await listed(ids)).toEqual(rows));
+        getApprovalManager().clearSession(asking);
+        expect(await listed(ids)).toEqual({ "chat-a": "idle", "chat-b": "idle", "chat-c": "idle" });
+      }
+    } finally {
+      for (const id of [worker, below]) getApprovalManager().clearSession(id);
+      Handler.resetInstance();
+    }
   });
 
   it("is told to every client as a card goes up and as it settles, never for a run no list shows", async () => {

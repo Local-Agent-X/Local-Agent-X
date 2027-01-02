@@ -38,3 +38,6 @@ export { agentRunLineage, createAgentOperation } from "../agent-runner/run.js";
 // The watch feed's test (mcp-serve/watch-feed.test.ts) hands it one event
 // twice, as the relay from a worker process may.
 export { recordRunEvent } from "../run-observer.js";
+// The cached-tokens test over every provider (providers/provider-cached-usage.test.ts)
+// runs a Gemini turn on a canned reply, to read the counts it records.
+export { GeminiNativeAdapter } from "../adapters/gemini-native.js";

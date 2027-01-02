@@ -27,7 +27,7 @@ import { newSseState, sseEvents } from "../anthropic-client/stream-events.js";
 import { buildDoneEvent, createCliStreamState, processStreamLine } from "../anthropic-client/stream-cli/stream-parse.js";
 import { createCodexStreamState, processCodexEvent } from "../codex-client/stream-parse.js";
 import type { CodexStreamEvent } from "../codex-client/types.js";
-import { GeminiNativeAdapter } from "../canonical-loop/adapters/gemini-native.js";
+import { GeminiNativeAdapter } from "../canonical-loop/public/test-surface.js";
 import { usageCostUsd } from "../cost-tracker.js";
 import type { StreamChunk } from "./adapter/types.js";
 import { parseOllamaChatStream } from "./adapters/ollama-native-stream.js";

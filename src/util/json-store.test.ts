@@ -187,7 +187,7 @@ describe("a store that keeps its last good copy", () => {
     return parsed;
   };
   const storeAt = (file: string) => createJsonStore(file, { defaults: demoDefaults, upgrade: shaped, keepsLastGood: true });
-  const aside = () => readdirSync(dir).filter((name) => name.includes(".unreadable-"));
+  const aside = () => readdirSync(dir).filter((name) => name.includes(".unreadable"));
 
   it.each([["cut short", '{"records":[1,'], ["empty", ""], ["another thing's", "[]"]])("reads it when the file is %s, and keeps that file when it saves", (_what, text) => {
     const file = join(dir, "demo.json");
@@ -198,6 +198,15 @@ describe("a store that keeps its last good copy", () => {
     store.mutate((draft) => { draft.records.push(2); });
     expect(storeAt(file).load().records).toEqual([1, 2]);
     expect(aside().map((name) => readFileSync(join(dir, name), "utf-8"))).toEqual([text]);
+  });
+
+  it("keeps only the newest unreadable file", () => {
+    const file = join(dir, "demo.json");
+    for (const text of ["{first", "{second"]) {
+      writeFileSync(file, text);
+      storeAt(file).mutate((draft) => { draft.count += 1; });
+    }
+    expect(aside().map((name) => readFileSync(join(dir, name), "utf-8"))).toEqual(["{second"]);
   });
 
   it("keeps an unreadable file with no copy to read in its place", () => {

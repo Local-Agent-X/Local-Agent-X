@@ -249,7 +249,8 @@ export const LAX_DATA_CATALOG: readonly LaxDataEntry[] = [
     "model-profiles", "local-context-sizing.json", "local-model-certifications.json", "session-model-pins.json", "session-worktrees.json"),
   // The pins and the dragged order (session/sidebar-order.ts): what the lists
   // show, never what a chat may do. The agent moves a chat through its tool.
-  ...at("card", "keeps which chats you pinned and the order you put your chats, projects and folders in", "sidebar-order.json"),
+  ...at("card", "keeps which chats you pinned and the order you put your chats, projects and folders in", "sidebar-order.json",
+    "sidebar-order.json.last-good", "sidebar-order.json.unreadable"),
   // The tools each chat has loaded, in the order it loaded them
   // (agent-request/prepare-request/session-tool-memory.ts): read back at the
   // chat's next turn to send it the same tool list.

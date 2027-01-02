@@ -18,7 +18,7 @@
  *
  * Do NOT hand-roll atomicWrite/loadStore/saveStore elsewhere; extend this.
  */
-import { existsSync, mkdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
 import { randomBytes } from "node:crypto";
 import { dirname } from "node:path";
 
@@ -121,7 +121,8 @@ export interface JsonStoreOptions<T extends Record<string, unknown>> {
   /**
    * For what only the user can give again (their pins). Each save leaves a copy
    * beside the file (`.last-good`), which is read where the file cannot be; an
-   * unreadable file is moved aside, never written over; and nothing is saved
+   * unreadable file is copied (`.unreadable`, the newest one) before it is written
+   * over; and nothing is saved
    * while a file that may be whole cannot be opened. `upgrade` may throw for a
    * file that parses but is not one of this store's.
    */
@@ -244,7 +245,9 @@ export function createJsonStore<T extends Record<string, unknown>>(
       if (!isLastGood) throw error;
       return;
     }
-    renameSync(filePath, `${filePath}.unreadable-${Date.now()}`);
+    // A copy, so that a save that then fails leaves the file where it was: gone, it
+    // would read as never written, and the next save would replace the last good copy too.
+    copyFileSync(filePath, `${filePath}.unreadable`);
   }
 
   function mutate<R>(fn: (draft: T) => R): R {

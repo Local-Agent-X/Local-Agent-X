@@ -1,7 +1,7 @@
 /**
  * How the user arranged the sidebar: the order they dragged its lists into
- * (their projects, their code folders, the chats in each) and the chats they
- * pinned. Kept on this computer in `<data dir>/sidebar-order.json`, one list of
+ * (their projects, their code folders, the chats in each) and the chats and
+ * projects they pinned, one list in one order. Kept on this computer in `<data dir>/sidebar-order.json`, one list of
  * ids per sidebar list (public/js/sidebar-order.js names them and draws by
  * them) and one of the pinned chats (public/js/sidebar-pins.js). Every desktop
  * window and the paired phone show these, and change them through one route
@@ -59,7 +59,7 @@ export function sidebarOrder(): SidebarOrder {
   return store.load().lists;
 }
 
-/** The pinned chats, the last one pinned last. */
+/** The pinned chats and projects (projectPin), the last one pinned last. */
 export function pinnedChats(): string[] {
   return store.load().pins;
 }
@@ -102,9 +102,16 @@ export function saveSidebarOrder(list: unknown, ids: unknown, move?: unknown): s
   });
 }
 
-/** Pin a chat, or unpin it. Returns why it was refused, or null. */
+/** A project as the pins and the pinned list's order name it, beside chats' own
+ *  ids. An app from before projects could be pinned keeps it and draws nothing for it. */
+const PROJECT_PIN = /^project:proj-[A-Za-z0-9_-]+$/;
+export function projectPin(projectId: string): string {
+  return `project:${projectId}`;
+}
+
+/** Pin a chat or a project, or unpin it. Returns why it was refused, or null. */
 export function setChatPinned(id: unknown, pinned: unknown): string | null {
-  if (!isId(id)) return "pin must be a chat's id";
+  if (!isId(id) || (id.startsWith("project:") && !PROJECT_PIN.test(id))) return "pin must be a chat's id, or project: and a project's id";
   if (typeof pinned !== "boolean") return "pinned must be true or false";
   return store.mutate((draft) => {
     if (pinned && !draft.pins.includes(id)) {
@@ -136,7 +143,7 @@ export function adoptChatPins(ids: unknown): string | null {
   });
 }
 
-/** A chat was deleted or erased: it leaves the pins and every list. */
+/** A chat, or a pinned project, was deleted or erased: it leaves the pins and every list. */
 export function forgetSidebarChat(id: string): void {
   const { pins, lists } = store.load();
   const isPinned = pins.includes(id);

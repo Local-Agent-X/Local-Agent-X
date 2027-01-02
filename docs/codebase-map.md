@@ -13,7 +13,7 @@ code lines (comments and blank lines are free; tiers, not raw counts, so trivial
 *Oversized*: non-test files over 350 code lines and functions (`file#function`) over 100 of
 their own — the source-hygiene caps; each is held at its size in `.code-size-ratchet`.
 
-**Totals:** 87 top-level dirs · 87 live · 0 with no live importer · 3034 non-test source files · 14 oversized · 365 nearing the size cap.
+**Totals:** 87 top-level dirs · 87 live · 0 with no live importer · 3037 non-test source files · 14 oversized · 365 nearing the size cap.
 
 ## Live directories (by how wired-in they are)
 
@@ -21,23 +21,23 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 |---|--:|--:|:--:|--:|
 | `src/security/` | 275 | 100 | XL | 2 |
 | `src/ops/` | 274 | 41 | XL |  |
-| `src/session/` | 250 | 35 | L |  |
+| `src/session/` | 251 | 35 | L |  |
 | `src/tools/` | 239 | 346 | XL | 3 |
 | `src/tool-execution/` | 182 | 146 | XL | 1 |
 | `src/providers/` | 146 | 39 | XL |  |
 | `src/canonical-loop/` | 140 | 382 | XL |  |
 | `src/util/` | 131 | 8 | M |  |
-| `src/memory/` | 120 | 198 | XL | 1 |
+| `src/memory/` | 123 | 198 | XL | 1 |
 | `src/workspace/` | 113 | 4 | M |  |
 | `src/data-lineage/` | 84 | 18 | L |  |
 | `src/browser/` | 82 | 143 | XL | 1 |
 | `src/agency/` | 79 | 68 | XL |  |
-| `src/chat-ws/` | 78 | 31 | L |  |
+| `src/chat-ws/` | 77 | 31 | L |  |
 | `src/broker-transport/` | 67 | 61 | XL | 1 |
 | `src/local-runtimes/` | 63 | 40 | XL |  |
 | `src/autonomy/` | 62 | 11 | L |  |
 | `src/tool-policy/` | 61 | 22 | L |  |
-| `src/agent-store/` | 57 | 10 | M |  |
+| `src/agent-store/` | 60 | 10 | M |  |
 | `src/auth/` | 55 | 19 | L |  |
 | `src/threat/` | 51 | 18 | L |  |
 | `src/context-manager/` | 47 | 24 | L |  |
@@ -63,7 +63,7 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 | `src/mcp-client/` | 18 | 31 | XL | 1 |
 | `src/drive-mode/` | 17 | 8 | M |  |
 | `src/messaging-bridge/` | 17 | 6 | M |  |
-| `src/routes/` | 17 | 174 | XL | 2 |
+| `src/routes/` | 17 | 177 | XL | 2 |
 | `src/anthropic-client/` | 16 | 28 | L |  |
 | `src/app-renderer/` | 16 | 8 | M |  |
 | `src/auto-build/` | 16 | 113 | XL |  |

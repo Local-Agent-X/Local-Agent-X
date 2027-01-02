@@ -25,8 +25,9 @@ import { loadXaiTokens } from "../auth/xai.js";
 import { isLocalOnlyMode } from "../local-only-policy.js";
 import { isCloudModel } from "../ollama-cloud.js";
 import { isCloudModelTarget } from "../session/private-session.js";
+import { getSecretsStoreSingleton } from "../secrets.js";
 import { getSetting } from "../settings.js";
-import { planWarning, type PlanNumbers, type PlanWarning } from "./plan-pace.js";
+import { noUsageYet, planWarning, type PlanNumbers, type PlanWarning } from "./plan-pace.js";
 import type { ProviderId } from "./provider-ids.js";
 import { PROVIDERS } from "./registry.js";
 import { providerUsage, usageUnavailable, type UsageProvider, type UsageWindow } from "./usage-windows.js";
@@ -77,7 +78,7 @@ const PLAN_SOURCES: Record<ProviderId, (model: string) => PlanSource> = {
   openai: () => ({ none: BILLED_PER_USE }),
   // A Grok subscription's sign-in goes before a key (auth-provider.ts).
   xai: () => {
-    if (!loadXaiTokens()) return { none: BILLED_PER_USE };
+    if (!loadXaiTokens()) return { none: hasXaiKey() ? BILLED_PER_USE : "Grok isn't connected." };
     return usageUnavailable("xai") ? { none: "Grok isn't reporting usage right now." } : { reads: "xai" };
   },
   // A key may be on Google's free tier, so it is not said to be billed.
@@ -91,6 +92,12 @@ const PLAN_SOURCES: Record<ProviderId, (model: string) => PlanSource> = {
   },
 };
 
+/** Where a turn's key may come from (auth-provider.ts `resolve`). */
+function hasXaiKey(): boolean {
+  const name = PROVIDERS.xai.envKey;
+  return !!name && !!(getSecretsStoreSingleton()?.get(name) || process.env[name]);
+}
+
 /** The providers whose numbers take a request of their own. */
 const ASKED = new Map<string | undefined, { refresh(opts: { ifOld: boolean }): Promise<void>; isAsked(): boolean }>([
   ["xai", { refresh: refreshXaiUsage, isAsked: isXaiUsageAsked }],
@@ -101,9 +108,11 @@ export function planUsageAfterTurn(provider: string | undefined): void {
   void ASKED.get(provider)?.refresh({ ifOld: false });
 }
 
-/** Somebody opened the numbers of a chat on `provider`. */
-export function refreshOldPlanUsage(provider: string): void {
-  void ASKED.get(provider)?.refresh({ ifOld: true });
+/** Somebody opened the numbers of a chat on `provider` and `model`. While they
+ *  warn, another plan may be the one to go to, so its numbers are asked for too. */
+export function refreshOldPlanUsage(provider: string, model: string): void {
+  const of = planUsageOf(provider, model).warning ? ASKED.keys() : [provider];
+  for (const id of of) void ASKED.get(id)?.refresh({ ifOld: true });
 }
 
 /** The providers that report a plan, by what a person calls it. */
@@ -111,10 +120,11 @@ const PLAN_NAMES: Record<UsageProvider, string> = { anthropic: "Claude", codex: 
 
 /** The plan usage of a chat on `provider` and `model`, for somebody whose clock is in `timeZone`. */
 export function planUsageOf(provider: string, model: string, now = Date.now(), timeZone?: string): PlanUsage {
-  const known = knownPlanUsage(provider, model, now);
+  const known = knownPlanUsage(provider, model, now, timeZone);
   const warning = warningOf(known, model, now, timeZone);
   const usage = warning ? { ...known, warning } : known;
-  return ASKED.get(provider)?.isAsked() ? { ...usage, refreshing: true } : usage;
+  const isAsked = [...ASKED].some(([id, { isAsked }]) => (id === provider || warning) && isAsked());
+  return isAsked ? { ...usage, refreshing: true } : usage;
 }
 
 function warningOf({ provider, state }: PlanUsage, model: string, now: number, timeZone: string | undefined): PlanWarning | undefined {
@@ -133,7 +143,7 @@ function isPlanName(provider: string): provider is UsageProvider {
   return Object.hasOwn(PLAN_NAMES, provider);
 }
 
-function knownPlanUsage(provider: string, model: string, now: number): PlanUsage {
+function knownPlanUsage(provider: string, model: string, now: number, timeZone?: string): PlanUsage {
   if (!Object.hasOwn(PLAN_SOURCES, provider)) {
     return { provider, label: provider, state: "none", windows: [], note: provider ? "This AI provider is not available." : "No AI provider is set up yet." };
   }
@@ -144,7 +154,10 @@ function knownPlanUsage(provider: string, model: string, now: number): PlanUsage
   const usage = providerUsage(source.reads);
   // A window whose reset has passed is a new one, and nothing is known of it yet.
   const windows = (usage?.windows ?? []).filter((w) => w.resetsAt === undefined || w.resetsAt > now).map(whatIsLeft);
-  if (!usage || windows.length === 0) return { ...of, state: "waiting", windows: [], note: SHOWS_AFTER_REPLY };
+  if (!usage || windows.length === 0) {
+    const notYet = usage?.notYet && usage.notYet.resetsAt > now ? noUsageYet(usage.notYet, now, timeZone) : SHOWS_AFTER_REPLY;
+    return { ...of, state: "waiting", windows: [], note: notYet };
+  }
   return { ...of, state: "reported", windows, at: usage.at };
 }
 

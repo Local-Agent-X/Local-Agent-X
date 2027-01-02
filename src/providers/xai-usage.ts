@@ -17,12 +17,14 @@
  *
  *   { config: { creditUsagePercent: 0..100 used,
  *               currentPeriod: { type: "USAGE_PERIOD_TYPE_WEEKLY" | …, start, end } } }
- * with every field optional.
+ * with every field optional. The percent is left out until some use registers,
+ * while the period is there: nothing to report yet, which is neither a failure
+ * nor known to be 0%.
  */
 import { getXaiApiKey, loadXaiTokens } from "../auth/xai.js";
 import { isLocalOnlyMode } from "../local-only-policy.js";
 import { createLogger } from "../logger.js";
-import { noteUsageUnavailable, providerUsage, recordUsageWindows, usageUnavailable, type UsageWindow } from "./usage-windows.js";
+import { noteUsageUnavailable, providerUsage, recordNoUsageYet, recordUsageWindows, usageUnavailable, type ProviderUsage, type UsageWindow } from "./usage-windows.js";
 
 const logger = createLogger("providers.xai-usage");
 
@@ -46,10 +48,23 @@ export function xaiUsageWindow(body: unknown): UsageWindow | null {
   const used = config.creditUsagePercent;
   if (typeof used !== "number" || !Number.isFinite(used) || used < 0) return null;
   const period = fieldsOf(config.currentPeriod);
-  const of = typeof period.type === "string" && Object.hasOwn(PERIODS, period.type) ? PERIODS[period.type] : SOME_PERIOD;
+  const of = periodOf(period.type);
   const end = timeOf(period.end);
   const length = end - timeOf(period.start);
   return { ...of, usedFraction: Math.min(1, used / 100), ...(end > 0 ? { resetsAt: end } : {}), ...(length > 0 ? { lengthMs: length } : {}) };
+}
+
+/** The running period of an answer that leaves the percent out; null when it
+ *  has one, good or bad, or no period that is still running. */
+export function xaiNoUsageYet(body: unknown, now: number): NonNullable<ProviderUsage["notYet"]> | null {
+  const config = fieldsOf(fieldsOf(body).config);
+  const period = fieldsOf(config.currentPeriod);
+  const resetsAt = timeOf(period.end);
+  return config.creditUsagePercent === undefined && resetsAt > now ? { label: periodOf(period.type).label, resetsAt } : null;
+}
+
+function periodOf(type: unknown): (typeof PERIODS)[string] {
+  return typeof type === "string" && Object.hasOwn(PERIODS, type) ? PERIODS[type] : SOME_PERIOD;
 }
 
 function timeOf(value: unknown): number {
@@ -101,8 +116,12 @@ async function readInto(sentAt: number): Promise<string | null> {
     await res.body?.cancel();
     return `HTTP ${res.status}`;
   }
-  const window = xaiUsageWindow(await res.json());
-  if (!window) return "an answer without a percent";
-  recordUsageWindows("xai", [window], Date.now(), sentAt);
+  const body: unknown = await res.json();
+  const now = Date.now();
+  const window = xaiUsageWindow(body);
+  const notYet = xaiNoUsageYet(body, now);
+  if (window) recordUsageWindows("xai", [window], now, sentAt);
+  else if (notYet) recordNoUsageYet("xai", notYet, now, sentAt);
+  else return "an answer without a usable percent";
   return null;
 }

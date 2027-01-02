@@ -59,6 +59,8 @@ export interface ProviderUsage {
   windows: UsageWindow[];
   /** When these numbers arrived, epoch ms. */
   at: number;
+  /** With no windows: the provider names the running one and says no use of it yet. */
+  notYet?: Pick<UsageWindow, "label"> & { resetsAt: number };
 }
 
 type HeaderSource = Headers | Record<string, string | undefined> | { get(name: string): string | null };
@@ -94,10 +96,15 @@ export function anthropicUsageWindows(headers: HeaderSource): UsageWindow[] {
   return out;
 }
 
+/** A length this near a whole number of weeks, days or hours is called that: a
+ *  provider may say 299 minutes of its 5-hour window. */
+const NEAR_MINUTES = 5;
+
 function windowLabel(minutes: number): string {
-  if (minutes % 10_080 === 0) return minutes === 10_080 ? "weekly" : `${minutes / 10_080}-week`;
-  if (minutes % 1_440 === 0) return minutes === 1_440 ? "daily" : `${minutes / 1_440}-day`;
-  if (minutes % 60 === 0) return `${minutes / 60}-hour`;
+  for (const [unit, one, many] of [[10_080, "weekly", "week"], [1_440, "daily", "day"], [60, "1-hour", "hour"]] as const) {
+    const count = Math.round(minutes / unit);
+    if (count > 0 && Math.abs(minutes - count * unit) <= NEAR_MINUTES) return count === 1 ? one : `${count}-${many}`;
+  }
   return `${minutes}-minute`;
 }
 
@@ -148,6 +155,13 @@ export function recordUsageWindows(provider: UsageProvider, windows: UsageWindow
   unavailable.delete(provider);
 }
 
+/** The provider answered, and has no use to report yet. Not the same as none. */
+export function recordNoUsageYet(provider: UsageProvider, notYet: NonNullable<ProviderUsage["notYet"]>, now: number, sentAt: number): void {
+  if (isOfAnEarlierAccount(provider, sentAt)) return;
+  latest.set(provider, { provider, windows: [], at: now, notYet });
+  unavailable.delete(provider);
+}
+
 /** Asking the provider failed: what it said before is no longer shown as so. */
 export function noteUsageUnavailable(provider: UsageProvider, failure: UsageUnavailable, sentAt: number): void {
   if (isOfAnEarlierAccount(provider, sentAt)) return;
@@ -175,9 +189,9 @@ export function providerUsage(provider: UsageProvider): ProviderUsage | undefine
   return latest.get(provider);
 }
 
-/** Every provider's latest report, newest first. */
+/** Every provider's latest numbers, newest first. */
 export function latestProviderUsage(): ProviderUsage[] {
-  return [...latest.values()].sort((a, b) => b.at - a.at);
+  return [...latest.values()].filter((p) => p.windows.length > 0).sort((a, b) => b.at - a.at);
 }
 
 export function _resetProviderUsageForTests(): void {

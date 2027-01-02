@@ -96,6 +96,10 @@ describe("usage windows", () => {
     expect(of({})).toBeUndefined();
   });
 
+  it.each([[299, "5-hour"], [305, "5-hour"], [10_079, "weekly"], [1_437, "daily"], [20_162, "2-week"], [61, "1-hour"], [290, "290-minute"], [30, "30-minute"]])("calls a window of %i minutes %s", (minutes, label) => {
+    expect(codexUsageWindows(new Headers({ "x-codex-primary-used-percent": "5", "x-codex-primary-window-minutes": String(minutes) }))).toEqual([{ id: `${minutes}m`, label, lengthMs: minutes * 60_000, usedFraction: 0.05 }]);
+  });
+
   it("leaves out a Codex window the plan does not have", () => {
     expect(codexUsageWindows(new Headers({
       "x-codex-primary-used-percent": "0", "x-codex-primary-window-minutes": "10080",

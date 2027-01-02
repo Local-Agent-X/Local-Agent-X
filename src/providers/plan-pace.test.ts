@@ -1,7 +1,7 @@
 // The warning that a plan runs out before it resets: said when the provider's
 // numbers carry it, silent when they do not, and in the viewer's own days.
 import { describe, expect, it } from "vitest";
-import { planWarning, type PlanNumbers } from "./plan-pace.js";
+import { noUsageYet, planWarning, type PlanNumbers } from "./plan-pace.js";
 import type { UsageWindow } from "./usage-windows.js";
 
 const HOUR = 3_600_000;
@@ -48,6 +48,29 @@ describe("a limit that runs out before it resets", () => {
   });
 });
 
+describe("a run out that was due while the numbers were fresh", () => {
+  // The review's case: five hours, halfway, 99% used: due in a minute and a half.
+  const nearly = [fiveHour(0.99, NOW + 2.5 * HOUR)];
+  const after = (minutes: number, windows = nearly) => warn(windows, { now: NOW + minutes * 60_000, came: NOW });
+
+  it("is said until the reset, in words that are true by then", () => {
+    expect(after(0)?.text).toBe("At this pace you'll run out tonight, before the limit resets.");
+    for (const minutes of [2, 31, 149]) expect(after(minutes)?.text).toBe("You're about to run out of your 5-hour limit. It resets tonight.");
+    expect(after(150)).toBeUndefined();
+    expect(after(2)?.until).toBe(NOW + 2.5 * HOUR);
+  });
+
+  it("is not called near with more than a tenth left", () => {
+    const due = [fiveHour(usedToRunOutAt(NOW + 20 * 60_000, NOW + 3 * HOUR, 5 * HOUR), NOW + 3 * HOUR)];
+    expect(after(19, due)?.text).toMatch(/^At this pace/);
+    expect(after(21, due)?.text).toBe("At the last pace we saw, you'd have run out of your 5-hour limit by now. It resets tonight.");
+  });
+
+  it("is over with a newer reading that carries none", () => {
+    expect(warn([fiveHour(0.1, NOW + 5 * HOUR)], { now: NOW + 60_000 })).toBeUndefined();
+  });
+});
+
 describe("nothing is said", () => {
   it.each<[string, UsageWindow]>([
     ["at a pace that lasts", weekly(0.5)],
@@ -55,7 +78,7 @@ describe("nothing is said", () => {
     ["of no reset", { ...weekly(0.9), resetsAt: undefined }],
     ["already reset", weekly(0.9, NOW)], ["used up and reset", weekly(1, NOW - 1)],
     ["just reset, a lot used", weekly(0.5, NOW + 7 * DAY - 60_000)], ["a tenth of its length not gone", weekly(0.5, NOW + 6.31 * DAY)],
-    ["hardly used", fiveHour(0.09, NOW + 4.5 * HOUR)], ["unused", weekly(0)],
+    ["hardly used", fiveHour(0.09, NOW + 4.5 * HOUR)], ["with 88% left after one heavy day", weekly(0.12, NOW + 6.3 * DAY)], ["with more than half left", weekly(0.49, NOW + 6 * DAY)], ["unused", weekly(0)],
     ["nearly reset, as full as it should be", weekly(0.99, NOW + 0.1 * DAY)],
     ["a provider's clock ahead of ours by more than the limit's length", weekly(0.9, NOW + 8 * DAY)],
   ])("of a limit %s", (_what, window) => {
@@ -64,34 +87,33 @@ describe("nothing is said", () => {
 
   it("just inside those bounds it is", () => {
     expect(warn([weekly(0.5, NOW + 6.29 * DAY)])).toBeDefined();
-    expect(warn([fiveHour(0.13, NOW + 4.4 * HOUR)])).toBeDefined();
+    expect(warn([fiveHour(0.5, NOW + 4.4 * HOUR)])).toBeDefined();
     const gap = (share: number) => weekly(usedToRunOutAt(SUNDAY - share * 7 * DAY, SUNDAY, 7 * DAY));
     expect([warn([gap(0.049)]), warn([gap(0.051)])]).toEqual([undefined, expect.anything()]);
   });
 
-  it("of old numbers: an hour for a week's, half an hour for five hours'", () => {
+  it("of a forecast from old numbers: an hour for a week's, half an hour for five hours'", () => {
     const now = (age: number) => ({ now: NOW + age, came: NOW });
     expect(warn([weekly(0.9)], now(HOUR - 1))).toBeDefined();
     expect(warn([weekly(0.9)], now(HOUR))).toBeUndefined();
-    expect(warn([weekly(1)], now(HOUR))).toBeUndefined();
+    // What is used up stays so, and a plan with nothing left gets no newer numbers.
+    for (const age of [HOUR, DAY]) expect(warn([weekly(1)], now(age))?.text).toMatch(/^You've used all of your weekly limit/);
+    expect(warn([weekly(1)], now(SUNDAY - NOW))).toBeUndefined();
     const five = fiveHour(0.6, NOW + 3 * HOUR);
     expect(warn([five], now(HOUR / 2 - 1))).toBeDefined();
     expect(warn([five], now(HOUR / 2))).toBeUndefined();
   });
 
-  it("once it should have run out, or when this computer's clock was set back", () => {
-    const soon = fiveHour(usedToRunOutAt(NOW + 10 * 60_000, NOW + 2 * HOUR, 5 * HOUR), NOW + 2 * HOUR);
-    expect(warn([soon], { now: NOW + 9 * 60_000, came: NOW })).toBeDefined();
-    expect(warn([soon], { now: NOW + 10 * 60_000 + 1, came: NOW })).toBeUndefined();
+  it("when this computer's clock was set back", () => {
     expect(warn([weekly(0.9)], { now: NOW - 30_000, came: NOW })).toBeDefined();
     expect(warn([weekly(0.9)], { now: NOW - 2 * HOUR, came: NOW })).toBeUndefined();
   });
 });
 
 describe("the day it names", () => {
-  /** What is said at `now` of a limit of ten days that runs out at `out`. */
-  const said = (now: string, out: string, zone: string | null = CHICAGO, reset = at(now) + 9 * DAY) =>
-    warn([weekly(usedToRunOutAt(at(out), reset, 10 * DAY, at(now)), reset, { lengthMs: 10 * DAY })], { now: at(now), zone })?.text.replace(/^At this pace you'll run out |, before.*$/g, "");
+  /** What is said at `now` of a limit of forty days that runs out at `out`. */
+  const said = (now: string, out: string, zone: string | null = CHICAGO, reset = at(now) + 30 * DAY) =>
+    warn([weekly(usedToRunOutAt(at(out), reset, 40 * DAY, at(now)), reset, { lengthMs: 40 * DAY })], { now: at(now), zone })?.text.replace(/^At this pace you'll run out |, before.*$/g, "");
 
   it.each([
     ["2027-01-01T09:00:00-06:00", "2027-01-01T17:59:00-06:00", "today"], ["2027-01-01T09:00:00-06:00", "2027-01-01T18:01:00-06:00", "tonight"],
@@ -127,7 +149,7 @@ describe("the day it names", () => {
 });
 
 describe("until when it may be shown", () => {
-  it("is until the numbers are old, it ran out or reset, or the viewer's day is over", () => {
+  it("is until the numbers are old, it is due or reset, or the viewer's day is over", () => {
     expect(warn([weekly(0.9)])?.until).toBe(NOW + HOUR);
     const late = at("2027-01-01T23:40:00-06:00");
     expect(warn([weekly(0.9)], { now: late })?.until).toBe(at("2027-01-02T00:00:00-06:00"));
@@ -151,11 +173,22 @@ describe("another plan with more left", () => {
   });
 
   it.each<[string, PlanNumbers[]]>([
-    ["no other", []], ["not clearly more", [grok(0.55)]], ["old numbers", [grok(0.01, NOW - 2 * HOUR)]],
+    ["no other", []], ["not clearly more", [grok(0.55)]], ["numbers more than a day old", [grok(0.01, NOW - DAY - 1)]],
+    ["old numbers of no reset", [plan([weekly(0.01, undefined, { resetsAt: undefined })], NOW - 2 * HOUR, "Grok")]],
+    ["old numbers of a week that is over", [plan([weekly(0.01, NOW - 1)], NOW - 2 * HOUR, "Grok")]], ["numbers from after now", [grok(0.01, NOW + HOUR)]],
     ["a limit that has reset since", [plan([weekly(0.01, NOW - 1)], NOW, "Grok")]],
     ["one that runs out too", [plan([fiveHour(0.45, NOW + 4 * HOUR), weekly(0.01, NOW + 3 * DAY)], NOW, "Grok")]], ["no limits", [plan([], NOW, "Grok")]],
   ])("is not with %s", (_what, others) => {
     expect(suggestion(others)).toBeUndefined();
+  });
+
+  it("is named by older numbers of the same period too, with their time", () => {
+    const friday = NOW - 4 * HOUR - 49 * 60_000; // 2:10 PM
+    expect(suggestion([grok(0.01, friday)])).toBe("Grok had 99% left at 2:10 PM.");
+    expect(suggestion([grok(0.01, NOW - 23 * HOUR)])).toBe("Grok had 99% left at 7:59 PM yesterday.");
+    // Its five hours have reset since: the week is what counts.
+    expect(suggestion([plan([fiveHour(0.9, NOW - HOUR), weekly(0.1, NOW + 3 * DAY)], friday, "ChatGPT")])).toBe("ChatGPT had 90% left at 2:10 PM.");
+    expect(suggestion([plan([fiveHour(0.4, NOW + 10 * 60_000)], friday, "ChatGPT")])).toBe("ChatGPT had 60% left of its 5-hour limit at 2:10 PM.");
   });
 
   it("is only ever said with a warning, and clearly more than this one has", () => {
@@ -163,4 +196,10 @@ describe("another plan with more left", () => {
     const half = [weekly(0.5, NOW + 5 * DAY)];
     expect([suggestion([grok(0.21)], half), suggestion([grok(0.19)], half)]).toEqual([undefined, "Grok has 81% left this week."]);
   });
+});
+
+it("says that no use is reported yet, and when the period ends, in the viewer's zone", () => {
+  expect(noUsageYet({ label: "weekly", resetsAt: SUNDAY }, NOW, CHICAGO)).toBe("No usage reported yet this week. Resets Sunday, January 3 at 3:00 AM.");
+  expect(noUsageYet({ label: "monthly", resetsAt: SUNDAY }, NOW, "UTC")).toBe("No usage reported yet this month. Resets Sunday, January 3 at 9:00 AM.");
+  expect(noUsageYet({ label: "usage", resetsAt: at("2027-01-03T00:05:00-06:00") }, NOW, CHICAGO)).toBe("No usage reported yet. Resets Sunday, January 3 at 12:05 AM.");
 });

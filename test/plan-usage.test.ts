@@ -140,6 +140,9 @@ describe("the plan usage of a chat", () => {
   it("goes by the sign-in the turn carries", () => {
     expect(planUsageOf("anthropic", "x")).toMatchObject({ state: "none", note: "Not signed in to Claude." });
     expect(planUsageOf("codex", "x")).toMatchObject({ state: "none", note: "Not signed in to ChatGPT." });
+    vi.stubEnv("XAI_API_KEY", undefined);
+    expect(planUsageOf("xai", "x")).toMatchObject({ state: "none", note: "Grok isn't connected." });
+    vi.stubEnv("XAI_API_KEY", "made-up-key");
     expect(planUsageOf("xai", "x")).toMatchObject({ state: "none", note: expect.stringContaining("billed per use") });
     vi.stubEnv("LAX_ANTHROPIC_CLI_TRANSPORT", "1");
     expect(planUsageOf("anthropic", "x")).toMatchObject({ state: "none", note: expect.stringContaining("command line") });
@@ -369,7 +372,7 @@ describe("Grok's usage, asked of xAI", () => {
     for (const other of ["anthropic", "codex", "openai", "local", undefined, "constructor"]) planUsageAfterTurn(other);
     expect(grok()).toEqual({ provider: "xai", label: "xAI Grok", state: "waiting", windows: [], note: "Shows after the next reply." });
     planUsageAfterTurn("xai");
-    refreshOldPlanUsage("xai");
+    refreshOldPlanUsage("xai", "grok-4.7");
     planUsageAfterTurn("xai");
     expect(grok()).toMatchObject({ state: "waiting", refreshing: true });
     await vi.waitFor(() => expect(reached).toHaveBeenCalledTimes(1));
@@ -378,14 +381,61 @@ describe("Grok's usage, asked of xAI", () => {
     expect(grok()).toMatchObject({ state: "reported" });
     expect(grok().refreshing).toBeUndefined();
 
-    refreshOldPlanUsage("xai");
+    refreshOldPlanUsage("xai", "grok-4.7");
     expect(grok().refreshing).toBeUndefined();
     later(4 * 60_000);
-    refreshOldPlanUsage("xai");
+    refreshOldPlanUsage("xai", "grok-4.7");
     expect(grok()).toMatchObject({ state: "reported", refreshing: true });
     await vi.waitFor(() => expect(reached).toHaveBeenCalledTimes(2));
     answer(Response.json(GROK));
     await refreshXaiUsage({ ifOld: false });
+  });
+
+  it("has nothing to report yet where xAI gives the running period and no percent: no failure, and not 100% left", async () => {
+    const { creditUsagePercent: _left, ...config } = GROK.config;
+    reached.mockImplementation(() => Response.json({ config }));
+    await refreshXaiUsage({ ifOld: false });
+    const yet = planUsageOf("xai", "x", Date.now(), "UTC");
+    expect(yet).toMatchObject({ state: "waiting", windows: [], note: expect.stringMatching(/^No usage reported yet this week\. Resets \w+day, \w+ \d+ at \d+:\d\d [AP]M\.$/) });
+    expect(latestProviderUsage()).toEqual([]); // the theme's gauge has no number to draw
+    await refreshXaiUsage({ ifOld: true });
+    expect(reached).toHaveBeenCalledTimes(1);
+    await refreshXaiUsage({ ifOld: false }); // no back-off
+    expect(reached).toHaveBeenCalledTimes(2);
+    expect(planUsageOf("xai", "x", NOW + 73 * HOUR).note).toBe("Shows after the next reply.");
+
+    later(1);
+    signInToChatGPT();
+    recordProviderUsage("codex", new Headers({ "x-codex-primary-used-percent": "90", "x-codex-primary-window-minutes": "10080", "x-codex-primary-reset-at": seconds(Date.now() + 48 * HOUR) }));
+    expect(planUsageOf("codex", "x").warning).toBeDefined();
+    expect(planUsageOf("codex", "x").warning).not.toHaveProperty("suggestion");
+  });
+
+  it("no percent and no running period, or a percent that makes no sense, is still a failure", async () => {
+    const over = { ...GROK.config.currentPeriod, end: "2026-12-01T00:00:00+00:00" };
+    for (const config of [{}, { currentPeriod: over }, { currentPeriod: {} }, { ...GROK.config, creditUsagePercent: "1" }, { ...GROK.config, creditUsagePercent: -1 }, { ...GROK.config, creditUsagePercent: null }]) {
+      _resetProviderUsageForTests();
+      reached.mockImplementation(() => Response.json({ config }));
+      await refreshXaiUsage({ ifOld: false });
+      expect(grok()).toMatchObject(NOT_NOW);
+    }
+  });
+
+  it("is asked when another plan's numbers are opened while they warn, and only then", async () => {
+    reached.mockImplementation(() => Response.json(GROK));
+    signInToChatGPT();
+    const codex = (used: string) => recordProviderUsage("codex", new Headers({ "x-codex-primary-used-percent": used, "x-codex-primary-window-minutes": "10080", "x-codex-primary-reset-at": seconds(Date.now() + 48 * HOUR) }), Date.now(), Date.now() + 1);
+    codex("20");
+    refreshOldPlanUsage("codex", "x");
+    expect(planUsageOf("codex", "x").refreshing).toBeUndefined();
+    codex("90");
+    expect(planUsageOf("codex", "x").refreshing).toBeUndefined();
+    refreshOldPlanUsage("codex", "x");
+    expect(planUsageOf("codex", "x").refreshing).toBe(true);
+    await refreshXaiUsage({ ifOld: true });
+    expect(planUsageOf("codex", "x").warning?.suggestion).toBe("Grok has 99% left this week.");
+    refreshOldPlanUsage("codex", "x"); // recent enough
+    expect(reached).toHaveBeenCalledTimes(1);
   });
 
   it("is never asked with an API key, or in local-only mode", async () => {

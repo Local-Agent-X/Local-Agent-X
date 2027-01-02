@@ -78,7 +78,7 @@ export async function handleSessionContextRoute(
   const session = ctx.sessionStore.load(id);
   const turnRunning = hasActiveTurn(id);
   const chat = chatModel(id, ctx);
-  if (url.searchParams.get("plan") === "1") refreshOldPlanUsage(chat.provider); // not waited for
+  if (url.searchParams.get("plan") === "1") refreshOldPlanUsage(chat.provider, chat.model); // not waited for
   const timeZone = req.headers[TIME_ZONE_HEADER];
   const planUsage = planUsageOf(chat.provider, chat.model, Date.now(), typeof timeZone === "string" ? timeZone : undefined);
   // A new chat's first turn may run before anything of it is saved.

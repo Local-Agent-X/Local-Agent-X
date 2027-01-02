@@ -13,7 +13,7 @@ import { ProviderNotConnectedError, providerLabel } from "../agent-request/unatt
 import { inboxHeldJobsUnreadable, inboxJobMissed, inboxJobResult } from "../inbox/producers.js";
 import { createLogger } from "../logger.js";
 import { tellWorkWaits } from "../providers/waiting-work.js";
-import { createJsonStore } from "../util/json-store.js";
+import { createJsonStore, isFileContentionError } from "../util/json-store.js";
 import type { CronJob } from "./cron-service-types.js";
 import type { CronService } from "./cron-service.js";
 import { newRunId } from "./run-history.js";
@@ -42,21 +42,73 @@ const isHold = (value: unknown): value is Hold => {
 
 const WAITING = "Waiting for ";
 
-/** The holds that can be read. Damage is told once: what is left is written back. */
+/** What is known beside the file: what it last said, and the changes it could not take (null: no hold). */
+interface Kept { read?: Holds; unsaved: Map<string, Hold | null> }
+const kept = new WeakMap<CronService, Kept>();
+
+function keptOf(svc: CronService): Kept {
+  const its = kept.get(svc) ?? { unsaved: new Map() };
+  kept.set(svc, its);
+  return its;
+}
+
+const withUnsaved = (holds: Holds, { unsaved }: Kept): Holds =>
+  Object.fromEntries(Object.entries({ ...holds, ...Object.fromEntries(unsaved) }).filter((entry): entry is [string, Hold] => entry[1] !== null));
+
+/** The holds as they stand. While the file cannot be read: as it last said. */
 function readHolds(svc: CronService): Holds {
+  const its = keptOf(svc);
+  if (its.unsaved.size > 0) saveUnsaved(svc, false);
+  its.read = fileHolds(svc, its.read === undefined) ?? its.read;
+  return withUnsaved(its.read ?? {}, its);
+}
+
+/** The holds in the file that make sense; null when it cannot be read just now. Damage is told once:
+ *  what is left is written back. */
+function fileHolds(svc: CronService, waitsForLock: boolean): Holds | null {
   let damaged: string | undefined;
-  const store = createJsonStore<{ holds: unknown }>(join(svc.getDataDir(), "held-jobs.json"), { defaults: () => ({ holds: null }), onDamaged: (raw) => { damaged = raw; } });
+  let isUnread = false;
+  const store = createJsonStore<{ holds: unknown }>(join(svc.getDataDir(), "held-jobs.json"), {
+    defaults: () => ({ holds: null }), onDamaged: (raw) => { damaged = raw; }, onUnreadable: () => { isUnread = true; }, waitsForLock,
+  });
   const { holds } = store.load();
+  if (isUnread) return null;
   const all = Object.entries(holds ?? {});
   const good = all.filter((entry): entry is [string, Hold] => isHold(entry[1]));
   if (damaged === undefined && good.length < all.length) damaged = JSON.stringify(Object.fromEntries(all.filter(([, hold]) => !isHold(hold))));
   const read = Object.fromEntries(good);
-  if (damaged !== undefined) { writeHolds(svc, read); tellDamaged(svc, damaged, read); }
+  if (damaged === undefined) return read;
+  if (!writeHolds(svc, read)) return null;
+  tellDamaged(svc, damaged, read);
   return read;
 }
 
-function writeHolds(svc: CronService, holds: Holds): void {
-  createJsonStore<{ holds: Holds }>(join(svc.getDataDir(), "held-jobs.json"), { defaults: () => ({ holds: {} }) }).save({ holds });
+/** Returns whether the file took it: another program may have it open. */
+function writeHolds(svc: CronService, holds: Holds): boolean {
+  try {
+    createJsonStore<{ holds: Holds }>(join(svc.getDataDir(), "held-jobs.json"), { defaults: () => ({ holds: {} }) }).save({ holds });
+    return true;
+  } catch (e) {
+    if (isFileContentionError(e)) return false;
+    throw e;
+  }
+}
+
+/** Write the changes the file does not have yet, never over holds that could not be read. */
+function saveUnsaved(svc: CronService, waitsForLock: boolean): boolean {
+  const its = keptOf(svc);
+  const inFile = fileHolds(svc, waitsForLock);
+  if (inFile === null || !writeHolds(svc, withUnsaved(inFile, its))) return false;
+  its.unsaved.clear();
+  return true;
+}
+
+/** Returns whether the file has it now. If not, the file is left as it is, and the next look tries again. */
+function changeHold(svc: CronService, jobId: string, hold: Hold | null): boolean {
+  keptOf(svc).unsaved.set(jobId, hold);
+  const isSaved = saveUnsaved(svc, true);
+  if (!isSaved) logger.error(`[cron] held-jobs.json is in use, so ${hold ? "the hold" : "the end of the hold"} of job ${jobId} is not saved yet`);
+  return isSaved;
 }
 
 /** Which jobs: those the damaged text still names, and those that say they wait and have no hold left. */
@@ -67,11 +119,9 @@ function tellDamaged(svc: CronService, raw: string, read: Holds): void {
   inboxHeldJobsUnreadable(lost.map(({ name }) => name), new Date().toISOString());
 }
 
-const setHold = (svc: CronService, jobId: string, hold: Hold): void => writeHolds(svc, { ...readHolds(svc), [jobId]: hold });
-
 export function dropHold(svc: CronService, jobId: string): void {
-  const { [jobId]: dropped, ...others } = readHolds(svc);
-  if (dropped) writeHolds(svc, others);
+  const isHeldNow = Object.hasOwn(readHolds(svc), jobId);
+  if (isHeldNow || keptOf(svc).read === undefined) changeHold(svc, jobId, null);
 }
 
 /** The job's hold, if it still stands for the job as it is now; one that does not is dropped. */
@@ -89,6 +139,18 @@ export const isHeld = (svc: CronService, job: CronJob): boolean => holdOf(svc, j
 export const providersHeldFor = (svc: CronService): Set<string> =>
   new Set(svc.list().flatMap((job) => { const hold = holdOf(svc, job); return hold && !hold.startedAt ? [hold.provider] : []; }));
 
+/** The user runs the job by hand: on record before it begins, so that quitting during it does not
+ *  run it again. holdUnlessRan and wasScheduledRun take that back when it is still owed its run. */
+export function noteRunByHand(svc: CronService, job: CronJob): void {
+  const hold = holdOf(svc, job);
+  if (hold) changeHold(svc, job.id, { ...hold, startedAt: new Date().toISOString() });
+}
+
+/** The run by hand got nowhere: the job is owed its run as before. */
+function oweAgain(svc: CronService, job: CronJob, { startedAt, ...hold }: Hold): void {
+  if (startedAt) changeHold(svc, job.id, hold);
+}
+
 /** Whether this start may go ahead: a held job waits for startHeldJobs, or for the user's Run now. */
 export const mayRunWhileHeld = (svc: CronService, job: CronJob, opts: { manual: boolean; isHeldStart?: boolean }): boolean =>
   opts.manual || opts.isHeldStart === true || !isHeld(svc, job);
@@ -104,7 +166,8 @@ export function holdUnlessRan(svc: CronService, job: CronJob, failure: unknown, 
   if (!(failure instanceof ProviderNotConnectedError) || (failure.isInterrupted && !before)) return false;
   const label = providerLabel(failure.provider);
   svc.transientRetryCount.delete(job.id);
-  if (!run.manual) setHold(svc, job.id, { provider: failure.provider, since: before?.since ?? run.scheduledAt, schedule: job.schedule, tz: job.tz || "" });
+  if (run.manual && before) oweAgain(svc, job, before);
+  if (!run.manual) changeHold(svc, job.id, { provider: failure.provider, since: before?.since ?? run.scheduledAt, schedule: job.schedule, tz: job.tz || "" });
   job.lastStatus = run.manual ? "error" : "skipped";
   job.lastErrorMessage = run.manual ? failure.message
     : `${WAITING}${label}, which isn't connected. Connect ${label} in Settings → Account, or pick another provider.`;
@@ -124,8 +187,9 @@ export function holdUnlessRan(svc: CronService, job: CronJob, failure: unknown, 
 
 /** The job ran: nothing is owed any more. Returns whether the run was the one the schedule called for. */
 export function wasScheduledRun(svc: CronService, job: CronJob, manual: boolean): boolean {
-  if (!isHeld(svc, job)) return !manual;
-  if (manual && job.lastStatus !== "success") return false; // the user's try failed: the job is still owed its run
+  const hold = holdOf(svc, job);
+  if (!hold) return !manual;
+  if (manual && job.lastStatus !== "success") { oweAgain(svc, job, hold); return false; }
   dropHold(svc, job.id);
   return true;
 }
@@ -188,8 +252,11 @@ export async function startHeldJobs(svc: CronService, canStart: (job: CronJob) =
       svc.saveJobs();
       continue;
     }
+    if (!changeHold(svc, id, { ...hold, startedAt: new Date().toISOString() })) {
+      changeHold(svc, id, hold); // not on record as begun, so it waits for the next pass
+      continue;
+    }
     logger.info(`[cron] Running held job ${job.name} (${id}): it can start again`);
-    setHold(svc, id, { ...hold, startedAt: new Date().toISOString() });
     svc.executeJob(job, { manual: false, isHeldStart: true }).catch((e: Error) => logger.error(`[cron] Held job ${id}: ${e.message}`));
   }
 }

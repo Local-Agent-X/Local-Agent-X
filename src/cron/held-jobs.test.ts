@@ -1,11 +1,13 @@
 // A job whose provider is not connected did not fail: it is held, the user is told once, and
 // it runs once when that provider is connected, over a restart too.
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import fs, { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
+import { syncBuiltinESMExports } from "node:module";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ProviderNotConnectedError } from "../agent-request/unattended-provider.js";
 import { renewalFailed, renewalStarts } from "../auth/renewal-outcome.js";
+import { runsAsUsersTry } from "../auth/users-try.test-helper.js";
 import { inboxStore } from "../inbox/index.js";
 import { copyToSync } from "../sync/push-files.js";
 import { DEFAULT_CONFIG } from "../sync/constants.js";
@@ -317,6 +319,15 @@ it("Run now answers why it did not run, counts nothing and holds nothing", async
   expect(svc.listHistory(job.id)).toHaveLength(1);
 });
 
+it.each([true, false])("only a Run now is the user's own try, which waits for no renewal (%s)", async (manual) => {
+  const svc = app();
+  const job = svc.create("News", "24h", "Do it.");
+  let isTheirs: boolean | undefined;
+  svc.onExecute(async () => { isTheirs = await runsAsUsersTry(); return "Done."; });
+  await svc.executeJob(job, { manual });
+  expect(isTheirs).toBe(manual);
+});
+
 it("a held one-time job the user ran by hand is done", async () => {
   const svc = app();
   const { id } = svc.create("Report", "5 9 4 1 *", "Do it.", false, { once: true });
@@ -327,6 +338,93 @@ it("a held one-time job the user ran by hand is done", async () => {
   await vi.advanceTimersByTimeAsync(0);
   expect(ran).toEqual([id]);
   expect(svc.get(id)!.enabled).toBe(false);
+});
+
+it.each([false, true])("quitting during a Run now of a held job does not run it again (one-time: %s)", async (once) => {
+  const first = app();
+  const id = await heldDaily(first, { once });
+  connected.add("anthropic");
+  first.onExecute(() => { ran.push(id); return new Promise(() => {}); });
+  void first.executeJob(first.get(id)!, { manual: true });
+  await pass(first); // still running: nothing to settle
+  first.stop();
+
+  const second = app();
+  await pass(second);
+  await vi.advanceTimersByTimeAsync(10 * MINUTE);
+  await pass(second);
+  await vi.advanceTimersByTimeAsync(0);
+  expect(ran).toEqual([id]);
+  expect(second.get(id)).toMatchObject({ enabled: !once, lastErrorMessage: expect.stringContaining("stopped while this was running") });
+});
+
+it.each<[string, () => Promise<never>]>([
+  ["found no sign-in", async () => { throw new ProviderNotConnectedError("anthropic"); }],
+  ["failed", async () => { throw new Error("made up"); }],
+])("a Run now that %s leaves the held job its run, after a restart too", async (_how, run) => {
+  const first = app();
+  const id = await heldDaily(first);
+  first.onExecute(run);
+  await first.executeJob(first.get(id)!, { manual: true });
+  first.stop();
+
+  connected.add("anthropic");
+  const second = app();
+  await pass(second);
+  await vi.advanceTimersByTimeAsync(0);
+  expect(ran).toEqual([id]);
+});
+
+describe("held-jobs.json in use by another program", () => {
+  const file = () => join(dir, "held-jobs.json");
+  const inFile = () => Object.keys((JSON.parse(readFileSync(file(), "utf-8")) as { holds: object }).holds);
+  /** Each read of the file fails while `isLocked` says so. */
+  function lock(isLocked: () => boolean) {
+    const real = fs.readFileSync;
+    const spy = vi.spyOn(fs, "readFileSync").mockImplementation(((path: string, ...rest: unknown[]) => {
+      if (path === file() && isLocked()) throw Object.assign(new Error("EBUSY: resource busy or locked"), { code: "EBUSY" });
+      return (real as (...args: unknown[]) => unknown)(path, ...rest);
+    }) as typeof fs.readFileSync);
+    syncBuiltinESMExports();
+    return () => { spy.mockRestore(); syncBuiltinESMExports(); };
+  }
+
+  it("for a moment: the write waits for it and keeps the other holds", async () => {
+    const svc = app();
+    const id = await heldDaily(svc);
+    const { id: other } = svc.create("Other", "20 9 * * *", "Do it.");
+    let refusals = 3;
+    const unlock = lock(() => refusals > 0 && refusals-- > 0);
+    try { await vi.advanceTimersByTimeAsync(10 * MINUTE); } finally { unlock(); }
+    expect(refusals).toBe(0);
+    expect(inFile().sort()).toEqual([id, other].sort());
+  });
+
+  it("for longer: the file is left alone, nothing starts that is not on record, and the next look saves it", async () => {
+    const svc = app();
+    const id = await heldDaily(svc);
+    const { id: other } = svc.create("Other", "20 9 * * *", "Do it.");
+    const before = readFileSync(file(), "utf-8");
+    const unlock = lock(() => true);
+    try {
+      await vi.advanceTimersByTimeAsync(10 * MINUTE); // the other one is due, and held
+      connected.add("anthropic");
+      await pass(svc);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(ran).toEqual([]);
+    } finally { unlock(); }
+    expect(readFileSync(file(), "utf-8")).toBe(before);
+    expect(notices().filter((n) => n.title.startsWith("Scheduled jobs that were waiting"))).toEqual([]);
+    connected.clear();
+    await pass(svc);
+    expect(inFile().sort()).toEqual([id, other].sort());
+    connected.add("anthropic");
+    await pass(svc);
+    await vi.advanceTimersByTimeAsync(0);
+    await pass(svc);
+    await vi.advanceTimersByTimeAsync(0);
+    expect([...ran].sort()).toEqual([id, other].sort());
+  });
 });
 
 it("a network failure is a failed run that is tried again, as any other", async () => {

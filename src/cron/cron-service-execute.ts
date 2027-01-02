@@ -10,6 +10,7 @@
  * through public fields marked `@internal` in cron-service.ts.
  */
 
+import { asUsersTry } from "../auth/renewal-outcome.js";
 import { createLogger } from "../logger.js";
 import { newRunId, summarize } from "./run-history.js";
 import { blockedCallsOfRun } from "./run-blocks.js";
@@ -24,7 +25,7 @@ import {
 } from "./cron-service-types.js";
 import type { CronService } from "./cron-service.js";
 import { inboxJobResult } from "../inbox/producers.js";
-import { holdUnlessRan, mayRunWhileHeld, wasScheduledRun } from "./held-jobs.js";
+import { holdUnlessRan, mayRunWhileHeld, noteRunByHand, wasScheduledRun } from "./held-jobs.js";
 
 const logger = createLogger("cron-service");
 
@@ -38,6 +39,7 @@ export async function runJob(
 
   if (!admitRun(svc, job, opts, scheduledAt)) return;
 
+  if (opts.manual) noteRunByHand(svc, job);
   svc.running.add(job.id);
   svc.changes.raise();
   const startedAt = new Date().toISOString();
@@ -48,9 +50,11 @@ export async function runJob(
     logger.info(`[cron] Running job: ${job.name} (${job.id})${opts.manual ? " [manual]" : ""}`);
     // A job that belongs to an agent runs as that agent, through the agent
     // spawn door, never as a mission (agent-jobs.ts).
-    const raw = job.agent
-      ? await runAsAgent(svc, job as CronJob & { agent: AgentJobLink }, { scheduledAt, manual: opts.manual })
-      : await svc.executeHandler(job.id, job.prompt, { scheduledAt, manual: opts.manual });
+    const execute = svc.executeHandler;
+    const run = async () => job.agent
+      ? runAsAgent(svc, job as CronJob & { agent: AgentJobLink }, { scheduledAt, manual: opts.manual })
+      : execute(job.id, job.prompt, { scheduledAt, manual: opts.manual });
+    const raw = await (opts.manual ? asUsersTry(run) : run());
     const result: ExecuteResult = typeof raw === "string" ? { output: raw } : raw;
     const finishedAt = new Date().toISOString();
     const durationMs = Date.now() - startMs;

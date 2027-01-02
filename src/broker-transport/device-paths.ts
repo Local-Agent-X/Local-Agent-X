@@ -155,6 +155,12 @@ export const DEVICE_HTTP_ROUTES: ReadonlyArray<{ path: RegExp; methods: readonly
   // How much the agent may do without asking in one chat (routes/settings/chat-profile.ts),
   // by the owner's call. The app's own setting, /api/autonomy/profile, stays out.
   { path: /^\/api\/autonomy\/chat-profile$/, methods: ["GET", "POST"] },
+  // What is scheduled on this computer, for the phone's Scheduled screen (routes/
+  // bridges/cron/scheduled.ts): a list, one job with its runs, one run's report, run
+  // it now, pause it. None says a job's prompt, keys, tools or files. All of
+  // /api/cron, where jobs are made, changed and deleted, stays out.
+  { path: /^\/api\/scheduled(?:\/[^/]+(?:\/runs\/[^/]+)?)?$/, methods: ["GET"] },
+  { path: /^\/api\/scheduled\/[^/]+\/(?:run|paused)$/, methods: ["POST"] },
 ];
 
 /** The prefixes that name a file by its path, whose path is checked here too. */

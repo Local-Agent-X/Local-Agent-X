@@ -10,6 +10,7 @@ import { AgentTemplateStore } from "../agent-store/index.js";
 import { createAgentChangeTool } from "../agents/personal-change-tool.js";
 import { createAgentNewTool, setStandingChatSaver } from "../agents/personal-new-tool.js";
 import { createLeaveNoteTool } from "../agents/leave-note-tool.js";
+import { savePersonalAgentChange } from "../agents/personal-agent-save.js";
 import { createPersonalAgent, PersonalAgentError, updatePersonalAgent } from "../agents/personal.js";
 import { createAgentTools } from "../agents/tools.js";
 import { getApprovalManager } from "../approval-manager.js";
@@ -18,7 +19,8 @@ import { laterWorkReason } from "../autonomy/later-work.js";
 import { AGENT_IN_COMMAND, clearSessionProfile, saveProfileName, setSessionProfile, type SettingsProfileName } from "../autonomy/profile-store.js";
 import type { ProfileName } from "../autonomy/profiles.js";
 import { getRuntimeConfig } from "../config.js";
-import type { CronJob, CronService } from "../cron/cron-service.js";
+import { CronService, type CronJob } from "../cron/cron-service.js";
+import { agentJobMissions } from "../cron/agent-jobs.js";
 import { createCronTools } from "../cron/tools.js";
 import { SecurityLayer } from "../security/index.js";
 import { _setAgentBindingsForTest } from "../session/agent-binding.js";
@@ -214,6 +216,40 @@ describe("a call that starts one", () => {
     expect(about()).not.toBe(then);
   });
 
+  it("a yes holds through the job's own runs, and not through a change to what runs, when or under what", async () => {
+    under("Power", "Normal");
+    const cron = new CronService(dir);
+    cron.updateSettings({ maxConsecutiveFailures: 1 });
+    try {
+      cron.onExecute(async () => "done");
+      const tools = createCronTools(cron);
+      const update = tools.find((tool) => tool.name === "mission_schedule_update")!;
+      const aboutOf = (id: string) => laterWorkReason({ sessionId: chat, callContext: "local" }, laterWorkOf(update.name, { id }, update))!.about;
+      const hourly = cron.create("Hourly", "1h", "water the plants");
+      const dated = cron.create("Dated", "0 9 6 1 *", "say happy new year", false, { once: true });
+      const yes = { hourly: aboutOf(hourly.id), dated: aboutOf(dated.id) };
+      await cron.executeJob(hourly);
+      await cron.executeJob(dated);
+      expect([hourly.lastStatus, hourly.intervalSince !== undefined, dated.finished, dated.enabled]).toEqual(["success", true, true, false]);
+      expect({ hourly: aboutOf(hourly.id), dated: aboutOf(dated.id) }).toEqual(yes);
+      cron.onExecute(async () => ({ output: "", status: "failed", errorMessage: "no" }));
+      await cron.executeJob(hourly, { manual: true });
+      expect([hourly.enabled, hourly.pausedAfterFailures]).toEqual([false, 1]);
+      expect(aboutOf(hourly.id)).toBe(yes.hourly);
+      // It runs while the card is open: the yes stands, and the change is made.
+      cron.onExecute(async () => "done");
+      whileAsked = () => { void cron.executeJob(hourly); };
+      expect((await call(update, { id: hourly.id, name: "Every hour" })).isError).toBeFalsy();
+      expect(hourly.name).toBe("Every hour");
+      whileAsked = undefined;
+      for (const change of [{ prompt: "email everyone" }, { schedule: "2h" }, { tz: "America/Chicago" }, { model: "another" }, { profile: "Autonomous" as const }, { useSignedInBrowser: true }]) {
+        const before = aboutOf(hourly.id);
+        cron.update(hourly.id, change);
+        expect(aboutOf(hourly.id), JSON.stringify(change)).not.toBe(before);
+      }
+    } finally { cron.stop(); }
+  });
+
   it("each tool the rows name asks, whichever it is", async () => {
     // Developer runs every kind of these but a publish, so the card is this rule's own.
     under("Power", "Developer");
@@ -294,17 +330,33 @@ describe("a call that starts one", () => {
       under("Normal", null);
       invo({ inCommand: true });
       answer = false;
-      await call(createAgentChangeTool({} as CronService), { agent: "Invo", add_jobs: [{ purpose: "chase new payers" }] });
+      await call(createAgentChangeTool({ list: () => [] } as unknown as CronService), { agent: "Invo", add_jobs: [{ purpose: "chase new payers" }] });
       expect(cards).toEqual([expect.not.stringContaining("hold back less")]);
       cards = [];
       under("Normal", "Normal");
-      await call(createAgentChangeTool({} as CronService), { agent: "Invo", add_jobs: [{ purpose: "chase late payers" }] });
+      await call(createAgentChangeTool({ list: () => [] } as unknown as CronService), { agent: "Invo", add_jobs: [{ purpose: "chase late payers" }] });
       expect(cards).toEqual([expect.stringContaining(SAYS)]);
       cards = [];
       under("Normal", "Safe");
       setStandingChatSaver(async () => {});
       await call(createAgentNewTool({} as CronService), { name: "Rita", job: "writes reports", schedule: "1h", capabilities: [] });
       expect(cards).toEqual([expect.stringContaining("Rita works under its own permissions, which hold back less than this chat's Safe.")]);
+    });
+
+    it("resuming one of its paused jobs is asked about once, on agent_change's card", async () => {
+      under("Normal", "Normal");
+      const { id } = invo({ jobs: [{ name: "Mail", purpose: "sort mail", schedule: "1h", paused: true }], inCommand: true });
+      const resumes = new CronService(dir);
+      try {
+        await savePersonalAgentChange({ cron: resumes, broadcast: () => {}, fromPhone: false }, id, { jobs: updatePersonalAgent(id, {}).jobs });
+        const [mission] = agentJobMissions(resumes, id);
+        const toggle = createCronTools(resumes).find((tool) => tool.name === "mission_schedule_toggle")!;
+        expect((await call(toggle, { id: mission.id })).content).toContain("agent_change");
+        expect(cards).toEqual([]); // the one card is agent_change's
+        await call(createAgentChangeTool(resumes), { agent: id, resume_jobs: ["Mail"] });
+        expect(cards).toEqual([expect.stringMatching(/Resume job: Mail[^]*hold back less than this chat's Normal/)]);
+        expect(mission.enabled).toBe(true);
+      } finally { resumes.stop(); }
     });
   });
 });

@@ -66,6 +66,14 @@ export function getCronFields(date: Date, tz?: string): CronFields {
   return { minute: f.minute, hour, day: f.day, month: f.month, dow };
 }
 
+/** How far `tz`'s clock (the server's own without one) is ahead of UTC at `date`, in minutes. */
+export function utcOffsetMinutes(date: Date, tz?: string): number {
+  const there = getCronFields(date, tz);
+  const minutes = there.hour * 60 + there.minute - (date.getUTCHours() * 60 + date.getUTCMinutes());
+  if (there.dow === date.getUTCDay()) return minutes;
+  return there.dow === (date.getUTCDay() + 1) % 7 ? minutes + 1440 : minutes - 1440;
+}
+
 /** Parse simple interval strings like "5m", "1h", "30s". Returns ms or null. */
 export function parseInterval(schedule: string): number | null {
   const match = schedule.match(/^(\d+)(s|m|h|d)$/);
@@ -166,6 +174,20 @@ function cronMatchesAt(
   );
 }
 
+/** Minutes from `now` to the day after the one `offset` is on, as `tz` has it: its
+ *  midnight, or its first minute where the clocks skip midnight. A day the
+ *  clocks change on is not 24 hours: counting it so passed the next day's first
+ *  hour, and a weekly Monday 00:30 after such a Sunday came a week late. */
+function nextDayOffset(now: Date, offset: number, tz?: string): number {
+  const at = (minutes: number): CronFields => getCronFields(new Date(now.getTime() + minutes * 60_000), tz);
+  const today = at(offset);
+  const next = offset + 24 * 60 - (today.hour * 60 + today.minute);
+  const landed = at(next);
+  const midnight = next - (landed.hour * 60 + landed.minute);
+  // Still today where the day had 25 hours: the search goes on from there.
+  return landed.day !== today.day && at(midnight).day === landed.day ? midnight : next;
+}
+
 /** How far ahead the next match is looked for: past every Feb 29 a date can name. */
 const NEXT_CRON_HORIZON_MIN = 8 * 366 * 24 * 60;
 
@@ -187,7 +209,7 @@ export function msUntilNextCron(schedule: string, tz?: string, now: Date = new D
   while (offset <= NEXT_CRON_HORIZON_MIN) {
     const f = getCronFields(new Date(now.getTime() + offset * 60_000), tz);
     const dayMatches = cronFieldMatches(dom, f.day, 31) && cronFieldMatches(mon, f.month, 12) && cronFieldMatches(dow, f.dow, 6);
-    if (!dayMatches) offset += 24 * 60 - (f.hour * 60 + f.minute);
+    if (!dayMatches) offset = nextDayOffset(now, offset, tz);
     else if (!cronFieldMatches(hour, f.hour, 23)) offset += 60 - f.minute;
     else if (!cronFieldMatches(min, f.minute, 59)) offset += 1;
     else return offset * 60_000;
@@ -196,16 +218,16 @@ export function msUntilNextCron(schedule: string, tz?: string, now: Date = new D
 }
 
 /** How long ago the most recent matching cron time was, in `tz`. Null if none. */
-export function msSinceLastCronOccurrence(schedule: string, lastRun?: string, tz?: string): number | null {
+export function msSinceLastCronOccurrence(schedule: string, lastRun?: string, tz?: string, now: Date = new Date()): number | null {
   const parts = schedule.trim().split(/\s+/);
   if (parts.length !== 5) return null;
   const [min, hour, dom, mon, dow] = parts;
 
-  const now = new Date();
   for (let offset = 1; offset <= 2880; offset++) {
     const candidate = new Date(now.getTime() - offset * 60_000);
     if (cronMatchesAt(candidate, { min, hour, dom, mon, dow }, tz)) {
-      if (lastRun && new Date(lastRun).getTime() >= candidate.getTime()) return null;
+      // The minute it was due in: a run that began and ended within it was that one.
+      if (lastRun && new Date(lastRun).getTime() >= Math.floor(candidate.getTime() / 60_000) * 60_000) return null;
       return offset * 60_000;
     }
   }

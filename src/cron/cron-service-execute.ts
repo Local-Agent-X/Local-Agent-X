@@ -23,25 +23,40 @@ import {
   type ExecuteResult,
 } from "./cron-service-types.js";
 import type { CronService } from "./cron-service.js";
-import { inboxJobResult } from "../inbox/producers.js";
+import { countIntervalFrom } from "./interval-count.js";
+import { getIntervalMs } from "./cron-parser.js";
+import type { StartOptions } from "./job-starts.js";
+import { AgentTemplateStore } from "../agent-store/index.js";
+import { inboxJobPaused, inboxJobResult } from "../inbox/producers.js";
 
 const logger = createLogger("cron-service");
 
+/** How many times a run waits for others to finish, a minute each, before it is skipped. */
+const MAX_WAITS = 3;
+
 export async function runJob(
   svc: CronService,
-  job: CronJob,
-  opts: { manual: boolean; isCatchUp?: boolean } = { manual: false },
+  toRun: CronJob,
+  asked: StartOptions = { manual: false },
 ): Promise<void> {
+  let job = toRun;
+  const { schedule, tz } = toRun;
+  // Given another time while it ran: this was not that run (finishOneTime).
+  const isMoved = (): boolean => job.schedule !== schedule || (job.tz || "") !== (tz || "");
   if (!svc.executeHandler) return;
   const scheduledAt = new Date().toISOString();
 
-  if (!admitRun(svc, job, opts, scheduledAt)) return;
+  if (!admitRun(svc, job, asked, scheduledAt)) return;
+  // One that waited starts with this one: both are this run, and it is the schedule's if either was.
+  const waiting = svc.starts.takeWaiting(job.id);
+  const opts: StartOptions = { ...asked, manual: asked.manual && waiting?.manual !== false };
 
   svc.running.add(job.id);
   svc.changes.raise();
   const startedAt = new Date().toISOString();
   let retryPending = false;
   const startMs = Date.now();
+  markRunning(svc, job, opts, startedAt);
   try {
     logger.info(`[cron] Running job: ${job.name} (${job.id})${opts.manual ? " [manual]" : ""}`);
     // A job that belongs to an agent runs as that agent, through the agent
@@ -49,12 +64,14 @@ export async function runJob(
     const raw = job.agent
       ? await runAsAgent(svc, job as CronJob & { agent: AgentJobLink }, { scheduledAt, manual: opts.manual })
       : await svc.executeHandler(job.id, job.prompt, { scheduledAt, manual: opts.manual });
+    job = asItIsNow(svc, job);
     const result: ExecuteResult = typeof raw === "string" ? { output: raw } : raw;
     const finishedAt = new Date().toISOString();
     const durationMs = Date.now() - startMs;
     const status = classifyStatus(result);
 
     job.lastRun = finishedAt;
+    if (!opts.manual) countIntervalFrom(job, startedAt);
     job.lastResult = summarize(result.output);
     if (result.reportPath) job.lastReportPath = result.reportPath;
     job.lastStatus = status;
@@ -95,12 +112,14 @@ export async function runJob(
     if (!job.agent) postCronOutcome(job, status === "success" ? summarize(result.output) : (job.lastErrorMessage || status), status === "success", result.sessionId);
     maybeAutoPause(svc, job);
   } catch (e) {
+    job = asItIsNow(svc, job);
     const finishedAt = new Date().toISOString();
     const durationMs = Date.now() - startMs;
     const errorMessage = (e as Error).message || String(e);
     logger.error(`[cron] Job failed: ${job.name}:`, errorMessage);
 
     job.lastRun = finishedAt;
+    if (!opts.manual) countIntervalFrom(job, startedAt);
     job.lastResult = `ERROR: ${errorMessage}`;
     job.lastStatus = "error";
     job.lastErrorMessage = errorMessage;
@@ -121,12 +140,38 @@ export async function runJob(
     });
 
     postCronOutcome(job, errorMessage, false);
-    retryPending = scheduleTransientRetry(svc, job, opts);
+    retryPending = !(job.once && isMoved()) && scheduleTransientRetry(svc, job, opts);
     maybeAutoPause(svc, job);
   } finally {
     svc.running.delete(job.id);
-    if (!opts.manual) finishOneTime(svc, job, retryPending);
+    unmarkRunning(svc, job);
+    if (!opts.manual && !isMoved()) finishOneTime(svc, job, retryPending);
   }
+}
+
+/** Mark a run that begins, on disk before it does anything. A time of day's own run
+ *  is not: cut off, it is caught up, once. */
+function markRunning(svc: CronService, job: CronJob, opts: StartOptions, startedAt: string): void {
+  if (opts.manual || (!opts.isCatchUp && getIntervalMs(job.schedule) === null)) return;
+  countIntervalFrom(job, startedAt);
+  job.runningSince = startedAt;
+  svc.saveJobs();
+}
+
+/** The run ended, however it did. */
+function unmarkRunning(svc: CronService, job: CronJob): void {
+  if (job.runningSince === undefined) return;
+  delete job.runningSince;
+  svc.saveJobs();
+}
+
+/** The job a run that began as `ran` ends on: a sync that replaced jobs.json
+ *  meanwhile replaced the job too, and what is written on the old one is lost.
+ *  The failures counted are this computer's, which the synced copy may lack. */
+function asItIsNow(svc: CronService, ran: CronJob): CronJob {
+  const job = svc.get(ran.id) ?? ran;
+  if (job !== ran) job.consecutiveFailures = ran.consecutiveFailures;
+  return job;
 }
 
 /** Run a job that belongs to an agent. With no agent runner registered the
@@ -138,31 +183,29 @@ function runAsAgent(svc: CronService, job: CronJob & { agent: AgentJobLink }, ct
 }
 
 /**
- * May this run start now? Not while the job's previous run is still going
- * (skipped, recorded). Not while the concurrency limit is full: deferred a
- * minute at a time, and skipped after the third deferral.
+ * Is there room for this run now? Not while the job's previous run is still
+ * going (skipped, recorded). Not while the concurrency limit is full: it waits
+ * a minute at a time (job-starts.ts), once however often it is asked for, and
+ * is skipped after the third.
  */
-function admitRun(svc: CronService, job: CronJob, opts: { manual: boolean; isCatchUp?: boolean }, scheduledAt: string): boolean {
+function admitRun(svc: CronService, job: CronJob, opts: StartOptions, scheduledAt: string): boolean {
   if (svc.running.has(job.id)) {
     recordSkip(svc, job, scheduledAt, opts.manual, "previous run still active");
     logger.warn(`[cron] Job ${job.name} (${job.id}) skipped — prior run still active`);
     return false;
   }
-  if (svc.running.size >= svc.settings.maxConcurrent) {
-    const count = (svc.concurrencyDeferCount.get(job.id) || 0) + 1;
-    if (count > 3) {
-      svc.concurrencyDeferCount.delete(job.id);
-      recordSkip(svc, job, scheduledAt, opts.manual, `concurrency limit ${svc.settings.maxConcurrent} full after 3 retries`);
-      logger.error(`[cron] Job ${job.name} (${job.id}) skipped — concurrency limit ${svc.settings.maxConcurrent} still full after 3 retries`);
-      return false;
-    }
-    svc.concurrencyDeferCount.set(job.id, count);
-    logger.warn(`[cron] Job ${job.name} (${job.id}) deferred — concurrency limit ${svc.settings.maxConcurrent} reached, retry ${count}/3 in 60s`);
-    setTimeout(() => svc.executeJob(job, opts), 60_000);
+  const { maxConcurrent } = svc.settings;
+  if (svc.running.size < maxConcurrent) return true;
+  const waited = opts.waited ?? 0;
+  if (waited >= MAX_WAITS) {
+    recordSkip(svc, job, scheduledAt, opts.manual, `other jobs were still running after ${MAX_WAITS} minutes, and ${maxConcurrent} may run at once`);
+    logger.error(`[cron] Job ${job.name} (${job.id}) skipped — concurrency limit ${maxConcurrent} still full after ${MAX_WAITS} retries`);
     return false;
   }
-  svc.concurrencyDeferCount.delete(job.id);
-  return true;
+  svc.starts.wait(job.id, opts);
+  svc.changes.raise();
+  logger.warn(`[cron] Job ${job.name} (${job.id}) waits — concurrency limit ${maxConcurrent} reached, ${waited}/${MAX_WAITS} waits done`);
+  return false;
 }
 
 /**
@@ -172,7 +215,7 @@ function admitRun(svc: CronService, job: CronJob, opts: { manual: boolean; isCat
  * deals with it. Posted here, not from the op observer, because only this
  * executor knows the run's verdict after the report quality gate.
  */
-function postCronOutcome(job: CronJob, summary: string, succeeded: boolean, sessionId?: string): void {
+export function postCronOutcome(job: CronJob, summary: string, succeeded: boolean, sessionId?: string): void {
   inboxJobResult({
     label: `Scheduled job "${job.name}"`,
     outcome: succeeded ? "completed" : "failed",
@@ -184,7 +227,8 @@ function postCronOutcome(job: CronJob, summary: string, succeeded: boolean, sess
   });
 }
 
-function recordSkip(svc: CronService, job: CronJob, scheduledAt: string, manual: boolean, reason: string): void {
+/** A run that never started, in the job's history with why. */
+export function recordSkip(svc: CronService, job: CronJob, scheduledAt: string, manual: boolean, reason: string): void {
   const now = new Date().toISOString();
   job.lastStatus = "skipped";
   job.lastErrorMessage = reason;
@@ -210,18 +254,20 @@ function recordSkip(svc: CronService, job: CronJob, scheduledAt: string, manual:
  * Nov 3. It is kept, not deleted: a one-time "semiconductor report 30 minutes
  * before Monday's open" is a report he needs afterwards, and a delete purges
  * the run history and report with the mission. A failed run waits for its
- * retry first. A manual "Run now" ends nothing: the date has not come yet.
+ * retry first. One given another time while it ran has that one to come. A manual "Run now" ends nothing: the date has not come yet.
  */
-function finishOneTime(svc: CronService, job: CronJob, retryPending: boolean): void {
-  if (!job.once || job.systemJob || !job.enabled) return;
+export function finishOneTime(svc: CronService, job: CronJob, retryPending: boolean): void {
+  if (!job.once || job.systemJob) return;
   if (job.lastStatus !== "success" && retryPending) return;
   logger.info(`[cron] One-time mission "${job.name}" ran (${job.lastStatus}); switched off, kept with its history and report`);
-  svc.toggle(job.id);
+  job.finished = true;
+  if (job.enabled) svc.toggle(job.id);
+  else svc.saveJobs(); // paused while it ran: it has had its run all the same
 }
 
 /** Schedule a transient-failure retry. True when one is coming. */
-function scheduleTransientRetry(svc: CronService, job: CronJob, opts: { manual: boolean; isCatchUp?: boolean }): boolean {
-  if (opts.manual) return false; // manual runs surface failure to the caller; no auto-retry
+function scheduleTransientRetry(svc: CronService, job: CronJob, opts: StartOptions): boolean {
+  if (opts.manual || !job.enabled) return false; // manual runs surface failure to the caller; a paused job does not start
   const attempt = (svc.transientRetryCount.get(job.id) || 0);
   if (attempt >= svc.settings.maxTransientRetries) {
     svc.transientRetryCount.delete(job.id);
@@ -230,10 +276,7 @@ function scheduleTransientRetry(svc: CronService, job: CronJob, opts: { manual: 
   const delay = TRANSIENT_BACKOFF_MS[Math.min(attempt, TRANSIENT_BACKOFF_MS.length - 1)];
   svc.transientRetryCount.set(job.id, attempt + 1);
   logger.warn(`[cron] Job ${job.name}: scheduling transient retry ${attempt + 1}/${svc.settings.maxTransientRetries} in ${Math.round(delay / 1000)}s`);
-  setTimeout(() => {
-    if (!job.enabled) return;
-    svc.executeJob(job, { manual: false }).catch(() => { /* logged inside */ });
-  }, delay);
+  svc.starts.retry(job.id, delay);
   return true;
 }
 
@@ -242,9 +285,11 @@ function maybeAutoPause(svc: CronService, job: CronJob): void {
   if (cap <= 0) return;
   if ((job.consecutiveFailures || 0) < cap) return;
   if (!job.enabled) return;
-  job.enabled = false;
-  svc.saveJobs();
-  const timer = svc.timers.get(job.id);
-  if (timer) { clearInterval(timer); svc.timers.delete(job.id); }
+  if (!svc.pauseAfterFailures(job)) return;
   logger.error(`[cron] Auto-paused job ${job.name} (${job.id}) after ${job.consecutiveFailures} consecutive failures`);
+  const agent = job.agent?.jobId === undefined ? null : AgentTemplateStore.getInstance().get(job.agent.agentId);
+  inboxJobPaused({
+    jobId: job.id, jobName: job.name, failures: job.consecutiveFailures || cap, why: job.lastErrorMessage || "it gave no reason",
+    ...(agent ? { from: { agentId: agent.id, name: agent.name, job: job.name } } : {}),
+  });
 }

@@ -98,7 +98,7 @@ describe("scheduled mission prompt telemetry", () => {
     let execute: ((jobId: string, prompt: string, context: unknown) => Promise<unknown>) | undefined;
     const cronService = {
       onExecute: vi.fn((handler) => { execute = handler; }),
-      onAgentJob: vi.fn(),
+      onAgentJob: vi.fn(), onAgentJobPaused: vi.fn(),
       onChange: vi.fn(),
       get: vi.fn(() => ({ id: "job-1", name: "Daily research" })),
       registerRunAbort: vi.fn(),
@@ -182,7 +182,7 @@ describe("a scheduled run's instructions name its key plan", () => {
     registerCronRunner({
       config: { workspace, maxIterations: 30 } as never, dataDir: workspace, memoryIndex: {} as never, memoryManager: {} as never,
       secretsStore: {} as never, toolPolicy: {} as never,
-      cronService: { onExecute: vi.fn((h) => { execute = h; }), onAgentJob: vi.fn(), onChange: vi.fn(), get: vi.fn(() => job), registerRunAbort: vi.fn(), unregisterRunAbort: vi.fn() } as never,
+      cronService: { onExecute: vi.fn((h) => { execute = h; }), onAgentJob: vi.fn(), onAgentJobPaused: vi.fn(), onChange: vi.fn(), get: vi.fn(() => job), registerRunAbort: vi.fn(), unregisterRunAbort: vi.fn() } as never,
       integrations: { getAgentContext: () => "" } as never, allAgentTools: tools, bridgeTools: [], cronReportsDir: join(workspace, "reports"),
       getOrCreateSession: vi.fn(() => ({ id: "s", title: "", messages: [], createdAt: 0, updatedAt: 0 }) as never), saveSession: vi.fn(async () => {}),
     });
@@ -217,7 +217,7 @@ describe("the server's cron wiring", () => {
     const jobs = new Set(["job-1"]);
     const cronService = {
       onExecute: vi.fn(),
-      onAgentJob: vi.fn(),
+      onAgentJob: vi.fn(), onAgentJobPaused: vi.fn(),
       onChange: vi.fn((listener: () => void) => { changed = listener; }),
       get: vi.fn((id: string) => (jobs.has(id) ? { id } : null)),
     };
@@ -238,7 +238,7 @@ describe("the server's cron wiring", () => {
   it("gives the vault's ladder each job's key plan, read live from the service", () => {
     const plan = [{ name: "K", destination: "https://api.example.com" }];
     const job: { id: string; secretPlan?: typeof plan } = { id: "job-1", secretPlan: plan };
-    const cronService = { onExecute: vi.fn(), onAgentJob: vi.fn(), onChange: vi.fn(), get: vi.fn((id: string) => (id === "job-1" ? job : null)) };
+    const cronService = { onExecute: vi.fn(), onAgentJob: vi.fn(), onAgentJobPaused: vi.fn(), onChange: vi.fn(), get: vi.fn((id: string) => (id === "job-1" ? job : null)) };
     registerCronRunner({
       config: { workspace } as never, dataDir: workspace, memoryIndex: {} as never, memoryManager: {} as never,
       secretsStore: {} as never, toolPolicy: {} as never, cronService: cronService as never,
@@ -277,7 +277,7 @@ describe("a scheduled run with a tool limit", () => {
     registerCronRunner({
       config: { workspace, maxIterations: 30 } as never, dataDir: workspace, memoryIndex: {} as never, memoryManager: {} as never,
       secretsStore: {} as never, toolPolicy: {} as never,
-      cronService: { onExecute: vi.fn((h) => { execute = h; }), onAgentJob: vi.fn(), onChange: vi.fn(), get: vi.fn(() => job), registerRunAbort: vi.fn(), unregisterRunAbort: vi.fn() } as never,
+      cronService: { onExecute: vi.fn((h) => { execute = h; }), onAgentJob: vi.fn(), onAgentJobPaused: vi.fn(), onChange: vi.fn(), get: vi.fn(() => job), registerRunAbort: vi.fn(), unregisterRunAbort: vi.fn() } as never,
       integrations: { getAgentContext: () => "" } as never, allAgentTools: tools, bridgeTools: [], cronReportsDir: join(workspace, "reports"),
       getOrCreateSession: vi.fn(() => ({ id: "s", title: "", messages: [], createdAt: 0, updatedAt: 0 }) as never), saveSession: vi.fn(async () => {}),
     });

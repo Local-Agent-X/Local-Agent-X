@@ -47,7 +47,7 @@ async function outputFiledFor(calledTool: string, text: string): Promise<unknown
   registerCronRunner({
     config: { workspace, maxIterations: 30 } as never, dataDir: workspace, memoryIndex: {} as never, memoryManager: {} as never,
     secretsStore: {} as never, toolPolicy: {} as never,
-    cronService: { onExecute: vi.fn((h) => { execute = h; }), onAgentJob: vi.fn(), onChange: vi.fn(), get: vi.fn(() => ({ id: "job-1", name: "Daily" })), registerRunAbort: vi.fn(), unregisterRunAbort: vi.fn() } as never,
+    cronService: { onExecute: vi.fn((h) => { execute = h; }), onAgentJob: vi.fn(), onAgentJobPaused: vi.fn(), onChange: vi.fn(), get: vi.fn(() => ({ id: "job-1", name: "Daily" })), registerRunAbort: vi.fn(), unregisterRunAbort: vi.fn() } as never,
     integrations: { getAgentContext: () => "" } as never, allAgentTools: [], bridgeTools: [], cronReportsDir: join(workspace, "reports"),
     getOrCreateSession: vi.fn(() => ({ id: "s", title: "", messages: [], createdAt: 0, updatedAt: 0 }) as never), saveSession: vi.fn(async () => {}),
   });

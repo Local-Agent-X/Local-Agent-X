@@ -12,9 +12,10 @@ process.env.LAX_WORKSPACE = workspace;
 
 const asked: Array<{ context: string }> = [];
 let answer = true;
+let whileAsked = async (): Promise<void> => {};
 vi.mock("../approval-manager.js", () => ({
   getApprovalManager: () => ({
-    requestApprovalDetailed: async (opts: { context: string }) => { asked.push(opts); return { approved: answer }; },
+    requestApprovalDetailed: async (opts: { context: string }) => { asked.push(opts); await whileAsked(); return { approved: answer }; },
   }),
 }));
 const broadcastAll = vi.fn();
@@ -24,6 +25,8 @@ const { AgentTemplateStore } = await import("../agent-store/index.js");
 const { CronService } = await import("../cron/cron-service.js");
 const { agentJobMissions } = await import("../cron/agent-jobs.js");
 const { createPersonalAgent } = await import("./personal.js");
+const { createCronTools } = await import("../cron/tools.js");
+const { savePersonalAgentChange } = await import("./personal-agent-save.js");
 const { createAgentChangeTool } = await import("./personal-change-tool.js");
 const { avatarVersionOf } = await import("./personal-avatar.js");
 const sharp = (await import("sharp")).default;
@@ -44,6 +47,7 @@ let invoId = "";
 beforeEach(() => {
   asked.length = 0;
   answer = true;
+  whileAsked = async () => {};
   broadcastAll.mockClear();
   invoId = createPersonalAgent({ name: "Invo", job: "Enter invoices into Thrive.", chatId: "chat-invo" }, store).id;
 });
@@ -101,6 +105,68 @@ describe("agent_change", () => {
     expect((await tool.execute({ agent: "Invo", add_capabilities: ["root"], ...inChat })).content).toContain("Not capabilities: root");
     expect((await tool.execute({ agent: "Invo", remove_jobs: ["Travel"], ...inChat })).content).toContain("Invo has no job named travel");
     expect(asked).toHaveLength(0);
+  });
+});
+
+describe("agent_change resumes a paused job", () => {
+  const resume = { agent: "Invo", resume_jobs: ["Mail"] };
+  const mail = () => store.get(invoId)!.personal!.jobs.find((job) => job.name === "Mail")!;
+  const save = (patch: object) => savePersonalAgentChange({ cron, broadcast: () => {}, fromPhone: false }, invoId, patch);
+  beforeEach(() => save({ jobs: [{ name: "Mail", purpose: "Sort mail.", schedule: "30m", paused: true }] }));
+  const isOn = () => [mail().paused === true, agentJobMissions(cron, invoId)[0].enabled];
+
+  it("on the user's yes to a card naming it, and not before; the toggle sends the chat here", async () => {
+    const [mission] = agentJobMissions(cron, invoId);
+    const toggled = await createCronTools(cron).find((t) => t.name === "mission_schedule_toggle")!.execute({ id: mission.id });
+    expect(toggled.status).toBe("blocked");
+    expect(toggled.content).toContain(`agent_change with agent: "${invoId}" and resume_jobs: ["${mail().id}"]`);
+    expect((await tool.execute({ agent: "Invo", ...inChat })).content).toContain("Mail: Sort mail. (runs 30m) [paused");
+    answer = false;
+    await tool.execute({ ...resume, ...inChat, _userMessage: "resume Invo's mail job" });
+    expect(asked[0].context).toContain("Resume job: Mail: Sort mail. (runs 30m)");
+    expect(isOn()).toEqual([true, false]);
+    answer = true;
+    await tool.execute({ agent: invoId, resume_jobs: [mail().id], ...inChat });
+    expect(asked).toHaveLength(2);
+    expect(isOn()).toEqual([false, true]);
+    expect((await tool.execute({ ...resume, ...inChat })).content).toContain('job "Mail" is not paused');
+    expect((await tool.execute({ agent: "Invo", resume_jobs: ["Travel"], ...inChat })).content).toContain("no job named Travel");
+  });
+
+  it("in the inbox with nobody watching, and unasked for an Agent in Command", async () => {
+    const away = { ...resume, _sessionId: "chat-main", _callContext: "cron" };
+    expect((await tool.execute(away)).metadata?.needsUser).toBeTruthy();
+    expect(isOn()).toEqual([true, false]);
+    await tool.execute({ ...away, _userGrant: ownerYes(["tool-card"]) });
+    expect(isOn()).toEqual([false, true]);
+    await save({ jobs: [{ ...mail(), paused: true }] });
+    await tool.execute({ ...away, _commandGrant: "Invo" });
+    expect(isOn()).toEqual([false, true]);
+    expect(asked).toHaveLength(0);
+  });
+
+  it("also one paused on its schedule only", async () => {
+    await save({ jobs: [{ ...mail(), paused: false }] });
+    cron.toggle(agentJobMissions(cron, invoId)[0].id); // nobody told the record
+    await tool.execute({ ...resume, ...inChat });
+    expect(isOn()).toEqual([false, true]);
+  });
+
+  it.each([["resuming another", { agent: "Invo", resume_jobs: ["Mail"] }], ["any other change", { agent: "Invo", add_capabilities: ["office"] }]])("and %s does not turn on one the card did not name", async (_what, args) => {
+    await save({ jobs: [mail(), { name: "Trips", purpose: "Watch trips.", schedule: "1h" }] });
+    const trips = () => agentJobMissions(cron, invoId).find((mission) => mission.name.includes("Trips"))!;
+    cron.toggle(trips().id); // nobody told the record
+    await tool.execute({ ...args, ...inChat });
+    expect(asked[0].context).not.toContain("Trips");
+    expect(trips().enabled).toBe(false);
+    expect(store.get(invoId)!.personal!.jobs.find((job) => job.name === "Trips")!.paused).toBe(true);
+  });
+
+  it("and a yes that comes after the agent was changed changes nothing", async () => {
+    whileAsked = async () => { await new Promise((resolve) => setTimeout(resolve, 5)); await save({ jobs: [{ ...mail(), purpose: "Sort mail and file it." }] }); };
+    const r = await tool.execute({ ...resume, ...inChat });
+    expect(r.content).toContain("nothing was saved");
+    expect(mail()).toMatchObject({ purpose: "Sort mail and file it.", paused: true });
   });
 });
 

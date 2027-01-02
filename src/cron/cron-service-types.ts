@@ -70,7 +70,19 @@ export interface CronJob {
   lastStatus?: CronRunStatus;
   lastErrorMessage?: string;
   consecutiveFailures?: number;
+  /** Switched off by the app after this many failures in a row; gone once it is
+   *  switched on again or the user dismisses the failure. */
+  pausedAfterFailures?: number;
+  /** Whether a one-time job's scheduled run has been (finishOneTime); false again once
+   *  it is switched on or given another time. Absent only on a job from before this
+   *  was recorded, until it is loaded (one-time-run.ts). */
+  finished?: boolean;
   lastSuccessAt?: string;
+  /** On a fixed interval: from when its next run is counted (interval-count.ts). */
+  intervalSince?: string;
+  /** Its run began then and has not ended: still here at a start of the app, the
+   *  run was cut off (cut-off-run.ts). This computer's own: sync never carries it in. */
+  runningSince?: string;
   createdAt: string;
 }
 

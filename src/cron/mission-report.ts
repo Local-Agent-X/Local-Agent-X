@@ -90,8 +90,9 @@ export function fileMissionReport(m: FinishedMission): Pick<ExecuteResult, "outp
   try {
     writeFileSync(reportPath, reportContent, "utf-8");
   } catch (e) {
-    const msg = `disk-write failed: ${(e as Error).message}`;
-    logger.error(`[cron] Job ${m.jobId} report save to ${reportPath} FAILED: ${msg}`);
+    // What the run's record says goes to the phone and the inbox; where it was to go is the log's.
+    const msg = `disk-write failed: ${(e as NodeJS.ErrnoException).code ?? "unknown error"}`;
+    logger.error(`[cron] Job ${m.jobId} report save to ${reportPath} FAILED: ${(e as Error).message}`);
     return { output: `ERROR: report write failed — ${msg}`, status: "error", errorMessage: msg };
   }
   // The copy in the job's work folder is best-effort: the one above is the record.

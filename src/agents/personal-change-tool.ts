@@ -23,9 +23,9 @@ import { getApprovalManager } from "../approval-manager.js";
 import { boundAgentOf } from "../session/agent-binding.js";
 import { declined, err, needsUser, ok } from "../tools/result-helpers.js";
 import { commandGrantOf, onEventOf, sessionIdOf, toolCallIdOf, unattendedCall, userGrantOf } from "../tool-execution/internal-args.js";
-import { isPersonalAgent, PersonalAgentError, type PersonalAgentTemplate } from "./personal.js";
+import { isPersonalAgent, personalAgentViewOf, PersonalAgentError, type PersonalAgentTemplate } from "./personal.js";
 import { CAPABILITIES, capabilityById, capabilityTools, baseTools } from "./personal-capabilities.js";
-import { PERSONAL_AGENTS_CHANGED_FRAME, savePersonalAgentChange } from "./personal-agent-save.js";
+import { agreeOnPausedJobs, PERSONAL_AGENTS_CHANGED_FRAME, savePersonalAgentChange } from "./personal-agent-save.js";
 import { saveAvatar } from "./personal-avatar.js";
 import { existsSync, readFileSync } from "node:fs";
 import { basename, join } from "node:path";
@@ -68,7 +68,7 @@ function describeAgent(agent: PersonalAgentTemplate): string {
   const caps = CAPABILITIES.map((capability) => `- ${capability.id}${held.has(capability.id) ? " (has it)" : ""}: ${capability.label}. ${capability.help}${capability.sensitive ? " [the user should choose this one themselves]" : ""}`);
   return [
     `${agent.name}'s jobs:`,
-    ...agent.personal.jobs.map((job) => `- ${job.name}: ${job.purpose}${job.schedule ? ` (runs ${job.schedule})` : ""}`),
+    ...agent.personal.jobs.map((job) => `- ${job.name}: ${job.purpose}${job.schedule ? ` (runs ${job.schedule})` : ""}${job.paused ? " [paused: resume_jobs resumes it]" : ""}`),
     "",
     "Capabilities (add_capabilities / remove_capabilities take these ids):",
     ...caps,
@@ -104,6 +104,24 @@ function pictureFile(value: unknown): string | { error: string } | undefined {
   return existsSync(file) ? file : { error: `No picture named ${name} in the workspace's images/ folder` };
 }
 
+/** The jobs to resume, by name or id, and a line for each; or what is wrong. */
+function resumedJobs(agent: PersonalAgentTemplate, refs: string[]): { ids: Set<string>; lines: string[] } | { error: string } {
+  const ids = new Set<string>();
+  const lines: string[] = [];
+  for (const ref of refs) {
+    const named = agent.personal.jobs.filter((job) => job.id === ref.trim() || job.name.toLowerCase() === ref.trim().toLowerCase());
+    if (named.length === 0) return { error: `${agent.name} has no job named ${ref}` };
+    const waiting = named.filter((job) => job.paused && !ids.has(job.id));
+    if (waiting.length === 0) return { error: `${agent.name}'s job "${named[0].name}" is not paused` };
+    for (const job of waiting) {
+      ids.add(job.id);
+      const starts = [job.schedule ? `runs ${job.schedule}` : "", job.triggers?.length ? "its triggers start it again" : ""].filter(Boolean).join("; ");
+      lines.push(`Resume job: ${job.name}: ${job.purpose}${starts ? ` (${starts})` : ""}`);
+    }
+  }
+  return { ids, lines };
+}
+
 /** The patch and the lines the card shows, or what is wrong with the request. */
 function buildChange(agent: PersonalAgentTemplate, args: Record<string, unknown>): Change | { error: string } {
   const lines: string[] = [];
@@ -124,11 +142,14 @@ function buildChange(agent: PersonalAgentTemplate, args: Record<string, unknown>
   const newJobs = parseNewJobs(args.add_jobs);
   if (!Array.isArray(newJobs)) return newJobs;
   const dropped = new Set(list(args.remove_jobs).map((name) => name.trim().toLowerCase()));
-  if (newJobs.length > 0 || dropped.size > 0) {
+  const resumed = resumedJobs(agent, list(args.resume_jobs));
+  if ("error" in resumed) return resumed;
+  if (newJobs.length > 0 || dropped.size > 0 || resumed.ids.size > 0) {
     const kept = agent.personal.jobs.filter((job) => !dropped.has(job.name.toLowerCase()));
     const gone = agent.personal.jobs.filter((job) => dropped.has(job.name.toLowerCase()));
     if (gone.length < dropped.size) return { error: `${agent.name} has no job named ${[...dropped].filter((name) => !gone.some((job) => job.name.toLowerCase() === name)).join(", ")}` };
-    patch.jobs = [...kept, ...newJobs];
+    patch.jobs = [...kept.map((job) => (resumed.ids.has(job.id) ? { ...job, paused: false } : job)), ...newJobs];
+    lines.push(...resumed.lines);
     for (const job of newJobs) lines.push(`New job: ${job.name}: ${job.purpose}${job.schedule ? ` (runs ${job.schedule})` : ""}`);
     for (const job of gone) lines.push(`Remove job: ${job.name}`);
   }
@@ -167,7 +188,7 @@ export function createAgentChangeTool(cron: CronService): ToolDefinition {
   return {
     name: "agent_change",
     description:
-      "Change one of the user's personal agents when they ask: give or take away capabilities, add or remove jobs, add to its instructions, or set its picture (its face in the app) to an image you made with generate_image. " +
+      "Change one of the user's personal agents when they ask: give or take away capabilities, add or remove jobs, resume a paused job, add to its instructions, or set its picture (its face in the app) to an image you made with generate_image. " +
       "Call it with only `agent` first to see the agent's jobs and every capability it could have, then decide what the job needs. " +
       "Every change waits for the user's yes on a card. Connectors (email, calendars) and its browser are the user's to switch in the agent's settings.",
     parameters: {
@@ -182,6 +203,7 @@ export function createAgentChangeTool(cron: CronService): ToolDefinition {
           description: "Jobs to add",
         },
         remove_jobs: { type: "array", items: { type: "string" }, description: "Names of jobs to remove" },
+        resume_jobs: { type: "array", items: { type: "string" }, description: "Names (or ids) of paused jobs to resume, on their schedule and their triggers" },
         add_instructions: { type: "string", description: "Text added to the end of its instructions" },
         picture: { type: "string", description: "File name of an image generate_image saved (images/<file>), to set as the agent's picture: a head-and-shoulders portrait, square, face centred, reads best" },
       },
@@ -190,17 +212,23 @@ export function createAgentChangeTool(cron: CronService): ToolDefinition {
     async execute(args) {
       const sessionId = sessionIdOf(args) ?? "";
       if (boundAgentOf(sessionId)) return err("An agent cannot change an agent. Ask the user to do it in the main chat or in the agent's settings.");
-      const agent = findAgent(String(args.agent ?? ""));
+      const { broadcastAll } = await import("../chat-ws/index.js");
+      const named = findAgent(String(args.agent ?? ""));
+      // Saving a change puts its jobs on their schedules as the record has them: one
+      // paused on its schedule alone would be turned on with no word of it on the card.
+      if (named) agreeOnPausedJobs(cron, named.id, broadcastAll);
+      const agent = named && findAgent(named.id);
       if (!agent) return err(`No personal agent named "${String(args.agent ?? "")}". The sidebar's Agents section lists them.`);
+      const { version } = personalAgentViewOf(agent);
       const change = buildChange(agent, args);
       if ("error" in change) return err(change.error);
       if (change.lines.length === 0) return ok(describeAgent(agent));
       const yes = await userSaysYes(agent, change, args, sessionId);
       if (yes !== true) return yes;
-      const { broadcastAll } = await import("../chat-ws/index.js");
       try {
-        // Whoever drives the chat, buildChange sets no helper and no trigger.
-        if (Object.keys(change.patch).length > 0) await savePersonalAgentChange({ cron, fromPhone: false, broadcast: (frame) => broadcastAll(frame as Parameters<typeof broadcastAll>[0]) }, agent.id, change.patch);
+        // Whoever drives the chat, buildChange sets no helper and no trigger. The card
+        // may have waited: what changed meanwhile is not undone by what it was built on.
+        if (Object.keys(change.patch).length > 0) await savePersonalAgentChange({ cron, fromPhone: false, broadcast: (frame) => broadcastAll(frame as Parameters<typeof broadcastAll>[0]) }, agent.id, { ...change.patch, baseVersion: version });
       } catch (e) {
         if (e instanceof PersonalAgentError) return err(e.message);
         throw e;

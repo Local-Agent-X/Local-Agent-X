@@ -33,6 +33,8 @@ import { secretPlanPromptBlock, setJobSecretPlanSource } from "../../cron/job-se
 import { limitJobTools, unknownLimitTools } from "../../cron/job-tool-limit.js";
 import { setSessionAllowedTools, clearSessionAllowedTools } from "../../session/policy.js";
 import { runScheduledAgentJob } from "../../agents/scheduled-run.js";
+import { listPersonalAgents } from "../../agents/personal.js";
+import { agreeOnPausedJobs, setAgentJobPaused } from "../../agents/personal-agent-save.js";
 import { OP_TYPE } from "../../ops/op-types.js";
 import { provisionAgentWorkspace, releaseAgentWorkspace } from "../../agency/agent-workspace.js";
 
@@ -179,6 +181,13 @@ export function registerCronRunner(deps: CronRunnerDeps): void {
   // A job that belongs to an agent (a personal agent's scheduled job, a
   // teammate's heartbeat) runs as that agent, not through the runner below.
   cronService.onAgentJob((job) => runScheduledAgentJob(job.agent, job.prompt));
+  cronService.onAgentJobPaused((job) => {
+    try { setAgentJobPaused(job, broadcastAll); } catch (e) { logger.warn(`[cron] Job ${job.jobId} of ${job.agentId} is ${job.paused ? "paused" : "on"}, and its agent does not say so: ${(e as Error).message}`); }
+  });
+  // A job paused or resumed on its schedule alone before the handler above existed, or by a sync.
+  for (const agent of listPersonalAgents()) {
+    try { agreeOnPausedJobs(cronService, agent.id, broadcastAll); } catch (e) { logger.warn(`[cron] Which of ${agent.name}'s jobs are paused was not settled: ${(e as Error).message}`); }
+  }
 
   cronService.onExecute(async (jobId, prompt, _ctx) => {
     const missionStartMs = Date.now();

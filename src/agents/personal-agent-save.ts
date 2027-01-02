@@ -8,7 +8,7 @@
  */
 import { AgentTemplateStore } from "../agent-store/index.js";
 import { isValidSchedule } from "../cron/cron-parser.js";
-import { syncAgentJobSchedules } from "../cron/agent-jobs.js";
+import { agentJobMissions, syncAgentJobSchedules } from "../cron/agent-jobs.js";
 import type { CronService } from "../cron/cron-service.js";
 import { closeAgentBrowser } from "./personal-browser-admin.js";
 import { closeFreedDrafts } from "./freed-drafts.js";
@@ -104,4 +104,42 @@ export async function savePersonalAgentChange(
   announceHooks();
   deps.broadcast(PERSONAL_AGENTS_CHANGED_FRAME);
   return agent;
+}
+
+/**
+ * A job's schedule was paused or resumed where the agent's record is not what
+ * was changed (cron-service.ts tellAgent: failures, the Missions page): the
+ * record says the same, so the agent's page shows it and a later change to the
+ * agent does not undo it. All of the job waits while paused, its triggers
+ * included. The schedule is as it should be already, so nothing is scheduled
+ * again.
+ */
+export function setAgentJobPaused(
+  { agentId, jobId, paused }: { agentId: string; jobId: string; paused: boolean },
+  broadcast: (frame: typeof PERSONAL_AGENTS_CHANGED_FRAME) => unknown,
+  store = AgentTemplateStore.getInstance(),
+): void {
+  const agent = store.get(agentId);
+  if (!isPersonalAgent(agent) || !agent.personal.jobs.some((job) => job.id === jobId && (job.paused === true) !== paused)) return;
+  updatePersonalAgent(agentId, { jobs: agent.personal.jobs.map((job) => (job.id === jobId ? { ...job, paused } : job)) }, store);
+  announceHooks();
+  broadcast(PERSONAL_AGENTS_CHANGED_FRAME);
+}
+
+/**
+ * Make an agent's record say of each scheduled job what its schedule does, paused
+ * or on. Failures, and the Missions page, used to change the schedule alone, so
+ * where the two differ the schedule has the latest choice. It is never changed here.
+ * A one-time job that ran is off because it is over, which says nothing of a pause.
+ */
+export function agreeOnPausedJobs(
+  cron: CronService,
+  agentId: string,
+  broadcast: (frame: typeof PERSONAL_AGENTS_CHANGED_FRAME) => unknown,
+  store = AgentTemplateStore.getInstance(),
+): void {
+  for (const mission of agentJobMissions(cron, agentId)) {
+    if (mission.finished) continue;
+    setAgentJobPaused({ agentId, jobId: mission.agent!.jobId!, paused: !mission.enabled }, broadcast, store);
+  }
 }

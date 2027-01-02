@@ -11,7 +11,7 @@ import { join } from "node:path";
 import type { CronService, CronJob } from "./cron-service.js";
 import type { ToolDefinition, ToolResult } from "../types.js";
 import { blocked } from "../tools/result-helpers.js";
-import { agentMissionRefusal } from "./job-authority.js";
+import { agentMissionRefusal, agentToggleRefusal } from "./job-authority.js";
 import { grantSecretPlanFromChat, SECRET_PLAN_PARAMETER } from "./secret-plan-card.js";
 import { inboxAgentNote } from "../inbox/producers.js";
 import { describeToolLimit, parseAllowedTools } from "./job-tool-limit.js";
@@ -68,16 +68,28 @@ function findJob(cron: CronService, ref: unknown): CronJob | null {
   return named.length === 1 ? named[0] : null;
 }
 
+/** Which of a mission's fields a yes to it is a yes to: what runs, when, and under
+ *  which setting and grants. The rest is the scheduler's record of its runs, which
+ *  changes with every run and voids no yes. A new field is put on one side here. */
+const IS_COVERED: Record<keyof CronJob, boolean> = {
+  id: true, name: true, prompt: true, provider: true, model: true, imageEngine: true, agent: true,
+  schedule: true, tz: true, once: true,
+  profile: true, useSignedInBrowser: true, secretPlan: true, allowedTools: true,
+  enabled: false, systemJob: false, createdAt: false,
+  lastRun: false, lastResult: false, lastReportPath: false, lastStatus: false, lastErrorMessage: false, lastSuccessAt: false,
+  consecutiveFailures: false, pausedAfterFailures: false, finished: false, intervalSince: false, runningSince: false,
+};
+const YES_COVERS = (Object.keys(IS_COVERED) as Array<keyof CronJob>).filter((field) => IS_COVERED[field]);
+
 /** What a mission's runs go by: the profile the user gave it, else the app's setting.
  *  One that is there already is shown as it will be once `args` are applied, and a yes
  *  is to the mission as it stands, whatever its name. */
 function missionRunsUnder(job: CronJob | null | undefined, args: Record<string, unknown> = {}): readonly LaterWork[] {
   if (!job) return [underAppSetting()];
   const after = (key: "schedule" | "prompt"): string => (typeof args[key] === "string" ? args[key] : job[key]);
-  const { lastRun: _r, lastResult: _s, lastReportPath: _p, lastStatus: _t, lastErrorMessage: _e, consecutiveFailures: _f, lastSuccessAt: _a, ...settings } = job;
   const does = {
     says: `The mission "${job.name}" (${after("schedule")}) will do this: ${after("prompt")}`,
-    is: createHash("sha256").update(JSON.stringify(Object.entries(settings).sort(([a], [b]) => (a < b ? -1 : 1)))).digest("hex"),
+    is: createHash("sha256").update(JSON.stringify(YES_COVERS.map((field) => [field, job[field]]))).digest("hex"),
   };
   return [{ ...(job.profile ? { of: "job", profile: getProfile(job.profile) } as const : underAppSetting()), does }];
 }
@@ -230,11 +242,12 @@ export function createCronTools(cron: CronService): ToolDefinition[] {
     },
     {
       name: "mission_schedule_toggle",
-      description: "Enable or disable a scheduled mission",
-      // Switching one off leaves nothing to run.
+      description: "Enable or disable a scheduled mission. A paused job of one of the user's personal agents is resumed with agent_change (resume_jobs) instead",
+      // Switching one off leaves nothing to run, and a paused job of an agent's is
+      // refused here: the card that asks about it is agent_change's.
       runsUnder: (args) => {
         const job = findJob(cron, args.id);
-        return job && !job.enabled ? missionRunsUnder(job) : [];
+        return job && !job.enabled && !agentToggleRefusal(job) ? missionRunsUnder(job) : [];
       },
       parameters: {
         type: "object",
@@ -243,6 +256,8 @@ export function createCronTools(cron: CronService): ToolDefinition[] {
       },
       async execute(args) {
         const found = findJob(cron, args.id);
+        const refusal = agentToggleRefusal(found);
+        if (refusal) return blocked(refusal, { layer: "job-authority", recovery: "Call agent_change with resume_jobs (tool_search finds it): the user is asked, and their yes resumes the job." });
         const job = found ? cron.toggle(found.id) : null;
         if (!job) return notFound(args.id);
         return { content: `Job "${job.name}" is now ${job.enabled ? "enabled" : "disabled"}.` };

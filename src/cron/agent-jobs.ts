@@ -59,7 +59,9 @@ export async function syncAgentJobSchedules(cron: CronService, agentId: string, 
     const mission = existing.get(job.jobId);
     const name = freeName(cron, job.name, mission?.id, job.jobId.slice(-4));
     const prompt = job.purpose.slice(0, PROMPT_MAX);
-    if (mission) cron.update(mission.id, { name, schedule: job.schedule!, prompt, enabled: !job.paused });
+    // A one-time job that ran stays off until it is given another time.
+    const isOver = mission?.finished === true && mission.schedule === job.schedule;
+    if (mission) cron.update(mission.id, { name, schedule: job.schedule!, prompt, enabled: !job.paused && !isOver });
     else cron.create(name, job.schedule!, prompt, false, { enabled: !job.paused, agent: { agentId, jobId: job.jobId } });
   }
   const keep = new Set(scheduled.map((job) => job.jobId));
@@ -83,7 +85,9 @@ export function heartbeatMission(cron: CronService, projectId: string, agentId: 
 
 /**
  * Set, change or remove a project teammate's heartbeat. No schedule, or
- * `enabled` false, removes it. The heartbeat runs as that teammate.
+ * `enabled` false, removes it. One paused on its schedule (Missions, the phone,
+ * or failures) stays paused: the roster does not know. The heartbeat runs as
+ * that teammate.
  */
 export async function setHeartbeat(
   cron: CronService,
@@ -97,6 +101,6 @@ export async function setHeartbeat(
   if (!isValidSchedule(member.schedule)) throw new Error(`"${member.schedule}" is not a schedule`);
   const agent: AgentJobLink = { agentId: member.agentId, projectId: member.projectId };
   const prompt = member.task.slice(0, PROMPT_MAX);
-  if (mission) cron.update(mission.id, { schedule: member.schedule, prompt, enabled: true, agent });
+  if (mission) cron.update(mission.id, { schedule: member.schedule, prompt, agent });
   else cron.create(heartbeatName(member.projectId, member.agentId), member.schedule, prompt, true, { agent });
 }

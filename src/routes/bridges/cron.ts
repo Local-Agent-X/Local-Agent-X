@@ -2,7 +2,7 @@ import { cronJobView } from "./cron/job-view.js";
 import type { RouteHandler } from "../../server-context.js";
 import { jsonResponse, safeParseBody, safeErrorMessage } from "../../server-utils.js";
 import { isProfileName } from "../../autonomy/profiles.js";
-import { agentMissionRefusal } from "../../cron/job-authority.js";
+import { agentMissionRefusal, agentToggleRefusal } from "../../cron/job-authority.js";
 import { MISSIONS_CHANGED_FRAME } from "../../cron/mission-changes.js";
 import { isImageEngine } from "../../tools/image-tools/image-engine.js";
 import { parseSecretPlan, type SecretPlanPair } from "../../cron/job-secret-plan.js";
@@ -116,6 +116,7 @@ export const handleCronRoutes: RouteHandler = async (method, url, req, res, ctx,
     try {
       const job = ctx.cronService.update(id, body);
       if (!job) { json(404, { error: "Job not found" }); return true; }
+      if (body.enabled !== undefined) ctx.cronService.tellAgent(job);
       json(200, { ok: true, job: cronJobView(job) });
     } catch (e) { json(400, { error: safeErrorMessage(e) }); }
     return true;
@@ -124,7 +125,10 @@ export const handleCronRoutes: RouteHandler = async (method, url, req, res, ctx,
     json(200, { ok: true, deleted: await ctx.cronService.delete(url.pathname.split("/").pop()!) }); return true;
   }
   if (method === "POST" && url.pathname.match(/^\/api\/cron\/[^/]+\/toggle$/)) {
-    const job = ctx.cronService.toggle(url.pathname.split("/")[3]);
+    const id = url.pathname.split("/")[3];
+    const refusal = role === "agent" ? agentToggleRefusal(ctx.cronService.get(id)) : null;
+    if (refusal) { json(403, { error: refusal }); return true; }
+    const job = ctx.cronService.toggle(id);
     if (!job) { json(404, { error: "Job not found" }); return true; }
     json(200, { ok: true, job: cronJobView(job) }); return true;
   }

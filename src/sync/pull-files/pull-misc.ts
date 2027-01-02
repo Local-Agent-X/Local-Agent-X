@@ -185,6 +185,7 @@ export function pullCronJobs(dataDir: string, syncDir: string, config: SyncConfi
         if (carriesForeignGrant(job, granted)) dropped.push(job.name);
         for (const f of MISSION_GRANT_FIELDS) delete job[f];
         Object.assign(job, granted);
+        job.runningSince = localById.get(job.id)?.runningSince; // a run going on another computer is not cut off here
       }
       writeFileSync(localPath, JSON.stringify(jobs, null, 2));
     } catch (e) {

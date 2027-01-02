@@ -5,6 +5,7 @@ import { handleBotChannelRoutes } from "./bot-channels.js";
 import { handleSyncRoutes } from "./sync.js";
 import { handleProtocolRoutes } from "./protocols.js";
 import { handleCronRoutes } from "./cron.js";
+import { handleScheduledRoutes } from "./cron/scheduled.js";
 import { handleVoiceCloneRoutes } from "./voice-clones.js";
 import { handleCallSystemRoutes, handleKeepVoiceReadyRoutes, handleSpeechModelRoutes, handleVoiceSetupRoutes } from "./voice-setup.js";
 import { handleVoiceDictateRoutes } from "./voice-dictate.js";
@@ -21,6 +22,7 @@ const handlers: RouteHandler[] = [
   handleSyncRoutes,
   handleProtocolRoutes,
   handleCronRoutes,
+  handleScheduledRoutes,
   handleVoiceCloneRoutes,
   handleVoiceSetupRoutes,
   handleCallSystemRoutes,

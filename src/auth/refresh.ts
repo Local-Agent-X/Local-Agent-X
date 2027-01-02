@@ -21,27 +21,13 @@ import { isLocalOnlyMode, registerLocalOnlyTeardown } from "../local-only-policy
 import { borrowsASignIn } from "./storage.js";
 
 import { createLogger } from "../logger.js";
-import { refreshFailureSays } from "../provider-error.js";
+import { _resetRefusedTokensForTests, renewalWasRefused } from "./renewal-outcome.js";
 const logger = createLogger("auth-refresh");
 
 const CHECK_INTERVAL_MS = 2 * 60 * 1000;     // Every 2 minutes
 const REFRESH_WINDOW_MS = 10 * 60 * 1000;    // Refresh if expiring within 10 min
 
 let timer: ReturnType<typeof setInterval> | null = null;
-
-/**
- * A refresh failure that RETRYING WILL NEVER FIX — the refresh token itself is
- * expired, revoked, or otherwise rejected by the OAuth server (RFC 6749 §5.2).
- * The only cure is a fresh user login. Distinguishing these from transient
- * failures (network, 5xx, timeout) is the whole point: without it the 2-minute
- * timer hammers a permanently-dead credential forever, flooding the log
- * (live: a 12-day-expired legacy Anthropic token logged an error every 2 min).
- * The refresh fns throw a RefreshRefusedError, which answers from the raw body:
- * the message is masked, and a masked code would be retried forever.
- */
-export function isUnrecoverableRefreshError(failure: unknown): boolean {
-  return refreshFailureSays(failure, /\b(invalid_grant|invalid_client|unauthorized_client)\b/);
-}
 
 // Refresh tokens we've given up on: retrying them is pointless until the user
 // re-logs-in, which writes a NEW refresh token that won't be in this set — so a
@@ -52,7 +38,7 @@ const abandonedRefreshTokens = new Set<string>();
 const lostProviders = new Set<SignInProvider>();
 
 /** Test-only: clear the give-up memory so a suite can re-exercise the path. */
-export function _resetAbandonedRefreshTokens(): void { abandonedRefreshTokens.clear(); lostProviders.clear(); }
+export function _resetAbandonedRefreshTokens(): void { abandonedRefreshTokens.clear(); lostProviders.clear(); _resetRefusedTokensForTests(); }
 
 /** One provider's sign-in, as the timer sees it. */
 interface RefreshTarget<T> {
@@ -93,7 +79,8 @@ async function tickTarget<T>(t: RefreshTarget<T>): Promise<void> {
     else noteSignInHealthy(t.provider);
   } catch (e) {
     const msg = (e as Error).message;
-    if (!isUnrecoverableRefreshError(e)) {
+    // One the provider refused is never retried: a 12-day-expired token once logged an error every 2 minutes.
+    if (!renewalWasRefused(e)) {
       logger.warn(`[auth-refresh] ${t.provider} refresh failed (will retry next tick): ${msg}`);
       return;
     }

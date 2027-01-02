@@ -5,7 +5,7 @@ import { codexBuildMirrorActive, isCodexEagerMirrorEnabled, mirrorImpl } from ".
 import { BORROWED_SIGN_IN_MESSAGE, borrowsSignIn, readProviderCredentials, writeProviderCredentials } from "./storage.js";
 import { isLocalOnlyMode, LOCAL_ONLY_BLOCK_MESSAGE } from "../local-only-policy.js";
 import { generatePkce } from "./pkce.js";
-import { renewalFailed, renewalStarts } from "./renewal-interrupted.js";
+import { failIfRefusedBefore, rememberRefusal, renewalFailed, renewalStarts } from "./renewal-outcome.js";
 import { assertMayStore, exchangeSignIn, REPLACED_SIGN_IN, SignInEndedError, takePlaceOf, type SignInStartOptions, type StartedSignIn } from "./sign-in-flow.js";
 import { startLoopbackCallback, type CallbackResponse, type InvalidCallback, type LoopbackCallback } from "./loopback-callback.js";
 
@@ -81,6 +81,7 @@ export async function refreshTokens(tokens: OAuthTokens): Promise<OAuthTokens> {
   if (isLocalOnlyMode()) throw new Error(LOCAL_ONLY_BLOCK_MESSAGE);
   if (borrowsSignIn(getAuthPath())) throw new Error(BORROWED_SIGN_IN_MESSAGE);
   if (inflightRefresh) return inflightRefresh;
+  failIfRefusedBefore("codex", tokens.refreshToken);
   inflightRefresh = (async () => {
     const res = await fetch(TOKEN_URL, {
       method: "POST",
@@ -95,7 +96,7 @@ export async function refreshTokens(tokens: OAuthTokens): Promise<OAuthTokens> {
 
     if (!res.ok) {
       const { text: body, says } = await readErrorBody(res);
-      throw new RefreshRefusedError(`Token refresh failed (${res.status}): ${body}`, says);
+      throw rememberRefusal("codex", tokens.refreshToken, new RefreshRefusedError(`Token refresh failed (${res.status}): ${body}`, says, res.status));
     }
 
     const data = (await res.json()) as {

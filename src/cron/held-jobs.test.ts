@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ProviderNotConnectedError } from "../agent-request/unattended-provider.js";
-import { renewalFailed, renewalStarts } from "../auth/renewal-interrupted.js";
+import { renewalFailed, renewalStarts } from "../auth/renewal-outcome.js";
 import { inboxStore } from "../inbox/index.js";
 import { setSetting } from "../settings.js";
 import { CronService } from "./cron-service.js";

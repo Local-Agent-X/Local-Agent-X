@@ -2,12 +2,12 @@ import { existsSync, unlinkSync } from "node:fs";
 import { join } from "node:path";
 import { getLaxDir } from "../lax-data-dir.js";
 import { noteSignInLost } from "./sign-in-notice.js";
-import { renewalFailed, renewalStarts } from "./renewal-interrupted.js";
+import { failIfRefusedBefore, rememberRefusal, renewalFailed, renewalStarts, renewalWasRefused } from "./renewal-outcome.js";
 import { BORROWED_SIGN_IN_MESSAGE, borrowsSignIn, readProviderCredentials, writeProviderCredentials } from "./storage.js";
 
 import { createLogger } from "../logger.js";
 import { isLocalOnlyMode, LOCAL_ONLY_BLOCK_MESSAGE } from "../local-only-policy.js";
-import { readErrorBody, RefreshRefusedError, refreshFailureSays } from "../provider-error.js";
+import { readErrorBody, RefreshRefusedError } from "../provider-error.js";
 const logger = createLogger("auth-xai");
 
 /**
@@ -135,6 +135,7 @@ export async function refreshXaiTokens(tokens: XaiTokens): Promise<XaiTokens> {
   if (borrowsSignIn(getAuthPath())) throw new Error(BORROWED_SIGN_IN_MESSAGE);
   if (!tokens.refreshToken) throw new Error("xAI refresh token missing — re-login required");
   if (inflightRefresh) return inflightRefresh;
+  failIfRefusedBefore("xai", tokens.refreshToken);
   inflightRefresh = (async () => {
     const tokenEndpoint = tokens.tokenEndpoint || (await fetchOidcDiscovery()).tokenEndpoint;
     const res = await fetch(tokenEndpoint, {
@@ -152,7 +153,7 @@ export async function refreshXaiTokens(tokens: XaiTokens): Promise<XaiTokens> {
     });
     if (!res.ok) {
       const { text: body, says } = await readErrorBody(res);
-      throw new RefreshRefusedError(`xAI token refresh failed (${res.status}): ${body}`, says);
+      throw rememberRefusal("xai", tokens.refreshToken, new RefreshRefusedError(`xAI token refresh failed (${res.status}): ${body}`, says, res.status));
     }
     const data = await res.json() as {
       access_token: string;
@@ -173,12 +174,6 @@ export async function refreshXaiTokens(tokens: XaiTokens): Promise<XaiTokens> {
   return inflightRefresh;
 }
 
-// invalid_grant/revoked/expired = xAI killed the refresh token (terminal — re-login
-// needed). Network/timeout/5xx are transient; keep the token. Exported for tests.
-export function isTerminalRefreshError(failure: unknown): boolean {
-  return refreshFailureSays(failure, /invalid_grant|invalid_token|\brevoked\b|token has expired|unauthorized_client/i);
-}
-
 export async function getXaiApiKey(): Promise<string | null> {
   renewalStarts("xai");
   let tokens = loadXaiTokens();
@@ -188,7 +183,7 @@ export async function getXaiApiKey(): Promise<string | null> {
     catch (e) {
       const msg = (e as Error).message;
       renewalFailed("xai", e);
-      if (isTerminalRefreshError(e)) {
+      if (renewalWasRefused(e)) {
         // Quarantine the dead token so status reads "not connected" honestly and
         // we stop hammering xAI with a revoked refresh token on every call.
         // A store that already holds a newer refresh token is a working

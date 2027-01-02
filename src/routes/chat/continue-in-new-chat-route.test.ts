@@ -10,7 +10,7 @@ vi.mock("../../auth/resolve.js", () => ({ resolveCredential: async () => (state.
 vi.mock("../../session/turn-lock.js", () => ({ hasActiveTurn: () => state.active }));
 vi.mock("../../context-manager/compaction.js", () => ({ summarizeOldMessages: () => Promise.resolve(state.summary) }));
 
-import { renewalFailed, renewalStarts } from "../../auth/renewal-interrupted.js";
+import { renewalFailed, renewalStarts } from "../../auth/renewal-outcome.js";
 import { sessionModelPins } from "../../session/model-pin.js";
 import { handleContinueInNewChatRoute } from "./continue-in-new-chat-route.js";
 

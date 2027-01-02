@@ -7,24 +7,28 @@
  */
 import { PROVIDER_IDS, type ProviderId } from "../providers/provider-ids.js";
 import { PROVIDERS } from "../providers/registry.js";
-import { renewalWasInterrupted } from "../auth/renewal-interrupted.js";
+import { renewalFailureOf } from "../auth/renewal-outcome.js";
 import { resolveProvider, type ProviderSwitch } from "./resolve-provider.js";
 
 /** Display name for a provider id in what the user reads. An unrecognized id degrades to itself. */
 export const providerLabel = (id: string): string =>
   ((PROVIDER_IDS as readonly string[]).includes(id) ? PROVIDERS[id as ProviderId].label : id);
 
-/** What to say of a provider whose sign-in is fine but could not be renewed; null when that is not why it has no credential. */
+/** What to say of a provider whose sign-in could not be renewed and was not refused; null when that is not why it has no credential. */
 export function renewalTrouble(provider: string): string | null {
-  return renewalWasInterrupted(provider)
-    ? `${providerLabel(provider)}'s sign-in could not be renewed: its sign-in server could not be reached, or did not answer properly. ` +
-      "You don't need to sign in again. Check this computer's internet connection, then try again."
-    : null;
+  const why = renewalFailureOf(provider);
+  if (why === "unreachable") {
+    return `${providerLabel(provider)}'s sign-in could not be renewed: its sign-in server could not be reached, or is failing. ` +
+      "You don't need to sign in again. Check this computer's internet connection, then try again.";
+  }
+  if (why !== "unknown") return null;
+  return `${providerLabel(provider)}'s sign-in could not be renewed, and Local Agent X couldn't tell why. ` +
+    "Try again in a few minutes. If it keeps happening, sign in again in Settings → Account.";
 }
 
 /** Nothing ran: the user has to connect the provider, or pick another. */
 export class ProviderNotConnectedError extends Error {
-  /** The sign-in is fine and its renewal did not get through: trying again later can work. */
+  /** Its renewal did not get through for want of a network or a working sign-in server: trying again later can work. */
   readonly isInterrupted: boolean;
   constructor(readonly provider: string) {
     const trouble = renewalTrouble(provider);
@@ -33,7 +37,7 @@ export class ProviderNotConnectedError extends Error {
       : `${providerLabel(provider)} isn't connected, or its sign-in has expired or been revoked. ` +
         "This did not run, and was not moved to another provider. Connect it in Settings → Account, or pick another provider.");
     this.name = "ProviderNotConnectedError";
-    this.isInterrupted = trouble !== null;
+    this.isInterrupted = renewalFailureOf(provider) === "unreachable";
   }
 }
 

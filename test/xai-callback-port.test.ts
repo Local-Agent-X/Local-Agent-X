@@ -6,7 +6,7 @@
 import { describe, it, expect, afterEach } from "vitest";
 import { createServer, type Server } from "node:http";
 import { listenOnFreePort } from "../src/auth/loopback-callback";
-import { isTerminalRefreshError } from "../src/auth/xai";
+import { renewalWasRefused } from "../src/auth/renewal-outcome";
 
 const open: Server[] = [];
 const mk = (): Server => { const s = createServer(); open.push(s); return s; };
@@ -31,18 +31,18 @@ describe("listenOnFreePort (xAI OAuth callback)", () => {
   });
 });
 
-describe("isTerminalRefreshError (clear a dead token, keep through transient fails)", () => {
+describe("renewalWasRefused (clear a dead token, keep through transient fails)", () => {
   it("treats revoked/expired refresh tokens as terminal", () => {
-    expect(isTerminalRefreshError('xAI token refresh failed (400): {"error":"invalid_grant"}')).toBe(true);
-    expect(isTerminalRefreshError("Refresh token has been revoked")).toBe(true);
-    expect(isTerminalRefreshError("token has expired")).toBe(true);
-    expect(isTerminalRefreshError("unauthorized_client")).toBe(true);
+    expect(renewalWasRefused('xAI token refresh failed (400): {"error":"invalid_grant"}')).toBe(true);
+    expect(renewalWasRefused("Refresh token has been revoked")).toBe(true);
+    expect(renewalWasRefused("token has expired")).toBe(true);
+    expect(renewalWasRefused("unauthorized_client")).toBe(true);
   });
 
   it("treats network/timeout/5xx as transient (keep the token, retry)", () => {
-    expect(isTerminalRefreshError("The operation was aborted due to timeout")).toBe(false);
-    expect(isTerminalRefreshError("fetch failed")).toBe(false);
-    expect(isTerminalRefreshError("ECONNRESET")).toBe(false);
-    expect(isTerminalRefreshError("xAI token refresh failed (503): Service Unavailable")).toBe(false);
+    expect(renewalWasRefused("The operation was aborted due to timeout")).toBe(false);
+    expect(renewalWasRefused("fetch failed")).toBe(false);
+    expect(renewalWasRefused("ECONNRESET")).toBe(false);
+    expect(renewalWasRefused("xAI token refresh failed (503): Service Unavailable")).toBe(false);
   });
 });

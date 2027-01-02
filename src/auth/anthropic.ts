@@ -2,7 +2,7 @@ import { readFileSync, existsSync, unlinkSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { getLaxDir } from "../lax-data-dir.js";
-import { renewalFailed, renewalStarts } from "./renewal-interrupted.js";
+import { failIfRefusedBefore, rememberRefusal, renewalFailed, renewalStarts } from "./renewal-outcome.js";
 import { BORROWED_SIGN_IN_MESSAGE, borrowsSignIn, readProviderCredentials, writeProviderCredentials } from "./storage.js";
 
 import { isAnthropicCliTransportEnabled } from "../anthropic-client/cli-transport.js";
@@ -99,6 +99,7 @@ export function refreshAnthropicTokens(tokens: AnthropicTokens): Promise<Anthrop
 }
 
 async function requestAnthropicRefresh(tokens: AnthropicTokens): Promise<AnthropicTokens> {
+  failIfRefusedBefore("anthropic", tokens.refreshToken);
   const res = await fetch(TOKEN_URL, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -112,7 +113,7 @@ async function requestAnthropicRefresh(tokens: AnthropicTokens): Promise<Anthrop
 
   if (!res.ok) {
     const { text: body, says } = await readErrorBody(res);
-    throw new RefreshRefusedError(`Anthropic token refresh failed (${res.status}): ${body}`, says);
+    throw rememberRefusal("anthropic", tokens.refreshToken, new RefreshRefusedError(`Anthropic token refresh failed (${res.status}): ${body}`, says, res.status));
   }
 
   const data = (await res.json()) as {

@@ -34,7 +34,7 @@
  */
 import { loadSettings } from "../settings.js";
 import { resolveCredential } from "../auth/resolve.js";
-import { renewalWasInterrupted } from "../auth/renewal-interrupted.js";
+import { renewalFailureOf } from "../auth/renewal-outcome.js";
 import { isLocalOnlyMode } from "../local-only-policy.js";
 import { getSecretsStoreSingleton } from "../secrets.js";
 import { createLogger } from "../logger.js";
@@ -152,7 +152,7 @@ const loggedReroutes = new Set<string>();
  *  providers are switched off. */
 function sayItWaits(provider: string): void {
   logger.debug(`'${provider}' has no usable credential: this side call does not run, and is not moved to another provider`);
-  if (!renewalWasInterrupted(provider) && !isLocalOnlyMode()) tellWorkWaits(provider);
+  if (renewalFailureOf(provider) !== "unreachable" && !isLocalOnlyMode()) tellWorkWaits(provider);
 }
 function logReroute(from: string, to: string): void {
   const key = `${from}→${to}`;

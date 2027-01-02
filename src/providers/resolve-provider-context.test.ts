@@ -60,7 +60,7 @@ vi.mock("./registry.js", () => {
 const told = vi.hoisted(() => [] as string[]);
 vi.mock("./waiting-work.js", () => ({ tellWorkWaits: (id: string) => { told.push(id); } }));
 
-const { renewalFailed, renewalStarts } = await import("../auth/renewal-interrupted.js");
+const { renewalFailed, renewalStarts } = await import("../auth/renewal-outcome.js");
 const { runForSession } = await import("../session/private-session.js");
 const { sessionModelPins } = await import("../session/model-pin.js");
 const { resolveProviderContext } = await import("./resolve-provider-context.js");

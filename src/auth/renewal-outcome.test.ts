@@ -10,11 +10,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 vi.mock("../chat-ws/broadcast.js", () => ({ broadcastAll: vi.fn() }));
 
 import { ProviderNotConnectedError } from "../agent-request/unattended-provider.js";
+import { RefreshRefusedError } from "../provider-error.js";
 import { signInRefusal } from "../routes/chat/run-chat-turn/sign-in-refusal.js";
 import { saveAnthropicTokens } from "./anthropic.js";
 import { AUTH_PROVIDERS } from "./auth-provider.js";
 import { saveTokens } from "./index.js";
-import { renewalWasInterrupted } from "./renewal-interrupted.js";
+import { _resetRefusedTokensForTests, renewalFailureKind, renewalFailureOf } from "./renewal-outcome.js";
 import { _resetMasterKeyCacheForTests, _setMasterKeyCacheForTests } from "./storage.js";
 import { saveXaiTokens } from "./xai.js";
 
@@ -30,6 +31,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
   vi.unstubAllEnvs();
   _resetMasterKeyCacheForTests();
+  _resetRefusedTokensForTests();
   rmSync(dir, { recursive: true, force: true });
 });
 
@@ -65,11 +67,50 @@ describe.each(Object.keys(SIGNED_IN) as Subscription[])("%s", (id) => {
     vi.stubGlobal("fetch", async () => { throw new TypeError("fetch failed"); });
     SIGNED_IN[id]();
     await read(id);
-    expect(renewalWasInterrupted(id)).toBe(true);
+    expect(renewalFailureOf(id)).toBe("unreachable");
     vi.stubGlobal("fetch", async () => Response.json({ error: "invalid_grant" }, { status: 400 }));
     expect(await read(id)).toBeNull();
     for (const said of refusals(id)) expect(said).toMatch(/expired or been revoked/);
   });
+
+  it.each([
+    ["an unlisted 401", async () => new Response("no", { status: 401 })],
+    ["invalid_token", async () => Response.json({ error: "invalid_token" }, { status: 400 })],
+    ["a code nobody listed", async () => Response.json({ error: "account_disabled" }, { status: 403 })],
+  ])("says to sign in again after %s, and asks that token only once", async (_why, answer) => {
+    const asked = vi.fn(answer);
+    vi.stubGlobal("fetch", asked);
+    SIGNED_IN[id]();
+    for (let i = 0; i < 3; i++) expect(await read(id)).toBeNull();
+    for (const said of refusals(id)) {
+      expect(said).toMatch(/expired or been revoked/);
+      expect(said).not.toContain("don't need to sign in again");
+    }
+    expect(asked).toHaveBeenCalledOnce();
+  });
+
+  it.each([
+    ["a page that is not the sign-in server's", async () => new Response("<html>blocked</html>", { status: 403 })],
+    ["an answer that is no JSON", async () => new Response("<html>welcome</html>")],
+  ])("says it could not tell after %s, and keeps the sign-in", async (_why, answer) => {
+    vi.stubGlobal("fetch", answer);
+    SIGNED_IN[id]();
+    expect(await read(id)).toBeNull();
+    for (const said of refusals(id)) {
+      expect(said).toMatch(/couldn't tell why/);
+      expect(said).not.toMatch(/don't need to sign in again|expired/);
+    }
+    expect(new ProviderNotConnectedError(id).isInterrupted).toBe(false);
+    vi.stubGlobal("fetch", async () => Response.json({ access_token: "new", refresh_token: "r2", expires_in: 3600 }));
+    expect(await read(id)).toMatchObject({ credential: expect.stringMatching(/new$/) });
+  });
+});
+
+it("a sign-in server that is busy refused nothing", () => {
+  for (const status of [408, 425, 429, 500, 503]) {
+    expect(renewalFailureKind(new RefreshRefusedError("m", (p) => p.test('{"error":"x"}'), status)), String(status)).toBe("unreachable");
+  }
+  expect(renewalFailureKind(new DOMException("The operation was aborted due to timeout", "TimeoutError"))).toBe("unreachable");
 });
 
 it("ANTHROPIC_OAUTH_TOKEN alone lists Claude, as a turn runs on it", () => {

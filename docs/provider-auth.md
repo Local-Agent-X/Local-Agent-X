@@ -105,7 +105,7 @@ start is held, not failed (`src/cron/held-jobs.ts`). The inbox says once that
 work waits (`src/providers/waiting-work.ts`), and what can wait starts within a
 minute of the provider being connected
 (`src/server/background-jobs/waiting-work-job.ts`). A sign-in whose renewal the
-network stopped is not called expired (`src/auth/renewal-interrupted.ts`).
+network stopped is not called expired (`src/auth/renewal-outcome.ts`).
 
 Provider-auth writes fail closed. If LAX cannot obtain a valid master key or
 encrypt a credential, the normal login/setup-token routes refuse the write;

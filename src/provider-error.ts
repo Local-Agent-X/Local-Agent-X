@@ -350,7 +350,7 @@ export interface RefusalBody {
 /** A sign-in provider refused to renew a token. The message is masked; what the
  *  refusal means is asked of what the provider really said. */
 export class RefreshRefusedError extends Error {
-  constructor(message: string, readonly says: RefusalBody["says"]) {
+  constructor(message: string, readonly says: RefusalBody["says"], readonly status?: number) {
     super(message);
     this.name = "RefreshRefusedError";
   }

@@ -26,8 +26,9 @@ vi.mock("./index.js", () => ({ loadTokens, refreshTokens }));
 vi.mock("./xai.js", () => ({ loadXaiTokens, refreshXaiTokens, clearXaiTokensIfStill }));
 vi.mock("./sign-in-notice.js", () => ({ ENDING_LIFETIME_MS: 60 * 60 * 1000, noteSignInLost, noteSignInEnding, noteSignInHealthy }));
 
-const { tickAnthropic, tickCodex, tickXai, startAuthRefreshTimer, stopAuthRefreshTimer, isUnrecoverableRefreshError, _resetAbandonedRefreshTokens } =
+const { tickAnthropic, tickCodex, tickXai, startAuthRefreshTimer, stopAuthRefreshTimer, _resetAbandonedRefreshTokens } =
   await import("./refresh.js");
+const { renewalWasRefused } = await import("./renewal-outcome.js");
 
 const EXPIRED = { accessToken: "a", refreshToken: "dead-token", expiresAt: 1, method: "oauth" as const, provider: "anthropic" as const };
 
@@ -38,13 +39,14 @@ beforeEach(() => {
   _resetAbandonedRefreshTokens();
 });
 
-describe("isUnrecoverableRefreshError", () => {
+describe("renewalWasRefused", () => {
   it("flags OAuth 'credential is dead' codes", () => {
     for (const body of [
       "Anthropic token refresh failed (400): {\"error\": \"invalid_grant\"}",
       "refresh failed (401): {\"error\":\"invalid_client\"}",
       "refresh failed (400): {\"error\":\"unauthorized_client\"}",
-    ]) expect(isUnrecoverableRefreshError(body)).toBe(true);
+      "refresh failed (400): invalid_token",
+    ]) expect(renewalWasRefused(body)).toBe(true);
   });
 
   it("does NOT flag transient failures — those should keep retrying", () => {
@@ -53,7 +55,7 @@ describe("isUnrecoverableRefreshError", () => {
       "fetch failed: ECONNRESET",
       "The operation was aborted due to timeout",
       "Token refresh failed (429): rate limited",
-    ]) expect(isUnrecoverableRefreshError(body)).toBe(false);
+    ]) expect(renewalWasRefused(body)).toBe(false);
   });
 });
 

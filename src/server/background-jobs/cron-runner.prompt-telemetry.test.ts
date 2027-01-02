@@ -3,6 +3,8 @@ import { existsSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { ToolDefinition } from "../../types.js";
+import { ProjectStore } from "../../agent-store/project-store.js";
+import { getSessionProject } from "../../session/project.js";
 import { sessionWorkRootOf } from "../../workspace/paths.js";
 import {
   createPromptTelemetry,
@@ -15,7 +17,7 @@ import type { RenderedPromptSection } from "../../context/system-prompt-builder.
 const { prepareAgentRequest, runAgentViaCanonical, allowedPaths, seenDuringRun } = vi.hoisted(() => ({
   prepareAgentRequest: vi.fn(),
   allowedPaths: new Map<string, string>(),
-  seenDuringRun: { workRoot: undefined as string | undefined },
+  seenDuringRun: { workRoot: undefined as string | undefined, project: undefined as string | undefined },
   runAgentViaCanonical: vi.fn(),
 }));
 
@@ -69,6 +71,7 @@ beforeEach(() => {
   workspace = realpathSync(mkdtempSync(join(tmpdir(), "lax-cron-runner-")));
   runAgentViaCanonical.mockImplementation(async (_prompt: string, _history: unknown[], opts: { sessionId: string }) => {
     seenDuringRun.workRoot = sessionWorkRootOf(opts.sessionId);
+    seenDuringRun.project = getSessionProject(opts.sessionId);
     return { messages: [], usage: { promptTokens: 0, completionTokens: 0, totalTokens: 0 }, stopReason: "end_turn" };
   });
 });
@@ -207,6 +210,19 @@ describe("a scheduled run's instructions name its key plan", () => {
     const { systemPrompt, ids } = await systemPromptFor({ id: "job-2", name: "Plain" });
     expect(ids).toEqual(["scheduled-mission", "work-folder"]);
     expect(systemPrompt).not.toContain("Keys this job may use");
+  });
+
+  it("carries the instructions of the project it was scheduled from, which an agent it starts is told too", async () => {
+    const store = ProjectStore.getInstance();
+    const project = store.create({ name: `Scheduled ${Date.now()}`, description: "", agentIds: [], instructions: "Report in metric units." });
+    try {
+      const { systemPrompt, ids } = await systemPromptFor({ id: "job-3", name: "Project job", projectId: project.id });
+      expect(ids).toEqual(["scheduled-mission", "work-folder", "project-instructions"]);
+      expect(systemPrompt).toContain("Report in metric units.");
+      expect(seenDuringRun.project).toBe(project.id);
+      const { sessionId } = (runAgentViaCanonical.mock.calls[0] as unknown as [string, unknown[], { sessionId: string }])[2];
+      expect(getSessionProject(sessionId)).toBeUndefined();
+    } finally { store.delete(project.id); }
   });
 });
 

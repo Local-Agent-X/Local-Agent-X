@@ -8,7 +8,8 @@ import { join } from "node:path";
 import { Readable } from "node:stream";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { getRuntimeConfig, setRuntimeConfig } from "../../config.js";
-import { handleProjectFileRoutes, safeDocName } from "./project-files.js";
+import { handleProjectFileRoutes } from "./project-files.js";
+import { safeDocName } from "./project-documents.js";
 import { projectDocsDir } from "../../memory/project-docs/folders.js";
 import type { ServerContext } from "../../server-context.js";
 

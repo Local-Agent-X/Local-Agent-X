@@ -16,15 +16,20 @@ function projectsInOrder() {
   return inSidebarOrder('projects', [...projects].sort((a, b) => projectSortKey(b) - projectSortKey(a)));
 }
 
+/** A project's chats, in the user's order or the latest first: under its row and on its page. */
+function projectChats(id) {
+  return inSidebarOrder(`in:${id}`, chats.filter(c => c.projectId === id && chatModeOf(c) === 'chat'));
+}
+
 function renderProjectRow(p) {
   const expanded = expandedProjects.has(p.id);
   const count = projectChatsCount(p.id);
   const list = `in:${p.id}`;
-  const pChats = inSidebarOrder(list, chats.filter(c => c.projectId === p.id && chatModeOf(c) === 'chat'));
+  const pChats = projectChats(p.id);
   return sidebarOrderRow(p.id, `
     <div class="project-item ${expanded ? 'expanded' : ''}" data-project-id="${esc(p.id)}" onclick="toggleProject(this.dataset.projectId)">
       <span class="project-arrow">&#9654;</span>
-      <span class="project-name">${esc(p.name)}</span>
+      <span class="project-name" onclick="openProjectFromRow(this.closest('.project-item').dataset.projectId,event)" title="Open ${esc(p.name)}">${esc(p.name)}</span>
       ${count ? `<span class="project-count">${count}</span>` : ''}
       ${sidebarMoreButton("openProjectMenu(this.closest('.project-item').dataset.projectId,event)", p.name)}
       <button class="project-new-chat" onclick="newChatInProject(this.closest('.project-item').dataset.projectId,event)" title="New chat in this project">+</button>
@@ -184,4 +189,5 @@ function renderSidebar() {
   renderChatList();
   if (window.laxPersonalAgents) window.laxPersonalAgents.renderSection();
   if (window.laxRooms) window.laxRooms.renderSection();
+  if (window.laxProjects) window.laxProjects.refresh();
 }

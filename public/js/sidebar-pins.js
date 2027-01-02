@@ -1,9 +1,10 @@
-// ── App Shell: the sidebar's pinned chats ──
+// ── App Shell: the sidebar's pinned chats and projects ──
 // One Pinned group on top of the chat list, the same on the Chat and the Code
-// side: pinned chats and code sessions together, the latest first or in the
+// side: pinned chats, code sessions and projects together, the latest first or in the
 // order they were dragged into (the list pinned-chats, sidebar-order.js). A
 // pinned chat leaves the plain list it was in (the chats, No folder) and stays
-// inside its project, its code folder, Apps or Messaging as well.
+// inside its project, its code folder, Apps or Messaging as well. A project is
+// pinned as project:<its id>, stays under Projects too, and opens its page.
 //
 // The pins are kept on the desktop (/api/sidebar/order, src/session/sidebar-order.ts),
 // for every window and the phone, with a copy here for the first paint. They
@@ -14,12 +15,12 @@
 //
 // Loads after sidebar-mode.js, before the renderers.
 // External deps: esc (shared-escape.js); apiFetch (shared-api.js); chats,
-// pinnedChatIds, activeChat (app-state.js); the order's helpers
+// pinnedChatIds, activeChat, projects (app-state.js); the order's helpers
 // (sidebar-order.js); chatModeOf, codeSessionTitle, unfiledCodeSessions,
 // nestUnderStarter, setSidebarMode (sidebar-mode.js); sidebarMoreButton
 // (sidebar-menus.js); chatTitleHtml, chatTitleSettled (chat-title-typing.js);
-// conversationNest, renderSidebar (app-sidebar-render.js); selectChat
-// (app-sidebar-actions.js).
+// conversationNest, renderSidebar (app-sidebar-render.js); selectChat,
+// openProjectPage (app-sidebar-actions.js).
 
 const SAVED_PINS_KEY = 'lax_sidebar_pins';
 const OLD_PINS_KEY = 'lax_pinned_chats';
@@ -49,6 +50,20 @@ pinnedChatIds = [...new Set([...storedIds(SAVED_PINS_KEY), ...oldPinsToMove()])]
 
 function isChatPinned(id) {
   return pinnedChatIds.includes(id);
+}
+
+/** A project as the pins name it, beside the chats' own ids (projectPin, src/session/sidebar-order.ts). */
+function projectPinId(id) {
+  return `project:${id}`;
+}
+
+const lastUsed = (x) => x.updatedAt || x.createdAt || 0;
+
+/** When a project was last used: its newest chat, or, with none, when it last
+ *  changed itself (as src/routes/agents/project-activity.ts has it for the phone). */
+function projectLastActivity(p) {
+  const own = chats.filter(c => c.projectId === p.id);
+  return own.length ? Math.max(...own.map(lastUsed)) : lastUsed(p);
 }
 
 /** Show these pins, the desktop's, and any it was not given yet. */
@@ -88,7 +103,7 @@ async function takeSavedPins(pins) {
   }
 }
 
-/** Pin a chat, or unpin it: shown at once, put back when it can't be saved. */
+/** Pin a chat or a project (projectPinId), or unpin it: shown at once, put back when it can't be saved. */
 async function setChatPinned(id, pinned) {
   const show = (on) => {
     pinnedChatIds = on ? [...pinnedChatIds.filter(x => x !== id), id] : pinnedChatIds.filter(x => x !== id);
@@ -102,7 +117,7 @@ async function setChatPinned(id, pinned) {
     noteOldPinsMoved([id]);
   } catch (e) {
     show(!pinned);
-    alert(`Couldn't ${pinned ? 'pin' : 'unpin'} the chat: ` + (e?.message || e));
+    alert(`Couldn't ${pinned ? 'pin' : 'unpin'} the ${id.startsWith('project:') ? 'project' : 'chat'}: ` + (e?.message || e));
   }
 }
 
@@ -135,13 +150,30 @@ function pinnedRowHtml(c, sub) {
     </div>`;
 }
 
-/** The Pinned group: nothing when no pinned chat is listed. One that was in a
- *  plain list brings along the chats listed under it there. */
+function pinnedProjectHtml(p) {
+  return `
+    <div class="chat-item pinned" data-project-id="${esc(p.id)}" onclick="openProjectPage(this.dataset.projectId)">
+      <span class="chat-title" title="${esc(p.name)}"><span class="pin-icon" title="Pinned">&#128204;</span> ${esc(p.name)}</span>
+      <span class="chat-from">Project</span>
+      ${sidebarMoreButton("openProjectMenu(this.closest('.chat-item').dataset.projectId,event)", p.name)}
+    </div>`;
+}
+
+/** The pinned chats and projects, the last used first, or in the user's order. */
+function pinnedInOrder() {
+  const own = chats.filter(c => isChatPinned(c.id) && !c.archived && !isAgentsSideChat(c)).map(chat => ({ id: chat.id, chat, at: lastUsed(chat) }));
+  const filed = projects.filter(p => isChatPinned(projectPinId(p.id))).map(project => ({ id: projectPinId(project.id), project, at: projectLastActivity(project) }));
+  return inSidebarOrder('pinned-chats', [...own, ...filed].sort((a, b) => b.at - a.at));
+}
+
+/** The Pinned group: nothing when no pinned chat or project is listed. A chat
+ *  that was in a plain list brings along the chats listed under it there. */
 function pinnedGroupHtml() {
-  const pinned = inSidebarOrder('pinned-chats', chats.filter(c => isChatPinned(c.id) && !c.archived && !isAgentsSideChat(c)));
+  const pinned = pinnedInOrder();
   if (!pinned.length) return '';
   const under = { ...conversationNest().under, ...nestUnderStarter({ top: unfiledCodeSessions(), under: {} }).under };
-  const row = (c) => sidebarOrderRow(c.id, pinnedRowHtml(c) + (under[c.id] || []).filter(s => !isChatPinned(s.id)).map(s => pinnedRowHtml(s, true)).join(''));
+  const chatHtml = (c) => pinnedRowHtml(c) + (under[c.id] || []).filter(s => !isChatPinned(s.id)).map(s => pinnedRowHtml(s, true)).join('');
+  const row = (x) => sidebarOrderRow(x.id, x.project ? pinnedProjectHtml(x.project) : chatHtml(x.chat));
   const label = `<div class="chat-group-label">Pinned${hasSidebarOrder('pinned-chats') ? ' ' + sortByLatestButton('pinned-chats') : ''}</div>`;
   return sidebarOrderList('pinned-chats', label + pinned.map(row).join(''));
 }

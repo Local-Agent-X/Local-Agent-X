@@ -10,6 +10,7 @@ import {
   TOMBSTONED_BRAIN_DIRS,
   BRAIN_DIR_EXTENSIONS,
   BRAIN_JSON_FILES,
+  FIELDS_NOT_SYNCED,
   MISSION_FILES,
   type SyncConfig,
 } from "./constants.js";
@@ -20,6 +21,7 @@ import { fileSyncPaths, recordFileDeletions, recordSyncedFiles, workspaceLooksLo
 import { readSyncedNotes, recordSyncedNotes } from "./synced-notes.js";
 import { forgetNoteBase, recordNoteBase } from "./note-merge.js";
 import { pushSessions } from "./push-sessions.js";
+import { withOwnFields } from "./pull-files/merge-helpers.js";
 
 const logger = createLogger("sync.push-files");
 
@@ -181,7 +183,9 @@ export async function copyToSync(dataDir: string, syncDir: string, config: SyncC
     const src = join(dataDir, file);
     if (!existsSync(src)) continue;
     try {
-      writeFileSync(join(syncDir, file), readFileSync(src, "utf-8"), "utf-8");
+      const text = readFileSync(src, "utf-8");
+      const sent = file in FIELDS_NOT_SYNCED ? JSON.stringify(withOwnFields(file, JSON.parse(text)), null, 2) : text;
+      writeFileSync(join(syncDir, file), sent, "utf-8");
     } catch (e) {
       logger.warn(`[sync] brain push skipped ${file}: ${(e as Error).message}`);
     }

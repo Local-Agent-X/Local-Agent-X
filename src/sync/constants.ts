@@ -114,6 +114,14 @@ export const BRAIN_JSON_FILES: readonly string[] = [
   "vulnerable-shares.json",
 ] as const;
 
+/** Fields of a synced record file that stay on each computer: a push leaves
+ *  them out, and a pull keeps this computer's own, or none. A project's
+ *  instructions are read as the owner's own words (agent-store/
+ *  project-instructions.ts), which nobody who can write the sync repo may give. */
+export const FIELDS_NOT_SYNCED: Readonly<Record<string, readonly string[]>> = {
+  "agent-projects.json": ["instructions"],
+};
+
 // "skills" and "protocols" (under dataDir / ~/.lax) were removed 2026-05-19.
 // User protocols now live under workspace/protocols/ and ship via the
 // workspace sync (or the syncProtocols-only workspace subset path).

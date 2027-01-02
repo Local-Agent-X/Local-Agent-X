@@ -11,6 +11,8 @@ import type { MemoryIndex, MemoryManager } from "../../memory/index.js";
 import type { SecretsStore } from "../../secrets.js";
 import type { ToolPolicy } from "../../tool-policy/index.js";
 import type { CronService } from "../../cron/cron-service.js";
+import { projectInstructionsSection } from "../../context/project-instructions-section.js";
+import { setSessionProject } from "../../session/project.js";
 import { cronSessionId } from "../../cron/cron-session.js";
 import { setRunsUnderWaySource } from "../../cron/runs-under-way.js";
 import type { IntegrationRegistry } from "../../integrations/index.js";
@@ -48,14 +50,17 @@ function missionFolder(workspace: string, name: string | undefined, jobId: strin
 }
 
 /** A run's system prompt, by section: the mission frame, its work folder, the
- *  integrations its tools reach, and the keys its plan lets it send (names and
- *  sites only, never values). */
-function missionPromptSections(workFolder: string, integrationsContext: string, plan: CronJob["secretPlan"]): RenderedPromptSection[] {
-  const keys = secretPlanPromptBlock(plan);
+ *  integrations its tools reach, the instructions of the project it was
+ *  scheduled from, and the keys its plan lets it send (names and sites only,
+ *  never values). */
+function missionPromptSections(workFolder: string, integrationsContext: string, job: CronJob | null): RenderedPromptSection[] {
+  const keys = secretPlanPromptBlock(job?.secretPlan);
+  const instructions = projectInstructionsSection(job?.projectId);
   return [
     renderPromptSection({ id: "scheduled-mission", label: "Scheduled Mission", type: "static", policy: "required", spentOn: "system_prompt", text: CRON_SYSTEM_PROMPT }),
     renderPromptSection({ id: "work-folder", label: "Work Folder", type: "dynamic", policy: "required", spentOn: "system_prompt", text: workFolder }),
     ...(integrationsContext ? [renderPromptSection({ id: "integrations", label: "Connected Integrations", type: "dynamic", policy: "degradable", spentOn: "system_prompt", text: integrationsContext })] : []),
+    ...(instructions ? [renderPromptSection({ id: "project-instructions", label: "Project Instructions", type: "dynamic", policy: "required", spentOn: "system_prompt", text: instructions })] : []),
     ...(keys ? [renderPromptSection({ id: "job-keys", label: "Keys This Job May Use", type: "dynamic", policy: "required", spentOn: "system_prompt", text: keys })] : []),
   ];
 }
@@ -84,12 +89,14 @@ function missionRunTools(tools: ToolDefinition[], jobId: string, limit: string[]
  * at dispatch: a call by name, or a tool loaded through tool_search, outside it
  * is refused. The image tools read the job's engine off their call's session,
  * and the browser opens on the job's own profile (no saved logins) unless the
- * user let it use theirs.
+ * user let it use theirs. An agent the run starts takes its project from it
+ * (agents/briefing.ts reads that project's instructions).
  */
 function pinRunSession(sessionId: string, jobId: string, job: CronJob | null | undefined): void {
   if (job?.profile) setSessionProfile(sessionId, job.profile, jobId);
   if (job?.allowedTools?.length) setSessionAllowedTools(sessionId, new Set(job.allowedTools));
   if (job?.imageEngine) setSessionImageEngine(sessionId, job.imageEngine);
+  if (job?.projectId) setSessionProject(sessionId, job.projectId);
   registerSessionOwner(sessionId, { browserProfile: jobBrowserProfile(jobId, job?.useSignedInBrowser) });
 }
 
@@ -99,6 +106,7 @@ function releaseRunSession(sessionId: string, jobId: string): void {
   clearSessionProfile(sessionId);
   clearSessionAllowedTools(sessionId);
   clearSessionImageEngine(sessionId);
+  setSessionProject(sessionId, null);
   void closeBrowser(sessionId).catch((e: Error) => logger.warn(`[cron] Job ${jobId}: browser close failed: ${e.message}`));
   clearSessionOwner(sessionId);
 }
@@ -239,7 +247,7 @@ export function registerCronRunner(deps: CronRunnerDeps): void {
       // The connected integrations the job's tools can reach: the block the
       // prepared (main-chat) prompt carries, which the mission prompt replaces.
       const integrationsContext = integrations.getAgentContext({ reachableWith: new Set(cronTools.map((t) => t.name)) });
-      const renderedPromptSections = missionPromptSections(workspace.promptBlock, integrationsContext, jobMeta?.secretPlan);
+      const renderedPromptSections = missionPromptSections(workspace.promptBlock, integrationsContext, jobMeta);
       const systemPrompt = renderedPromptSections.map((section) => section.text).join("");
       const promptTelemetry = remeasurePromptTelemetry({
         baseline: prepared.promptTelemetry,

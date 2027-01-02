@@ -7,8 +7,8 @@
  * RBACManager.checkEndpoint matches each prefix as the exact path or a prefix
  * ending at "/", for every method. Each route names what the agent does
  * instead, so the refusal points somewhere and the agent doesn't hunt for
- * another route: `place` is where in Settings the user makes the change
- * themselves; `tool` is the agent's own tool for the same action, which carries
+ * another route: `place` is where in Settings, or on the project's own page,
+ * the user makes the change themselves; `tool` is the agent's own tool for the same action, which carries
  * the checks the route skips.
  *
  * A route marked `commanded` opens to a chat turn the owner is commanding under
@@ -127,6 +127,12 @@ export const AGENT_DENIED_ROUTES: readonly AgentDeniedRoute[] = [
   { prefix: "/api/updates/phone", place: "Settings → HQ → Updates" },
   // The same update, from the desktop page's own button.
   { prefix: "/api/updates/apply", place: "Settings → HQ → Updates" },
+
+  // A project's instructions are read by its chats as the user's own words
+  // (context/project-instructions-section.ts), and the paired phone or the
+  // project's page is where the user writes them. The project_* tools are the
+  // agent's way to the rest of a project.
+  { prefix: "/api/project-page", place: "the project's page, from the sidebar" },
 
   // A message sent as the user goes out through whatsapp_send / telegram_send,
   // whose policy rows declare who it goes to, so the send rules see the

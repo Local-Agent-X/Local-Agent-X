@@ -17,6 +17,8 @@
  *  - task-relevant memory (semantic search keyed on the task — NEW; this is
  *    what turns a generic agent into one that knows the project's specifics)
  *  - project brief (PROJECT.md for the agent's resolved project — NEW)
+ *  - the project's instructions, in the owner's words: the chat's project when
+ *    the run started from one, else the agent's own
  *  - secret names (so the agent knows what credentials it can reference)
  *  - connected integrations its tools can reach (the block the main chat gets)
  *
@@ -28,6 +30,8 @@ import { join } from "node:path";
 import type { MemoryIndex } from "../memory/index.js";
 import { isAppHeldSecretName, type SecretsStore } from "../secrets.js";
 import { readProjectBrief } from "../memory/project-brief.js";
+import { projectInstructionsSection } from "../context/project-instructions-section.js";
+import { getSessionProject } from "../session/project.js";
 import { recalledWords } from "../memory/retrieval-format.js";
 import { createLogger } from "../logger.js";
 import { otherAgentsSection } from "../agency/other-agents-block.js";
@@ -142,7 +146,7 @@ export async function buildBriefing(deps: BriefingDeps): Promise<string> {
     }
   }
 
-  return `\n\n--- BRIEFING ---\nUser: ${userBlock}\nFacts: ${factsBlock}${relevantBlock}\nSecrets: ${secrets}\n--- END ---\n${projectBlock}${integrationsBlock}${otherAgents(deps.sessionId)}`;
+  return `\n\n--- BRIEFING ---\nUser: ${userBlock}\nFacts: ${factsBlock}${relevantBlock}\nSecrets: ${secrets}\n--- END ---\n${projectBlock}${projectInstructionsSection(getSessionProject(deps.sessionId ?? "") ?? project?.id)}${integrationsBlock}${otherAgents(deps.sessionId)}`;
 }
 
 function otherAgents(sessionId: string | undefined): string {

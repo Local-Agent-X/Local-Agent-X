@@ -175,6 +175,7 @@ describe("RBAC agent role is fenced out of the cage, autonomy, undo and voice-se
     expect(rbac.checkEndpoint("agent", "POST", "/api/sync/pull").reason).toContain("Settings → Sync");
     for (const route of AGENT_DENIED_ROUTES) {
       if (route.tool) expect(route.tool, route.prefix).toMatch(/^[a-z]+_send$/);
+      else if (route.prefix === "/api/project-page") expect(route.place).toBe("the project's page, from the sidebar");
       else expect(route.place, route.prefix).toMatch(/^Settings → /);
     }
   });

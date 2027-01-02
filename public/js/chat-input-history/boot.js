@@ -28,12 +28,12 @@ const mainUploads = () => (window.__uploadContexts && window.__uploadContexts.ma
 
 let accountEpoch = 0;
 
-// Whose words each message box holds: the chat's, the App IDE's and the Apps
-// page's (own-words.js). The page's scripts ask by the box's id.
+// Whose words each message box holds: the chat's, the App IDE's, the Apps page's
+// and a project page's (own-words.js). The page's scripts ask by the box's id.
 const followed = new Map();
 
 function followBoxes() {
-  for (const id of ['ide-chat-input', 'apps-chat-input']) {
+  for (const id of ['ide-chat-input', 'apps-chat-input', 'project-chat-input']) {
     const box = document.getElementById(id);
     if (box && !followed.has(id)) followed.set(id, trackOwnWords(box));
   }

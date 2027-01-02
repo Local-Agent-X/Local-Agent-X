@@ -33,18 +33,18 @@ async function call(method: string, body?: unknown) {
 
 describe("/api/sidebar/order", () => {
   it("keeps each list's order, and tells every window the whole of it", async () => {
-    expect((await call("GET")).body).toEqual({ order: {}, pins: [] });
+    expect((await call("GET")).body).toEqual({ order: {}, pins: [], projectPins: true });
     await call("POST", { list: "code-folders", ids: ["b", "a"] });
     await call("POST", { list: "in:proj-x1-a2", ids: ["c2", "c1", "c2"] });
     const order = { "code-folders": ["b", "a"], "in:proj-x1-a2": ["c2", "c1"] };
-    expect((await call("GET")).body).toEqual({ order, pins: [] });
+    expect((await call("GET")).body).toEqual({ order, pins: [], projectPins: true });
     expect(broadcastAll).toHaveBeenLastCalledWith({ type: "settings_changed", settings: { sidebarOrder: order } });
   });
 
   it("gives a list its usual order back when it is saved with no ids, and leaves the others", async () => {
     await call("POST", { list: "chats", ids: ["b", "a"] });
     await call("POST", { list: "projects", ids: ["p"] });
-    expect((await call("POST", { list: "chats", ids: [] })).body).toEqual({ order: { projects: ["p"] }, pins: [] });
+    expect((await call("POST", { list: "chats", ids: [] })).body).toEqual({ order: { projects: ["p"] }, pins: [], projectPins: true });
   });
 
   it.each([
@@ -62,11 +62,13 @@ describe("/api/sidebar/order", () => {
     ["a move that says no place", { list: "chats", ids: ["a", "b"], move: { id: "a" } }],
     ["a move that is no move", { list: "chats", ids: ["a", "b"], move: "a" }],
     ["a pin that is no id", { pin: 7, pinned: true }],
+    ["a pin that names no project", { pin: "project:", pinned: true }],
+    ["a pin of a project by a path", { pin: "project:proj-a/../b", pinned: true }],
     ["a pin that says neither on nor off", { pin: "a" }],
     ["pins to take in that are not ids", { adoptPins: ["a", 1] }],
   ])("refuses %s and saves nothing", async (_label, body) => {
     expect((await call("POST", body)).status).toBe(400);
-    expect((await call("GET")).body).toEqual({ order: {}, pins: [] });
+    expect((await call("GET")).body).toEqual({ order: {}, pins: [], projectPins: true });
     expect(broadcastAll).not.toHaveBeenCalled();
   });
 });
@@ -99,11 +101,21 @@ describe("pinned chats", () => {
 
   it("are one list, each pin told to every window, a chat and a code session alike", async () => {
     await call("POST", { pin: "chat-1", pinned: true });
-    expect((await call("POST", { pin: "code-1", pinned: true })).body).toEqual({ order: {}, pins: ["chat-1", "code-1"] });
+    expect((await call("POST", { pin: "code-1", pinned: true })).body).toEqual({ order: {}, pins: ["chat-1", "code-1"], projectPins: true });
     expect(broadcastAll).toHaveBeenLastCalledWith({ type: "settings_changed", settings: { pinnedChats: ["chat-1", "code-1"] } });
     await call("POST", { pin: "chat-1", pinned: true });
     await call("POST", { pin: "code-1", pinned: false });
     expect(await pins()).toEqual(["chat-1"]);
+  });
+
+  it("hold projects beside chats, in one list and one order", async () => {
+    await call("POST", { pin: "chat-1", pinned: true });
+    await call("POST", { pin: "project:proj-a", pinned: true });
+    await call("POST", { pin: "chat-2", pinned: true });
+    await call("POST", { list: "pinned-chats", ids: ["project:proj-a", "chat-2", "chat-1"], move: { id: "project:proj-a", after: null } });
+    expect((await call("GET")).body).toEqual({ order: { "pinned-chats": ["project:proj-a", "chat-2", "chat-1"] }, pins: ["chat-1", "project:proj-a", "chat-2"], projectPins: true });
+    await call("POST", { pin: "project:proj-a", pinned: false });
+    expect(await pins()).toEqual(["chat-1", "chat-2"]);
   });
 
   it("take in two windows' own old pins, never one unpinned since", async () => {
@@ -125,7 +137,7 @@ describe("pinned chats", () => {
     await removeChatFromLists({
       flushSession: async () => {}, sessionStore: { load: () => removed }, getOrCreateSession: () => removed, saveSession: async () => {},
     } as unknown as ChatRemovalDeps, "a");
-    expect((await call("GET")).body).toEqual({ order: { chats: ["b"] }, pins: [] });
+    expect((await call("GET")).body).toEqual({ order: { chats: ["b"] }, pins: [], projectPins: true });
     // An old window that still has it pinned does not bring it back.
     await call("POST", { adoptPins: ["a"] });
     expect(await pins()).toEqual([]);
@@ -139,13 +151,13 @@ describe("a damaged file", () => {
     await call("POST", { pin: "a", pinned: true });
     await call("POST", { list: "chats", ids: ["b", "a"] });
     writeFileSync(file(), '{"lists":{"cha');
-    expect((await call("GET")).body).toEqual({ order: { chats: ["b", "a"] }, pins: ["a"] });
+    expect((await call("GET")).body).toEqual({ order: { chats: ["b", "a"] }, pins: ["a"], projectPins: true });
     expect((await call("POST", { pin: "c", pinned: true })).body.pins).toEqual(["a", "c"]);
   });
 
   it("gives what of it can be used", async () => {
     writeFileSync(file(), JSON.stringify({ lists: { chats: null, projects: ["p"], apps: [1], elsewhere: ["x"] }, pins: ["a", 7] }));
-    expect((await call("GET")).body).toEqual({ order: { projects: ["p"] }, pins: ["a"] });
+    expect((await call("GET")).body).toEqual({ order: { projects: ["p"] }, pins: ["a"], projectPins: true });
   });
 });
 

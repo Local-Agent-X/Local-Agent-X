@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { BRAIN_DIRS, BRAIN_JSON_FILES, CONTROL_FILES_NOT_SYNCED, DEFAULT_CONFIG, type SyncConfig } from "./constants.js";
+import { BRAIN_DIRS, BRAIN_JSON_FILES, CONTROL_FILES_NOT_SYNCED, DEFAULT_CONFIG, FIELDS_NOT_SYNCED, type SyncConfig } from "./constants.js";
 import { copyFromSync, pullReportNotes } from "./pull-files.js";
 import { pullCronJobs } from "./pull-files/pull-misc.js";
 import { copyToSync } from "./push-files.js";
@@ -65,7 +65,8 @@ describe("sync leaves the control files on each computer", () => {
   it("no file sync carries is a security switch, and the agent cannot plant one in the sync copy without the user", () => {
     const lax = join(tmpdir(), ".lax");
     for (const f of [...BRAIN_JSON_FILES, ...BRAIN_DIRS]) {
-      expect(isLaxControlFile(join(lax, f)), f).toBe(false);
+      // A file the agent may not write is carried only without what makes it one.
+      expect(isLaxControlFile(join(lax, f)), f).toBe(f in FIELDS_NOT_SYNCED);
       expect(laxApprovalGatedFile(join(lax, "sync-repo", f))?.controls, f).toMatch(/the next sync merges into this computer/);
       expect(CONTROL_FILES_NOT_SYNCED, f).not.toContain(f);
     }

@@ -178,7 +178,7 @@ const handleSidebarOrderRoutes: RouteHandler = async (method, url, req, res, ctx
     if (ofPins) ctx.broadcastAll({ type: "settings_changed", settings: { pinnedChats: pinnedChats() } });
     else ctx.broadcastAll({ type: "settings_changed", settings: { sidebarOrder: sidebarOrder() } });
   }
-  jsonResponse(res, 200, { order: sidebarOrder(), pins: pinnedChats() }, req);
+  jsonResponse(res, 200, { order: sidebarOrder(), pins: pinnedChats(), projectPins: true }, req); // projectPins: a project can be pinned here, which the phone offers only then
   return true;
 };
 

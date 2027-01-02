@@ -5,6 +5,7 @@ import { handleRosterRoutes } from "./rosters.js";
 import { handleInfraRoutes } from "./infra.js";
 import { handleProjectRoutes } from "./projects.js";
 import { handleProjectFileRoutes } from "./project-files.js";
+import { handleProjectPageRoutes } from "./project-page.js";
 import { handleChatStatusRoutes } from "./chats.js";
 import { handleWorkClaimRoutes } from "./work-claims.js";
 import { handleCollabRoutes } from "./collab.js";
@@ -34,6 +35,7 @@ const SUB_HANDLERS: RouteHandler[] = [
   handleInfraRoutes,
   handleProjectRoutes,
   handleProjectFileRoutes,
+  handleProjectPageRoutes,
   handleChatStatusRoutes,
   handleWorkClaimRoutes,
   handleCollabRoutes,

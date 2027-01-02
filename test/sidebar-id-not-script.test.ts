@@ -21,13 +21,14 @@ const PAGE = `
   var chats = [], projects = [], codeFolders = [], activeChat = null, pinnedChatIds = [];
   var expandedProjects = new Set(), projectLastAccessed = {};
   function touchProject() {}
+  function navigate() {}
   function chatTitleSettled(c) { return c.title || ''; }
   function chatTitleHtml(c) { return esc(c.title || ''); }
 `;
 
 // Every action a row or menu item runs; each is replaced by a recorder.
 const ACTIONS = [
-  "selectChat", "toggleProject", "newChatInProject", "togglePinChat", "renameChat", "moveChatToCode", "exportChat",
+  "selectChat", "toggleProject", "openProjectFromRow", "newChatInProject", "togglePinChat", "renameChat", "moveChatToCode", "exportChat",
   "archiveChat", "removeChat", "eraseChat", "moveChat", "addProjectFiles", "deleteProject", "newCodeSession",
   "copyCodeFolderPath", "removeCodeFolder", "hideAppsGroup",
 ];
@@ -142,12 +143,14 @@ describe.each(ids)("the sidebar with %s", (_label, id) => {
     });
     s.clean();
     s.click(".project-item");
+    s.click(".project-name");
     s.click(".project-new-chat");
     s.click(".project-chats .chat-item");
-    expect(s.taken()).toEqual([ran("toggleProject", id), ran("newChatInProject", id, "event"), ran("selectChat", id)]);
+    expect(s.taken()).toEqual([ran("toggleProject", id), ran("openProjectFromRow", id, "event"), ran("newChatInProject", id, "event"), ran("selectChat", id)]);
 
     expect(s.pickEach(() => s.click(".project-item .sidebar-more-btn"))).toEqual([
       ["New chat", ran("newChatInProject", id, "event")],
+      ["Pin", ran("togglePinChat", `project:${id}`, "event")],
       ["Add files…", ran("addProjectFiles", id, "event")],
       ["Delete project", ran("deleteProject", id, "event")],
     ]);

@@ -23,6 +23,7 @@ import { channelContextBlock, type VoiceDevice } from "../../channel-context.js"
 import type { ChannelKind } from "../types.js";
 import type { ChatMode } from "../../session/mode.js";
 import { projectAgentsMd } from "../../context/project-agents-md.js";
+import { sessionProjectInstructions } from "../../context/project-instructions-section.js";
 import { projectDocumentsSection } from "../../memory/project-docs/full-text.js";
 import { sessionWorkRootOf } from "../../workspace/paths.js";
 import type { PendingNotification } from "../../ops/pending-notifications.js";
@@ -194,6 +195,10 @@ function addProjectSections(builder: SystemPromptBuilder, input: BuildSystemProm
   const projectRules = projectAgentsMd(sessionWorkRootOf(input.sessionId));
   if (projectRules) {
     builder.addSection({ id: "project-rules", label: "Project Rules", type: "static", policy: "degradable", spentOn: "system_prompt", priority: "navigation", build: () => projectRules });
+  }
+  const instructions = sessionProjectInstructions(input.sessionId);
+  if (instructions) {
+    builder.addSection({ id: "project-instructions", label: "Project Instructions", type: "static", policy: "required", spentOn: "system_prompt", priority: "identity", build: () => instructions });
   }
   const documents = input.mode === "code" ? "" : projectDocumentsSection(input.memoryIndex, input.sessionId, input.resolvedModel);
   if (documents) {

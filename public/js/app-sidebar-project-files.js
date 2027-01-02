@@ -10,16 +10,25 @@ const PROJECT_DOCS_SHOWN = 6;
  *  the next time the project is drawn expanded. */
 const PROJECT_DOCS_STALE_MS = 30000;
 
-function addProjectFiles(projectId, e) {
+// For a project whose page is not open; the page says what the desktop takes
+// (DOCUMENT_EXTENSIONS, src/memory/project-docs/extract.ts).
+const PROJECT_DOC_TYPES = '.pdf,.docx,.pptx,.md,.markdown,.txt,.csv,.tsv,.json,.yaml,.yml,.xml,.html,.htm,.png,.jpg,.jpeg,.webp,.bmp,.tif,.tiff'.split(',');
+
+/** `takes`: the { accepts, maxFileBytes } of the project's page. */
+function addProjectFiles(projectId, e, takes = {}) {
   e?.stopPropagation();
   const input = document.createElement('input');
   input.type = 'file';
   input.multiple = true;
-  input.accept = '.pdf,.docx,.pptx,.md,.markdown,.txt,.csv,.tsv,.json,.yaml,.yml,.xml,.html,.htm,.png,.jpg,.jpeg,.webp,.bmp,.tif,.tiff';
+  input.accept = (takes.accepts || PROJECT_DOC_TYPES).join(',');
   input.onchange = async () => {
     if (!input.files || input.files.length === 0) return;
+    const tooBig = [...input.files].filter(f => f.size > takes.maxFileBytes);
+    if (tooBig.length) alert(`Too big to add (the limit is ${formatBytes(takes.maxFileBytes)}): ${tooBig.map(f => f.name).join(', ')}`);
+    const fitting = [...input.files].filter(f => !tooBig.includes(f));
+    if (!fitting.length) return;
     const form = new FormData();
-    for (const f of input.files) form.append('file', f, f.name);
+    for (const f of fitting) form.append('file', f, f.name);
     try {
       const res = await apiFetch(`/api/projects/${encodeURIComponent(projectId)}/files`, { method: 'POST', body: form, headers: {} });
       const body = await res.json().catch(() => ({}));
@@ -31,6 +40,7 @@ function addProjectFiles(projectId, e) {
     }
     expandedProjects.add(projectId);
     await loadProjectDocs(projectId);
+    if (window.laxProjects) window.laxProjects.changed();
   };
   input.click();
 }

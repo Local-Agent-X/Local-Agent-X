@@ -103,6 +103,7 @@ function openMoveToProjectMenu(id, e) {
 function openProjectMenu(id, e) {
   openSidebarMenu(e, [
     ['New chat', ev => newChatInProject(id, ev)],
+    [isChatPinned(projectPinId(id)) ? 'Unpin' : 'Pin', ev => togglePinChat(projectPinId(id), ev)],
     ['Add files…', ev => addProjectFiles(id, ev)],
     ...sortByLatestItem(`in:${id}`),
     ...sortByLatestItem('projects', 'Sort projects by latest'),

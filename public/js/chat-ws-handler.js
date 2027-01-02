@@ -207,6 +207,7 @@ function dispatchChatWsNonEvent(msg) {
   // sidebar's project list is read again.
   if (msg.type === 'projects_changed') {
     try { if (typeof window.syncProjectsFromServer === 'function') window.syncProjectsFromServer(); } catch {}
+    try { if (window.laxProjects) window.laxProjects.changed(); } catch {}
   }
 
   if (msg.type === 'app-files-changed' && msg.appName) handleAppFilesChanged(msg);

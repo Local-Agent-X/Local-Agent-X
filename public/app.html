@@ -42,6 +42,7 @@
 <link rel="stylesheet" href="/css/app.css?v=vb100"/>
 <link rel="stylesheet" href="/css/catalog.css?v=v5"/>
 <link rel="stylesheet" href="/css/agents-hub.css?v=v10"/>
+<link rel="stylesheet" href="/css/projects.css?v=v1"/>
 <link rel="stylesheet" href="/css/browser-workspace.css?v=v4"/>
 <link rel="stylesheet" href="/css/browser-live.css?v=v1"/>
 <link rel="stylesheet" href="/vendor/xterm/xterm.css?v=v1"/>
@@ -149,7 +150,7 @@
   <div id="projects-section">
     <div id="projects-header" class="section-header collapsible-header" data-sidebar-section="projects" onclick="toggleSidebarSection('projects', event)" role="button" tabindex="0" title="Click to collapse/expand">
       <span><span class="section-chevron">&#9662;</span> Projects</span>
-      <button class="add-btn" onclick="newProject();event.stopPropagation()" title="New project">+</button>
+      <span class="projects-header-actions"><button class="add-btn projects-all" onclick="navigate('projects');event.stopPropagation()" title="All projects">All</button><button class="add-btn" onclick="newProject();event.stopPropagation()" title="New project" aria-label="New project">+</button></span>
     </div>
     <div id="project-list"></div>
   </div>
@@ -1691,6 +1692,68 @@
     </div>
   </div>
 
+  <!-- All projects, or one project's own page (js/projects-view.js, js/project-page.js, css/projects.css). -->
+  <div id="page-projects" class="page">
+    <div id="projects-view" class="projects-view">
+      <div class="page-header">
+        <h2>PROJECTS</h2>
+        <span class="page-subtitle" id="projects-count"></span>
+        <div style="flex:1"></div>
+        <input id="projects-search" class="field-input projects-search" type="search" placeholder="Search projects" aria-label="Search projects" oninput="laxProjects.paintList()"/>
+        <button class="action-btn primary" style="padding:7px 14px;font-size:.78rem" onclick="newProject()">+ New project</button>
+      </div>
+      <div class="projects-body"><div id="projects-list" class="projects-list"></div></div>
+    </div>
+    <div id="project-view" class="projects-view" hidden>
+      <div class="page-header">
+        <button type="button" class="project-back" onclick="navigate('projects')">&larr; Projects</button>
+        <span id="project-name" class="project-view-name" role="heading" aria-level="2"></span>
+        <span class="page-subtitle" id="project-last"></span>
+        <div style="flex:1"></div>
+        <button type="button" id="project-pin" class="action-btn secondary" style="padding:7px 14px;font-size:.78rem" onclick="togglePinChat(projectPinId(laxProjectPage.openId()),event)">Pin</button>
+        <span id="project-more" class="project-view-more"></span>
+      </div>
+      <div class="projects-body">
+        <p id="project-problem" class="project-none" role="status" hidden></p>
+        <div id="project-parts" class="project-parts" hidden>
+          <div class="project-panels">
+            <section class="project-panel">
+              <div class="project-panel-head"><h3>Instructions</h3></div>
+              <textarea id="project-instructions" class="field-input" aria-label="Instructions" placeholder="What should every chat in this project know or do?" oninput="laxProjectPage.typed()"></textarea>
+              <div id="project-instructions-conflict" class="project-conflict" role="alert" hidden>
+                These instructions were changed somewhere else while you were writing. Saved now:
+                <pre id="project-instructions-theirs"></pre>
+                <button type="button" id="project-instructions-mine" class="action-btn primary" onclick="laxProjectPage.saveMine()">Save mine instead</button>
+                <button type="button" id="project-instructions-keep" class="action-btn secondary" onclick="laxProjectPage.useSaved()">Keep the saved ones</button>
+              </div>
+              <div class="project-instructions-foot">
+                <span id="project-instructions-said" role="status"></span>
+                <span id="project-instructions-count"></span>
+                <button type="button" id="project-instructions-cancel" class="action-btn secondary" onclick="laxProjectPage.useSaved()" hidden>Cancel</button>
+                <button type="button" id="project-instructions-save" class="action-btn primary" onclick="laxProjectPage.save()" disabled>Save</button>
+              </div>
+            </section>
+            <section class="project-panel">
+              <div class="project-panel-head"><h3>Files <span id="project-files-count"></span></h3><button type="button" id="project-files-add" class="action-btn secondary" onclick="laxProjectPage.addFiles(event)">Add files</button></div>
+              <div id="project-files" class="project-scroll"></div>
+            </section>
+            <section class="project-panel">
+              <div class="project-panel-head"><h3>Memory</h3><span id="project-memory-when" class="project-when"></span></div>
+              <div id="project-memory" class="project-scroll"></div>
+            </section>
+          </div>
+          <div class="project-panel-head"><h3>Chats <span id="project-chats-count"></span></h3></div>
+          <div class="project-start">
+            <textarea id="project-chat-input" rows="2" placeholder="Start a chat in this project..." aria-label="Start a chat in this project"
+              onkeydown="if(event.key==='Enter'&&!event.shiftKey&&!event.isComposing){event.preventDefault();laxProjectPage.startChat()}"></textarea>
+            <button type="button" id="project-start-chat" class="action-btn primary" onclick="laxProjectPage.startChat()">New chat</button>
+          </div>
+          <div id="project-chats"></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
   <div id="page-agents" class="page">
     <!-- The Agents hub (js/agents/hub.js, css/agents-hub.css): the user's
          personal agents, each agent's page, rooms, roles, every run. -->
@@ -1956,18 +2019,20 @@
 <script src="/js/app-state.js?v=v4"></script>
 <script src="/js/drag-order.js?v=v1"></script>
 <script src="/js/sidebar-order.js?v=v2"></script>
-<script src="/js/sidebar-mode.js?v=v19"></script>
-<script src="/js/sidebar-pins.js?v=v1"></script>
+<script src="/js/sidebar-mode.js?v=v20"></script>
+<script src="/js/sidebar-pins.js?v=v2"></script>
 <script src="/js/text-prompt.js"></script>
-<script src="/js/sidebar-menus.js?v=v4"></script>
+<script src="/js/sidebar-menus.js?v=v5"></script>
 <script src="/js/sidebar-sections.js?v=v2"></script>
-<script src="/js/app-sync.js?v=v9"></script>
-<script src="/js/app-sidebar-actions.js?v=v18"></script>
+<script src="/js/app-sync.js?v=v10"></script>
+<script src="/js/app-sidebar-actions.js?v=v19"></script>
 <script src="/js/chat-title-typing.js?v=v1"></script>
-<script src="/js/app-sidebar-render.js?v=v17"></script>
-<script src="/js/app-sidebar-project-files.js?v=v2"></script>
+<script src="/js/app-sidebar-render.js?v=v18"></script>
+<script src="/js/app-sidebar-project-files.js?v=v3"></script>
+<script src="/js/project-page.js?v=v1"></script>
+<script src="/js/projects-view.js?v=v1"></script>
 <script src="/js/update-progress-bar.js?v=2"></script>
-<script src="/js/app.js?v=va11"></script>
+<script src="/js/app.js?v=va12"></script>
 <script src="/js/restart-wait.js?v=1"></script>
 <script src="/js/update-banner.js?v=3"></script>
 <script src="/js/home-greeting.js?v=v2"></script>
@@ -2065,7 +2130,7 @@
 <script src="/js/chat-dictate.js?v=v2"></script>
 <script src="/js/chat-slash-popup.js?v=v6"></script>
 <!-- Up/Down recall and per-chat drafts on #msg-input (chat-input-history/boot.js). -->
-<script type="module" src="/js/chat-input-history/boot.js?v=v1"></script>
+<script type="module" src="/js/chat-input-history/boot.js?v=v2"></script>
 <script src="/js/chat-voice-mic.js?v=v6"></script>
 <script src="/js/chat-voice-turn-now.js?v=v1"></script>
 <script src="/js/chat-voice-ws-handler.js?v=v7"></script>
@@ -2085,7 +2150,7 @@
 <script src="/js/chat-message-echo.js?v=v2"></script>
 <script src="/js/chat-ws-handler-chat-events.js?v=v3"></script>
 <script src="/js/chat-ws-process-relay.js?v=v1"></script>
-<script src="/js/chat-ws-handler.js?v=v12"></script>
+<script src="/js/chat-ws-handler.js?v=v13"></script>
 <!-- chat-ws.js split: durable-approval rediscovery must load BEFORE
      chat-ws.js so its onopen hook + onmessage intercept can reference
      rediscoverPendingApprovals / handleDurableApprovalReply. -->

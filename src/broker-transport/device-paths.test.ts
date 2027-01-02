@@ -51,6 +51,10 @@ describe("device allowlist", () => {
       "POST ^\\/api\\/compact$",
       "GET ^\\/api\\/chat-tool-call$",
       "GET,POST ^\\/api\\/project-names$",
+      "GET ^\\/api\\/project-page\\/proj-[A-Za-z0-9_-]+$",
+      "PUT ^\\/api\\/project-page\\/proj-[A-Za-z0-9_-]+\\/instructions$",
+      "POST ^\\/api\\/project-page\\/proj-[A-Za-z0-9_-]+\\/files$",
+      "DELETE ^\\/api\\/project-page\\/proj-[A-Za-z0-9_-]+\\/files\\/[^/]+$",
       "GET ^\\/api\\/updates\\/phone$",
       "POST ^\\/api\\/updates\\/phone\\/(?:start|restart-now|cancel-restart)$",
       "GET,POST ^\\/api\\/sidebar\\/order$",
@@ -136,6 +140,19 @@ describe("device allowlist", () => {
         expect(deviceRequestTarget(origin, method, p), `${method} ${p}`).toBeNull();
       }
     }
+  });
+
+  // One project's page (owner's call, 2027-01-02): four requests and no other.
+  it("lets the phone read a project's page, save its instructions, and add and remove a file", () => {
+    const page = "/api/project-page/proj-m1-ab";
+    const open: Array<[string, string]> = [["GET", page], ["PUT", `${page}/instructions`], ["POST", `${page}/files`], ["DELETE", `${page}/files/Q3%20plan.pdf`]];
+    const paths = [page, `${page}/instructions`, `${page}/files`, `${page}/files/Q3%20plan.pdf`, `${page}/files/a/b`, `${page}/agents`, `${page}/memory`, "/api/project-page", "/api/project-page/", "/api/project-page/other"];
+    for (const path of paths) {
+      for (const method of ["GET", "POST", "PUT", "PATCH", "DELETE"]) {
+        expect(isDeviceAllowedRequest(method, path), `${method} ${path}`).toBe(open.some(([m, p]) => m === method && p === path));
+      }
+    }
+    expect(deviceRequestTarget("http://127.0.0.1:1", "DELETE", `${page}/files/../../../projects/proj-m1-ab`)).toBeNull();
   });
 
   // The phone groups its chats by project and makes one by name (owner's call,

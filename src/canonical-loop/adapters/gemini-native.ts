@@ -19,7 +19,7 @@ import { classifyModelStop, refusalError, userCutOff } from "./model-stop.js";
 import { buildHostedTurnTrace } from "./hosted-turn-trace.js";
 import { finalizeAssistantRow } from "./finalize-assistant.js";
 import { reasoningPayload, replayableReasoning } from "./row-reasoning.js";
-import type { GeminiCallSignatures } from "./gemini-native-transport.js";
+import type { GeminiCallSignatures, GeminiUsage } from "./gemini-native-transport.js";
 import { parseArgs } from "./tool-call-text-repair.js";
 import { forwardRetryNotice, withTransportRetry } from "./transport-retry.js";
 import { wakeOnSendNow } from "./wake-on-send-now.js";
@@ -79,6 +79,7 @@ export class GeminiNativeAdapter implements Adapter {
     let providerStop: string | undefined;
     let usageInputTokens: number | undefined;
     let usageOutputTokens: number | undefined;
+    let usageCachedTokens: number | undefined;
     let interruptedByInject = false;
     let signatures: GeminiCallSignatures | undefined;
 
@@ -140,8 +141,13 @@ export class GeminiNativeAdapter implements Adapter {
           }
           if (ev.type === "done") {
             providerStop = ev.stopReason;
-            signatures = (ev as { thoughtSignatures?: GeminiCallSignatures }).thoughtSignatures;
-            if (ev.usage) { usageInputTokens = ev.usage.inputTokens; usageOutputTokens = ev.usage.outputTokens; }
+            const { usage, thoughtSignatures } = ev as { usage?: GeminiUsage; thoughtSignatures?: GeminiCallSignatures };
+            signatures = thoughtSignatures;
+            if (usage) {
+              usageInputTokens = usage.inputTokens;
+              usageOutputTokens = usage.outputTokens;
+              usageCachedTokens = usage.cachedTokens;
+            }
             // A SAFETY / blocked stop carries no text; without this the turn
             // ended "done" and the user saw silence (model-stop.ts).
             const refusal = refusalError(ev.stopReason);
@@ -183,6 +189,9 @@ export class GeminiNativeAdapter implements Adapter {
       model: this.opts.model,
       ...(usageInputTokens !== undefined ? { usageInputTokens } : {}),
       ...(usageOutputTokens !== undefined ? { usageOutputTokens } : {}),
+      // Inside usageInputTokens, as codex.ts and openai-compat.ts record theirs;
+      // cost-recording.ts prices it at the cache rate.
+      ...(usageCachedTokens !== undefined ? { promptCachedTokens: usageCachedTokens } : {}),
     });
 
     // req carries the API key; the trace copies its fields by name and never it.
@@ -201,6 +210,7 @@ export class GeminiNativeAdapter implements Adapter {
       stopReason: providerStop,
       promptTokens: usageInputTokens,
       completionTokens: usageOutputTokens,
+      cachedTokens: usageCachedTokens,
       firstTokenMs: firstEventAt === undefined ? undefined : firstEventAt - startedAt,
       error: firstError,
     }, startedAt);

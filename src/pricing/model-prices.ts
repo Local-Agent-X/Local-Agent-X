@@ -140,19 +140,22 @@ export const PRICING: Record<string, ModelPricing> = {
   "grok-4.20-multi-agent": { input: 1.25, output: 2.5, cacheRead: 0.16 },
   "grok-4.20": { input: 1.25, output: 2.5, cacheRead: 0.16 },
   // Gemini (≤200k context tier — ai.google.dev/gemini-api/docs/pricing, read
-  // 2026-09-27). 3.6 / 3.7 / 3.8 Flash are promotional through 2026-12-31 and
-  // double on 2027-01-01 — recheck then.
+  // 2026-09-27). 3.6 / 3.8 Flash doubled on 2027-01-01, when their intro rate
+  // ended (the same page, read that day). gemini-3.7-flash routes to 3.8 Flash
+  // (Google's deprecations page, same day), so it is billed at 3.8's rates.
   // gemini-4 neon / carbon / hydrogen: aistudio.google.com/docs/pricing via
   // LiteLLM, read 2026-11-23. Carbon and argon doubled on 2026-12-01 ("$4.00
   // starting December 1, 2026"; the same page, read that day). gemini-4-argon
   // shut down 2026-12-15; its calls reroute to carbon, billed at carbon rates.
+  // From 2027-01-12 Google bills Gemini 4 cache writes at 1.25x input, which
+  // these rows cannot show: see GeminiUsageMetadata (gemini-native-transport.ts).
   "gemini-4-neon": { input: 3, output: 15, cacheRead: 0.05 },
   "gemini-4-carbon": { input: 4, output: 20, cacheRead: 0.05 },
   "gemini-4-hydrogen": { input: 1.5, output: 7.5, cacheRead: 0.05 },
   "gemini-3.1-pro-preview": { input: 2, output: 12 },
-  "gemini-3.8-flash": { input: 0.75, output: 3.75 },
-  "gemini-3.7-flash": { input: 0.75, output: 3.75 },
-  "gemini-3.6-flash": { input: 0.75, output: 3.75 },
+  "gemini-3.8-flash": { input: 1.5, output: 7.5 },
+  "gemini-3.7-flash": { input: 1.5, output: 7.5 },
+  "gemini-3.6-flash": { input: 1.5, output: 7.5 },
   "gemini-3.5-flash-lite": { input: 0.3, output: 2.5 },
   "gemini-3.5-flash": { input: 1.5, output: 9 },
   "gemini-3.1-flash-lite": { input: 0.25, output: 1.5 },

@@ -141,6 +141,10 @@ export const DEVICE_HTTP_ROUTES: ReadonlyArray<{ path: RegExp; methods: readonly
   // ordinary project from a name and reads nothing else sent. Changing or deleting
   // one, and all of /api/projects (folders, agents, secrets, tools), stays out.
   { path: /^\/api\/project-names$/, methods: ["GET", "POST"] },
+  // The sidebar's order and pinned chats (session/sidebar-order.ts): the phone
+  // shows its lists as the desktop does, moves a row, pins a chat. Ids only, both
+  // ways. Exactly this path: /api/sidebar/pins, the desktop's pinned pages, stays out.
+  { path: /^\/api\/sidebar\/order$/, methods: ["GET", "POST"] },
 ];
 
 /** The prefixes that name a file by its path, whose path is checked here too. */

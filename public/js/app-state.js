@@ -52,10 +52,7 @@ let projectLastAccessed = (() => { try { return JSON.parse(localStorage.getItem(
 function saveProjectLastAccessed() { try { localStorage.setItem('lax_project_last_accessed', JSON.stringify(projectLastAccessed)); } catch {} }
 function touchProject(id) { if (!id) return; projectLastAccessed[id] = Date.now(); saveProjectLastAccessed(); }
 let serverSyncing = false; // Prevent save loops
-let pinnedChatIds = loadPinnedChats(); // Pinned chat IDs
-
-function loadPinnedChats() { try { return JSON.parse(localStorage.getItem('lax_pinned_chats') || '[]'); } catch { return []; } }
-function savePinnedChats() { localStorage.setItem('lax_pinned_chats', JSON.stringify(pinnedChatIds)); }
+let pinnedChatIds = []; // The pinned chats' ids (sidebar-pins.js)
 
 // Cache-only load (instant, for page load). The cache keeps each chat's last
 // ten messages as bare text (saveChats), so every copy read from it is

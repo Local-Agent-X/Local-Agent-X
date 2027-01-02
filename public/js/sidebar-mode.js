@@ -173,16 +173,23 @@ function nestUnderStarter(nested) {
  *  (nestUnderStarter). */
 function codeRows(list, sessions) {
   const n = nestUnderStarter({ top: sessions, under: {} });
-  const rows = inSidebarOrder(list, n.top).map(c => sidebarOrderRow(c.id, [codeSessionRow(c), ...(n.under[c.id] || []).map(s => codeSessionRow(s).replace('class="chat-item ', 'class="chat-item collab-sub '))].join('')));
+  // A pinned one in no folder is listed under Pinned alone (sidebar-pins.js).
+  const listed = (s) => list !== 'no-folder' || !isChatPinned(s.id);
+  const rows = inSidebarOrder(list, n.top.filter(listed)).map(c => sidebarOrderRow(c.id, [codeSessionRow(c), ...(n.under[c.id] || []).filter(listed).map(s => codeSessionRow(s).replace('class="chat-item ', 'class="chat-item collab-sub '))].join('')));
   return rows.length ? [sidebarOrderList(list, rows.join(''))] : [];
 }
 
-/** The code side: your project folders (each with its sessions), the apps the
- *  agent built, then sessions with no folder. */
-function renderCodeSidebar(el) {
+/** The code sessions in no folder of yours, and of no app. */
+function unfiledCodeSessions() {
+  return chats.filter(c => chatModeOf(c) === 'code' && !c.archived && !c.id.startsWith('ide-') && !(codeFolders || []).some(p => p.id === c.projectId));
+}
+
+/** The code side: what is pinned, your project folders (each with its sessions),
+ *  the apps the agent built, then sessions with no folder. */
+function renderCodeSidebar(el, pinned = '') {
   const code = chats.filter(c => chatModeOf(c) === 'code' && !c.archived);
   const folders = codeFolders || [];
-  const html = [`<div class="section-header code-folders-header"><span>Project folders</span><button class="add-btn" onclick="addProjectFolder();event.stopPropagation()" title="Add a project folder" aria-label="Add a project folder">+</button></div>`];
+  const html = [pinned, `<div class="section-header code-folders-header"><span>Project folders</span><button class="add-btn" onclick="addProjectFolder();event.stopPropagation()" title="Add a project folder" aria-label="Add a project folder">+</button></div>`];
   if (!folders.length) html.push('<div class="code-group-empty">Add a folder to start coding in it.</div>');
   const folderGroups = inSidebarOrder('code-folders', folders).map(p => {
     const rows = codeRows(`in:${p.id}`, code.filter(c => c.projectId === p.id && !c.id.startsWith('ide-')));
@@ -193,8 +200,8 @@ function renderCodeSidebar(el) {
   // its ⋯ hides it until the next Edit on an app (openAppCodeSession).
   const apps = code.filter(c => c.id.startsWith('ide-'));
   if (apps.length && !isAppsGroupHidden()) html.push(codeGroup('Apps', codeRows('apps', apps), '', APPS_GROUP_ID, 'openAppsGroupMenu(event)'));
-  const loose = code.filter(c => !c.id.startsWith('ide-') && !folders.some(p => p.id === c.projectId));
-  if (loose.length) html.push(codeGroup('No folder', codeRows('no-folder', loose), '', '', hasSidebarOrder('no-folder') ? 'openNoFolderMenu(event)' : ''));
+  const loose = codeRows('no-folder', unfiledCodeSessions());
+  if (loose.length) html.push(codeGroup('No folder', loose, '', '', hasSidebarOrder('no-folder') ? 'openNoFolderMenu(event)' : ''));
   el.innerHTML = html.join('');
 }
 

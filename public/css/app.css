@@ -1509,6 +1509,7 @@ button.diff-path:hover{color:var(--accent);text-decoration:underline}
 /* ── Pin indicator (feature 88) ── */
 .chat-item.pinned{border-left:2px solid var(--warn)}
 .pin-icon{font-size:.6rem;vertical-align:middle}
+.chat-from{flex-shrink:0;max-width:40%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:.62rem;color:var(--muted)}
 
 /* ── KaTeX display math: own row, horizontal scroll for wide equations ── */
 .md-math-block{margin:10px 0;overflow-x:auto;overflow-y:hidden;text-align:center}

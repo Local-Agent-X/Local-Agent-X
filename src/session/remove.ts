@@ -35,6 +35,7 @@ import { tombstoneErasedSession } from "../sync/session-tombstones.js";
 import { forgetRestriction } from "../threat/chat-restriction.js";
 import type { Session } from "../types.js";
 import { parseMessagingSessionTarget } from "./channel-registry.js";
+import { forgetSidebarChat } from "./sidebar-order.js";
 
 /**
  * Whether a chat belongs in the user's chat lists: the sidebar, the phone's
@@ -66,6 +67,7 @@ export async function removeChatFromLists(deps: ChatRemovalDeps, id: string, now
   // A later updatedAt is what makes sync carry the mark to another machine (sync/session-log-ahead.ts).
   session.updatedAt = now;
   await deps.saveSession(session);
+  forgetSidebarChat(id);
   return true;
 }
 
@@ -149,6 +151,7 @@ async function eraseLocalCopies(deps: ChatRemovalDeps, id: string): Promise<bool
   forgetSessionContextReading(id);
   forgetAnswered(id);
   forgetSessionPromptPins(id);
+  forgetSidebarChat(id);
   const transcripts = deps.sessionStore.erase(id);
   for (const p of transcripts) deps.memoryIndex.forgetChunksAtPath(p);
   const summary = join(deps.dataDir, "memory", "session-summaries", `${id}.md`);

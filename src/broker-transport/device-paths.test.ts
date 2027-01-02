@@ -36,6 +36,7 @@ describe("device allowlist", () => {
       "POST ^\\/api\\/compact$",
       "GET ^\\/api\\/chat-tool-call$",
       "GET,POST ^\\/api\\/project-names$",
+      "GET,POST ^\\/api\\/sidebar\\/order$",
     ]);
     expect(isDeviceAllowedRequest("patch", "/api/personal-agents/tpl-1")).toBe(true);
     expect(isDeviceAllowedRequest("GET", "/api/apps")).toBe(true);
@@ -117,6 +118,16 @@ describe("device allowlist", () => {
       for (const method of ["GET", "POST", "PUT", "PATCH", "DELETE"]) {
         expect(isDeviceAllowedRequest(method, p), `${method} ${p}`).toBe(false);
       }
+    }
+  });
+
+  // The phone shows and changes the sidebar's order and pinned chats, and nothing
+  // else the desktop keeps about its sidebar.
+  it("lets the phone read and change the sidebar's order, and no pinned page", () => {
+    for (const method of ["GET", "POST"]) expect(isDeviceAllowedRequest(method, "/api/sidebar/order"), method).toBe(true);
+    for (const method of ["PUT", "PATCH", "DELETE"]) expect(isDeviceAllowedRequest(method, "/api/sidebar/order"), method).toBe(false);
+    for (const p of ["/api/sidebar", "/api/sidebar/", "/api/sidebar/order/", "/api/sidebar/order/x", "/api/sidebar/orders", "/api/sidebar/pins", "/api/sidebar/pins/x"]) {
+      for (const method of ["GET", "POST", "DELETE"]) expect(isDeviceAllowedRequest(method, p), `${method} ${p}`).toBe(false);
     }
   });
 

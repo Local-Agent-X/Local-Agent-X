@@ -12,6 +12,7 @@ const here = dirname(fileURLToPath(import.meta.url));
 // row draws its title through chat-title-typing.js.
 const src = readFileSync(join(here, "../public/js/sidebar-order.js"), "utf8")
   + ";\n" + readFileSync(join(here, "../public/js/sidebar-mode.js"), "utf8")
+  + ";\n" + readFileSync(join(here, "../public/js/sidebar-pins.js"), "utf8")
   + ";\n" + readFileSync(join(here, "../public/js/sidebar-menus.js"), "utf8")
   + ";\n" + readFileSync(join(here, "../public/js/chat-title-typing.js"), "utf8");
 
@@ -48,9 +49,9 @@ function load(state: { chats: Chat[]; projects: Project[]; codeFolders?: Project
   const navigate = (r: string) => { routes.push(r); route = r; };
   const currentRoute = () => route;
   // eslint-disable-next-line no-new-func
-  const api = new Function("document", "localStorage", "window", "chats", "projects", "codeFolders", "activeChat", "esc", "renderSidebar", "selectChat", "navigate", "currentRoute",
+  const api = new Function("document", "localStorage", "window", "chats", "projects", "codeFolders", "activeChat", "pinnedChatIds", "esc", "renderSidebar", "selectChat", "navigate", "currentRoute",
     `${src}; return { chatModeOf, inSidebarMode, setSidebarMode, pickSidebarMode, renderCodeSidebar, newFromSidebar, paintAgentsButton, toggleCodeFolder, removeCodeFolder, hideAppsGroup, get mode() { return sidebarMode; } };`,
-  )(document, localStorage, state.window ?? {}, state.chats, state.projects, state.codeFolders ?? [], null, esc, renderSidebar, selectChat, navigate, currentRoute);
+  )(document, localStorage, state.window ?? {}, state.chats, state.projects, state.codeFolders ?? [], null, [], esc, renderSidebar, selectChat, navigate, currentRoute);
   return { api, els, store, renders, listeners, selected, routes };
 }
 

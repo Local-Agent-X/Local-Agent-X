@@ -78,9 +78,8 @@ function closeSidebarMenu() {
 /** A chat's ⋯ on the chat side: everything its hover icons used to offer. */
 function openChatMenu(id, e) {
   const c = chats.find(x => x.id === id) || {};
-  const pinned = typeof pinnedChatIds !== 'undefined' && pinnedChatIds.includes(id);
   openSidebarMenu(e, [
-    [pinned ? 'Unpin' : 'Pin', ev => togglePinChat(id, ev)],
+    [isChatPinned(id) ? 'Unpin' : 'Pin', ev => togglePinChat(id, ev)],
     ['Rename', ev => renameChat(id, ev)],
     ['Move to project…', ev => openMoveToProjectMenu(id, ev)],
     ...(c.mode === 'code' ? [] : [['Continue in a code session', ev => moveChatToCode(id, ev)]]),
@@ -156,9 +155,10 @@ function openNoFolderMenu(e) {
   openSidebarMenu(e, sortByLatestItem('no-folder'));
 }
 
-/** A code session's ⋯: rename, and the two kinds of delete (src/session/remove.ts). */
+/** A code session's ⋯: pin, rename, and the two kinds of delete (src/session/remove.ts). */
 function openCodeSessionMenu(id, e) {
   openSidebarMenu(e, [
+    [isChatPinned(id) ? 'Unpin' : 'Pin', ev => togglePinChat(id, ev)],
     ['Rename', ev => renameChat(id, ev)],
     null,
     ['Delete', ev => removeChat(id, ev), 'remove'],

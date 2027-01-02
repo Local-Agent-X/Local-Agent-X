@@ -82,7 +82,21 @@ export async function acquire(key: WarmPoolKey): Promise<WarmProcess> {
   return acquire(key);
 }
 
+function end(wp: WarmProcess): void {
+  killProcessTree(wp.proc, "SIGTERM"); // reap the claude → mcp-bridge subtree
+  wp.state = "dead";
+}
+
+/** The user signed out of Claude, and each process holds the sign-in it started with: the
+ *  idle ones end now, a busy one once its prompt is done. */
+export function retireWarmPool(): void {
+  for (const p of [...pool.values()].flat()) {
+    if (p.state === "idle") { end(p); release(p); } else p.isRetired = true;
+  }
+}
+
 export function release(wp: WarmProcess): void {
+  if (wp.isRetired && wp.state !== "dead") end(wp);
   if (wp.state === "dead") {
     // Drop from pool; waiters will trigger respawn on next acquire
     const procs = pool.get(wp.key);

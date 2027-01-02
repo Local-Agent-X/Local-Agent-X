@@ -13,7 +13,7 @@ code lines (comments and blank lines are free; tiers, not raw counts, so trivial
 *Oversized*: non-test files over 350 code lines and functions (`file#function`) over 100 of
 their own — the source-hygiene caps; each is held at its size in `.code-size-ratchet`.
 
-**Totals:** 87 top-level dirs · 87 live · 0 with no live importer · 3020 non-test source files · 13 oversized · 366 nearing the size cap.
+**Totals:** 87 top-level dirs · 87 live · 0 with no live importer · 3021 non-test source files · 13 oversized · 366 nearing the size cap.
 
 ## Live directories (by how wired-in they are)
 
@@ -22,7 +22,7 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 | `src/security/` | 275 | 100 | XL | 2 |
 | `src/ops/` | 274 | 41 | XL |  |
 | `src/session/` | 246 | 35 | L |  |
-| `src/tools/` | 239 | 350 | XL | 3 |
+| `src/tools/` | 239 | 351 | XL | 3 |
 | `src/tool-execution/` | 181 | 146 | XL | 1 |
 | `src/canonical-loop/` | 140 | 382 | XL |  |
 | `src/providers/` | 136 | 37 | XL |  |
@@ -322,6 +322,7 @@ job. Comments are free: never cut them to fit.
 - `src/server/background-jobs/index.ts` — 340+ code lines (cap 350)
 - `src/tool-execution/unnamed-delete-gate.ts` — 340+ code lines (cap 350)
 - `src/tools/edit-tools.ts` — 340+ code lines (cap 350)
+- `src/tools/input-driver.ts` — 340+ code lines (cap 350)
 - `src/tools/input-tools.ts` — 340+ code lines (cap 350)
 - `src/tools/presentation-tools.ts` — 340+ code lines (cap 350)
 - `src/update-rollback.ts` — 340+ code lines (cap 350)
@@ -350,7 +351,6 @@ job. Comments are free: never cut them to fit.
 - `src/tool-execution/sensitive-read-taint.ts` — 320+ code lines (cap 350)
 - `src/tool-execution/side-effect-journal.ts` — 320+ code lines (cap 350)
 - `src/tools/document-tools.ts` — 320+ code lines (cap 350)
-- `src/tools/input-driver.ts` — 320+ code lines (cap 350)
 - `src/whatsapp-bridge/index.ts` — 320+ code lines (cap 350)
 - `src/auto-build/agents/chunk-runner.ts` — 310+ code lines (cap 350)
 - `src/canonical-loop/process-execution-backend.ts` — 310+ code lines (cap 350)

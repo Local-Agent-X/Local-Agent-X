@@ -19,7 +19,7 @@ export const handleAgentInboxRoutes: RouteHandler = async (method, url, req, res
   const match = PATH.exec(url.pathname);
   if (!match) return false;
   const json = (status: number, data: unknown) => jsonResponse(res, status, data, req);
-  if (role === "agent") { json(403, { error: "An agent's notes are the user's to read and leave here" }); return true; }
+  if (role !== "operator") { json(403, { error: "An agent's notes are the user's to read and leave here" }); return true; }
   const agentId = decodeURIComponent(match[1]);
   const noteId = match[2] ? decodeURIComponent(match[2]) : null;
   if (!isPersonalAgent(ctx.agentTemplateStore.get(agentId))) { json(404, { error: "No such agent" }); return true; }

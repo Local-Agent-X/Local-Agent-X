@@ -5,12 +5,14 @@ import { PROVIDERS } from "../../providers/registry.js";
 import type { AgentModelPin } from "../../agents/types.js";
 import { applyHeartbeat } from "./heartbeat.js";
 
-export const handleRosterRoutes: RouteHandler = async (method, url, req, res, ctx, _role) => {
+export const handleRosterRoutes: RouteHandler = async (method, url, req, res, ctx, role) => {
   const json = (status: number, data: unknown) => jsonResponse(res, status, data, req);
 
   // Patch a roster entry — reportsTo / heartbeatSchedule live per project
   // post-L3, so the old PUT /api/agents/templates/:id can't carry these.
   if (method === "PATCH" && url.pathname.match(/^\/api\/projects\/[^/]+\/rosters\/[^/]+$/)) {
+    // A heartbeat schedule is work that starts by itself.
+    if (role !== "operator") { json(403, { error: "Only the user can change a project's team" }); return true; }
     const parts = url.pathname.split("/");
     const projectId = parts[3];
     const agentId = parts[5];

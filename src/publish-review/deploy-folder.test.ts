@@ -73,6 +73,10 @@ describe("the folder a deploy runs in", () => {
     expect(await shipsFrom(`cd apps/web && ${command}`)).toEqual({ runsIn: "apps/web", alsoFrom: undefined });
   });
 
+  it("a place inside the folder it runs in, named by way of outside, is not another one", async () => {
+    expect(await shipsFrom("cd apps/web && netlify deploy --dir=../web/dist")).toEqual({ runsIn: "apps/web", alsoFrom: undefined });
+  });
+
   it.each(["netlify deploy --dir \"$OUT\"", "netlify deploy --dir ../..", "wrangler deploy --config ../../wrangler.toml"])("is not all of it when the other place is the whole repository, or not known: %s", async (command) => {
     expect(await shipsFrom(`cd apps/web && ${command}`)).toEqual({ runsIn: undefined, alsoFrom: undefined });
   });

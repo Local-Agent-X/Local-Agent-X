@@ -20,7 +20,7 @@
  * the filesystem or spawns a process.
  */
 import { homedir } from "node:os";
-import { isAbsolute, resolve } from "node:path";
+import { isAbsolute, relative, resolve } from "node:path";
 import { commandPositions } from "./security/layer/shell-command-positions.js";
 import { execBasename } from "./security/layer/shell-lex.js";
 import { mapMsysDrivePath } from "./workspace/paths.js";
@@ -203,14 +203,20 @@ const KEEPS_NO_OUTPUT = /^(?:&?\d|\/dev\/null|nul|\$null)$/i;
 
 const ELSEWHERE = /^(?:\.\.(?:[\\/]|$)|[\\/~]|[A-Za-z]:[\\/])|[$`]|[\\/]\.\.(?:[\\/]|$)/;
 
+const isInside = (dir: string, place: string): boolean => {
+  const way = relative(dir, place);
+  return way !== ".." && !/^\.\.[\\/]/.test(way) && !isAbsolute(way);
+};
+
 /** The places outside the directory `from` that the arguments, or an option's
- *  `=value`, name. */
+ *  `=value`, name. A word can look like one and still be inside: `C:/app` off
+ *  Windows is a name in `from`. */
 function placesNamed(args: readonly string[], dirArg: string | undefined, from: string): Pick<PublishOperation, "alsoNames" | "namesUnknownPlace"> {
   const named = args.map((word) => (word.startsWith("-") ? word.slice(word.indexOf("=") + 1) : word))
     .filter((value) => value !== dirArg && ELSEWHERE.test(value))
     .map((value) => resolveDir(from, value));
-  const places = named.filter((place) => place !== null);
-  return { ...(places.length ? { alsoNames: places } : {}), ...(places.length < named.length ? { namesUnknownPlace: true as const } : {}) };
+  const places = named.filter((place) => place !== null).filter((place) => !isInside(from, place));
+  return { ...(places.length ? { alsoNames: places } : {}), ...(named.includes(null) ? { namesUnknownPlace: true as const } : {}) };
 }
 
 function shellOperations(tool: string, command: string, start: string, toolEnv: string[]): { publishes: PublishOperation[]; commits: CommitOperation[] } {

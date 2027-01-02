@@ -210,7 +210,7 @@ export function createCronTools(cron: CronService): ToolDefinition[] {
     },
     {
       name: "mission_schedule_toggle",
-      description: "Enable or disable a scheduled mission",
+      description: "Enable or disable a scheduled mission. A paused job of one of the user's personal agents is resumed with agent_change (resume_jobs) instead",
       parameters: {
         type: "object",
         properties: { id: { type: "string", description: "Job ID or exact mission name" } },
@@ -219,7 +219,7 @@ export function createCronTools(cron: CronService): ToolDefinition[] {
       async execute(args) {
         const found = findJob(cron, args.id);
         const refusal = agentToggleRefusal(found);
-        if (refusal) return refused(refusal);
+        if (refusal) return blocked(refusal, { layer: "job-authority", recovery: "Call agent_change with resume_jobs (tool_search finds it): the user is asked, and their yes resumes the job." });
         const job = found ? cron.toggle(found.id) : null;
         if (!job) return notFound(args.id);
         return { content: `Job "${job.name}" is now ${job.enabled ? "enabled" : "disabled"}.` };

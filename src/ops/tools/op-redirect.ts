@@ -4,8 +4,10 @@
  */
 
 import type { ToolDefinition } from "../../types.js";
-import { opRedirect, opTakeWordsFrom } from "../../canonical-loop/index.js";
+import { looserThereRefusal } from "../../autonomy/chat-profile.js";
+import { executionSessionOf, opRedirect, opTakeWordsFrom } from "../../canonical-loop/index.js";
 import { delegatingStarter } from "../delegation.js";
+import { readOp } from "../op-store.js";
 import { opOutOfReach } from "./op-reach.js";
 import { operationIdOf, sessionIdOf } from "../../tool-execution/internal-args.js";
 
@@ -28,6 +30,9 @@ export const opRedirectTool: ToolDefinition = {
     const callerOpId = operationIdOf(args);
     const outOfReach = opOutOfReach(opId, sessionId, callerOpId);
     if (outOfReach) return { content: `op_redirect: ${outOfReach}`, isError: true };
+    const target = readOp(opId);
+    const looser = target && looserThereRefusal(sessionId, executionSessionOf(target));
+    if (looser) return { content: `op_redirect: ${looser}`, isError: true };
     // Words from work someone else started make the op theirs first.
     const refused = opTakeWordsFrom(opId, delegatingStarter(sessionId, callerOpId));
     if (refused) return { content: `op_redirect: ${refused}`, isError: true };

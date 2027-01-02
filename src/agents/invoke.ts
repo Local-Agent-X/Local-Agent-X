@@ -146,8 +146,9 @@ export function invokeDefinition(
   // shared/borrowed session (operation phases) whose lifecycle the caller owns.
   if (!opts.sessionId) inheritSessionProfile(opts.parentSessionId, `agent-${agentId}`);
   // Its chat's own permission setting. A run a call started is linked to that
-  // call's session with its other limits (session/passed-on-protections.ts).
-  if (!opts.sessionId && !opts.delegation?.parentOpId) linkChatWorker(`agent-${agentId}`, opts.parentSessionId, opts.harnessAuthoredTask);
+  // call's session with its other limits (session/passed-on-protections.ts); one the
+  // app starts is linked here first, as the app's, whoever's turn runs in the chat.
+  if (!opts.sessionId && (opts.harnessAuthoredTask || !opts.delegation?.parentOpId)) linkChatWorker(`agent-${agentId}`, opts.parentSessionId, opts.harnessAuthoredTask);
 
   EventBus.emit("handler:agent-spawn", {
     agentId,

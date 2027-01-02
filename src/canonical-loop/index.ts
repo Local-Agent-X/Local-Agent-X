@@ -247,7 +247,7 @@ export { listLiveWorkers, type LiveWorker } from "./live-workers.js";
 export { awaitCanonicalOp, awaitOpRunning, type AwaitRunningResult } from "./await-op.js";
 // A child session's lineage at spawn: the agency run driver inherits the
 // parent's taint and ingestion through this, as delegated ops do at bind.
-export { adoptAgentRun, inheritSessionLineage, returnSessionLineage } from "./delegated-session-lineage.js";
+export { adoptAgentRun, executionSessionOf, inheritSessionLineage, returnSessionLineage } from "./delegated-session-lineage.js";
 
 export {
   runChatViaCanonical,

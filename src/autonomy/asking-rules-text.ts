@@ -264,6 +264,12 @@ export function looserChatText(from: Profile, to: Profile, leavesPlan: boolean):
   ].join("\n\n");
 }
 
+/** Why every chat is held to the strictest setting while their own can't be read, and
+ *  what the user says yes to before those are set aside. */
+export const CHOICES_UNREADABLE = "The permission settings saved for your chats can't be read, so every chat is held to Safe. None can be changed until you start them over.";
+export const startOverText = (app: string): string =>
+  `Every chat follows your settings (${app}) again, also one you had set stricter. What was saved is kept in a file beside the new one.`;
+
 /** Every text a settings page shows about what asks. */
 export function askingTexts() {
   return {

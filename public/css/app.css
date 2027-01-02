@@ -1014,9 +1014,11 @@ button.diff-path:hover{color:var(--accent);text-decoration:underline}
    beside it only where it differs from the app's setting. */
 .perm-chip{display:flex;align-items:center;gap:5px;flex-shrink:0;min-width:26px;min-height:22px;justify-content:center;white-space:nowrap;background:transparent;border:1px solid var(--border);color:var(--muted);font-family:var(--mono);font-size:.62rem;padding:3px 7px;border-radius:5px;cursor:pointer;line-height:1.3}
 .perm-chip:hover,.perm-chip.open{border-color:var(--accent);color:var(--text)}
-.perm-chip.looser{border-color:var(--warn,#fbbf24);color:var(--warn,#fbbf24)}
+.perm-chip.looser,.perm-chip.different{border-color:var(--warn,#fbbf24);color:var(--warn,#fbbf24)}
 .perm-chip.stricter{border-color:var(--accent);color:var(--accent)}
 .perm-menu{max-width:min(400px,90vw)}
+.perm-menu .pm-note{padding:4px 10px 8px;color:var(--text);font-size:.68rem;line-height:1.4}
+.perm-menu .mm-row:disabled{opacity:.5;cursor:default}
 .perm-menu .mm-row{white-space:normal;align-items:flex-start;line-height:1.4}
 .perm-menu .pm-what{display:block;color:var(--muted);font-size:.62rem}
 .scope-menu-path{color:var(--muted);font-size:.6rem;padding:4px 10px 6px;max-width:340px;overflow-wrap:anywhere;border-bottom:1px solid var(--border);margin-bottom:4px}

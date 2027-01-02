@@ -1,11 +1,11 @@
 // The picker's route: who may use it, what it says, and that a chat is set to one
 // of the loosest settings only after the user read what it stops asking about.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Readable } from "node:stream";
-import { looserChatText } from "../../autonomy/asking-rules-text.js";
+import { CHOICES_UNREADABLE, looserChatText, startOverText } from "../../autonomy/asking-rules-text.js";
 import { _resetChatProfilesForTest, chatChoiceOf, setChatChoice } from "../../autonomy/chat-profile.js";
 import { deedsOf } from "../../autonomy/deeds.js";
 import { AGENT_IN_COMMAND, loadProfileName, saveProfileName } from "../../autonomy/profile-store.js";
@@ -43,6 +43,8 @@ async function request(method: string, body?: unknown, { role = "operator", path
   return { handled, status: res.statusCode, body: res.body ? JSON.parse(res.body) : null };
 }
 const pick = (profile: string | null, more: object = {}) => request("POST", { sessionId: CHAT, profile, ...more });
+/** Asked, and answered yes at once. */
+const agreed = async (profile: string | null) => pick(profile, { confirmed: (await pick(profile)).body.confirm.token });
 
 describe("who may set it", () => {
   it("only the operator, and nothing is changed for anyone else", async () => {
@@ -56,11 +58,18 @@ describe("who may set it", () => {
 
   it("refuses what it can't read, a setting looser than any there is, and a chat with rules of its own", async () => {
     for (const body of ["{", "null", {}, { sessionId: 4, profile: "Safe" }]) expect((await request("POST", body)).status).toBe(400);
-    for (const profile of ["Wild", AGENT_IN_COMMAND, undefined, "safe"]) expect((await request("POST", { sessionId: CHAT, profile, confirmedFrom: "Power" })).status, String(profile)).toBe(400);
+    for (const profile of ["Wild", AGENT_IN_COMMAND, undefined, "safe"]) expect((await request("POST", { sessionId: CHAT, profile, confirmed: "Power" })).status, String(profile)).toBe(400);
     agentBindings().set(CHAT, "agent-invo");
     expect((await pick("Safe")).status).toBe(409);
     expect((await request("GET")).body.applies).toBe(false);
     expect((await request("DELETE")).handled).toBe(false);
+  });
+
+  it("offers nothing in a chat held over a messaging channel, whose turns would not go by it", async () => {
+    for (const id of ["wa-15555550123", "tg-123", "dc-9", "sl-9", "linked:sam"]) {
+      expect((await request("GET", undefined, { path: `${PATH}?session=${encodeURIComponent(id)}` })).body.applies, id).toBe(false);
+      expect((await request("POST", { sessionId: id, profile: "Safe" })).status, id).toBe(409);
+    }
   });
 });
 
@@ -80,8 +89,17 @@ describe("what it says and sets", () => {
     expect(broadcastAll).toHaveBeenCalledWith({ type: "settings_changed", settings: { chatProfile: { sessionId: CHAT } } });
   });
 
-  it("plan mode goes on with no question, and picking a setting ends it", async () => {
-    expect((await request("POST", { sessionId: CHAT, plan: true })).body.plan).toBe(true);
+  it("says neither is the stricter where that is so", async () => {
+    saveProfileName(AGENT_IN_COMMAND, true);
+    setChatChoice(CHAT, "Autonomous");
+    expect((await request("GET")).body).toMatchObject({ effective: "Autonomous", app: AGENT_IN_COMMAND, compared: "different" });
+  });
+
+  it("plan mode goes on with no question, and picking a setting ends it, which it says before the pick", async () => {
+    expect((await request("GET")).body.note).toBeNull();
+    const on = (await request("POST", { sessionId: CHAT, plan: true })).body;
+    expect(on.plan).toBe(true);
+    expect(on.note).toContain("Picking a setting ends it");
     expect(isEnforcedPlanMode(CHAT)).toBe(true);
     expect((await pick("Normal")).body).toMatchObject({ plan: false, choice: "Normal" });
     expect(isEnforcedPlanMode(CHAT)).toBe(false);
@@ -91,24 +109,54 @@ describe("what it says and sets", () => {
 describe("before one of the loosest settings", () => {
   it("nothing is set until the user confirmed the words about what the chat is under", async () => {
     const asked = await pick("Autonomous");
-    expect([asked.status, asked.body.from]).toEqual([409, "Power"]);
-    expect(asked.body.confirm).toBe(looserChatText(getProfile("Power"), getProfile("Autonomous"), false));
-    expect((await pick("Autonomous", { confirmedFrom: true })).status).toBe(409);
+    expect(asked.status).toBe(409);
+    expect(asked.body.confirm).toMatchObject({ title: "Use Autonomous in this chat?", yes: "Use Autonomous", words: looserChatText(getProfile("Power"), getProfile("Autonomous"), false) });
+    for (const confirmed of [true, "Power", ""]) expect((await pick("Autonomous", { confirmed })).status).toBe(409);
     expect(chatChoiceOf(CHAT)).toBeUndefined();
     setChatChoice(CHAT, "Safe"); // at the desk, while the phone asks
-    const again = await pick("Autonomous", { confirmedFrom: "Power" });
-    expect([again.status, again.body.from]).toEqual([409, "Safe"]);
-    expect((await pick("Autonomous", { confirmedFrom: "Safe" })).body.choice).toBe("Autonomous");
+    const again = await pick("Autonomous", { confirmed: asked.body.confirm.token });
+    expect([again.status, again.body.confirm.words]).toEqual([409, looserChatText(getProfile("Safe"), getProfile("Autonomous"), false)]);
+    expect((await pick("Autonomous", { confirmed: again.body.confirm.token })).body.choice).toBe("Autonomous");
+  });
+
+  it("a yes is to what was asked and nothing else: not to what the app's setting became, another setting, another chat, or what was beneath plan mode", async () => {
+    saveProfileName("Power");
+    setChatChoice(CHAT, "Safe");
+    const following = (await pick(null)).body.confirm;
+    expect(following.title).toBe("Use your settings (Power) in this chat?");
+    expect((await pick("Power", { confirmed: following.token })).status).toBe(409);
+    setChatChoice("chat-second", "Safe");
+    expect((await request("POST", { sessionId: "chat-second", profile: null, confirmed: following.token })).status).toBe(409);
+    saveProfileName(AGENT_IN_COMMAND, true);
+    const now = await pick(null, { confirmed: following.token });
+    expect([now.status, now.body.confirm.title]).toEqual([409, `Use your settings (${AGENT_IN_COMMAND}) in this chat?`]);
+    expect(chatChoiceOf(CHAT)).toBe("Safe");
+
+    setChatChoice(CHAT, "Power");
+    setEnforcedPlanMode(CHAT, true);
+    const planned = (await pick("Autonomous")).body.confirm;
+    setChatChoice(CHAT, "Safe");
+    expect((await pick("Autonomous", { confirmed: planned.token })).status).toBe(409);
+    // Also where the words are the same for both.
+    setChatChoice(CHAT, "Autonomous");
+    const alike = (await pick("Power")).body.confirm;
+    setChatChoice(CHAT, "Power");
+    const other = await pick("Power", { confirmed: alike.token });
+    expect([other.status, other.body.confirm.words]).toEqual([409, alike.words]);
+    setEnforcedPlanMode(CHAT, false);
+    expect((await pick("Autonomous", { confirmed: planned.token })).status).toBe(409);
+    setEnforcedPlanMode(CHAT, true);
+    expect((await pick("Autonomous", { confirmed: planned.token })).status).toBe(200);
   });
 
   it("going back to a looser app setting asks as well, and so does leaving plan mode for one", async () => {
     setChatChoice(CHAT, "Safe");
     expect((await pick(null)).status).toBe(409);
-    expect((await pick(null, { confirmedFrom: "Safe" })).body.choice).toBeNull();
+    expect((await agreed(null)).body.choice).toBeNull();
     setEnforcedPlanMode(CHAT, true);
     const leaving = await pick("Power");
-    expect([leaving.status, leaving.body.from]).toEqual([409, "Plan"]);
-    expect(leaving.body.confirm).toContain("Plan mode ends");
+    expect(leaving.status).toBe(409);
+    expect(leaving.body.confirm.words).toContain("Plan mode ends");
     expect(isEnforcedPlanMode(CHAT)).toBe(true);
   });
 
@@ -136,5 +184,25 @@ describe("before one of the loosest settings", () => {
       expect(looserChatText(getProfile(from), getProfile(to), false).split("It still asks before")[1]).toContain(ASK_TEXTS.money);
     }
     expect(looserChatText(getProfile("Power"), AGENT_IN_COMMAND_PROFILE, false)).toContain(ASK_TEXTS["private-content"]);
+  });
+});
+
+describe("when the chats' settings can't be read", () => {
+  it("says so, changes none, and starts them over only on the user's yes to what that does", async () => {
+    saveProfileName("Power");
+    writeFileSync(join(dir, "session-permission-choices.json"), '{"choices":{"chat-strict":"Sa');
+    expect((await request("GET")).body).toMatchObject({ unreadable: true, effective: "Safe", note: CHOICES_UNREADABLE });
+    const refused = await pick("Normal");
+    expect([refused.status, refused.body.error, refused.body.confirm]).toEqual([409, CHOICES_UNREADABLE, undefined]);
+    const over = (more: object = {}) => request("POST", { sessionId: CHAT, startOver: true, ...more });
+    const asked = await over();
+    expect([asked.status, asked.body.confirm.words]).toEqual([409, startOverText("Power")]);
+    expect((await request("GET")).body.unreadable).toBe(true);
+    saveProfileName("Autonomous");
+    expect((await over({ confirmed: asked.body.confirm.token })).status).toBe(409);
+    saveProfileName("Power");
+    expect((await over({ confirmed: asked.body.confirm.token })).body).toMatchObject({ unreadable: false, note: null, effective: "Power" });
+    expect(broadcastAll).toHaveBeenCalledWith({ type: "settings_changed", settings: { autonomyProfile: "Power" } });
+    expect((await over()).body.confirm).toBeUndefined();
   });
 });

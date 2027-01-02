@@ -11,9 +11,9 @@ const here = dirname(fileURLToPath(import.meta.url));
 const read = (name: string) => readFileSync(join(here, "../public/js", name), "utf8");
 const flush = () => new Promise((r) => setTimeout(r, 0));
 
-type View = { sessionId: string; applies: boolean; choice: string | null; effective: string; app: string; compared: string; plan: boolean; options: Array<{ id: string; summary: string }> };
+type View = { sessionId: string; applies: boolean; choice: string | null; effective: string; app: string; compared: string; plan: boolean; note: string | null; unreadable: boolean; options: Array<{ id: string; summary: string }> };
 const view = (over: Partial<View> = {}): View => ({
-  sessionId: "chat-1", applies: true, choice: null, effective: "Power", app: "Power", compared: "same", plan: false,
+  sessionId: "chat-1", applies: true, choice: null, effective: "Power", app: "Power", compared: "same", plan: false, note: null, unreadable: false,
   options: ["Plan", "Safe", "Normal", "Developer", "Power", "Autonomous"].map((id) => ({ id, summary: `what ${id} asks <first>` })), ...over,
 });
 
@@ -70,12 +70,14 @@ describe("the chip", () => {
     for (const [over, kind, name] of [
       [{ choice: "Autonomous", effective: "Autonomous", compared: "looser" }, "looser", "Autonomous"],
       [{ choice: "Safe", effective: "Safe", compared: "stricter" }, "stricter", "Safe"],
+      [{ choice: "Autonomous", effective: "Autonomous", app: "Agent in Command", compared: "different" }, "different", "Autonomous"],
       [{ plan: true }, "stricter", "Plan"],
     ] as const) {
       answers["chat-1"] = view(over);
       page.changed({ sessionId: "chat-1" });
       await flush(); await flush();
       expect([chip()!.className, chip()!.textContent]).toEqual([`perm-chip ${kind}`, name]);
+      if (kind === "different") expect(chip()!.title).toContain("(different from your settings: Agent in Command)");
     }
   });
 
@@ -104,6 +106,26 @@ describe("the menu", () => {
     expect(shownRows.filter((r) => r.getAttribute("aria-checked") === "true").map((r) => r.dataset.id)).toEqual([""]);
   });
 
+  it("says what picking one ends, before the pick", async () => {
+    answers["chat-1"] = view({ plan: true, note: "Picking a setting ends <plan mode>." });
+    page.changed();
+    await flush(); await flush();
+    openMenu();
+    expect(document.querySelector("#scope-menu .pm-note")!.textContent).toBe("Picking a setting ends <plan mode>.");
+  });
+
+  it("with settings that can't be read, offers plan mode and starting over, and that only on a yes", async () => {
+    answers["chat-1"] = view({ effective: "Safe", choice: "Safe", compared: "stricter", note: "They can't be read.", unreadable: true });
+    page.changed();
+    await flush(); await flush();
+    expect(openMenu().filter((r) => !r.disabled).map((r) => r.dataset.id)).toEqual(["startOver", "Plan"]);
+    toPost = [{ status: 409, body: { error: "needs a yes", confirm: { title: "Start over?", words: "All follow your settings.", yes: "Start over", token: "t-over" } } }, { status: 200, body: view() }];
+    rows()[0].click();
+    await flush(); await flush(); await flush();
+    expect(asked).toEqual(["Start over?\n\nAll follow your settings."]);
+    expect(posts).toEqual([{ sessionId: "chat-1", startOver: true }, { sessionId: "chat-1", startOver: true, confirmed: "t-over" }]);
+  });
+
   it("sets a choice and shows it", async () => {
     toPost = [{ status: 200, body: view({ choice: "Safe", effective: "Safe", compared: "stricter" }) }];
     openMenu()[2].click();
@@ -114,18 +136,18 @@ describe("the menu", () => {
   });
 
   it("asks in the server's words first when it says to, and sends nothing more on a no", async () => {
-    const question = { status: 409, body: { error: "needs a yes", confirm: "It stops asking before X.", from: "Power" } };
+    const question = { status: 409, body: { error: "needs a yes", confirm: { title: "Use it?", words: "It stops asking before X.", yes: "Use it", token: "t-1" } } };
     yes = false;
     toPost = [question];
     openMenu()[6].click();
     await flush(); await flush();
-    expect(asked[0]).toContain("It stops asking before X.");
+    expect(asked[0]).toBe("Use it?\n\nIt stops asking before X.");
     expect(posts).toHaveLength(1);
     yes = true;
     toPost = [question, { status: 200, body: view({ choice: "Autonomous", effective: "Autonomous", compared: "looser" }) }];
     openMenu()[6].click();
     await flush(); await flush(); await flush();
-    expect(posts.at(-1)).toEqual({ sessionId: "chat-1", profile: "Autonomous", confirmedFrom: "Power" });
+    expect(posts.at(-1)).toEqual({ sessionId: "chat-1", profile: "Autonomous", confirmed: "t-1" });
     expect(chip()!.className).toContain("looser");
   });
 

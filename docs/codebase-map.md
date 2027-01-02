@@ -36,8 +36,8 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 | `src/broker-transport/` | 64 | 60 | XL | 1 |
 | `src/local-runtimes/` | 62 | 40 | XL |  |
 | `src/tool-policy/` | 61 | 22 | L |  |
+| `src/autonomy/` | 55 | 10 | L |  |
 | `src/agent-store/` | 52 | 9 | M |  |
-| `src/autonomy/` | 52 | 10 | L |  |
 | `src/threat/` | 51 | 18 | L |  |
 | `src/context-manager/` | 47 | 24 | L |  |
 | `src/auth/` | 45 | 15 | L |  |

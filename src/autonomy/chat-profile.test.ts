@@ -2,20 +2,24 @@
 // workers they start, and for nothing else that runs: every profile, every kind
 // of action, every origin of a turn, with and without the choice.
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { getActiveProfile, getRiskDecision } from "../approval-decision.js";
 import { getApprovalManager } from "../approval-manager.js";
 import { commandedTurn, inCommand } from "./agent-in-command.js";
-import { _resetChatProfilesForTest, chatChoiceOf, forgetChatChoice, linkChatWorker, mayChoose, setChatChoice, startWithoutLooserChoice, unlinkChatWorker } from "./chat-profile.js";
+import { _resetChatProfilesForTest, chatChoiceOf, choicesUnreadable, forgetChatChoice, holdToOrigin, linkChatWorker, looserThereRefusal, mayChoose, resetChatChoices, setChatChoice, startWithoutLooserChoice, unlinkChatWorker } from "./chat-profile.js";
 import { AGENT_IN_COMMAND, clearSessionProfile, saveProfileName, setSessionProfile, type SettingsProfileName } from "./profile-store.js";
-import { AGENT_IN_COMMAND_PROFILE, compareProfiles, decide, getProfile, PROFILE_NAMES, risksSetFree, tighterProfile, type Profile, type ProfileName } from "./profiles.js";
+import { AGENT_IN_COMMAND_PROFILE, compareProfiles, decide, getProfile, looserAnywhere, PROFILE_NAMES, profileWithinBoth, risksSetFree, tighterProfile, type Profile, type ProfileName } from "./profiles.js";
 import type { ToolRisk } from "./risk.js";
+import { delegationFrom } from "../ops/delegation.js";
 import { writeOp } from "../ops/op-store.js";
+import { OP_TYPE } from "../ops/op-types.js";
+import { trackOpForSession } from "../ops/session-bridge.js";
 import type { Op } from "../ops/types.js";
 import type { CallContext } from "../tool-execution/context.js";
 import { _setAgentBindingsForTest, agentBindings } from "../session/agent-binding.js";
+import { getMessagingChannelDefinition, linkedSessionId, messagingChannelIds } from "../session/channel-registry.js";
 import { processLocalStateOf } from "../session/process-local-state.js";
 import { handOverRefusal, limitsWorkersTake, passOnLimits } from "../session/passed-on-protections.js";
 import { acquireTurn, releaseTurn } from "../session/turn-lock.js";
@@ -91,6 +95,33 @@ const ORIGINS: Record<string, { rule: "its choice" | "only tighter" | "ignored";
     linkChatWorker("agent-second", "agent-first");
     return { sessionId: "agent-second", operationId: op(), callContext: "delegated" };
   } },
+  "a delegated worker on the Claude CLI": { rule: "its choice", call: () => {
+    turn(CHAT, OWNER_TURN);
+    const id = op({ parentOpId: op({ sessionId: CHAT }) });
+    linkChatWorker(id, CHAT);
+    return { sessionId: id, callContext: "api" };
+  } },
+  "a spawned agent on the Claude CLI": { rule: "its choice", call: () => {
+    turn(CHAT, OWNER_TURN);
+    const session = `agent-cli-${++n}`;
+    linkChatWorker(session, CHAT);
+    trackOpForSession(op({ type: OP_TYPE.agentSpawn }), session);
+    return { sessionId: session, callContext: "api" };
+  } },
+  "a worker on the Claude CLI someone else since gave words to": { rule: "only tighter", call: () => {
+    turn(CHAT, OWNER_TURN);
+    const id = op({ startedBy: { who: "other", by: "Sam" } });
+    linkChatWorker(id, CHAT);
+    return { sessionId: id, callContext: "api" };
+  } },
+  "a worker on the Claude CLI whose op is not known": { rule: "only tighter", call: () => { turn(CHAT, OWNER_TURN); linkChatWorker("agent-unknown", CHAT); return { sessionId: "agent-unknown", callContext: "api" }; } },
+  "a build's loop started by a worker": { rule: "only tighter", call: () => {
+    turn(CHAT, OWNER_TURN);
+    linkChatWorker("agent-starts-build", CHAT);
+    linkChatWorker("agent-built", "agent-starts-build", true);
+    return { sessionId: "agent-built", operationId: op(), callContext: "delegated" };
+  } },
+  "a worker found again after a restart, on the Claude CLI": { rule: "only tighter", call: () => ({ sessionId: op({ parentOpId: op({ sessionId: CHAT }) }), callContext: "api" }) },
   "a call with no turn on record": { rule: "only tighter", call: () => ({ sessionId: CHAT, callContext: "local" }) },
   "an API call with no turn on record": { rule: "only tighter", call: () => ({ sessionId: CHAT, callContext: "api" }) },
   "a build's loop": { rule: "only tighter", call: () => { turn(CHAT, OWNER_TURN); linkChatWorker("agent-build", CHAT, true); return { sessionId: "agent-build", operationId: op(), callContext: "delegated" }; } },
@@ -153,6 +184,17 @@ describe("whose calls a chat's choice decides", () => {
     for (const id of ["cron-nightly-1", "peer-office-1", "appchat-notes-1", "../x"]) expect(mayChoose(id), id).toBe(false);
   });
 
+  it("a chat held over a messaging channel has none, and one saved for it is not read", () => {
+    const ids = [...messagingChannelIds().flatMap((id) => [`${getMessagingChannelDefinition(id).sessionPrefix}15555550123`, `${id}:15555550123`]), linkedSessionId("sam")];
+    writeFileSync(choicesFile(), JSON.stringify({ choices: Object.fromEntries(ids.map((id) => [id, "Safe"])) }));
+    for (const id of ids) {
+      expect(mayChoose(id), id).toBe(false);
+      expect(() => setChatChoice(id, "Safe"), id).toThrow();
+      turn(id, OWNER_TURN, "whatsapp");
+      expect([chatChoiceOf(id), profileOf({ sessionId: id, callContext: "local" }).name], id).toEqual([undefined, "Power"]);
+    }
+  });
+
   it("a job's own profile still decides for the job and its workers", () => {
     setChatChoice(CHAT, "Safe");
     setSessionProfile(CHAT, "Autonomous", "nightly");
@@ -192,6 +234,22 @@ describe("a change", () => {
     unlinkChatWorker("agent-w");
   });
 
+  it("of the app's setting leaves a chat's own looser choice alone, and holds at once in a chat with none", () => {
+    saveProfileName("Autonomous");
+    setChatChoice(CHAT, "Autonomous");
+    for (const id of [CHAT, "chat-follows"]) { turn(id, OWNER_TURN); linkChatWorker(`agent-of-${id}`, id); }
+    const names = () => [CHAT, "chat-follows"].flatMap((id) => [
+      profileOf({ sessionId: id, callContext: "local" }).name,
+      profileOf({ sessionId: `agent-of-${id}`, operationId: op(), callContext: "delegated" }).name,
+    ]);
+    expect(names()).toEqual(["Autonomous", "Autonomous", "Autonomous", "Autonomous"]);
+    for (const app of ["Power", "Normal", "Safe"] as const) {
+      saveProfileName(app);
+      expect(names(), app).toEqual(["Autonomous", "Autonomous", app, app]);
+      expect(chatChoiceOf(CHAT), app).toBe("Autonomous");
+    }
+  });
+
   it("leaves a call that waits for approval waiting", async () => {
     turn(CHAT, OWNER_TURN);
     setChatChoice(CHAT, "Safe");
@@ -215,8 +273,124 @@ describe("a choice that can't be read", () => {
       expect(chatChoiceOf(CHAT), stored).toBe("Safe");
       expect(profileOf({ sessionId: CHAT, callContext: "local" }).name, stored).toBe("Safe");
     }
-    setChatChoice(CHAT, "Normal"); // choosing again mends the file
-    expect(JSON.parse(readFileSync(choicesFile(), "utf-8"))).toEqual({ choices: { [CHAT]: "Normal" } });
+  });
+
+  it("in a file that can't be read, nothing writes over the others: each chat stays strict until the user starts them over", () => {
+    const broken = '{"choices":{"chat-strict":"Safe","chat-b":"Nor';
+    writeFileSync(choicesFile(), broken);
+    _resetChatProfilesForTest();
+    turn("chat-strict", OWNER_TURN);
+    const stillHeld = (after: string) => {
+      expect(readFileSync(choicesFile(), "utf-8"), after).toBe(broken);
+      _resetChatProfilesForTest();
+      expect([choicesUnreadable(), profileOf({ sessionId: "chat-strict", callContext: "local" }).name], after).toEqual([true, "Safe"]);
+    };
+    for (const profile of ["Autonomous", "Normal", null] as const) expect(() => setChatChoice("chat-strict", profile)).toThrow("can't be read");
+    stillHeld("picked");
+    forgetChatChoice("chat-gone");
+    stillHeld("erased");
+    for (const kind of ["goes on", "linked chat"] as const) passOnLimits("chat-strict", `chat-new-${kind.length}`, kind);
+    stillHeld("forked");
+    startWithoutLooserChoice("chat-strict");
+    stillHeld("started over under the same id");
+    resetChatChoices();
+    expect([choicesUnreadable(), chatChoiceOf("chat-strict")]).toEqual([false, undefined]);
+    const kept = readdirSync(dir).filter((name) => name.startsWith("session-permission-choices.json.unreadable-"));
+    expect(kept.map((name) => readFileSync(join(dir, name), "utf-8"))).toEqual([broken]);
+  });
+
+  it("starting over does nothing to a file that can be read", () => {
+    setChatChoice(CHAT, "Safe");
+    resetChatChoices();
+    expect(chatChoiceOf(CHAT)).toBe("Safe");
+  });
+});
+
+describe("two settings side by side", () => {
+  it("the five are in order, and each is the other way round from the other side", () => {
+    PROFILE_NAMES.forEach((one, i) => PROFILE_NAMES.forEach((other, j) => {
+      expect(compareProfiles(getProfile(one), getProfile(other)), `${one} to ${other}`).toBe(i === j ? "same" : i < j ? "stricter" : "looser");
+    }));
+  });
+
+  it("Agent in Command is looser than each that asks about payments too, and not to be ranked beside Autonomous", () => {
+    for (const name of PROFILE_NAMES) {
+      const beside = name === "Autonomous";
+      expect(compareProfiles(AGENT_IN_COMMAND_PROFILE, getProfile(name)), name).toBe(beside ? "different" : "looser");
+      expect(compareProfiles(getProfile(name), AGENT_IN_COMMAND_PROFILE), name).toBe(beside ? "different" : "stricter");
+    }
+    expect(compareProfiles(AGENT_IN_COMMAND_PROFILE, AGENT_IN_COMMAND_PROFILE)).toBe("same");
+  });
+
+  it("what holds within both is looser than neither", () => {
+    const all = [...PROFILE_NAMES.map(getProfile), AGENT_IN_COMMAND_PROFILE];
+    for (const one of all) for (const other of all) for (const side of [one, other]) expect(looserAnywhere(getProfile(profileWithinBoth(one, other)), side), `${one.name}, ${other.name}`).toBe(false);
+    expect(profileWithinBoth(AGENT_IN_COMMAND_PROFILE, getProfile("Autonomous"))).toBe("Power");
+  });
+});
+
+describe("work handed to another chat", () => {
+  const app = (name: SettingsProfileName) => { saveProfileName("Developer"); saveProfileName(name, true); };
+  const own = (name: SettingsProfileName) => (name === AGENT_IN_COMMAND ? AGENT_IN_COMMAND_PROFILE : getProfile(name));
+
+  it("never runs looser there than where it came from, whatever either was set to, or not set to", () => {
+    for (const setting of SETTINGS) {
+      app(setting);
+      for (const from of [null, ...PROFILE_NAMES]) for (const to of [null, ...PROFILE_NAMES]) {
+        setChatChoice(CHAT, from);
+        setChatChoice("chat-there", to);
+        turn(CHAT, OWNER_TURN);
+        const loosens = looserAnywhere(own(to ?? setting), own(from ?? setting));
+        const what = `app ${setting}, from ${from}, to ${to}`;
+        expect(handOverRefusal(CHAT, "chat-there") !== undefined, what).toBe(loosens);
+        expect(looserThereRefusal(CHAT, "chat-there") !== undefined, what).toBe(loosens);
+        holdToOrigin("chat-there", CHAT);
+        turn("chat-there", APP_TURN);
+        expect(looserAnywhere(profileOf({ sessionId: "chat-there", callContext: "local" }), own(from ?? setting)), what).toBe(false);
+        if (!loosens) expect(chatChoiceOf("chat-there"), what).toBe(to ?? undefined);
+      }
+    }
+  });
+
+  it("counts for the work a worker does, and for a worker it is handed to", () => {
+    app("Normal");
+    turn(CHAT, OWNER_TURN);
+    linkChatWorker("agent-here", CHAT);
+    setChatChoice("chat-there", "Autonomous");
+    turn("chat-there", OWNER_TURN);
+    linkChatWorker("agent-there", "chat-there");
+    trackOpForSession(op({ type: OP_TYPE.agentSpawn }), "agent-there");
+    for (const from of [CHAT, "agent-here"]) for (const to of ["chat-there", "agent-there"]) expect(looserThereRefusal(from, to), `${from} to ${to}`).toContain("without asking");
+    expect(looserThereRefusal("chat-there", "agent-there")).toBeUndefined();
+    expect(looserThereRefusal("agent-there", "chat-there")).toBeUndefined();
+    expect(looserThereRefusal("chat-there", "agent-here")).toBeUndefined();
+  });
+
+  it("from a turn the choice is not for is measured by the app's setting, as that turn is", () => {
+    app("Normal");
+    setChatChoice(CHAT, "Autonomous");
+    setChatChoice("chat-there", "Autonomous");
+    turn(CHAT, OWNER_TURN, "whatsapp");
+    expect(handOverRefusal(CHAT, "chat-there")).toBeDefined();
+    turn(CHAT, OWNER_TURN);
+    expect(handOverRefusal(CHAT, "chat-there")).toBeUndefined();
+  });
+
+  it("an offer made under a worker is held to what the worker runs under", () => {
+    setChatChoice(CHAT, "Safe");
+    turn(CHAT, OWNER_TURN);
+    linkChatWorker("agent-offers", CHAT);
+    passOnLimits("agent-offers", "chat-offered", "linked chat");
+    expect(chatChoiceOf("chat-offered")).toBe("Safe");
+  });
+
+  it("a worker on the Claude CLI hands on as the op it runs in", () => {
+    const session = `agent-cli-${++n}`;
+    const id = op({ type: OP_TYPE.agentSpawn, startedBy: { who: "other", by: "Sam" } });
+    trackOpForSession(id, session);
+    expect(delegationFrom(session)).toMatchObject({ parentOpId: id, startedBy: { by: "Sam" } });
+    trackOpForSession(op(), CHAT); // a chat's worker is not the chat
+    expect(delegationFrom(CHAT).parentOpId).toBeUndefined();
   });
 });
 
@@ -229,8 +403,10 @@ describe("what comes from the chat", () => {
           const next = `chat-next-${++n}`;
           setChatChoice(CHAT, choice);
           passOnLimits(CHAT, next, kind);
-          const isStricter = compareProfiles(getProfile(choice), app === AGENT_IN_COMMAND ? AGENT_IN_COMMAND_PROFILE : getProfile(app)) === "stricter";
-          expect(chatChoiceOf(next), `app ${app}, chat ${choice}`).toBe(isStricter ? choice : undefined);
+          // With no turn on record the choice only tightens, and it is measured beside the rules under Agent in Command.
+          const stands = compareProfiles(getProfile(choice), app === AGENT_IN_COMMAND ? AGENT_IN_COMMAND_PROFILE : getProfile(app));
+          const held = stands === "stricter" ? choice : stands === "different" && kind === "linked chat" ? "Power" : undefined;
+          expect(chatChoiceOf(next), `app ${app}, chat ${choice}`).toBe(held);
         }
       }
     });
@@ -239,8 +415,8 @@ describe("what comes from the chat", () => {
   it("work is not handed to a chat that asks less", () => {
     expect(handOverRefusal(CHAT, "chat-there")).toBeUndefined();
     setChatChoice(CHAT, "Normal");
-    expect(handOverRefusal(CHAT, "chat-there")).toContain("asks you about more than your other chats do");
-    expect(limitsWorkersTake(CHAT)).toEqual(["asks you about more than your other chats do"]);
+    expect(handOverRefusal(CHAT, "chat-there")).toContain("asks you before things that would run without asking there");
+    expect(limitsWorkersTake(CHAT)).toEqual(["asks you before things that would run without asking there"]);
     setChatChoice("chat-there", "Safe");
     expect(handOverRefusal(CHAT, "chat-there")).toBeUndefined();
     setChatChoice(CHAT, "Autonomous");

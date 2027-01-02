@@ -5,36 +5,41 @@
  *   GET  /api/autonomy/chat-profile?session=<id>
  *   POST /api/autonomy/chat-profile  {sessionId, profile}   its own; null follows the app's
  *                                    {sessionId, plan: true}  plan mode on
- *        Picking a profile ends plan mode, as the Plan chip does.
+ *                                    {sessionId, startOver: true}  every chat's, when they can't be read
+ *        Picking a profile ends plan mode, as the Plan chip does; `note` says so first.
  *
  * Both answer with the chat's state (ChatProfileView). A change that leaves the
  * chat under one of the loosest settings, and looser than it was, is refused
- * with 409 `{confirm, from}`: the words to ask the user, and the setting they are
- * about. Sent again with `confirmedFrom: from` it is made, unless the chat has
- * another setting by then: that answers 409 again, with the words for that one.
+ * with 409 `{confirm: {title, words, yes, token}}`: what to ask the user. Sent again
+ * with `confirmed: token` it is made. The token stands for that question alone: what
+ * the chat is under (beneath plan mode too), what it is to be set to, what that
+ * leads to and the words. Where any of them is another by then, the answer is 409
+ * again, with the question as it is now.
  *
  * Only the operator: the desktop's own pages, and the paired phone over its
  * tunnel (broker-transport/device-paths.ts). rbac-agent-denials.ts keeps the
  * agent out of every /api/autonomy path, in command or not.
  */
+import { createHash } from "node:crypto";
 import type { RouteHandler } from "../../server-context.js";
 import { jsonResponse, readBody } from "../../server-utils.js";
-import { askingTexts, looserChatText } from "../../autonomy/asking-rules-text.js";
-import { appProfile, chatChoiceOf, chatProfile, mayChoose, setChatChoice } from "../../autonomy/chat-profile.js";
-import { AGENT_IN_COMMAND } from "../../autonomy/profile-store.js";
-import { compareProfiles, getProfile, isProfileName, PROFILE_NAMES, type Profile, type ProfileName } from "../../autonomy/profiles.js";
+import { askingTexts, CHOICES_UNREADABLE, looserChatText, startOverText } from "../../autonomy/asking-rules-text.js";
+import { appProfile, chatChoiceOf, chatProfile, choicesUnreadable, mayChoose, resetChatChoices, setChatChoice } from "../../autonomy/chat-profile.js";
+import { AGENT_IN_COMMAND, loadProfileName } from "../../autonomy/profile-store.js";
+import { compareProfiles, getProfile, isProfileName, looserAnywhere, PROFILE_NAMES, type ProfileName, type ProfileStanding } from "../../autonomy/profiles.js";
 import { isEnforcedPlanMode } from "../../canonical-loop/public/plan-ledger.js";
 import { userSetPlanMode } from "../../chat-ws/plan-mode.js";
 
 const PATH = "/api/autonomy/chat-profile";
 const PLAN = "Plan";
 const PLAN_SUMMARY = "researches and proposes, but can't change files until you pick another";
+const PLAN_ENDS = "Plan mode is on. Picking a setting ends it, and the agent can change files again as that setting allows.";
 /** What is asked about before a chat is set to it. */
 const LOOSEST: ReadonlySet<string> = new Set(["Power", "Autonomous", AGENT_IN_COMMAND]);
 
 export interface ChatProfileView {
   sessionId: string;
-  /** False for a chat with no setting of its own (a personal agent's): no picker. */
+  /** False for a chat with no setting of its own (a personal agent's, a messaging channel's): no picker. */
   applies: boolean;
   /** The chat's own; null when it follows the app's. */
   choice: ProfileName | null;
@@ -42,23 +47,42 @@ export interface ChatProfileView {
   effective: string;
   /** The app's setting, by name. */
   app: string;
-  /** How `effective` stands to `app`. */
-  compared: "looser" | "stricter" | "same";
+  /** How `effective` stands to `app`; "different" where neither is the stricter. */
+  compared: ProfileStanding;
   plan: boolean;
+  /** What to tell the user before they pick. */
+  note: string | null;
+  /** The chats' settings can't be read: nothing but starting them over can be picked. */
+  unreadable: boolean;
   options: Array<{ id: string; summary: string }>;
 }
 
-/** What the user is asked before the chat goes to `to`; undefined when nothing. */
-function confirmFor(sessionId: string, to: Profile): string | undefined {
+interface Question { title: string; words: string; yes: string; token: string }
+
+/** `about`: all that the yes is to, beside the words. */
+function question(title: string, yes: string, words: string, about: readonly unknown[]): Question {
+  return { title, words, yes, token: createHash("sha256").update(JSON.stringify([title, words, ...about])).digest("hex") };
+}
+
+/** What the user is asked before the chat's own setting is `choice`; undefined when nothing. */
+function questionFor(sessionId: string, choice: ProfileName | null): Question | undefined {
   const plan = isEnforcedPlanMode(sessionId);
   const from = chatProfile(sessionId);
-  const looser = plan || compareProfiles(to, from) === "looser" || (to.name === AGENT_IN_COMMAND && from.name !== AGENT_IN_COMMAND);
-  return looser && LOOSEST.has(to.name) ? looserChatText(from, to, plan) : undefined;
+  const to = choice ? getProfile(choice) : appProfile();
+  if (!LOOSEST.has(to.name) || !(plan || looserAnywhere(to, from))) return undefined;
+  const name = choice ?? `your settings (${to.name})`;
+  return question(`Use ${name} in this chat?`, `Use ${to.name}`, looserChatText(from, to, plan), [sessionId, choice, plan, from.name, to.name]);
+}
+
+function startOverQuestion(): Question {
+  const { name } = appProfile();
+  return question("Start the permissions of every chat over?", "Start over", startOverText(name), ["start over", name]);
 }
 
 export function chatProfileView(sessionId: string): ChatProfileView {
   const app = appProfile(), effective = chatProfile(sessionId);
   const texts = askingTexts().profiles;
+  const plan = isEnforcedPlanMode(sessionId), unreadable = choicesUnreadable();
   return {
     sessionId,
     applies: mayChoose(sessionId),
@@ -66,16 +90,15 @@ export function chatProfileView(sessionId: string): ChatProfileView {
     effective: effective.name,
     app: app.name,
     compared: compareProfiles(effective, app),
-    plan: isEnforcedPlanMode(sessionId),
+    plan,
+    note: [...(unreadable ? [CHOICES_UNREADABLE] : []), ...(plan ? [PLAN_ENDS] : [])].join(" ") || null,
+    unreadable,
     options: [
       { id: PLAN, summary: PLAN_SUMMARY },
       ...PROFILE_NAMES.map((name) => ({ id: name, summary: texts[name].summary })),
     ],
   };
 }
-
-/** What the chat is under now, as `confirmedFrom` names it. */
-const standing = (sessionId: string): string => (isEnforcedPlanMode(sessionId) ? PLAN : chatProfile(sessionId).name);
 
 export const handleChatProfileRoute: RouteHandler = async (method, url, req, res, ctx, role) => {
   if (url.pathname !== PATH || (method !== "GET" && method !== "POST")) return false;
@@ -87,21 +110,32 @@ export const handleChatProfileRoute: RouteHandler = async (method, url, req, res
     json(200, chatProfileView(sessionId));
     return true;
   }
-  let body: { sessionId?: unknown; profile?: unknown; plan?: unknown; confirmedFrom?: unknown } | null;
+  let body: { sessionId?: unknown; profile?: unknown; plan?: unknown; startOver?: unknown; confirmed?: unknown } | null;
   try { body = JSON.parse(await readBody(req)); } catch { body = null; }
   const sessionId = body?.sessionId;
   if (!body || typeof sessionId !== "string") { json(400, { error: "sessionId required" }); return true; }
   if (!mayChoose(sessionId)) { json(409, { error: "This chat has no permission setting of its own." }); return true; }
+  const needsYes = (asked: Question | undefined): boolean => {
+    if (!asked || body.confirmed === asked.token) return false;
+    json(409, { error: "This needs your confirmation first.", confirm: asked });
+    return true;
+  };
+  if (body.startOver === true) {
+    if (!choicesUnreadable()) { json(409, { error: "Your chats' permission settings can be read again." }); return true; }
+    if (needsYes(startOverQuestion())) return true;
+    resetChatChoices();
+    // Every chat's is another now, which is what this tells every window to ask for.
+    ctx.broadcastAll({ type: "settings_changed", settings: { autonomyProfile: loadProfileName() } });
+    json(200, chatProfileView(sessionId));
+    return true;
+  }
   if (body.plan === true) {
     userSetPlanMode(sessionId, true);
   } else {
     const { profile } = body;
     if (profile !== null && !isProfileName(profile)) { json(400, { error: `profile must be null or one of: ${PROFILE_NAMES.join(", ")}` }); return true; }
-    const confirm = confirmFor(sessionId, profile === null ? appProfile() : getProfile(profile));
-    if (confirm && body.confirmedFrom !== standing(sessionId)) {
-      json(409, { error: "This needs your confirmation first.", confirm, from: standing(sessionId) });
-      return true;
-    }
+    if (choicesUnreadable()) { json(409, { error: CHOICES_UNREADABLE }); return true; }
+    if (needsYes(questionFor(sessionId, profile))) return true;
     setChatChoice(sessionId, profile);
     if (isEnforcedPlanMode(sessionId)) userSetPlanMode(sessionId, false);
   }

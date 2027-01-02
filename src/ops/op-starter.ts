@@ -21,6 +21,8 @@
 // asks rather than answer that no-one did.
 import { createLogger } from "../logger.js";
 import { readOp } from "./op-store.js";
+import { OP_TYPE } from "./op-types.js";
+import { listOpsForSession } from "./session-bridge.js";
 import type { Op, OpStartedByOther } from "./types.js";
 
 const logger = createLogger("ops.op-starter");
@@ -60,6 +62,18 @@ export function noteWorkStarter(id: string, stamp: OpStartedByOther): void {
 /** Work `id` ended. */
 export function forgetWorkStarter(id: string): void {
   unrecordedWork.delete(id);
+}
+
+/** The ops a worker runs in, by the session its tools run as: a delegated worker's is
+ *  its op's id, a spawned agent's the one its run is tracked under. For a call that says
+ *  only the session (one through the Claude CLI, routes/mcp.ts); empty for a chat. */
+export function opsRunningAs(sessionId: string): string[] {
+  const read = (id: string): Op | null | undefined => { try { return readOp(id); } catch { return undefined; } };
+  // One that can't be read counts: who started it can't be read either (rootStarterOf).
+  return [
+    ...(read(sessionId) !== null ? [sessionId] : []),
+    ...listOpsForSession(sessionId).filter((id) => { const op = read(id); return op === undefined || op?.type === OP_TYPE.agentSpawn; }),
+  ];
 }
 
 /** Logged once per op id, so a gate asked on every call does not flood the log. */

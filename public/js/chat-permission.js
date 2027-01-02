@@ -14,6 +14,7 @@
 // (chat-scope-chips.js, whose popover the menu is shown in); composerPopAbove,
 // closeModelMenu, closeVoicePop (chat-composer-menus.js).
 
+const PERMISSION_START_OVER = 'startOver';
 const PERMISSION_TTL_MS = 30000;
 const PERMISSION_URL = '/api/autonomy/chat-profile';
 const PERMISSION_ICON = '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l7 3v5c0 5-3 8-7 10-4-2-7-5-7-10V6z"/></svg>';
@@ -68,13 +69,16 @@ function laxPermissionChipHtml() {
   if (!view || !view.applies) return '';
   const { name, kind } = permissionState(view);
   const differs = kind !== 'same';
-  const title = `Permissions in this chat: ${name}` + (differs ? ` (${kind} than your settings: ${view.app})` : ', the same as your settings') + '. Click to change.';
+  const title = `Permissions in this chat: ${name}` + (differs ? ` (${kind} ${kind === 'different' ? 'from' : 'than'} your settings: ${view.app})` : ', the same as your settings') + '. Click to change.';
   return `<button id="permission-chip" type="button" class="perm-chip${differs ? ' ' + kind : ''}" onclick="togglePermissionMenu(event)" aria-haspopup="menu" aria-label="${esc(title)}" title="${esc(title)}">${PERMISSION_ICON}${differs ? `<span>${esc(name)}</span>` : ''}</button>`;
 }
 
 function permissionMenuHtml(view) {
-  const row = (id, name, what, on) => `<button class="mm-row${on ? ' active' : ''}" data-id="${esc(id)}" role="menuitemradio" aria-checked="${on}"><span>${esc(name)}<span class="pm-what">${esc(what)}</span></span>${on ? '<span class="mm-tag mm-check">&#10003;</span>' : ''}</button>`;
+  // While the saved settings can't be read, only plan mode and starting them over can be picked.
+  const row = (id, name, what, on) => `<button class="mm-row${on ? ' active' : ''}" data-id="${esc(id)}"${view.unreadable && id !== 'Plan' ? ' disabled' : ''} role="menuitemradio" aria-checked="${on}"><span>${esc(name)}<span class="pm-what">${esc(what)}</span></span>${on ? '<span class="mm-tag mm-check">&#10003;</span>' : ''}</button>`;
   return `<div class="mm-col perm-menu"><div class="mm-head">Permissions in this chat</div>`
+    + (view.note ? `<div class="pm-note">${esc(view.note)}</div>` : '')
+    + (view.unreadable ? `<button class="mm-row" data-id="${PERMISSION_START_OVER}" role="menuitem"><span>Start over<span class="pm-what">every chat follows your settings again</span></span></button>` : '')
     + row('', `Same as your settings (${view.app})`, 'follows Settings → Security', !view.plan && !view.choice)
     + view.options.map(o => row(o.id, o.id, o.summary, o.id === 'Plan' ? view.plan : !view.plan && view.choice === o.id)).join('')
     + `</div>`;
@@ -99,15 +103,16 @@ function togglePermissionMenu(ev) {
   composerPopAbove(menu, document.getElementById('permission-chip'));
 }
 
-/** `id`: a setting, 'Plan', or '' to follow the app's. */
+/** `id`: a setting, 'Plan', 'startOver', or '' to follow the app's. */
 async function pickPermission(sessionId, id) {
-  const body = id === 'Plan' ? { sessionId, plan: true } : { sessionId, profile: id || null };
+  const body = id === 'Plan' ? { sessionId, plan: true } : id === PERMISSION_START_OVER ? { sessionId, startOver: true } : { sessionId, profile: id || null };
   try {
     let answer = await postPermission(body);
-    // Asked again when the chat was changed elsewhere while the question was up.
+    // Asked again when what it was about changed while the question was up.
     while (answer.status === 409 && answer.data.confirm) {
-      if (!window.confirm(`${id || 'Your settings'} in this chat?\n\n${answer.data.confirm}`)) return;
-      answer = await postPermission({ ...body, confirmedFrom: answer.data.from });
+      const { title, words, token } = answer.data.confirm;
+      if (!window.confirm(`${title}\n\n${words}`)) return;
+      answer = await postPermission({ ...body, confirmed: token });
     }
     if (answer.status !== 200) throw new Error(answer.data.error || `HTTP ${answer.status}`);
     showPermission(sessionId, answer.data);

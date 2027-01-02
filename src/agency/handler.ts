@@ -359,6 +359,11 @@ export class Handler {
     return [...this.agents.values()].map((a) => buildAgentStatus(a));
   }
 
+  /** The session a run's tools run as (handler-events.ts). */
+  sessionOfRun(agentId: string): string {
+    return (this.agents.get(agentId) ?? this.retired.get(agentId))?.runSessionId ?? `agent-${agentId}`;
+  }
+
   getAgentOutput(agentId: string): string[] {
     const agent = this.agents.get(agentId) ?? this.retired.get(agentId);
     if (!agent) throw new Error(`Agent ${agentId} not found`);

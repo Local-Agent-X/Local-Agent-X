@@ -71,6 +71,19 @@ beforeEach(() => {
 const rows = () => [...document.querySelectorAll("#notif-list [data-inbox-id]")].map((el) => el.getAttribute("data-inbox-id"));
 
 describe("the bell renders the server inbox", () => {
+  it("opens an update notice on HQ, the Settings tab that installs updates", () => {
+    load();
+    const open = new Function(src("notifications.js") + "\nreturn openInboxLink;")() as (item: unknown) => void;
+    const openSettings = vi.fn();
+    g.openSettings = openSettings;
+    open({ kind: "update" });
+    expect(openSettings).toHaveBeenCalledWith("hq");
+    const html = readFileSync(join(here, "../public/app.html"), "utf8");
+    const hq = html.slice(html.indexOf('id="stab-hq"'), html.indexOf('id="stab-ai"'));
+    expect(hq).toContain('onclick="settingsCheckUpdate()"');
+    delete g.openSettings;
+  });
+
   it("pins needs-you items on top, shows the unread badge, and escapes every server string", async () => {
     const bell = load();
     await bell.loadInbox();

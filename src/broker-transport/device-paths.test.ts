@@ -63,6 +63,7 @@ describe("device allowlist", () => {
       "POST ^\\/api\\/scheduled\\/[^/]+\\/(?:run|paused)$",
       "GET ^\\/api\\/ai-connections$",
       "POST ^\\/api\\/ai-connections\\/[a-z-]+\\/sign-in(?:\\/(?:finish|cancel))?$",
+      "POST ^\\/api\\/ai-connections\\/[a-z-]+\\/disconnect$",
     ]);
     expect(isDeviceAllowedRequest("patch", "/api/personal-agents/tpl-1")).toBe(true);
     expect(isDeviceAllowedRequest("GET", "/api/apps")).toBe(true);
@@ -198,16 +199,16 @@ describe("device allowlist", () => {
     }
   });
 
-  // The phone sees which AIs are connected and signs in to one (owner's call,
-  // 2027-01-01). Keys, disconnecting and the desktop's own sign-in routes stay out.
-  it("lets the phone list the AIs and sign in to one, and nothing else about them", () => {
+  // The phone sees which AIs are connected, signs in to one and out of one (owner's
+  // calls, 2027-01-01 and 01-02). Keys and the desktop's own sign-in routes stay out.
+  it("lets the phone list the AIs, sign in to one and out of one, and nothing else about them", () => {
     expect(isDeviceAllowedRequest("GET", "/api/ai-connections")).toBe(true);
-    for (const p of ["/api/ai-connections/codex/sign-in", "/api/ai-connections/codex/sign-in/finish", "/api/ai-connections/codex/sign-in/cancel"]) {
+    for (const p of ["/api/ai-connections/codex/sign-in", "/api/ai-connections/codex/sign-in/finish", "/api/ai-connections/codex/sign-in/cancel", "/api/ai-connections/codex/disconnect"]) {
       expect(isDeviceAllowedRequest("POST", p), p).toBe(true);
       for (const method of ["GET", "PUT", "PATCH", "DELETE"]) expect(isDeviceAllowedRequest(method, p), `${method} ${p}`).toBe(false);
     }
     for (const method of ["POST", "PUT", "PATCH", "DELETE"]) expect(isDeviceAllowedRequest(method, "/api/ai-connections"), method).toBe(false);
-    for (const p of ["/api/ai-connections/", "/api/ai-connections/codex", "/api/ai-connections/codex/key", "/api/ai-connections/codex/sign-in/x", "/api/ai-connections/a/b/sign-in", "/api/auth/login", "/api/auth/status", "/api/auth/anthropic/setup-token", "/api/auth/logout", "/api/secrets"]) {
+    for (const p of ["/api/ai-connections/", "/api/ai-connections/codex", "/api/ai-connections/codex/key", "/api/ai-connections/codex/sign-in/x", "/api/ai-connections/codex/disconnect/x", "/api/ai-connections/disconnect", "/api/ai-connections/a/b/sign-in", "/api/auth/login", "/api/auth/status", "/api/auth/anthropic/setup-token", "/api/auth/logout", "/api/secrets"]) {
       for (const method of ["GET", "POST", "DELETE"]) expect(isDeviceAllowedRequest(method, p), `${method} ${p}`).toBe(false);
     }
     expect(deviceRequestTarget("http://127.0.0.1:7007", "POST", "/api/ai-connections/../auth/login")).toBeNull();

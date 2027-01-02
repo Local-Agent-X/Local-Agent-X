@@ -1,9 +1,8 @@
 import type { RouteHandler } from "../../../server-context.js";
 import { jsonResponse, safeErrorMessage, safeParseBody } from "../../../server-utils.js";
 import { cliVersionOutput, resetNpmAugmentedEnvCache } from "../../../anthropic-client/cli-path.js";
-import { forgetProviderUsage } from "../../../providers/usage-windows.js";
 import { cancelCodexCliLogin, startCodexCliLogin } from "./codex-cli-login.js";
-import { aiConnectionsChanged, startChatGptSignIn } from "./sign-in-flows.js";
+import { signOutAnswer, startChatGptSignIn } from "./sign-in-flows.js";
 
 export const handleCoreAuthRoutes: RouteHandler = async (method, url, req, res, ctx, _role) => {
   const json = (status: number, data: unknown) => jsonResponse(res, status, data, req);
@@ -28,15 +27,7 @@ export const handleCoreAuthRoutes: RouteHandler = async (method, url, req, res, 
     return true;
   }
   if (method === "POST" && url.pathname === "/api/auth/logout") {
-    try {
-      const { getAuthPath } = await import("../../../config.js");
-      const { unlinkSync, existsSync } = await import("node:fs");
-      const authPath = getAuthPath();
-      if (existsSync(authPath)) unlinkSync(authPath);
-      forgetProviderUsage("codex");
-      aiConnectionsChanged(ctx);
-      json(200, { ok: true });
-    } catch (e) { json(500, { error: safeErrorMessage(e) }); }
+    const { status, body } = await signOutAnswer(ctx, "codex"); json(status, body);
     return true;
   }
   if (method === "GET" && url.pathname === "/api/auth/status") {

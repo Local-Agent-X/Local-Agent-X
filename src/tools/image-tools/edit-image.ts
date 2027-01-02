@@ -285,7 +285,7 @@ export const editImageTool: ToolDefinition = {
       if (!openai.apiKey) {
         return err(
           "Masked editing needs OpenAI (gpt-image-1) — the only backend that regenerates just the masked " +
-          "region. Connect OpenAI in Settings → Account" +
+          "region. Connect OpenAI in Settings → AI & Models" +
           (paidMediaApisAllowed() ? "" : ` and turn on '${PAID_MEDIA_SETTING_LABEL}' in Settings → Media (billed per image)`) +
           ", or drop the mask to do a prompt-only edit on your current provider.",
         );
@@ -308,8 +308,8 @@ export const editImageTool: ToolDefinition = {
     if (!forced && !paidMediaApisAllowed()) return err(noFreeMediaMessage("edit"));
     return err(
       provider === "local"
-        ? "Local Stable Diffusion has no image-edit endpoint — editing needs xAI Grok, a ChatGPT sign-in or OpenAI. Connect one in Settings → Account."
-        : `${mediaProviderLabel(provider)} isn't connected. Connect it in Settings → Account to edit images.`,
+        ? "Local Stable Diffusion has no image-edit endpoint — editing needs xAI Grok, a ChatGPT sign-in or OpenAI. Connect one in Settings → AI & Models."
+        : `${mediaProviderLabel(provider)} isn't connected. Connect it in Settings → AI & Models to edit images.`,
     );
   },
 };

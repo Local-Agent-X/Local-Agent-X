@@ -27,30 +27,33 @@ async function checkAnthropicAuth() {
     const hasValidAuth = d.authenticated && (usingCliSession || !d.expired);
     const optionsBlock = document.getElementById('anthropic-options');
     // Always show the options block — even when connected, the user may want
-    // to switch auth methods (CLI login ↔ setup-token). Connected buttons
-    // render as "Already Connected" (disabled) per the OpenAI pattern.
+    // to switch auth methods (CLI login ↔ setup-token) or sign in again before
+    // a sign-in runs out.
     if (optionsBlock) optionsBlock.style.display = '';
     if (hasValidAuth) {
       el.className = 'status-badge ok';
       const label =
-        d.method === 'token' ? 'Connected — setup-token · direct HTTPS, plan-billed' :
-        usingCliSession ? 'Connected — Claude subscription · direct HTTPS, plan-billed' :
-        'Connected — Claude subscription · direct HTTPS, plan-billed';
+        d.method === 'token' ? 'Connected — setup-token, billed to your plan' :
+        'Connected — Claude subscription';
       el.innerHTML = '<span class="status-dot"></span> ' + label;
-      // Sign-in button: when a subscription grant is the active auth, mark "Already Connected".
+      // Connected on the subscription: signing in again is still offered, quietly.
       if (cliLoginBtn) {
-        cliLoginBtn.textContent = usingCliSession ? 'Already Connected' : 'Sign in with Claude subscription';
+        const onSetupToken = d.method === 'token';
+        cliLoginBtn.textContent = onSetupToken ? 'Sign in with Claude subscription' : usingCliSession ? 'Already Connected' : 'Re-sign in';
+        cliLoginBtn.classList.toggle('primary', onSetupToken);
+        cliLoginBtn.classList.toggle('secondary', !onSetupToken);
         cliLoginBtn.disabled = usingCliSession;
       }
-      // Disconnect always visible while connected. The handler routes to the
-      // correct logout endpoint (CLI vs our tokens) based on auth method.
+      // Disconnect always visible while connected, whichever sign-in Claude runs on.
       if (discBtn) discBtn.style.display = '';
     } else {
       el.className = 'status-badge err';
       el.innerHTML = '<span class="status-dot"></span> ' + (d.signInAgain ? 'Sign in again to use it' : 'Not connected');
-      if (cliLoginBtn) { cliLoginBtn.textContent = 'Sign in with Claude subscription'; cliLoginBtn.disabled = false; }
+      if (cliLoginBtn) { cliLoginBtn.textContent = 'Sign in with Claude subscription'; cliLoginBtn.classList.replace('secondary', 'primary'); cliLoginBtn.disabled = false; }
       if (discBtn) discBtn.style.display = 'none';
     }
+    const note = document.getElementById('anthropic-disconnect-note');
+    if (note) note.style.display = hasValidAuth ? '' : 'none';
     // Claude CLI status
     if (cliEl) {
       if (d.cliInstalled) {
@@ -67,6 +70,7 @@ async function checkAnthropicAuth() {
     // Hide the Update CLI button when CLI isn't installed; the Install button covers that path.
     const updBtn = document.getElementById('btn-update-claude-cli');
     if (updBtn) updBtn.style.display = d.cliInstalled ? '' : 'none';
+    return d;
   } catch {}
 }
 
@@ -124,9 +128,9 @@ async function doClaudeCliLogin() {
       '<div style="margin-bottom:6px"><strong>Step 1.</strong> Approve in the browser tab that just opened ' +
       '(or <a href="' + esc(d.authUrl) + '" target="_blank" rel="noopener">open it again</a>).</div>' +
       '<div style="margin-bottom:6px"><strong>Step 2.</strong> Copy the code the page shows and paste it here:</div>' +
-      '<div style="display:flex;gap:8px;max-width:520px">' +
-      '  <input id="anthropic-cli-code" class="field-input" type="text" placeholder="paste code from the authorization page" autocomplete="off" style="flex:1" />' +
-      '  <button id="btn-anthropic-cli-paste" class="action-btn" title="Paste the copied code from your clipboard">Paste</button>' +
+      '<div style="display:flex;flex-wrap:wrap;gap:8px;max-width:520px">' +
+      '  <input id="anthropic-cli-code" class="field-input" type="text" placeholder="paste code from the authorization page" autocomplete="off" style="flex:1 1 180px;min-width:0" />' +
+      '  <button id="btn-anthropic-cli-paste" class="action-btn secondary" title="Paste the copied code from your clipboard">Paste</button>' +
       '  <button id="btn-anthropic-cli-submit" class="action-btn primary">Finish sign-in</button>' +
       '</div>' +
       '<div id="anthropic-cli-code-msg" class="field-hint" style="margin-top:6px"></div>';
@@ -149,7 +153,7 @@ async function doClaudeCliLogin() {
     });
   } catch (e) {
     status.innerHTML = '<span style="color:var(--err,#c33)">' + esc(e.message || 'Login failed') + '</span>';
-    btn.disabled = false; btn.textContent = 'Sign in via Claude CLI';
+    btn.disabled = false; btn.textContent = 'Sign in with Claude subscription';
   }
 }
 
@@ -159,7 +163,7 @@ async function cancelClaudeCliLogin() {
   const status = document.getElementById('anthropic-cli-login-status');
   try { await apiPost('/api/auth/anthropic/cli-login-cancel', {}); } catch {}
   if (cancelBtn) cancelBtn.style.display = 'none';
-  if (btn) { btn.style.display = ''; btn.disabled = false; btn.textContent = 'Sign in via Claude CLI'; }
+  if (btn) { btn.style.display = ''; btn.disabled = false; btn.textContent = 'Sign in with Claude subscription'; }
   if (status) status.innerHTML = 'Cancelled. Click to try again.';
 }
 
@@ -209,15 +213,11 @@ async function installClaudeCli() {
   }
 }
 
-async function doAnthropicDisconnect() {
-  if (!confirm('Disconnect from Anthropic? Removes saved tokens AND signs out the Claude CLI session.')) return;
-  // Both endpoints are safe to call regardless of which auth path is active:
-  // /logout deletes our stored OAuth/setup-token (no-op if none saved);
-  // /cli-logout runs `claude auth logout` (no-op if CLI isn't signed in).
-  try { await apiFetch('/api/auth/anthropic/logout', { method: 'POST' }); } catch {}
-  try { await apiFetch('/api/auth/anthropic/cli-logout', { method: 'POST' }); } catch {}
-  checkAnthropicAuth();
-  window.refreshProviderPicker?.(); // drop Anthropic from the picker on disconnect too
+function doAnthropicDisconnect() {
+  return disconnectAiAccount({
+    name: 'Claude', path: '/api/auth/anthropic/logout', button: 'btn-anthropic-disconnect', said: 'anthropic-disconnect-said', read: checkAnthropicAuth,
+    also: 'This also signs Claude Code out on this computer, if it is signed in. ',
+  });
 }
 
 async function checkServer(type) {

@@ -14,7 +14,7 @@ export const handleAuthRoutes: RouteHandler = async (method, url, req, res, ctx,
   // Connecting and disconnecting an AI is the owner's here as it is from the
   // phone (routes/ai-connections.ts); the desktop page carries their sign-in.
   if (method !== "GET" && url.pathname.startsWith("/api/auth/") && role !== "operator") {
-    jsonResponse(res, 403, { error: "Only the owner connects or disconnects AI providers, in Settings → Account." }, req);
+    jsonResponse(res, 403, { error: "Only the owner connects or disconnects AI providers, in Settings → AI & Models." }, req);
     return true;
   }
   for (const h of handlers) {

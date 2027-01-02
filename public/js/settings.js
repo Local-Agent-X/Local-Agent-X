@@ -69,9 +69,7 @@ async function settingsApplyUpdate() {
 function init_settings() {
   loadSettings();
   loadSyncConfig();
-  checkSettingsAuth();
-  checkAnthropicAuth();
-  checkXaiAuth();
+  loadAiAccounts();
   checkServer('image');
   checkServer('video');
   checkVoiceCaps();
@@ -90,6 +88,38 @@ function init_settings() {
   if (window.laxBotChannels) window.laxBotChannels.init();
 }
 
+/** The sign-in cards on AI & Models: each reads whether its account is connected. */
+function loadAiAccounts() {
+  document.querySelectorAll('.ai-account-said').forEach(said => { said.textContent = ''; });
+  checkAnthropicAuth();
+  checkSettingsAuth();
+  checkXaiAuth();
+}
+
+/**
+ * Disconnect on any of the cards. The server signs out (src/auth/sign-out.ts) and answers
+ * with a sentence when something still holds a sign-in of the account; the card is read again
+ * and shows that, and that a saved API key goes on answering.
+ */
+async function disconnectAiAccount({ name, path, button, said, read, also = '' }) {
+  if (!confirm(`Disconnect ${name}? ${also}Once nothing connects it, chats, agents and scheduled jobs that use it won't run until you connect it again or choose another AI. Work that is already running on it, such as an app build, may finish first.`)) return;
+  const btn = document.getElementById(button);
+  const line = document.getElementById(said);
+  if (btn) btn.disabled = true;
+  line.textContent = '';
+  const told = [];
+  try {
+    const reply = await apiPost(path, {});
+    if (!reply?.ok) told.push(reply?.error || `${name} may still be connected: the server did not confirm it.`);
+  } catch { told.push(`${name} may still be connected: the server did not answer.`); }
+  const now = await read();
+  if (btn) btn.disabled = false;
+  if (now?.method === 'api_key') told.push(`${name} is still connected with the saved API key, billed per use.`);
+  line.textContent = told.join(' ');
+  if (typeof checkAuth === 'function') checkAuth();
+  window.refreshProviderPicker?.();
+}
+
 function switchTab(id) {
   document.querySelectorAll('.tab-pane').forEach(el => el.classList.remove('active'));
   document.querySelectorAll('.tab-pill').forEach(el => el.classList.remove('active'));
@@ -100,6 +130,7 @@ function switchTab(id) {
     || document.querySelector('.tab-pill[data-tab="' + id + '"]');
   if (pill) pill.classList.add('active');
   if (id === 'hq' && typeof hqLoad === 'function') hqLoad();
+  if (id === 'ai') loadAiAccounts();
   if (id === 'ai' && typeof loadLocalRuntimesEditor === 'function') loadLocalRuntimesEditor();
   if (id === 'ai' && typeof loadAndroidSdkStatus === 'function') loadAndroidSdkStatus();
   if (id === 'image' && typeof refreshVoiceSetup === 'function') refreshVoiceSetup();
@@ -211,12 +242,12 @@ async function checkSettingsAuth() {
     const cliLoginBtn = document.getElementById('btn-codex-cli-login');
     if (!el) return;
     if (d.authenticated) {
-      el.className = 'status-badge ok'; el.innerHTML = '<span class="status-dot"></span> Connected — ' + (d.method === 'oauth' ? 'OpenAI OAuth' : 'API Key');
-      if (loginBtn) { loginBtn.textContent = 'Already Connected'; loginBtn.disabled = true; }
+      el.className = 'status-badge ok'; el.innerHTML = '<span class="status-dot"></span> Connected — ' + (d.method === 'oauth' ? 'ChatGPT account' : 'API key, billed per use');
+      if (loginBtn) loginBtn.style.display = 'none';
       if (discBtn) discBtn.style.display = '';
     } else {
       el.className = 'status-badge err'; el.innerHTML = '<span class="status-dot"></span> ' + (d.signInAgain ? 'Sign in again to use it' : 'Not connected');
-      if (loginBtn) { loginBtn.disabled = false; if (d.signInAgain) loginBtn.textContent = 'Sign in again'; }
+      if (loginBtn) { loginBtn.style.display = ''; loginBtn.textContent = d.signInAgain ? 'Sign in again' : 'Sign in with ChatGPT'; }
       if (discBtn) discBtn.style.display = 'none';
     }
     // CLI installation and persistent CLI-native sign-in are separate from
@@ -240,6 +271,7 @@ async function checkSettingsAuth() {
         if (cliLoginBtn) cliLoginBtn.style.display = 'none';
       }
     }
+    return d;
   } catch {}
 }
 
@@ -333,10 +365,8 @@ async function doLogin() {
   } catch (e) { console.error('Login failed:', e); }
 }
 
-async function doDisconnect() {
-  if (!confirm('Disconnect from OpenAI?')) return;
-  await apiFetch('/api/auth/logout', { method: 'POST' });
-  checkSettingsAuth(); checkAuth();
+function doDisconnect() {
+  return disconnectAiAccount({ name: 'ChatGPT', path: '/api/auth/logout', button: 'btn-disconnect', said: 'openai-disconnect-said', read: checkSettingsAuth });
 }
 
 

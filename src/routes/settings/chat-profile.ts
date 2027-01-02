@@ -55,7 +55,8 @@ export interface ChatProfileView {
   note: string | null;
   /** The chats' settings can't be read: nothing but starting them over can be picked. */
   unreadable: boolean;
-  options: Array<{ id: string; summary: string }>;
+  /** `summary`: the main of what it asks about. `status`: the rest, what is not asked about included; none for plan mode. */
+  options: Array<{ id: string; summary: string; status?: string }>;
 }
 
 interface Question { title: string; words: string; yes: string; about: string }
@@ -117,7 +118,7 @@ export function chatProfileView(sessionId: string): ChatProfileView {
     unreadable,
     options: [
       { id: PLAN, summary: PLAN_SUMMARY },
-      ...PROFILE_NAMES.map((name) => ({ id: name, summary: texts[name].summary })),
+      ...PROFILE_NAMES.map((name) => ({ id: name, summary: texts[name].summary, status: texts[name].status })),
     ],
   };
 }

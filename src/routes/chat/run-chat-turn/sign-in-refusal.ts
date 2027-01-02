@@ -2,7 +2,7 @@ import type { ChannelKind, PreparedAgentRequest } from "../../../agent-request/t
 import { providerLabel, renewalTrouble } from "../../../agent-request/unattended-provider.js";
 
 /** Where to go to fix a credential, phrased for where the user actually is.
- *  The web chat IS the app, so Settings → Account is one click away; this
+ *  The web chat IS the app, so Settings → AI & Models is one click away; this
  *  same turn path serves the Telegram/WhatsApp bridges
  *  (src/server/inbound-channel-runner.ts), whose users are on a phone and
  *  cannot reach that screen from the message they're reading. The POLICY is
@@ -10,8 +10,8 @@ import { providerLabel, renewalTrouble } from "../../../agent-request/unattended
  *  no better over Telegram — only the remedy differs. */
 const reconnectHint = (channel: ChannelKind, label: string): string =>
   (channel === "web"
-    ? `Reconnect ${label} in Settings → Account, then resend.`
-    : `Reconnect ${label} on the computer running Local Agent X (Settings → Account), then resend.`);
+    ? `Reconnect ${label} in Settings → AI & Models, then resend.`
+    : `Reconnect ${label} on the computer running Local Agent X (Settings → AI & Models), then resend.`);
 
 /** Why a prepared turn may not run for want of a sign-in, in the words the user
  *  is shown; null when its provider is the one asked for and has a credential. */

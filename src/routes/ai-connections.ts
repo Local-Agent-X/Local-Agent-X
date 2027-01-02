@@ -1,15 +1,18 @@
 /**
  * The AI providers this computer is connected to, for the paired phone's
  * Settings (the shapes are agentxos' ai-connections.ts): the list, and a
- * subscription sign-in for one that is not connected or whose sign-in was lost.
+ * subscription sign-in for one that is not connected or whose sign-in was lost,
+ * and signing out of one.
  *
  * The phone opens the provider's page in its own browser and sends back what
  * the user copied there; the flow, its PKCE verifier and state stay in
  * src/auth/, and one begun on this computer is never finished or cancelled from
  * here. Only the owner reaches this, never the agent (rbac-agent-denials.ts),
  * and the phone only the paths in device-paths.ts. A connected provider is
- * never replaced from here, also when it was connected while a sign-in here was
- * under way, and no API key is taken. What was pasted holds a
+ * never replaced by a sign-in, also when it was connected while one here was
+ * under way: it is disconnected first, as its button in Settings does
+ * (signOutOf), and only when that really disconnects it. No API key is taken or
+ * removed. What was pasted holds a
  * live code, and a flow's error can hold the provider's reply, so neither is
  * logged or answered: each refusal is one of the sentences below.
  */
@@ -22,18 +25,20 @@ import { WrongPasteError } from "../auth/loopback-callback.js";
 import { PendingSignIns, SIGN_IN_TTL_MS } from "../auth/pending-sign-ins.js";
 import { SignInBusyError, SignInEndedError, type SignInStartOptions, type StartedSignIn } from "../auth/sign-in-flow.js";
 import type { SignInProvider } from "../auth/sign-in-notice.js";
-import { inboxAiConnectedFromPhone } from "../inbox/producers.js";
+import { endSignIns, mayComeBack, signOutObstacle, StillConnectedError } from "../auth/sign-out.js";
+import { inboxAiConnectedFromPhone, inboxAiDisconnectedFromPhone } from "../inbox/producers.js";
 import { createLogger } from "../logger.js";
-import { aiConnections, isAiConnected, phoneSignInOf } from "../providers/ai-connections.js";
+import { aiConnection, aiConnections, isAiConnected, phoneSignInOf } from "../providers/ai-connections.js";
 import type { RouteHandler, ServerContext } from "../server-context.js";
 import { jsonResponse, safeParseBody } from "../server-utils.js";
 import {
-  finishClaudeSignIn, finishXaiSignIn, startChatGptSignIn, startClaudeSignIn, startXaiSignIn, type SignInCtx,
+  finishClaudeSignIn, finishXaiSignIn, signOutOf, startChatGptSignIn, startClaudeSignIn, startXaiSignIn, type SignInCtx,
 } from "./bridges/auth/sign-in-flows.js";
 
 const logger = createLogger("routes.ai-connections");
 
 const SIGN_IN = /^\/api\/ai-connections\/([a-z-]+)\/sign-in(?:\/(finish|cancel))?$/;
+const DISCONNECT = /^\/api\/ai-connections\/([a-z-]+)\/disconnect$/;
 /** Longer than any code or redirect address. */
 const MAX_PASTED_CHARS = 8192;
 
@@ -74,7 +79,7 @@ interface Answer { status: number; body: AiSignInStart | { ok: true } | { error:
 
 const refuse = (status: number, error: string, code?: AiSignInRefusal): Answer => ({ status, body: { error, ...(code ? { code } : {}) } });
 const alreadyConnected = (label: string): Answer =>
-  refuse(409, `${label} is already connected. To change that, use Settings → Account on your computer.`, "already_connected");
+  refuse(409, `${label} is already connected. To change that, use Settings → AI & Models on your computer.`, "already_connected");
 const BUSY = refuse(409, "Your computer is still finishing another try at this sign-in. Wait a moment.");
 const EXPIRED = refuse(410, "This sign-in has ended. Start again.", "expired");
 
@@ -148,17 +153,44 @@ async function finish({ provider, label }: PhoneSignIn, req: IncomingMessage, ct
   return { status: 200, body: { ok: true } };
 }
 
+/** Sign out of the subscription. Nothing else is switched to another AI for it. */
+async function disconnect({ provider, label }: PhoneSignIn, req: IncomingMessage, ctx: ServerContext): Promise<Answer> {
+  const { state, method } = aiConnection(provider, credentialCtx(ctx));
+  if (method !== "subscription" || (state === "not_connected" && !mayComeBack(provider))) {
+    endSignIns(provider);
+    return { status: 200, body: { ok: true } };
+  }
+  const obstacle = signOutObstacle(provider);
+  if (obstacle) return refuse(409, obstacle);
+  const isConnected = () => isAiConnected(provider, credentialCtx(ctx));
+  const tellComputer = () => { if (cameThroughPhoneTunnel(req)) inboxAiDisconnectedFromPhone(label, isConnected()); };
+  try {
+    await signOutOf(ctx, provider);
+  } catch (e) {
+    if (e instanceof StillConnectedError) {
+      if (!isConnected()) tellComputer();
+      return refuse(409, e.message);
+    }
+    logger.error(`${provider} could not be signed out: ${(e as Error).message}`);
+    return refuse(500, `Your computer couldn't disconnect ${label}. Try again, or disconnect it in Settings → AI & Models on your computer.`);
+  }
+  tellComputer();
+  return { status: 200, body: { ok: true } };
+}
+
 export const handleAiConnectionRoutes: RouteHandler = async (method, url, req, res, ctx, role) => {
   const isList = method === "GET" && url.pathname === AI_CONNECTIONS_PATH;
   const signIn = method === "POST" ? SIGN_IN.exec(url.pathname) : null;
-  if (!isList && !signIn) return false;
+  const signOut = method === "POST" ? DISCONNECT.exec(url.pathname) : null;
+  if (!isList && !signIn && !signOut) return false;
   const json = (status: number, data: unknown) => jsonResponse(res, status, data, req);
-  if (role !== "operator") { json(403, { error: "Only the owner sees and connects AI providers, in Settings → Account or from the paired phone." }); return true; }
-  if (!signIn) { json(200, { providers: aiConnections(credentialCtx(ctx)) }); return true; }
+  if (role !== "operator") { json(403, { error: "Only the owner sees and connects AI providers, in Settings → AI & Models or from the paired phone." }); return true; }
+  const named = signIn ?? signOut;
+  if (!named) { json(200, { providers: aiConnections(credentialCtx(ctx)) }); return true; }
 
-  const how = phoneSignInOf(signIn[1]!);
-  if (!how) { json(404, { error: "This one is connected on your computer, in Settings → Account." }); return true; }
-  const answer = signIn[2] === "finish" ? await finish(how, req, ctx) : signIn[2] === "cancel" ? await cancel(how, req) : await start(how, ctx);
+  const how = phoneSignInOf(named[1]!);
+  if (!how) { json(404, { error: "This one is connected on your computer, in Settings → AI & Models." }); return true; }
+  const answer = !signIn ? await disconnect(how, req, ctx) : signIn[2] === "finish" ? await finish(how, req, ctx) : signIn[2] === "cancel" ? await cancel(how, req) : await start(how, ctx);
   json(answer.status, answer.body);
   return true;
 };

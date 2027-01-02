@@ -383,8 +383,8 @@ export function inboxSignInProblem(p: { provider: string; label: string; state: 
     ? `${p.label} is signed out`
     : `${p.label}'s sign-in is about to end`;
   const body = p.state === "lost"
-    ? `${p.detail}\n\nUntil you sign in again, nothing that runs on ${p.label} works. Settings → Account → sign in to ${p.label}.`
-    : `${p.detail}\n\nSign in again soon, while you can, so it doesn't stop while you're away. Settings → Account → sign in to ${p.label}.`;
+    ? `${p.detail}\n\nUntil you sign in again, nothing that runs on ${p.label} works. Settings → AI & Models → sign in to ${p.label}.`
+    : `${p.detail}\n\nSign in again soon, while you can, so it doesn't stop while you're away. Settings → AI & Models → sign in to ${p.label}.`;
   return postToInbox({ kind: "notice", title, body, needsYou: true, key: `sign-in:${p.provider}:${p.state}:${p.day}` }) !== null;
 }
 
@@ -399,7 +399,20 @@ export function inboxAiConnectedFromPhone(label: string): void {
   postToInbox({
     kind: "notice", needsYou: false, quiet: true,
     title: `${label} was connected from your phone`,
-    body: `Your paired phone signed this computer in to ${label}. If that wasn't you, disconnect it in Settings → Account.`,
+    body: `Your paired phone signed this computer in to ${label}. If that wasn't you, disconnect it in Settings → AI & Models.`,
+  });
+}
+
+/** The paired phone disconnected one: said on the computer, as connecting is.
+ *  `hasKey`: it still answers, through an API key. */
+export function inboxAiDisconnectedFromPhone(label: string, hasKey: boolean): void {
+  const now = hasKey
+    ? "It is still connected with the API key saved on your computer"
+    : "Chats, agents and scheduled jobs that use it don't run until you connect it again or choose another AI";
+  postToInbox({
+    kind: "notice", needsYou: false, quiet: true,
+    title: `${label} was disconnected from your phone`,
+    body: `Your paired phone signed this computer out of ${label}. ${now}, in Settings → AI & Models on your computer. Work that was already running on it, such as an app build, may finish first.`,
   });
 }
 

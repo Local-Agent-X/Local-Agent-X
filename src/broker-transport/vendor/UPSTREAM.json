@@ -139,7 +139,7 @@
     },
     "ai-connections.ts": {
       "upstream": "packages/protocol/src/ai-connections.ts",
-      "sha256": "bb1d7abdf07ab7c76fa64dce196e906c00697fd8dc6f1c32b215ff22568d8c4f"
+      "sha256": "dec40601bb130e848decd28bb1fbe60af4bd3c2155cac011b883d61e7c34b319"
     }
   }
 }

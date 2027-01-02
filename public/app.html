@@ -39,7 +39,7 @@
 <link rel="preload" href="/hero-master.png" as="image"/>
 <link rel="icon" type="image/x-icon" href="/favicon.ico"/>
 <link rel="icon" type="image/png" sizes="192x192" href="/favicon.png"/>
-<link rel="stylesheet" href="/css/app.css?v=vb100"/>
+<link rel="stylesheet" href="/css/app.css?v=vb101"/>
 <link rel="stylesheet" href="/css/catalog.css?v=v5"/>
 <link rel="stylesheet" href="/css/agents-hub.css?v=v10"/>
 <link rel="stylesheet" href="/css/projects.css?v=v1"/>
@@ -359,10 +359,10 @@
       <nav class="settings-nav" aria-label="Settings sections">
         <div class="settings-nav-title">SETTINGS</div>
         <input id="settings-search" type="search" class="field-input settings-nav-search" placeholder="Search settings…" oninput="searchSettings(this.value)">
-        <button class="tab-pill active" data-tab="general" data-about="Signing in to ChatGPT, Claude and Grok, server config, Watching for you, calendars" onclick="switchTab('general')">Account</button>
+        <button class="tab-pill active" data-tab="general" data-about="Server config, Watching for you, calendars" onclick="switchTab('general')">Account</button>
         <button class="tab-pill" data-tab="appearance" data-about="Theme, layout, notification sound" onclick="switchTab('appearance')">Appearance</button>
         <button class="tab-pill" data-tab="brands" data-about="Saved logos, colors and fonts" onclick="switchTab('brands')">Brands</button>
-        <button class="tab-pill" data-tab="ai" data-about="Provider and model, temperature, max iterations, local runtimes" onclick="switchTab('ai')">AI &amp; Models</button>
+        <button class="tab-pill" data-tab="ai" data-about="Signing in to Claude, ChatGPT and Grok, provider and model, temperature, max iterations, local runtimes" onclick="switchTab('ai')">AI &amp; Models</button>
         <button class="tab-pill" data-tab="usage" data-about="Token and cost usage, spending limits" onclick="switchTab('usage')">Usage</button>
         <button class="tab-pill" data-tab="memory" data-about="Embedding provider, conversation import, learned workflows, memory changes" onclick="switchTab('memory')">Memory</button>
         <button class="tab-pill" data-tab="image" data-about="Image/video generation, voice in and out" onclick="switchTab('image')">Media</button>
@@ -388,83 +388,7 @@
       <!-- General -->
       <div id="stab-general" class="tab-pane active">
         <div class="section-card">
-          <div class="section-title" data-local-only-auth-title>xAI Grok Authentication</div>
-          <div class="section-desc">Sign in with your <strong>SuperGrok</strong> or <strong>X Premium+</strong> subscription to use Grok models without burning API credit. OAuth wins when both are configured. xAI's backend allowlists OAuth API access by tier — if login succeeds but inference returns 403, fall back to an <code>XAI_API_KEY</code> in the AI &amp; Models tab.</div>
-          <div id="xai-auth-status" class="status-badge warn"><span class="status-dot"></span> Checking...</div>
-          <div class="btn-row" style="margin-top:10px">
-            <button id="btn-xai-login" class="action-btn primary" onclick="doXaiLogin()">Sign in with xAI (SuperGrok / X Premium+)</button>
-            <button id="btn-xai-disconnect" class="action-btn danger" onclick="doXaiDisconnect()" style="display:none">Disconnect</button>
-            <button class="action-btn" onclick="window.open('https://grok.com/?_s=usage','_blank')" title="Open SuperGrok subscription usage">View Usage ↗</button>
-          </div>
-          <div class="field-hint" style="margin-top:8px">Opens accounts.x.ai in your browser. LAX stores the OAuth tokens as an encrypted envelope at <code>~/.lax/xai-auth.json</code> and refreshes them automatically.</div>
-          <div id="xai-cli-status" class="status-badge warn cli-connect-legacy" style="margin-top:10px"><span class="status-dot"></span> Checking Grok Build CLI...</div>
-          <div class="btn-row cli-connect-legacy" style="margin-top:8px">
-            <button id="btn-install-grok-cli" class="action-btn" onclick="installGrokCli()" style="display:none">Install Grok Build CLI</button>
-            <button id="btn-grok-cli-login" class="action-btn" onclick="doGrokCliLogin()">Sign in via Grok Build CLI</button>
-          </div>
-          <div class="field-hint cli-connect-legacy" style="margin-top:6px">The Grok Build CLI (<code>grok</code>) lets <code>self_edit</code> do code surgery on your SuperGrok / X Premium+ subscription. This separate sign-in uses the CLI-native store at <code>~/.grok/auth.json</code>, which LAX does not encrypt.</div>
-          <div id="xai-open-fallback" style="display:none;margin-top:8px;font-size:.85rem"></div>
-          <details style="margin-top:10px;font-size:.85rem">
-            <summary style="cursor:pointer;color:var(--muted)">Browser couldn't reach the app? Paste the code from xAI</summary>
-            <div class="btn-row" style="margin-top:8px;align-items:stretch;gap:6px">
-              <input type="text" id="xai-manual-code" placeholder="paste code from xAI consent page" style="flex:1;padding:8px;border-radius:8px;border:1px solid var(--border);background:var(--surface);color:var(--text);font-family:var(--mono);font-size:.85rem">
-              <button class="action-btn secondary" onclick="doXaiExchangeCode()" style="padding:6px 16px">Submit Code</button>
-            </div>
-            <div id="xai-manual-status" class="field-hint" style="margin-top:6px"></div>
-          </details>
-        </div>
-        <div class="section-card">
-          <div class="section-title" data-local-only-auth-title>OpenAI Authentication</div>
-          <div class="section-desc">Connect to OpenAI via OAuth to use GPT/Codex models. LAX stores this sign-in as an encrypted envelope at <code>~/.lax/auth.json</code>.</div>
-          <div id="auth-status" class="status-badge warn"><span class="status-dot"></span> Checking...</div>
-          <div id="codex-cli-status" class="status-badge warn cli-connect-legacy" style="margin-top:6px"><span class="status-dot"></span> Checking Codex CLI...</div>
-          <div class="btn-row" style="margin-top:10px">
-            <button id="btn-login" class="action-btn primary" onclick="doLogin()">Sign In with OpenAI</button>
-            <button id="btn-disconnect" class="action-btn danger" onclick="doDisconnect()" style="display:none">Disconnect</button>
-            <button id="btn-install-codex-cli" class="action-btn cli-connect-legacy" onclick="installCodexCli()" style="display:none">Install Codex CLI</button>
-            <button id="btn-codex-cli-login" class="action-btn cli-connect-legacy" onclick="doCodexCliLogin()" style="display:none">Sign in via Codex CLI</button>
-            <button class="action-btn" onclick="window.open('https://chatgpt.com/codex/settings/usage','_blank')" title="Open ChatGPT/Codex usage dashboard">View Usage ↗</button>
-          </div>
-          <div id="openai-sign-in-paste"></div>
-          <div class="field-hint cli-connect-legacy" style="margin-top:8px">The Codex CLI enables reliable app building via subprocess. A separate <code>codex login</code> uses the CLI-native <code>~/.codex/auth.json</code>, which LAX does not encrypt. LAX never overwrites an existing CLI store by default. When none exists, an app build may create a temporary plaintext mirror from your encrypted LAX sign-in and remove it afterward.</div>
-        </div>
-        <div class="section-card">
-          <div class="section-title" data-local-only-auth-title>Anthropic Authentication</div>
-          <div class="section-desc">Connect to Claude (Sonnet, Opus, Haiku) with your Claude subscription. Sign-in happens in the browser — nothing is installed and no command line is involved. Starting 2026-06-15 LAX usage draws from your subscription's <strong>Agent SDK credit pool</strong> (Max 20x = $200/mo), separate from interactive Claude.ai.</div>
-          <div id="anthropic-auth-status" class="status-badge warn"><span class="status-dot"></span> Checking...</div>
-          <div id="claude-cli-status" class="status-badge warn cli-connect-legacy" style="margin-top:6px"><span class="status-dot"></span> Checking Claude CLI...</div>
-          <div id="anthropic-already-connected" style="margin-top:8px;display:none">
-            <div class="field-hint" style="color:var(--accent)">✓ You're connected with your Claude subscription — no further action needed.</div>
-            <button class="action-btn" style="margin-top:6px;font-size:.7rem;padding:4px 10px" onclick="toggleAnthropicOptions()">Show connection options ▾</button>
-          </div>
-          <div id="anthropic-options" style="margin-top:10px">
-            <div class="field-hint" style="margin-bottom:6px"><strong>Two ways to connect</strong> (only one needed):</div>
-            <div class="field" style="margin-top:10px">
-              <label class="field-label">Option 1 — Claude subscription sign-in (easiest)</label>
-              <div class="btn-row">
-                <button id="btn-anthropic-cli-login" class="action-btn primary" onclick="doClaudeCliLogin()">Sign in with Claude subscription</button>
-                <button id="btn-update-claude-cli" class="action-btn cli-connect-legacy" onclick="updateClaudeCli()" title="Reinstall Claude CLI at the latest npm release">Update CLI</button>
-                <button id="btn-anthropic-cli-login-cancel" class="action-btn" onclick="cancelClaudeCliLogin()" style="display:none">Cancel</button>
-                <button class="action-btn" onclick="window.open('https://claude.ai/settings/usage','_blank')" title="Open Claude.ai usage dashboard">View Usage ↗</button>
-              </div>
-              <div id="claude-cli-update-status" class="field-hint cli-connect-legacy" style="margin-top:6px;display:none"></div>
-              <div id="anthropic-cli-login-status" class="field-hint" style="margin-top:8px">Click to sign in. A browser tab opens to approve; you paste the code it shows back here. LAX stores the grant as an encrypted envelope at <code>~/.lax/anthropic-auth.json</code> and refreshes it automatically.</div>
-            </div>
-            <div class="field" style="margin-top:14px">
-              <label class="field-label">Option 2 — Setup-token</label>
-              <div style="display:flex;gap:8px">
-                <input class="field-input" id="anthropic-setup-token" type="password" placeholder="Paste token from claude setup-token" autocomplete="off" style="flex:1"/>
-                <button id="btn-anthropic-save-token" class="action-btn primary" onclick="saveAnthropicSetupToken()">Save Token</button>
-              </div>
-              <div class="field-hint">For users who already have a long-lived token from <code>claude setup-token</code>. LAX stores it as an encrypted envelope at <code>~/.lax/anthropic-auth.json</code>. Option 1 needs no terminal and is the recommended path.</div>
-            </div>
-            <div class="field" style="margin-top:14px">
-              <div class="btn-row">
-                <button id="btn-install-claude-cli" class="action-btn cli-connect-legacy" onclick="installClaudeCli()" style="display:none">Install Claude CLI</button>
-                <button id="btn-anthropic-disconnect" class="action-btn danger" onclick="doAnthropicDisconnect()" style="display:none">Disconnect</button>
-              </div>
-            </div>
-          </div>
+          <div class="ai-accounts-moved"><span data-local-only-auth-title>Claude, ChatGPT and Grok sign-ins are in AI &amp; Models.</span><button type="button" class="action-btn secondary" onclick="switchTab('ai')">Open AI &amp; Models</button></div>
         </div>
         <div class="section-card">
           <div class="section-title">Server</div>
@@ -575,6 +499,100 @@
       </div>
       <!-- AI & Models -->
       <div id="stab-ai" class="tab-pane">
+        <div class="section-card" id="ai-accounts">
+          <div class="section-title" data-local-only-auth-title>Your AI accounts</div>
+          <div class="section-desc">Connect the subscriptions you already pay for, or disconnect one. Then choose which one answers under Model Provider below.</div>
+          <div class="ai-accounts-grid">
+            <div class="ai-account">
+              <div class="section-title" data-local-only-auth-title>Claude</div>
+              <div class="section-desc">Use Claude with your Claude subscription. Depending on your plan, what LAX uses may be counted apart from Claude.ai or billed as extra. Check <a href="https://claude.ai/settings/usage" target="_blank" rel="noopener">your usage page</a>.</div>
+              <div id="anthropic-auth-status" class="status-badge warn"><span class="status-dot"></span> Checking...</div>
+              <div id="claude-cli-status" class="status-badge warn cli-connect-legacy" style="margin-top:6px"><span class="status-dot"></span> Checking Claude CLI...</div>
+              <div id="anthropic-already-connected" style="margin-top:8px;display:none">
+                <div class="field-hint" style="color:var(--accent)">✓ You're connected with your Claude subscription — no further action needed.</div>
+                <button class="action-btn" style="margin-top:6px;font-size:.7rem;padding:4px 10px" onclick="toggleAnthropicOptions()">Show connection options ▾</button>
+              </div>
+              <div id="anthropic-options" style="margin-top:10px">
+                <div class="field">
+                  <div class="btn-row">
+                    <button id="btn-anthropic-cli-login" class="action-btn primary" onclick="doClaudeCliLogin()">Sign in with Claude subscription</button>
+                    <button id="btn-anthropic-disconnect" class="action-btn danger" onclick="doAnthropicDisconnect()" style="display:none">Disconnect</button>
+                    <button id="btn-update-claude-cli" class="action-btn cli-connect-legacy" onclick="updateClaudeCli()" title="Reinstall Claude CLI at the latest npm release">Update CLI</button>
+                    <button id="btn-anthropic-cli-login-cancel" class="action-btn secondary" onclick="cancelClaudeCliLogin()" style="display:none">Cancel</button>
+                    <button class="action-btn secondary" onclick="window.open('https://claude.ai/settings/usage','_blank')" title="Open Claude.ai usage dashboard">View Usage ↗</button>
+                  </div>
+                  <div id="anthropic-disconnect-note" class="field-hint" style="margin-top:8px;display:none">Disconnect also signs Claude Code out on this computer, if it is signed in.</div>
+                  <div id="anthropic-disconnect-said" class="ai-account-said" role="status"></div>
+                  <div id="claude-cli-update-status" class="field-hint cli-connect-legacy" style="margin-top:6px;display:none"></div>
+                  <div id="anthropic-cli-login-status" class="field-hint" style="margin-top:8px">Signing in opens a browser tab; you paste the code it shows back here.</div>
+                </div>
+                <details class="ai-account-more">
+                  <summary>Already have a setup-token? Paste it instead</summary>
+                  <div style="display:flex;flex-wrap:wrap;gap:8px;margin-top:8px">
+                    <input class="field-input" id="anthropic-setup-token" type="password" placeholder="Paste token from claude setup-token" autocomplete="off" style="flex:1 1 180px;min-width:0"/>
+                    <button id="btn-anthropic-save-token" class="action-btn primary" onclick="saveAnthropicSetupToken()">Save Token</button>
+                  </div>
+                  <div class="field-hint">A long-lived token from <code>claude setup-token</code>. Signing in above is easier and needs no terminal.</div>
+                </details>
+                <details class="ai-account-more">
+                  <summary>Details</summary>
+                  <div class="field-hint">Nothing is installed. The sign-in, or a setup-token, is stored as an encrypted envelope at <code>~/.lax/anthropic-auth.json</code>; a sign-in is refreshed automatically.</div>
+                </details>
+                <button id="btn-install-claude-cli" class="action-btn cli-connect-legacy" onclick="installClaudeCli()" style="display:none">Install Claude CLI</button>
+              </div>
+            </div>
+            <div class="ai-account">
+              <div class="section-title" data-local-only-auth-title>ChatGPT</div>
+              <div class="section-desc">Use GPT and Codex models with your ChatGPT account, instead of paying per use with an API key.</div>
+              <div id="auth-status" class="status-badge warn"><span class="status-dot"></span> Checking...</div>
+              <div id="codex-cli-status" class="status-badge warn cli-connect-legacy" style="margin-top:6px"><span class="status-dot"></span> Checking Codex CLI...</div>
+              <div class="btn-row" style="margin-top:10px">
+                <button id="btn-login" class="action-btn primary" onclick="doLogin()">Sign in with ChatGPT</button>
+                <button id="btn-disconnect" class="action-btn danger" onclick="doDisconnect()" style="display:none">Disconnect</button>
+                <button id="btn-install-codex-cli" class="action-btn cli-connect-legacy" onclick="installCodexCli()" style="display:none">Install Codex CLI</button>
+                <button id="btn-codex-cli-login" class="action-btn cli-connect-legacy" onclick="doCodexCliLogin()" style="display:none">Sign in via Codex CLI</button>
+                <button class="action-btn secondary" onclick="window.open('https://chatgpt.com/codex/settings/usage','_blank')" title="Open ChatGPT/Codex usage dashboard">View Usage ↗</button>
+              </div>
+              <div id="openai-disconnect-said" class="ai-account-said" role="status"></div>
+              <div id="openai-sign-in-paste"></div>
+              <details class="ai-account-more">
+                <summary>Details</summary>
+                <div class="field-hint">Signing in opens a browser tab. The sign-in is stored as an encrypted envelope at <code>~/.lax/auth.json</code>.</div>
+              </details>
+              <div class="field-hint cli-connect-legacy" style="margin-top:8px">The Codex CLI enables reliable app building via subprocess. A separate <code>codex login</code> uses the CLI-native <code>~/.codex/auth.json</code>, which LAX does not encrypt. LAX never overwrites an existing CLI store by default. When none exists, an app build may create a temporary plaintext mirror from your encrypted LAX sign-in and remove it afterward.</div>
+            </div>
+            <div class="ai-account">
+              <div class="section-title" data-local-only-auth-title>Grok</div>
+              <div class="section-desc">Use Grok with your <strong>SuperGrok</strong> or <strong>X Premium+</strong> subscription, instead of paying per use with an API key. Some plans sign in but are then refused (error 403): those need an API key, under Model Provider below.</div>
+              <div id="xai-auth-status" class="status-badge warn"><span class="status-dot"></span> Checking...</div>
+              <div class="btn-row" style="margin-top:10px">
+                <button id="btn-xai-login" class="action-btn primary" onclick="doXaiLogin()">Sign in with Grok</button>
+                <button id="btn-xai-disconnect" class="action-btn danger" onclick="doXaiDisconnect()" style="display:none">Disconnect</button>
+                <button class="action-btn secondary" onclick="window.open('https://grok.com/?_s=usage','_blank')" title="Open SuperGrok subscription usage">View Usage ↗</button>
+              </div>
+              <div id="xai-disconnect-said" class="ai-account-said" role="status"></div>
+              <div id="xai-cli-status" class="status-badge warn cli-connect-legacy" style="margin-top:10px"><span class="status-dot"></span> Checking Grok Build CLI...</div>
+              <div class="btn-row cli-connect-legacy" style="margin-top:8px">
+                <button id="btn-install-grok-cli" class="action-btn" onclick="installGrokCli()" style="display:none">Install Grok Build CLI</button>
+                <button id="btn-grok-cli-login" class="action-btn" onclick="doGrokCliLogin()">Sign in via Grok Build CLI</button>
+              </div>
+              <div class="field-hint cli-connect-legacy" style="margin-top:6px">The Grok Build CLI (<code>grok</code>) lets <code>self_edit</code> do code surgery on your SuperGrok / X Premium+ subscription. This separate sign-in uses the CLI-native store at <code>~/.grok/auth.json</code>, which LAX does not encrypt.</div>
+              <div id="xai-open-fallback" style="display:none;margin-top:8px;font-size:.85rem"></div>
+              <details class="ai-account-more">
+                <summary>Browser couldn't reach the app? Paste the code from xAI</summary>
+                <div class="btn-row" style="margin-top:8px;align-items:stretch;gap:6px">
+                  <input type="text" id="xai-manual-code" placeholder="paste code from xAI consent page" style="flex:1;padding:8px;border-radius:8px;border:1px solid var(--border);background:var(--surface);color:var(--text);font-family:var(--mono);font-size:.85rem">
+                  <button class="action-btn secondary" onclick="doXaiExchangeCode()" style="padding:6px 16px">Submit Code</button>
+                </div>
+                <div id="xai-manual-status" class="field-hint" style="margin-top:6px"></div>
+              </details>
+              <details class="ai-account-more">
+                <summary>Details</summary>
+                <div class="field-hint">Signing in opens accounts.x.ai in your browser. The sign-in is stored as an encrypted envelope at <code>~/.lax/xai-auth.json</code> and refreshed automatically. With both a sign-in and a saved <code>XAI_API_KEY</code>, the sign-in is used.</div>
+              </details>
+            </div>
+          </div>
+        </div>
         <div class="section-card">
           <div class="section-title">Model Provider</div>
           <div class="field"><label class="field-label">Provider</label><select class="field-select" id="cfg-provider" onchange="onProviderChange(this.value)"><option value="xai">xAI Grok</option><option value="gemini">Google Gemini</option><option value="codex">OpenAI Codex (ChatGPT OAuth — free)</option><option value="anthropic">Anthropic Claude (subscription auth)</option><option value="anthropic-api">Anthropic API (direct key)</option><option value="openai">OpenAI API (direct key)</option><option value="local">Local Model (Ollama)</option><option value="ollama-cloud">Ollama Turbo (cloud)</option><option value="custom">Custom Provider</option></select></div>
@@ -2146,7 +2164,7 @@
      renderBuildRunSummary. -->
 <script src="/js/chat-ws-handler-build-summary.js?v=v1"></script>
 <script src="/js/chat-ws-handler-bg-ops.js?v=v5"></script>
-<script src="/js/chat-ws-handler-misc.js?v=v21"></script>
+<script src="/js/chat-ws-handler-misc.js?v=v22"></script>
 <script src="/js/chat-message-echo.js?v=v2"></script>
 <script src="/js/chat-ws-handler-chat-events.js?v=v3"></script>
 <script src="/js/chat-ws-process-relay.js?v=v1"></script>
@@ -2199,8 +2217,8 @@
 <script src="/js/sign-in-paste.js?v=v1"></script>
 <script src="/js/settings-onboarding-oauth.js?v=v4"></script>
 <script src="/js/settings-onboarding.js?v=v2"></script>
-<script src="/js/settings-anthropic.js?v=v1"></script>
-<script src="/js/settings-xai.js?v=v3"></script>
+<script src="/js/settings-anthropic.js?v=v2"></script>
+<script src="/js/settings-xai.js?v=v4"></script>
 <script src="/js/settings-providers.js?v=v1"></script>
 <script src="/js/settings-ollama.js?v=v1"></script>
 <script src="/js/settings-local-runtimes.js?v=v2"></script>
@@ -2250,7 +2268,7 @@
 <script src="/js/settings-uploads.js?v=v1"></script>
 <script src="/js/settings-voice-engines.js?v=v1"></script>
 <script src="/js/settings-hq.js?v=v1"></script>
-<script src="/js/settings.js?v=vc9"></script>
+<script src="/js/settings.js?v=vc10"></script>
 <script src="/js/voice-picker-catalog.js?v=v3"></script>
 <!-- voice-picker split: core defines the `let` cache vars + _esc that
      the other two read from shared script scope, so it must load first. -->
@@ -2274,7 +2292,7 @@
 <script src="/js/protocols-archive.js"></script>
 <script src="/js/protocols-packs.js"></script>
 <script src="/js/protocols.js"></script>
-<script src="/js/notifications.js?v=v5"></script>
+<script src="/js/notifications.js?v=v6"></script>
 <script src="/js/inbox-agents.js?v=v3"></script>
 <script src="/js/inbox-reply.js?v=v1"></script>
 <script src="/js/inbox-draft-edit.js?v=v1"></script>

@@ -32,6 +32,8 @@ export interface WarmProcess {
   proc: ChildProcessWithoutNullStreams;
   key: string;
   state: "idle" | "busy" | "dead";
+  /** The user signed out of Claude: it ends with the prompt it is on. */
+  isRetired?: boolean;
   lastUsedAt: number;
   spawnedAt: number;
   // Stdout demux: a single pump reads stdout, parsed JSON frames are routed

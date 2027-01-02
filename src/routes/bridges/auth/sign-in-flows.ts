@@ -1,14 +1,15 @@
 /**
  * What a subscription sign-in does beyond its own flow (src/auth/), the same
- * from every route that runs one: Settings → Account (the routes beside this
+ * from every route that runs one: Settings → AI & Models (the routes beside this
  * file) and the paired phone (routes/ai-connections.ts). A finished one closes
- * the "signed out" notice and has open pages read again.
+ * the "signed out" notice and has open pages read again. Signing out is one function too (signOutOf).
  */
 import { CODEX_BASE_URL } from "../../../codex-client/types.js";
 import { noteSignInHealthy, type SignInProvider } from "../../../auth/sign-in-notice.js";
 import type { SignInStartOptions, StartedSignIn } from "../../../auth/sign-in-flow.js";
 import { createLogger } from "../../../logger.js";
 import type { ServerContext } from "../../../server-context.js";
+import { safeErrorMessage } from "../../../server-utils.js";
 
 const logger = createLogger("routes.bridges.auth");
 
@@ -24,6 +25,26 @@ export function signedIn(ctx: Pick<SignInCtx, "broadcastAll">, provider: SignInP
   logger.info(`${provider} sign-in completed`);
   noteSignInHealthy(provider);
   aiConnectionsChanged(ctx);
+}
+
+/** The user signs out of `provider`, from whatever button. Throws as signOut does (auth/sign-out.ts). */
+export async function signOutOf(ctx: Pick<SignInCtx, "broadcastAll">, provider: SignInProvider): Promise<void> {
+  const { signOut } = await import("../../../auth/sign-out.js");
+  try { await signOut(provider); } finally { aiConnectionsChanged(ctx); }
+}
+
+/** What a Disconnect in this computer's Settings is answered, and its card shows as it is: what still
+ *  holds a sign-in is said whole (safeErrorMessage would cut the sentence short). */
+export async function signOutAnswer(ctx: Pick<SignInCtx, "broadcastAll">, provider: SignInProvider): Promise<{ status: number; body: { ok: true } | { error: string } }> {
+  const { StillConnectedError } = await import("../../../auth/sign-out.js");
+  try {
+    await signOutOf(ctx, provider);
+    return { status: 200, body: { ok: true } };
+  } catch (e) {
+    if (e instanceof StillConnectedError) return { status: 409, body: { error: e.message } };
+    logger.warn(`${provider} could not be signed out: ${safeErrorMessage(e)}`);
+    return { status: 500, body: { error: `It couldn't be disconnected: ${safeErrorMessage(e)}` } };
+  }
 }
 
 /** Claude: ends on a code its page shows, given to finishClaudeSignIn. */

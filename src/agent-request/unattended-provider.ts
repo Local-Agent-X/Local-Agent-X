@@ -23,7 +23,7 @@ export function renewalTrouble(provider: string): string | null {
   }
   if (why !== "unknown") return null;
   return `${providerLabel(provider)}'s sign-in could not be renewed, and Local Agent X couldn't tell why. ` +
-    "Sign in again in Settings → Account, or try once more: if renewing it works then, you don't need to.";
+    "Sign in again in Settings → AI & Models, or try once more: if renewing it works then, you don't need to.";
 }
 
 /** Nothing ran: the user has to connect the provider, or pick another. */
@@ -35,7 +35,7 @@ export class ProviderNotConnectedError extends Error {
     super(trouble !== null
       ? `${trouble} This did not run, and was not moved to another provider.`
       : `${providerLabel(provider)} isn't connected, or its sign-in has expired or been revoked. ` +
-        "This did not run, and was not moved to another provider. Connect it in Settings → Account, or pick another provider.");
+        "This did not run, and was not moved to another provider. Connect it in Settings → AI & Models, or pick another provider.");
     this.name = "ProviderNotConnectedError";
     this.isInterrupted = renewalFailureOf(provider) === "unreachable";
   }

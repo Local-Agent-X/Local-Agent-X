@@ -83,9 +83,9 @@ describe("what the user reads", () => {
     const { SIGN_IN_AGAIN_MESSAGE } = await import("../anthropic-client/stream-api.js");
     const { readFileSync } = await import("node:fs");
     const html = readFileSync(join(process.cwd(), "public", "app.html"), "utf8");
-    expect(html).toContain("Anthropic Authentication");
+    expect(html).toMatch(/<div class="section-title"[^>]*>Claude<\/div>/);
     expect(html).toContain("Sign in with Claude subscription");
-    expect(SIGN_IN_AGAIN_MESSAGE).toContain("Anthropic Authentication");
+    expect(SIGN_IN_AGAIN_MESSAGE).toContain("Settings → AI & Models → Claude and click");
     expect(SIGN_IN_AGAIN_MESSAGE).toContain("Sign in with Claude subscription");
     expect(SIGN_IN_AGAIN_MESSAGE, "must not leak the raw wire error").not.toMatch(/invalid_request|authentication_error|request_id/);
   });

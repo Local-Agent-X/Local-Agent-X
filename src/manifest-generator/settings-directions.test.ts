@@ -81,6 +81,18 @@ describe("every Settings direction leads to a place that exists", () => {
     expect(wrong).toEqual([]);
   });
 
+  // The sign-ins moved from Account to AI & Models (2027-01-02). What is still on
+  // Account is always named by its section, so a bare "Settings → Account" is the old place.
+  it("sends nobody to Account for a sign-in", () => {
+    const stale = SCANNED.flatMap(filesIn).flatMap((file) =>
+      directionsIn(readFileSync(file, "utf-8")).flatMap((said) => {
+        const elsewhere = OTHER_SETTINGS.some(([pattern]) => pattern.test(said.before));
+        const isOld = /^Account\b(?!\s*(?:→|>)\s*(?:Server|Watching for you|Calendars)\b)/.test(said.after) && !/Watching for you \(Settings$/.test(said.before);
+        return isOld && !elsewhere ? [`${file.replace(/\\/g, "/")}:${said.line}: "Settings → ${said.after.slice(0, 50)}"`] : [];
+      }));
+    expect(stale).toEqual([]);
+  });
+
   it("catches a tab that is gone, a section that is not there, and lets another program's settings be", () => {
     expect(wrongDirection("Connect it in Settings", "Providers.")).toContain("no such tab");
     expect(wrongDirection("Connect it in Settings", "Security → Teleporter")).toContain("Teleporter");

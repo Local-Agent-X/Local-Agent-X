@@ -249,7 +249,7 @@ function clearReadInbox() {
 function openInboxLink(n) {
   var link = n.link || {};
   var call = function (name, arg) { if (typeof window[name] === 'function') window[name](arg); };
-  if (n.kind === 'update') { if (typeof openSettings === 'function') openSettings('general'); return; }
+  if (n.kind === 'update') { if (typeof openSettings === 'function') openSettings('hq'); return; }
   // An item from one of the user's personal agents opens that agent's chat (inbox-agents.js).
   if (typeof openInboxAgent === 'function' && openInboxAgent(n)) return;
   if (link.issueId || link.agentId) {

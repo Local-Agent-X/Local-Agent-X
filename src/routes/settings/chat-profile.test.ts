@@ -5,7 +5,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Readable } from "node:stream";
-import { CHOICES_UNREADABLE, looserChatText, startOverText } from "../../autonomy/asking-rules-text.js";
+import { askingTexts, CHOICES_UNREADABLE, looserChatText, startOverText } from "../../autonomy/asking-rules-text.js";
 import { _resetChatProfilesForTest, chatChoiceOf, setChatChoice } from "../../autonomy/chat-profile.js";
 import { deedsOf } from "../../autonomy/deeds.js";
 import { AGENT_IN_COMMAND, loadProfileName, saveProfileName } from "../../autonomy/profile-store.js";
@@ -27,6 +27,7 @@ vi.mock("node:fs", async (original) => {
 
 const PATH = "/api/autonomy/chat-profile";
 const CHAT = "chat-picker";
+const PHONE_LINES = JSON.parse(readFileSync(new URL("./chat-profile.phone-lines.json", import.meta.url), "utf-8")) as Record<string, { line: string; summary: string; status: string }>;
 const broadcastAll = vi.fn();
 let dir: string;
 const prev = process.env.LAX_DATA_DIR;
@@ -91,6 +92,20 @@ describe("what it says and sets", () => {
     const { body } = await request("GET");
     expect(body).toMatchObject({ applies: true, choice: null, effective: "Developer", app: "Developer", compared: "same", plan: false });
     expect(body.options.map((o: { id: string }) => o.id)).toEqual(["Plan", ...PROFILE_NAMES]);
+  });
+
+  it("gives all that each setting's text says, what is not asked about too", async () => {
+    const { profiles } = askingTexts();
+    const { body } = await request("GET");
+    expect(body.options.slice(1)).toEqual(PROFILE_NAMES.map((id) => ({ id, summary: profiles[id].summary, status: profiles[id].status })));
+  });
+
+  // The paired phone shows a line of its own for a setting only while the text it was
+  // written from is exactly the one sent. This copy of its file says when that ends.
+  it.each(Object.entries(PHONE_LINES))("the phone's line for %s was written from the text sent now", async (id, { line, summary, status }) => {
+    const sent = (await request("GET")).body.options.find((o: { id: string }) => o.id === id);
+    expect(sent, `The words for ${id} changed, so the phone no longer shows its line "${line}" but these words whole. `
+      + "Read the line against them, correct app/src/chat/permissionLines.json in agentxos-mobile, and copy that file to src/routes/settings/chat-profile.phone-lines.json.").toEqual({ id, summary, status });
   });
 
   it("sets one chat, tells every window which, and leaves the app's setting alone", async () => {

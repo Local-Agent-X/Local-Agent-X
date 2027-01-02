@@ -10,6 +10,7 @@ import { createLogger } from "../logger.js";
 import { isLocalOnlyMode, LOCAL_ONLY_BLOCK_MESSAGE } from "../local-only-policy.js";
 import { providerErrorFieldsOf, readErrorBody, RefreshRefusedError } from "../provider-error.js";
 import { forgetProviderUsage } from "../providers/usage-windows.js";
+import { SIGNED_OUT_MEANWHILE, SignInEndedError, watchSignOut } from "./sign-in-flow.js";
 const logger = createLogger("auth-anthropic");
 
 /**
@@ -100,6 +101,7 @@ export function refreshAnthropicTokens(tokens: AnthropicTokens): Promise<Anthrop
 }
 
 async function requestAnthropicRefresh(tokens: AnthropicTokens): Promise<AnthropicTokens> {
+  const isSignedOut = watchSignOut("anthropic");
   const res = await fetch(TOKEN_URL, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -131,6 +133,7 @@ async function requestAnthropicRefresh(tokens: AnthropicTokens): Promise<Anthrop
     provider: "anthropic",
   };
 
+  if (isSignedOut()) throw new SignInEndedError(SIGNED_OUT_MEANWHILE);
   saveAnthropicTokens(newTokens);
   return newTokens;
 }
@@ -176,7 +179,7 @@ export async function getAnthropicApiKey(): Promise<string> {
     throw new Error("The Claude sign-in could not be renewed: the sign-in server could not be reached.", { cause: renewalFailure });
   }
 
-  throw new Error("Not signed in to a Claude subscription. Sign in via Settings → Account.");
+  throw new Error("Not signed in to a Claude subscription. Sign in via Settings → AI & Models.");
 }
 
 /**

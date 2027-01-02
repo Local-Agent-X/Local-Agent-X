@@ -17,6 +17,7 @@ import { loadTokens, refreshTokens } from "./index.js";
 import { loadAnthropicTokens, refreshAnthropicTokens } from "./anthropic.js";
 import { clearXaiTokensIfStill, loadXaiTokens, refreshXaiTokens } from "./xai.js";
 import { ENDING_LIFETIME_MS, noteSignInEnding, noteSignInHealthy, noteSignInLost, type SignInProvider } from "./sign-in-notice.js";
+import { watchSignOut } from "./sign-in-flow.js";
 import { isLocalOnlyMode, registerLocalOnlyTeardown } from "../local-only-policy.js";
 import { borrowsASignIn } from "./storage.js";
 
@@ -71,6 +72,7 @@ async function tickTarget<T>(t: RefreshTarget<T>): Promise<void> {
   if (abandonedRefreshTokens.has(refreshToken)) return; // already gave up on this exact token
   if (lostProviders.delete(t.provider)) noteSignInHealthy(t.provider); // signed in again since
   if (Date.now() < expiresAt - REFRESH_WINDOW_MS) return;
+  const isSignedOut = watchSignOut(t.provider);
   try {
     const fresh = await t.refresh(tokens);
     logger.info(`[auth-refresh] ${t.provider} tokens refreshed proactively`);
@@ -78,6 +80,7 @@ async function tickTarget<T>(t: RefreshTarget<T>): Promise<void> {
     if (t.warnsEnding && freshExpiry && freshExpiry - Date.now() < ENDING_LIFETIME_MS) noteSignInEnding(t.provider, freshExpiry);
     else noteSignInHealthy(t.provider);
   } catch (e) {
+    if (isSignedOut()) return; // nothing is lost: the user gave it up
     const msg = (e as Error).message;
     // One the provider refused is never retried: a 12-day-expired token once logged an error every 2 minutes.
     if (!renewalWasRefused(e)) {
@@ -91,7 +94,7 @@ async function tickTarget<T>(t: RefreshTarget<T>): Promise<void> {
     }
     abandonedRefreshTokens.add(refreshToken);
     lostProviders.add(t.provider);
-    logger.error(`[auth-refresh] ${t.provider} refresh token is dead (${msg}) — giving up until you re-login (Settings → Account). Will not retry.`);
+    logger.error(`[auth-refresh] ${t.provider} refresh token is dead (${msg}) — giving up until you re-login (Settings → AI & Models). Will not retry.`);
     t.onDead?.(refreshToken);
     noteSignInLost(t.provider, msg);
   }

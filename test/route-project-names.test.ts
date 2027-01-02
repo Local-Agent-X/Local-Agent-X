@@ -1,8 +1,8 @@
 /**
  * GET /api/project-names: what a paired phone reads to group its chats by
- * project. It carries the id, the name and whether it is a code folder, and
- * nothing else a project holds. POST makes an ordinary project from a name,
- * reads nothing else sent, and answers with the same three fields.
+ * project. It carries the id, the name, whether it is a code folder and when it
+ * was last used, and nothing else a project holds. POST makes an ordinary project from a name,
+ * reads nothing else sent, and answers with its id, name and codeFolder.
  */
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { ServerContext } from "../src/server-context.js";
@@ -21,23 +21,25 @@ const PROJECTS: Project[] = [
 
 async function request(method: string, projects: unknown[]) {
   const cap = mockResponse();
-  const ctx = { projectStore: { list: () => projects } } as unknown as ServerContext;
+  const sessionStore = { list: () => [{ id: "c1", projectId: "proj-a", updatedAt: 50 }, { id: "c2", projectId: "proj-a", updatedAt: 70 }, { id: "c3", projectId: "proj-a", updatedAt: 90, removedAt: 90 }] };
+  const ctx = { projectStore: { list: () => projects }, sessionStore } as unknown as ServerContext;
   const handled = await handleProjectRoutes(method, new URL("http://test/api/project-names"), mockJsonRequest({}), cap.res, ctx, "user");
   return { handled, cap };
 }
 
 describe("GET /api/project-names", () => {
-  it("lists every project, code folder or not, as id, name and codeFolder only", async () => {
+  it("lists every project, code folder or not, by id and name, with when it was last used, and nothing else it holds", async () => {
     // Fields a stored project may hold beyond the type, as an older or newer build wrote them.
     const stored = PROJECTS.map((p) => ({ ...p, instructions: "do not share", files: ["C:/clients/shop/plan.md"] }));
     const { cap } = await request("GET", stored);
     expect(cap.status).toBe(200);
     const body: unknown = JSON.parse(cap.body);
     expect(body).toStrictEqual([
-      { id: "proj-a", name: "Shop", codeFolder: false },
-      { id: "proj-b", name: "app", codeFolder: true },
+      { id: "proj-a", name: "Shop", codeFolder: false, lastActivityAt: 70 },
+      { id: "proj-b", name: "app", codeFolder: true, lastActivityAt: 2 },
     ]);
-    expect(parseProjectNames(body)).toEqual(body);
+    // A phone from before the last activity was sent reads the list as it did.
+    expect(parseProjectNames(body)).toEqual([{ id: "proj-a", name: "Shop", codeFolder: false }, { id: "proj-b", name: "app", codeFolder: true }]);
   });
 
   it("is an empty list when there are no projects", async () => {

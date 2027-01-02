@@ -141,6 +141,16 @@ export const DEVICE_HTTP_ROUTES: ReadonlyArray<{ path: RegExp; methods: readonly
   // ordinary project from a name and reads nothing else sent. Changing or deleting
   // one, and all of /api/projects (folders, agents, secrets, tools), stays out.
   { path: /^\/api\/project-names$/, methods: ["GET", "POST"] },
+  // One project's page (routes/agents/project-page.ts), by the owner's call
+  // (2027-01-02): its name, the instructions the owner writes for its chats, the
+  // files in its own folder and its memory. The phone saves the instructions, adds
+  // files it has uploaded and moves one to the app's trash; the memory is read only.
+  // No folder path, agent, secret or tool of the project is in it, a code folder
+  // has no page, and /api/projects stays out.
+  { path: /^\/api\/project-page\/proj-[A-Za-z0-9_-]+$/, methods: ["GET"] },
+  { path: /^\/api\/project-page\/proj-[A-Za-z0-9_-]+\/instructions$/, methods: ["PUT"] },
+  { path: /^\/api\/project-page\/proj-[A-Za-z0-9_-]+\/files$/, methods: ["POST"] },
+  { path: /^\/api\/project-page\/proj-[A-Za-z0-9_-]+\/files\/[^/]+$/, methods: ["DELETE"] },
   // Update this app (update-from-phone.ts), by the owner's call (2027-01-01): where
   // the update stands, and three presses. One carries the stamp of the running work it
   // showed (updates-phone.ts), the others nothing. The phone can't name a

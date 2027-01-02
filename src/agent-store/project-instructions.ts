@@ -1,7 +1,7 @@
 /**
  * A project's instructions: what the owner wrote for every chat in it, kept on
  * its record. Written from the project's page only, on this computer or a
- * paired phone (routes/project-page/); read into prompts by
+ * paired phone (routes/agents/project-page.ts); read into prompts by
  * context/project-instructions-section.ts.
  */
 import { createHash } from "node:crypto";

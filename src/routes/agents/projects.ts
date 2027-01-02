@@ -4,8 +4,10 @@ import type { Project } from "../../agent-store/index.js";
 import type { ProjectName } from "../../broker-transport/vendor/index.js";
 import { seedProjectRosters } from "../../project-rosters.js";
 import { createLogger } from "../../logger.js";
+import { forgetSidebarChat, pinnedChats, projectPin, sidebarOrder } from "../../session/sidebar-order.js";
 import { codeSessionFolder } from "../../session/project-folder.js";
 import { broadcastProjectsChanged, codeFolderProject } from "../../agent-store/code-folder-project.js";
+import { projectActivity } from "./project-activity.js";
 import { browseCodeFolders } from "./code-folder-browse.js";
 import { makeNewCodeFolder } from "./new-code-folder.js";
 
@@ -41,10 +43,12 @@ export const handleProjectRoutes: RouteHandler = async (method, url, req, res, c
   }
   if (method === "POST" && url.pathname === "/api/code-folders/new") { await answerNewCodeFolder(await safeParseBody(req), ctx, json); return true; }
 
-  // Every project by name, for the phone to group its chats by, and making one
+  // Every project by name, with when it was last used, for the phone to group
+  // its chats by and list its projects, and making one
   // from a name alone (the same allowlist).
   if (method === "GET" && url.pathname === "/api/project-names") {
-    json(200, ctx.projectStore.list().map(projectNameView)); return true;
+    const lastActivityAt = projectActivity(ctx.sessionStore);
+    json(200, ctx.projectStore.list().map((p) => ({ ...projectNameView(p), lastActivityAt: lastActivityAt(p) }))); return true;
   }
   if (method === "POST" && url.pathname === "/api/project-names") {
     await createProjectByName(await safeParseBody(req), ctx, json); return true;
@@ -73,7 +77,7 @@ export const handleProjectRoutes: RouteHandler = async (method, url, req, res, c
     const body = await safeParseBody(req);
     if (!body) { json(400, { error: "Invalid JSON" }); return true; }
     // The instructions are the owner's words, saved through the project's page
-    // (routes/project-page/), which the agent cannot reach; this route it can.
+    // (routes/agents/project-page.ts), which the agent cannot reach; this route it can.
     const { instructions: _ownersWords, ...fields } = body;
     const updated = ctx.projectStore.update(id, fields as Partial<Project>);
     if (!updated) { json(404, { error: "Project not found" }); return true; }
@@ -99,6 +103,7 @@ export const handleProjectRoutes: RouteHandler = async (method, url, req, res, c
     }
     const deleted = ctx.projectStore.delete(id);
     if (deleted) {
+      unpinProject(id, ctx);
       try { ctx.agentSync.notifyChange(`project-delete:${id}`); } catch {}
       await broadcastProjectsChanged();
     }
@@ -135,6 +140,14 @@ async function createSeededProject(fields: Parameters<ServerContext["projectStor
   await seedProjectRosters(project.id, fields.agentIds, ctx.projectStore);
   await broadcastProjectsChanged();
   return project;
+}
+
+/** A deleted project leaves the pins, and every window and the phone are told. */
+function unpinProject(id: string, ctx: ServerContext): void {
+  const pin = projectPin(id);
+  if (!pinnedChats().includes(pin)) return;
+  forgetSidebarChat(pin);
+  ctx.broadcastAll({ type: "settings_changed", settings: { pinnedChats: pinnedChats(), sidebarOrder: sidebarOrder() } });
 }
 
 /** The longest name a paired phone may give a project. */

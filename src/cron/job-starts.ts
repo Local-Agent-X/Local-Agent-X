@@ -12,6 +12,7 @@
 import { createLogger } from "../logger.js";
 import { getIntervalMs, msSinceLastCronOccurrence, msUntilNextCron } from "./cron-parser.js";
 import type { CronJob } from "./cron-service-types.js";
+import { msUntilIntervalDue } from "./interval-count.js";
 
 const logger = createLogger("cron-service");
 
@@ -19,14 +20,18 @@ const logger = createLogger("cron-service");
 export const MAX_TIMER_WAIT_MS = 20 * 24 * 3600_000;
 /** How long a run waits for others to finish before it is tried again. */
 const WAIT_MS = 60_000;
+/** How long after the app starts, or the job is found overdue, a missed run is caught up. */
+export const CATCH_UP_MS = 60_000;
 
 /** The one place a timer is made. It waits `ms`, however long, in steps no Node
  *  timer overflows; one that repeats waits as long again each time, until stopped. */
 class Timer {
   private handle: ReturnType<typeof setTimeout> | undefined;
+  /** When this wait began, on the clock timers run on. */
+  private since = performance.now();
 
   constructor(private readonly ms: number, private readonly fire: () => void, private readonly repeats = false) {
-    if (repeats && ms <= MAX_TIMER_WAIT_MS) this.handle = setInterval(fire, ms);
+    if (repeats && ms <= MAX_TIMER_WAIT_MS) this.handle = setInterval(() => this.end(), ms);
     else this.wait(ms);
   }
 
@@ -35,9 +40,16 @@ class Timer {
     this.handle = setTimeout(() => {
       if (ms > step) { this.wait(ms - step); return; }
       if (this.repeats) this.wait(this.ms);
-      this.fire();
+      this.end();
     }, step);
   }
+
+  private end(): void {
+    this.since = performance.now(); // the next wait begins here, late or not
+    this.fire();
+  }
+
+  left(): number { return Math.max(0, this.ms - (performance.now() - this.since)); }
 
   stop(): void { clearTimeout(this.handle); } // an interval's too
 }
@@ -63,9 +75,7 @@ interface ScheduleTimer {
   timer: Timer;
   schedule: string;
   tz: string | undefined;
-  /** A fixed interval, and when its wait began on the clock timers run on. */
-  every?: number;
-  since: number;
+  isInterval: boolean;
 }
 interface DelayedStart {
   timer: Timer;
@@ -83,12 +93,15 @@ export class JobStarts {
    *  and a run caught up, that it is still missed. */
   private mayStart(job: CronJob | undefined, opts: StartOptions): job is CronJob {
     if (job === undefined || opts.manual) return job !== undefined;
-    return job.enabled && this.host.isOn() && (!opts.isCatchUp || this.isMissed(job));
+    return job.enabled && this.host.isOn() && (!opts.isCatchUp || this.msSinceMissed(job) !== null);
   }
 
-  /** The run it was due has not been made since, and is not being made now. */
-  private isMissed(job: CronJob): boolean {
-    return !this.host.isRunning(job.id) && msSinceLastCronOccurrence(job.schedule, job.lastRun, job.tz) !== null;
+  /** How long ago the job should have run and has not since; null when it is owed no run. */
+  msSinceMissed(job: CronJob): number | null {
+    const every = getIntervalMs(job.schedule);
+    if (every === null) return msSinceLastCronOccurrence(job.schedule, job.lastRun, job.tz);
+    const ms = msUntilIntervalDue(job, every);
+    return ms <= 0 ? -ms : null;
   }
 
   private async start(id: string, opts: StartOptions): Promise<void> {
@@ -96,14 +109,18 @@ export class JobStarts {
     if (this.mayStart(job, opts)) await this.host.run(job, opts);
   }
 
-  /** Put the job on its schedule as it is now, in place of any timer it has. */
-  arm(id: string): void {
+  /** Put the job on its schedule as it is now, in place of any timer it has. An
+   *  interval that is overdue is caught up after `overdueIn`. */
+  arm(id: string, overdueIn = CATCH_UP_MS): void {
     this.disarm(id);
     const job = this.host.job(id);
     if (!this.mayStart(job, { manual: false })) return;
     const every = getIntervalMs(job.schedule);
-    if (every) this.armInterval(job, every);
-    else this.armCron(job);
+    if (every === null) { this.armCron(job); return; }
+    const left = msUntilIntervalDue(job, every);
+    if (left <= 0) this.catchUp(id, overdueIn);
+    else this.drop("catch-up", id);
+    this.armInterval(job, every, left > 0 ? left : every);
   }
 
   private disarm(id: string): void {
@@ -111,13 +128,13 @@ export class JobStarts {
     this.schedules.delete(id);
   }
 
-  private armInterval({ id, schedule, tz }: CronJob, every: number): void {
-    const timer = new Timer(every, () => {
-      armed.since = performance.now(); // the next wait begins here, late or not
-      void this.start(id, { manual: false });
-    }, true);
-    const armed: ScheduleTimer = { timer, schedule, tz, every, since: performance.now() };
-    this.schedules.set(id, armed);
+  /** Run it every `every` ms, the first time after `first`. */
+  private armInterval(job: CronJob, every: number, first: number): void {
+    const { id, schedule, tz } = job;
+    const timer = first < every
+      ? new Timer(first, () => { this.armInterval(job, every, every); void this.start(id, { manual: false }); })
+      : new Timer(every, () => void this.start(id, { manual: false }), true);
+    this.schedules.set(id, { timer, schedule, tz, isInterval: true });
   }
 
   private armCron({ id, name, schedule, tz }: CronJob): void {
@@ -131,17 +148,18 @@ export class JobStarts {
         // Paused, or put on a schedule again, while it ran: this timer is no longer the job's.
         if (this.schedules.get(id) === armed) this.arm(id);
       }));
-    const armed: ScheduleTimer = { timer, schedule, tz, since: performance.now() };
+    const armed: ScheduleTimer = { timer, schedule, tz, isInterval: false };
     this.schedules.set(id, armed);
     logger.info(`[cron] ${name}: next run at ${new Date(Date.now() + ms).toLocaleString()} (${Math.round(ms / 60000)}m from now)`);
   }
 
-  /** When a fixed interval's timer fires next, read off the timer's own clock;
-   *  undefined for any other schedule, whose next run is its next matching time. */
+  /** When a fixed interval's timer fires next, or the run it is owed is caught up,
+   *  read off the timer's own clock; undefined for any other schedule, whose next
+   *  run is its next matching time. */
   nextIntervalAt(id: string): number | undefined {
-    const timer = this.schedules.get(id);
-    if (timer?.every === undefined) return undefined;
-    return Math.round(Date.now() + Math.max(0, timer.every - (performance.now() - timer.since)));
+    const armed = this.schedules.get(id);
+    if (!armed?.isInterval) return undefined;
+    return Math.round(Date.now() + (this.delayed["catch-up"].get(id)?.timer ?? armed.timer).left());
   }
 
   /** Make the timers match jobs read again from disk; one that did not change keeps its own. */
@@ -161,10 +179,30 @@ export class JobStarts {
     const timer = new Timer(ms, () => {
       const { opts: now } = starts.get(id)!; // dropping it clears this timer
       starts.delete(id);
-      void this.start(id, now);
+      if (kind === "catch-up") this.startMissed(id, now);
+      else void this.start(id, now);
     });
     starts.set(id, { timer, opts });
   }
+  private drop(kind: DelayKind, id: string): void {
+    this.delayed[kind].get(id)?.timer.stop();
+    this.delayed[kind].delete(id);
+  }
+
+  /** While the job runs, that is the run it was owed; an interval's may be one by
+   *  hand, which is not, so it is asked again once that has ended. */
+  private startMissed(id: string, opts: StartOptions): void {
+    const job = this.host.job(id);
+    if (!this.mayStart(job, opts)) return;
+    const every = getIntervalMs(job.schedule);
+    if (this.host.isRunning(id)) {
+      if (every !== null) this.catchUp(id, CATCH_UP_MS);
+      return;
+    }
+    if (every !== null) { this.disarm(id); this.armInterval(job, every, every); } // the next is counted from this one
+    void this.start(id, opts);
+  }
+
   catchUp(id: string, ms: number): void { this.later("catch-up", id, { manual: false, isCatchUp: true }, ms); }
   retry(id: string, ms: number): void { this.later("retry", id, { manual: false }, ms); }
 
@@ -193,10 +231,8 @@ export class JobStarts {
   /** Drop all its schedule would start. One asked for by hand goes on waiting. */
   cancelSchedule(id: string): StartOptions | undefined {
     this.disarm(id);
-    for (const kind of ["catch-up", "retry"] as const) {
-      this.delayed[kind].get(id)?.timer.stop();
-      this.delayed[kind].delete(id);
-    }
+    this.drop("catch-up", id);
+    this.drop("retry", id);
     return this.delayed.wait.get(id)?.opts.manual === false ? this.takeWaiting(id) : undefined;
   }
 

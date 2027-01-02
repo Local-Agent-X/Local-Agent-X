@@ -17,7 +17,6 @@ import { join } from "node:path";
 
 import { createLogger } from "../logger.js";
 import {
-  msSinceLastCronOccurrence,
   getIntervalMs,
   msUntilNextRun,
   isValidTimeZone,
@@ -38,7 +37,8 @@ import {
 import { inboxJobPauseOver } from "../inbox/producers.js";
 import { hasHadItsRun } from "./one-time-run.js";
 import { recordSkip, runJob } from "./cron-service-execute.js";
-import { JobStarts, type StartOptions } from "./job-starts.js";
+import { countIntervalFrom, settleIntervalCount } from "./interval-count.js";
+import { CATCH_UP_MS, JobStarts, type StartOptions } from "./job-starts.js";
 import { MissionChangeNotice } from "./mission-changes.js";
 import type { ProfileName } from "../autonomy/profiles.js";
 import type { ImageEngine } from "../tools/image-tools/image-engine.js";
@@ -93,6 +93,8 @@ export class CronService {
   private agentJobPausedHandler: ((job: AgentJobPause) => void) | null = null;
   /** @internal accessed by cron-service-execute.ts */
   running = new Set<string>();
+  /** Loading settled an interval's count (interval-count.ts): kept from the start on. */
+  private hasUnsavedCounts = false;
   private runAborts = new Map<string, AbortController>();
   /** @internal accessed by cron-service-execute.ts */
   transientRetryCount = new Map<string, number>();
@@ -124,8 +126,12 @@ export class CronService {
     if (!existsSync(this.jobsFile)) return;
     try {
       const data = JSON.parse(readFileSync(this.jobsFile, "utf-8"));
+      const before = new Map(this.jobs_internal);
       this.jobs_internal.clear();
       for (const job of data as CronJob[]) {
+        const { intervalSince } = job;
+        settleIntervalCount(job, before.get(job.id), () => this.history.list(job.id, Infinity));
+        if (job.intervalSince !== intervalSince) this.hasUnsavedCounts = true;
         if (job.once && job.finished === undefined) job.finished = hasHadItsRun(job, this.history.list(job.id, Infinity));
         this.jobs_internal.set(job.id, job);
       }
@@ -163,6 +169,7 @@ export class CronService {
     try {
       writeFileSync(tmpPath, JSON.stringify([...this.jobs_internal.values()], null, 2), "utf-8");
       renameSync(tmpPath, this.jobsFile);
+      this.hasUnsavedCounts = false;
     } catch (e) {
       try { if (existsSync(tmpPath)) unlinkSync(tmpPath); } catch { /* tmp cleanup is best-effort */ }
       logger.error(`[cron] FAILED to persist ${this.jobsFile}: ${(e as Error).message} — in-memory state diverges from disk until next successful save`);
@@ -206,17 +213,18 @@ export class CronService {
     let catchUpIndex = 0;
     for (const job of this.jobs_internal.values()) {
       if (!job.enabled) continue;
-      this.starts.arm(job.id);
-
-      const msSince = msSinceLastCronOccurrence(job.schedule, job.lastRun, job.tz);
-      if (msSince === null || msSince > 24 * 3600_000) continue;
+      const msSince = this.starts.msSinceMissed(job);
+      // A time of day missed longer ago is past; an interval's run is owed until it is made.
+      if (msSince === null || (msSince > 24 * 3600_000 && getIntervalMs(job.schedule) === null)) { this.starts.arm(job.id); continue; }
 
       const missedTime = new Date(Date.now() - msSince).toISOString();
-      const delay = 60_000 + catchUpIndex * 30_000;
+      const delay = CATCH_UP_MS + catchUpIndex * 30_000;
       catchUpIndex++;
       logger.info(`[cron] Catching up missed run for ${job.name} (last run: ${job.lastRun || "never"}, missed scheduled time: ${missedTime})`);
+      this.starts.arm(job.id, delay);
       this.starts.catchUp(job.id, delay);
     }
+    if (this.hasUnsavedCounts) this.saveJobs();
     logger.info(`[cron] Started with ${this.jobs_internal.size} jobs`);
   }
 
@@ -231,6 +239,7 @@ export class CronService {
       job.consecutiveFailures = 0;
       delete job.pausedAfterFailures;
       if (job.once) job.finished = false;
+      countIntervalFrom(job);
       inboxJobPauseOver(job.id);
       return;
     }
@@ -243,12 +252,14 @@ export class CronService {
     if (waiting) recordSkip(this, job, new Date().toISOString(), waiting.manual, why);
   }
 
-  /** @internal called by cron-service-execute.ts: too many failures in a row */
-  pauseAfterFailures(job: CronJob): void {
+  /** @internal called by cron-service-execute.ts: too many failures in a row. False when there is no such job any more. */
+  pauseAfterFailures(job: CronJob): boolean {
+    if (!this.jobs_internal.has(job.id)) return false; // deleted while it ran: nothing to pause, or to resume
     job.pausedAfterFailures = job.consecutiveFailures;
     this.setEnabled(job, false);
     this.saveJobs();
     this.tellAgent(job);
+    return true;
   }
 
   /**
@@ -309,6 +320,7 @@ export class CronService {
       ...(opts?.allowedTools?.length ? { allowedTools: opts.allowedTools } : {}),
       ...(opts?.agent ? { agent: opts.agent } : {}),
     };
+    countIntervalFrom(job);
     this.jobs_internal.set(id, job);
     this.saveJobs();
     this.starts.arm(id);
@@ -325,8 +337,15 @@ export class CronService {
     const { enabled, ...fields } = updates;
     // Given another time, a one-time job has not had that one.
     const isMoved = (["schedule", "tz", "once"] as const).some((f) => f in fields && fields[f] !== job[f]);
+    const isRescheduled = fields.schedule !== undefined && fields.schedule !== job.schedule;
     Object.assign(job, fields, { id });
     if (isMoved) job.finished = job.once ? false : undefined;
+    if (isRescheduled) countIntervalFrom(job);
+    // What was still to start for the time it had would be taken for the run at its new one.
+    if (isMoved && job.once) {
+      this.transientRetryCount.delete(id);
+      this.recordDropped(job, this.starts.cancelSchedule(id), "given another time before it could start");
+    }
     if (enabled !== undefined) this.setEnabled(job, Boolean(enabled));
     this.saveJobs();
     this.starts.arm(id);

@@ -26,9 +26,13 @@ beforeEach(() => {
   vi.useFakeTimers();
   vi.setSystemTime(START);
   dataDir = mkdtempSync(join(tmpdir(), "job-starts-"));
-  cron = new CronService(dataDir);
   [started, takes] = [[], {}];
   outcome = () => ({ output: "ok", status: "success" });
+  open();
+});
+/** The service on the jobs as they are on disk, as the app opens it. */
+function open(): void {
+  cron = new CronService(dataDir);
   const run = async (id: string): Promise<ExecuteResult> => {
     const name = cron.get(id)!.name;
     started.push(`${name}@${(Date.now() - START) / MIN}`);
@@ -37,7 +41,14 @@ beforeEach(() => {
   };
   cron.onExecute(run);
   cron.onAgentJob((job) => run(job.id));
-});
+}
+/** The app closed for `off` minutes, and started again. */
+async function restart(off = 0): Promise<void> {
+  cron.stop();
+  await pass(off);
+  open();
+  cron.start();
+}
 afterEach(() => {
   cron.stop();
   vi.useRealTimers();
@@ -84,7 +95,7 @@ describe("a paused job does not start", () => {
     expect(cron.getNextRunAt(job)).toBeNull();
     cron.updateSettings({ enabled: true });
     await pass(5);
-    expect(started.slice(2)).toEqual(["a@67", "a@70", "b@71"]); // the first catches up what was missed
+    expect(started.slice(2)).toEqual(["a@67", "b@67.5", "a@70"]); // each catches up once what was missed
   });
 
   it.each([
@@ -276,6 +287,144 @@ it("an interval longer than one timer can wait runs when it is due, and says whe
   cron.toggle(job.id);
   await pass(40 * day);
   expect(started).toHaveLength(2);
+});
+
+describe("a fixed interval counts on across restarts", () => {
+  const HOUR = 60;
+  const DAY = 24 * HOUR;
+  const next = (job: CronJob): number => (Date.parse(cron.getNextRunAt(cron.get(job.id)!)!) - START) / MIN;
+
+  it("so a daily job runs on a computer restarted every 20 hours, when it says it will", async () => {
+    const job = make("day", "1d");
+    for (let i = 1; i <= 10; i += 1) {
+      await pass(20 * HOUR);
+      await restart();
+      expect(next(job)).toBe((Math.floor((i * 20) / 24) + 1) * DAY);
+    }
+    expect(started).toEqual([1, 2, 3, 4, 5, 6, 7, 8].map((day) => `day@${day * DAY}`));
+  });
+
+  it("and one of 30 days, past what one timer can wait", async () => {
+    const job = make("month", "30d");
+    for (let i = 0; i < 35; i += 1) { await pass(DAY); await restart(); }
+    expect(started).toEqual([`month@${30 * DAY}`]);
+    expect(next(job)).toBe(60 * DAY);
+  });
+
+  it("overdue at the start, it runs once, in turn and within the limit, and counts on from that", async () => {
+    const [a, b, paused] = [make("a", "15m"), make("b", "*/15 * * * *"), make("paused", "15m")];
+    cron.toggle(paused.id);
+    await restart(3 * DAY);
+    cron.updateSettings({ maxConcurrent: 1 });
+    takes = { a: 2 };
+    const at = 3 * DAY;
+    expect([next(a), next(b), cron.getNextRunAt(cron.get(paused.id)!)]).toEqual([at + 1, at + 1.5, null]);
+    await pass(14);
+    expect(started).toEqual([`a@${at + 1}`, `b@${at + 3.5}`]);
+    expect(next(a)).toBe(at + 16);
+    await pass(3);
+    expect(started.slice(2)).toEqual([`a@${at + 16}`]);
+  });
+
+  it("and not at every start when it is not", async () => {
+    make("a", "15m");
+    for (let i = 0; i < 9; i += 1) { await pass(4); await restart(); }
+    expect(started).toEqual(["a@15", "a@30"]);
+  });
+
+  it("from the latest of its scheduled run, and being switched on or given another interval; not a run by hand, or an edit", async () => {
+    const job = make("a", "1h");
+    await pass(30);
+    await cron.executeJob(job, { manual: true });
+    cron.update(job.id, { prompt: "q" });
+    expect(next(job)).toBe(60);
+    await restart();
+    expect(next(job)).toBe(60);
+    cron.update(job.id, { schedule: "2h" });
+    await pass(10);
+    await restart();
+    expect(next(job)).toBe(150);
+    cron.toggle(job.id);
+    await pass(300);
+    cron.toggle(job.id);
+    await restart();
+    expect(next(job)).toBe(460);
+    expect(started).toEqual(["a@30"]);
+  });
+
+  it("from its history, for a job from before the count was kept", async () => {
+    const job = make("a", "1h");
+    await pass(70);
+    sync(({ intervalSince: _unrecorded, ...old }) => old);
+    await restart();
+    expect(next(job)).toBe(120);
+  });
+
+  it("and is not stalled by a clock set back", async () => {
+    make("day", "1d");
+    await pass(25 * HOUR);
+    expect(started).toHaveLength(1);
+    vi.setSystemTime(START - 30 * DAY * MIN);
+    for (let i = 0; i < 6; i += 1) { await restart(); await pass(20 * HOUR); }
+    expect(started.length).toBeGreaterThanOrEqual(5);
+  });
+
+  it("owed a run while one by hand is going, it has it after that", async () => {
+    const job = make("month", "30d");
+    await restart(31 * DAY);
+    takes = { month: 4.5 };
+    void cron.executeJob(cron.get(job.id)!, { manual: true });
+    await pass(20);
+    expect(started).toEqual([`month@${31 * DAY}`, `month@${31 * DAY + 5}`]);
+  });
+});
+
+it("a jobs.json that cannot be read is left as it is at the start", async () => {
+  make("a", "1h");
+  const file = join(dataDir, "cron", "jobs.json");
+  writeFileSync(file, "[{ half");
+  await restart();
+  expect(readFileSync(file, "utf-8")).toBe("[{ half");
+});
+
+describe("a one-time job given another time", () => {
+  it.each([["schedule", { schedule: "9 12 5 1 *" }, 9], ["time zone", { tz: "Asia/Kolkata", schedule: "35 17 5 1 *" }, 5]])("(%s) while it runs has that one", async (_what, change, at) => {
+    takes = { once: 2 };
+    const job = make("once", "1 12 5 1 *", { once: true });
+    await pass(2);
+    cron.update(job.id, change);
+    await pass(2);
+    expect(job).toMatchObject({ enabled: true, finished: false });
+    await pass(20);
+    expect(started).toEqual(["once@1", `once@${at}`]);
+    expect(job).toMatchObject({ enabled: false, finished: true });
+  });
+
+  it.each([["while the run that fails is going", 1.5], ["before that is tried again", 0.1]])("%s, and is not tried again for the one it had", async (_when, minutes) => {
+    takes = { once: minutes };
+    outcome = () => { throw new Error("no network"); };
+    const job = make("once", "1 12 5 1 *", { once: true });
+    await pass(2);
+    cron.update(job.id, { schedule: "9 12 5 1 *" });
+    await pass(6);
+    outcome = () => ({ output: "ok", status: "success" });
+    await pass(20);
+    expect(started).toEqual(["once@1", "once@9"]);
+  });
+});
+
+it("failures do not pause a job deleted during the last of them, so its agent is told nothing", async () => {
+  const told = vi.fn();
+  cron.onAgentJobPaused(told);
+  await syncAgentJobSchedules(cron, "tpl-steve", [{ jobId: "job-0000bbbb", name: "Gone", purpose: "p", schedule: "5m" }]);
+  const [job] = cron.list();
+  outcome = () => ({ output: "", status: "failed", errorMessage: "no" });
+  takes = { [job.name]: 1 };
+  await pass(25.5);
+  expect(started).toHaveLength(5);
+  await cron.delete(job.id);
+  await pass(5);
+  expect(told).not.toHaveBeenCalled();
 });
 
 describe("a run that was missed is caught up once", () => {

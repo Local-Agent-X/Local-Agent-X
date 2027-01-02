@@ -23,6 +23,7 @@ import {
   type ExecuteResult,
 } from "./cron-service-types.js";
 import type { CronService } from "./cron-service.js";
+import { countIntervalFrom } from "./interval-count.js";
 import type { StartOptions } from "./job-starts.js";
 import { AgentTemplateStore } from "../agent-store/index.js";
 import { inboxJobPaused, inboxJobResult } from "../inbox/producers.js";
@@ -38,6 +39,9 @@ export async function runJob(
   asked: StartOptions = { manual: false },
 ): Promise<void> {
   let job = toRun;
+  const { schedule, tz } = toRun;
+  // Given another time while it ran: this was not that run (finishOneTime).
+  const isMoved = (): boolean => job.schedule !== schedule || (job.tz || "") !== (tz || "");
   if (!svc.executeHandler) return;
   const scheduledAt = new Date().toISOString();
 
@@ -65,6 +69,7 @@ export async function runJob(
     const status = classifyStatus(result);
 
     job.lastRun = finishedAt;
+    if (!opts.manual) countIntervalFrom(job, startedAt);
     job.lastResult = summarize(result.output);
     if (result.reportPath) job.lastReportPath = result.reportPath;
     job.lastStatus = status;
@@ -112,6 +117,7 @@ export async function runJob(
     logger.error(`[cron] Job failed: ${job.name}:`, errorMessage);
 
     job.lastRun = finishedAt;
+    if (!opts.manual) countIntervalFrom(job, startedAt);
     job.lastResult = `ERROR: ${errorMessage}`;
     job.lastStatus = "error";
     job.lastErrorMessage = errorMessage;
@@ -132,11 +138,11 @@ export async function runJob(
     });
 
     postCronOutcome(job, errorMessage, false);
-    retryPending = scheduleTransientRetry(svc, job, opts);
+    retryPending = !(job.once && isMoved()) && scheduleTransientRetry(svc, job, opts);
     maybeAutoPause(svc, job);
   } finally {
     svc.running.delete(job.id);
-    if (!opts.manual) finishOneTime(svc, job, retryPending);
+    if (!opts.manual && !isMoved()) finishOneTime(svc, job, retryPending);
   }
 }
 
@@ -229,7 +235,7 @@ export function recordSkip(svc: CronService, job: CronJob, scheduledAt: string, 
  * Nov 3. It is kept, not deleted: a one-time "semiconductor report 30 minutes
  * before Monday's open" is a report he needs afterwards, and a delete purges
  * the run history and report with the mission. A failed run waits for its
- * retry first. A manual "Run now" ends nothing: the date has not come yet.
+ * retry first. One given another time while it ran has that one to come. A manual "Run now" ends nothing: the date has not come yet.
  */
 function finishOneTime(svc: CronService, job: CronJob, retryPending: boolean): void {
   if (!job.once || job.systemJob) return;
@@ -260,9 +266,8 @@ function maybeAutoPause(svc: CronService, job: CronJob): void {
   if (cap <= 0) return;
   if ((job.consecutiveFailures || 0) < cap) return;
   if (!job.enabled) return;
-  svc.pauseAfterFailures(job);
+  if (!svc.pauseAfterFailures(job)) return;
   logger.error(`[cron] Auto-paused job ${job.name} (${job.id}) after ${job.consecutiveFailures} consecutive failures`);
-  if (svc.get(job.id) !== job) return; // deleted while it ran: there is nothing to resume
   const agent = job.agent?.jobId === undefined ? null : AgentTemplateStore.getInstance().get(job.agent.agentId);
   inboxJobPaused({
     jobId: job.id, jobName: job.name, failures: job.consecutiveFailures || cap, why: job.lastErrorMessage || "it gave no reason",

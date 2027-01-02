@@ -78,6 +78,8 @@ export interface CronJob {
    *  was recorded, until it is loaded (one-time-run.ts). */
   finished?: boolean;
   lastSuccessAt?: string;
+  /** On a fixed interval: from when its next run is counted (interval-count.ts). */
+  intervalSince?: string;
   createdAt: string;
 }
 

@@ -28,6 +28,7 @@ import type { MemoryIndex } from "./index.js";
 import type { ExtractionOptions, ExtractionResult } from "./extract.js";
 import type { ConsolidationReport } from "./cognitive/consolidation/types.js";
 import { createLogger } from "../logger.js";
+import { resolveProviderContext } from "../providers/resolve-provider-context.js";
 
 const logger = createLogger("memory.consolidation-pipeline");
 
@@ -82,7 +83,8 @@ export async function runConsolidation(
     summary.repeats = await memory.sweepRepeatedFacts(opts.repeats);
   }
 
-  if (opts.supersede) {
+  // A fact is asked about once, so with nobody to ask, none is taken.
+  if (opts.supersede && await resolveProviderContext() !== null) {
     summary.supersession = await memory.sweepSupersededFacts(opts.supersede);
   }
 

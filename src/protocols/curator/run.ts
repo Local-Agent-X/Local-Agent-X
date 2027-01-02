@@ -1,16 +1,23 @@
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { createLogger } from "../../logger.js";
+import { resolveProviderContext } from "../../providers/resolve-provider-context.js";
 import { getAllProtocols } from "../../protocols/index.js";
 import { applyAutomaticTransitions, loadArchived } from "../archive.js";
 import { getSearchMisses } from "../usage.js";
 import { findClusters, loadEmbeddingCache } from "./clusters.js";
 import { askAuxiliaryModel } from "./llm-judgment.js";
 import { renderReport } from "./report.js";
-import { curatorDir, loadCuratorState, saveCuratorState } from "./state.js";
+import { curatorDir, loadCuratorState, saveCuratorState, shouldCurate } from "./state.js";
 import type { CuratorReport, RunCuratorOpts } from "./types.js";
 
 const logger = createLogger("protocols.curator");
+
+/** The daily pass. Null when it is not due, or when no provider is there to judge the
+ *  catalog: the report is the model's, so the day's pass waits for one. */
+export async function runCuratorWhenDue(): Promise<CuratorReport | null> {
+  return shouldCurate() && await resolveProviderContext() !== null ? runCurator() : null;
+}
 
 export async function runCurator(opts: RunCuratorOpts = {}): Promise<CuratorReport> {
   const ts = Date.now();

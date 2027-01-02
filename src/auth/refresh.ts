@@ -14,10 +14,9 @@
 // sat idle had nothing keeping it alive and nothing to say it had died.
 
 import { loadTokens, refreshTokens } from "./index.js";
-import { anthropicCliSignIn, loadAnthropicTokens, refreshAnthropicTokens } from "./anthropic.js";
+import { loadAnthropicTokens, refreshAnthropicTokens } from "./anthropic.js";
 import { clearXaiTokensIfStill, loadXaiTokens, refreshXaiTokens } from "./xai.js";
 import { ENDING_LIFETIME_MS, noteSignInEnding, noteSignInHealthy, noteSignInLost, type SignInProvider } from "./sign-in-notice.js";
-import { signInLostNoticeIsOpen } from "../inbox/producers.js";
 import { isLocalOnlyMode, registerLocalOnlyTeardown } from "../local-only-policy.js";
 import { borrowsASignIn } from "./storage.js";
 
@@ -155,13 +154,6 @@ export function signInIsDead(provider: SignInProvider): boolean {
   if (!tokens) return false;
   if (tokens.refreshToken) return abandonedRefreshTokens.has(tokens.refreshToken);
   return !!tokens.expiresAt && Date.now() > tokens.expiresAt;
-}
-
-/** Whether `provider` is one the user had signed in to, whose sign-in no longer works. A lost
- *  Grok one is deleted, so the notice remembers it. */
-export function signInHasEnded(provider: string): boolean {
-  if (provider !== "anthropic" && provider !== "codex" && provider !== "xai") return false;
-  return signInIsDead(provider) || signInLostNoticeIsOpen(provider) || (provider === "anthropic" && anthropicCliSignIn() === "ended");
 }
 
 function tickAll(): void {

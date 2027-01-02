@@ -3,12 +3,11 @@
  * provider has no usable credential, pick a credentialed fallback instead".
  *
  * Extracted verbatim from the chat resolver (agent-request/resolve-provider.ts)
- * so the classifier context seam (providers/resolve-provider-context.ts) applies
- * the SAME fallback chain chat does. Before this, chat self-healed a stale
- * settings.json provider (e.g. "codex" with no Codex credential) while every
- * classifier resolved the raw settings value, failed credential resolution, and
- * silently died — compaction summarizer, end-of-turn memory extraction, curate
- * teach-moment all dead while chat looked healthy.
+ * so the classifier context seam (providers/resolve-provider-context.ts) picks
+ * the SAME provider chat does where the user has chosen none. A provider they
+ * did choose is never replaced: chat refuses the turn
+ * (routes/chat/run-chat-turn/sign-in-refusal.ts), unattended work fails naming it
+ * (agent-request/unattended-provider.ts), and side work waits (waiting-work.ts).
  *
  * Pure function: the credential probe is injected so each caller supplies its
  * own `hasCredential` context (chat has a request-scoped SecretsStore + config;

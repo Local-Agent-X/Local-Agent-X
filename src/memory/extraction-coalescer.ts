@@ -47,6 +47,8 @@ interface SessionExtractionState {
   inProgress: boolean;
   /** Stash-one-trailing slot — a mid-run request overwrites it, latest wins. */
   pending: EndOfTurnContext | null;
+  /** The last turn no provider could be asked about, until one can. */
+  held: EndOfTurnContext | null;
   /** Settles when the current run loop (including the trailing run) ends. */
   chain: Promise<void> | null;
 }
@@ -62,7 +64,7 @@ function getState(sessionId: string): SessionExtractionState {
   if (!s) {
     if (states.size >= MAX_SESSIONS) {
       for (const [key, candidate] of states) {
-        if (!candidate.inProgress && candidate.pending === null) {
+        if (!candidate.inProgress && candidate.pending === null && candidate.held === null) {
           states.delete(key);
           break;
         }
@@ -70,7 +72,7 @@ function getState(sessionId: string): SessionExtractionState {
     }
     // Cursor starts at the current tick: "since the cursor" means "since this
     // coalescer started tracking the session", not "ever in process history".
-    s = { cursorTick: getMemoryWriteTick(), inProgress: false, pending: null, chain: null };
+    s = { cursorTick: getMemoryWriteTick(), inProgress: false, pending: null, held: null, chain: null };
     states.set(sessionId, s);
   }
   return s;
@@ -107,6 +109,15 @@ export function requestEndOfTurnExtraction(ctx: EndOfTurnContext): void {
     });
 }
 
+/** Try again the turns no provider could be asked about. One that still cannot costs no model call. */
+export function retryHeldExtractions(): void {
+  for (const s of states.values()) {
+    const { held } = s;
+    s.held = null;
+    if (held) requestEndOfTurnExtraction(held);
+  }
+}
+
 async function runLoop(s: SessionExtractionState, first: EndOfTurnContext): Promise<void> {
   let ctx: EndOfTurnContext | null = first;
   while (ctx) {
@@ -133,14 +144,16 @@ async function runOne(s: SessionExtractionState, ctx: EndOfTurnContext): Promise
     if (outcome === "unavailable") {
       // Classifier couldn't run at all (env-disabled / no credentialed
       // provider). The run did NOT consume the curate signal; hold the cursor
-      // too so the next curate turn retries the delta once a provider is
-      // back. A retry while still unavailable costs ~1ms (no LLM call).
+      // too so the next curate turn, or retryHeldExtractions, retries the
+      // delta once a provider is back. A retry while still unavailable costs ~1ms (no LLM call).
       logger.debug(
         `[coalescer] classifier unavailable sess=${ctx.sessionId} — cursor and curate signal held for retry`,
       );
+      s.held = ctx;
       return;
     }
     s.cursorTick = tickAtStart;
+    s.held = null;
   } catch (e) {
     // Cursor deliberately NOT advanced — the next request retries the delta.
     logger.warn(

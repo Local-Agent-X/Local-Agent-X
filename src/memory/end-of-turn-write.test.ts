@@ -68,7 +68,8 @@ const { boostNudgePriority, hasCurateSignal } = await import("./curate-nudge.js"
 const { MemoryWriteBlocked, MAX_PROFILE_CHARS } = await import("./write-safely.js");
 const { PERSONALITY_FILES } = await import("./personality.js");
 const { resolveProviderContext } = await import("../providers/resolve-provider-context.js");
-const { markSessionPrivate, PrivateSessionRefusal, privateSessionInScope, refuseCloudModelSend, runForSession } =
+const { sessionModelPins } = await import("../session/model-pin.js");
+const { markSessionPrivate, pinnedChatInScope, PrivateSessionRefusal, privateSessionInScope, refuseCloudModelSend, runForSession } =
   await import("../session/private-session.js");
 
 interface FakeMemory {
@@ -406,6 +407,17 @@ describe("runEndOfTurnMemoryWrite — schema-validated decision (classifySchema 
     expect(classifyMock).toHaveBeenCalledTimes(2);
     expect(writeMemorySafelyMock).toHaveBeenCalledTimes(1);
   });
+});
+
+it("runs on the model the chat is pinned to, not the one selected in the app", async () => {
+  const before = process.env.LAX_DATA_DIR;
+  process.env.LAX_DATA_DIR = tempDir;
+  sessionModelPins().set("chat-pinned-eot", { provider: "codex", model: "gpt-6" });
+  let chat: string | null = null;
+  vi.mocked(resolveProviderContext).mockImplementationOnce(async () => { chat = pinnedChatInScope(); return null; });
+  await runEndOfTurnMemoryWrite(ctxFor("chat-pinned-eot"));
+  if (before === undefined) delete process.env.LAX_DATA_DIR; else process.env.LAX_DATA_DIR = before;
+  expect(chat).toBe("chat-pinned-eot");
 });
 
 // The pass runs after the turn, outside the turn's own private scope, and a

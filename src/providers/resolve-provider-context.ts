@@ -14,17 +14,13 @@
  * specific to full agent turns) into a throwaway classification call.
  *
  * Scope, deliberately narrow:
- *   - Resolves the provider chat EFFECTIVELY runs on: the user's explicitly-
- *     selected provider from settings.json when it has a usable credential,
- *     else the SAME credential-unavailable reroute the chat resolver applies
- *     (shared chain in credential-reroute.ts). The invariant is "classifiers
- *     run on the provider chat effectively runs on (post-reroute)" — never a
- *     cross-provider fan-out AWAY from the chat provider (that was the
- *     dark-mode-freeze bug; see classify-with-llm.ts), but also never a dead
- *     classifier fleet when chat itself has rerouted off a stale settings
- *     value (e.g. provider "codex" with no Codex credential while an
- *     Anthropic credential exists — chat self-healed, classifiers didn't).
- *     A chosen provider whose sign-in ENDED is not rerouted: null.
+ *   - Resolves the provider the main work runs on: the pinned one of the chat
+ *     being worked for (private-session.ts pinnedChatInScope), else the one
+ *     selected in settings.json. One the user chose and that has no usable
+ *     credential is never swapped for another: chat refuses the turn, and its
+ *     side work gets null, with the user told once (waiting-work.ts). Only
+ *     where nothing was ever chosen does the chat resolver's own pick apply
+ *     (credential-reroute.ts), as it does for the chat.
  *   - Resolves the credential through the canonical `resolveCredential` auth
  *     seam, so OAuth / env / SecretsStore quirks live in one place.
  *   - Does NOT decide a default model. Model selection is caller policy:
@@ -38,13 +34,15 @@
  */
 import { loadSettings } from "../settings.js";
 import { resolveCredential } from "../auth/resolve.js";
-import { signInHasEnded } from "../auth/refresh.js";
+import { renewalWasInterrupted } from "../auth/renewal-interrupted.js";
+import { isLocalOnlyMode } from "../local-only-policy.js";
 import { getSecretsStoreSingleton } from "../secrets.js";
 import { createLogger } from "../logger.js";
 import { PROVIDER_IDS, canonicalProviderId, unavailableProviderMessage, type ProviderId } from "./provider-ids.js";
 import { PROVIDERS } from "./registry.js";
 import { rerouteToCredentialedProvider } from "./credential-reroute.js";
-import { privateSessionInScope } from "../session/private-session.js";
+import { tellWorkWaits } from "./waiting-work.js";
+import { pinnedChatInScope, privateSessionInScope } from "../session/private-session.js";
 import { pinnedRequestOverrides, sessionModelPins } from "../session/model-pin.js";
 
 const logger = createLogger("providers.resolve-provider-context");
@@ -69,9 +67,10 @@ const isProviderId = (s: string): s is ProviderId =>
  * treat that as "no provider available" and fall back (regex/heuristic for
  * classifiers). Re-reads settings on every call so a provider switch in the
  * UI takes effect on the next invocation. `chat`: resolve what that chat runs
- * on instead, its own pinned model where it has one (session/model-pin.ts).
+ * on, its own pinned model where it has one (session/model-pin.ts); without it,
+ * the chat whose work this is.
  */
-export async function resolveProviderContext(chat?: string): Promise<ProviderContext | null> {
+export async function resolveProviderContext(chat: string | null = pinnedChatInScope()): Promise<ProviderContext | null> {
   let provider = "anthropic";
   let model = "";
   const s = loadSettings() as { provider?: string; model?: string };
@@ -111,18 +110,13 @@ export async function resolveProviderContext(chat?: string): Promise<ProviderCon
 
   if (apiKey) return { provider, apiKey, model };
 
-  // The user is signed out of the provider they chose: that chat is refused, and
-  // its side work is not sent to another provider either.
-  if ((s.provider || pinned) && signInHasEnded(provider)) {
-    logNoReroute(provider);
+  if (s.provider || pinned) {
+    sayItWaits(provider);
     return null;
   }
 
-  // Selected provider has no usable credential. Chat self-heals this class
-  // via the shared reroute chain (credential-reroute.ts) — apply the same
-  // chain here so classifiers resolve the provider chat EFFECTIVELY runs on
-  // instead of silently dying on the raw settings value. Still returns null
-  // when NO provider is credentialed.
+  // Nothing was ever chosen: the provider the chat resolver would pick. Still
+  // returns null when NO provider is credentialed.
   return resolveReroutedContext(provider);
 }
 
@@ -154,10 +148,11 @@ async function resolveReroutedContext(selected: string): Promise<ProviderContext
 // every classifier call — info ONCE per process per (from→to) pair, debug
 // thereafter, so a dead settings provider doesn't spam the log.
 const loggedReroutes = new Set<string>();
-function logNoReroute(provider: string): void {
-  const line = `the '${provider}' sign-in has ended: no side call runs until it is signed in to again (Settings → Account)`;
-  if (loggedReroutes.has(provider)) logger.debug(line);
-  else { loggedReroutes.add(provider); logger.warn(line); }
+/** The chosen provider has no credential. Not news when the network is at fault, or when cloud
+ *  providers are switched off. */
+function sayItWaits(provider: string): void {
+  logger.debug(`'${provider}' has no usable credential: this side call does not run, and is not moved to another provider`);
+  if (!renewalWasInterrupted(provider) && !isLocalOnlyMode()) tellWorkWaits(provider);
 }
 function logReroute(from: string, to: string): void {
   const key = `${from}→${to}`;

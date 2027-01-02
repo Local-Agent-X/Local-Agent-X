@@ -145,25 +145,44 @@ export async function ingestParsedConversations(
 // After ingest: extract durable facts (surgeries, launches, moves, preferences)
 // from the imported chunks into the facts table. Fire-and-forget so the
 // ingest call returns immediately — extraction runs async and logs progress.
+// With no provider to ask, they are owed and extracted once one is connected
+// (server/background-jobs/waiting-work-job.ts).
 function extractFactsInBackground(memory: any, chunksCreated: number): void {
   if (chunksCreated <= 0) return;
-  logger.info(`[ingest] Kicking off background extraction for ${chunksCreated} new chunks (365-day lookback)...`);
-  (async () => {
-    try {
-      const { runExtraction } = await import("../memory/extract.js");
-      const t0 = Date.now();
-      const summary = await runExtraction(memory, {
-        lookbackHours: 365 * 24, // full year — covers typical ChatGPT history exports
-        maxSessions: 500,        // cap per-run cost
-        maxChunksPerSession: 50,
-      });
-      const elapsed = ((Date.now() - t0) / 1000).toFixed(1);
-      const ops = summary.operations;
-      logger.info(`[ingest] Extraction done in ${elapsed}s — sessions=${summary.sessionsAnalyzed} facts=${summary.factsExtracted} add=${ops.add} update=${ops.update} delete=${ops.delete} noop=${ops.noop}`);
-    } catch (e) {
-      logger.warn(`[ingest] Background extraction failed: ${(e as Error).message}`);
-    }
-  })();
+  void extractImportedFacts(memory);
+}
+
+let isExtracting = false;
+let moreArrived = false;
+
+export async function extractImportedFacts(memory: any): Promise<void> {
+  const { resolveProviderContext } = await import("../providers/resolve-provider-context.js");
+  const { setImportedFactsOwed } = await import("../providers/waiting-work.js");
+  setImportedFactsOwed(true);
+  // One pass at a time: an import that lands during one is still owed after it.
+  if (isExtracting) { moreArrived = true; return; }
+  if (await resolveProviderContext() === null) { logger.warn("[ingest] No AI provider to extract facts with; waiting for one"); return; }
+  logger.info("[ingest] Extracting facts from imported conversations (365-day lookback)...");
+  isExtracting = true;
+  moreArrived = false;
+  try {
+    const { runExtraction } = await import("../memory/extract.js");
+    const t0 = Date.now();
+    const summary = await runExtraction(memory, {
+      lookbackHours: 365 * 24, // full year — covers typical ChatGPT history exports
+      maxSessions: 500,        // cap per-run cost
+      maxChunksPerSession: 50,
+    });
+    const elapsed = ((Date.now() - t0) / 1000).toFixed(1);
+    const ops = summary.operations;
+    logger.info(`[ingest] Extraction done in ${elapsed}s — sessions=${summary.sessionsAnalyzed} facts=${summary.factsExtracted} add=${ops.add} update=${ops.update} delete=${ops.delete} noop=${ops.noop}`);
+  } catch (e) {
+    logger.warn(`[ingest] Background extraction failed: ${(e as Error).message}`);
+  } finally {
+    isExtracting = false;
+  }
+  // Signed out part way: the rest is still owed.
+  if (!moreArrived && await resolveProviderContext() !== null) setImportedFactsOwed(false);
 }
 
 // ── Single file ingest ──

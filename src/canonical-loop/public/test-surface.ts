@@ -41,3 +41,10 @@ export { recordRunEvent } from "../run-observer.js";
 // The cached-tokens test over every provider (providers/provider-cached-usage.test.ts)
 // runs a Gemini turn on a canned reply, to read the counts it records.
 export { GeminiNativeAdapter } from "../adapters/gemini-native.js";
+// The unattended lanes' test (server/unattended-lanes.test.ts) starts a harness
+// check and a step of an app build as their own callers do, up to the model.
+export { configureWorkerOpRuntime } from "../worker-op-runtime.js";
+export { defaultProviderAdapterFactory } from "../adapters/app-build-provider-factory.js";
+// A project's instructions (context/project-instructions-section.test.ts) belong in
+// the part of a local model's prompt that stays cached.
+export { localPromptSplit } from "../chat-runner/local-prompt-split.js";

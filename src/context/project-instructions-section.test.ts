@@ -6,7 +6,7 @@ import { ProjectStore, type Project } from "../agent-store/index.js";
 import { PROJECT_INSTRUCTIONS_MAX_CHARS, projectInstructions, saveProjectInstructions } from "../agent-store/project-instructions.js";
 import { buildBriefing, type BriefingDeps } from "../agents/briefing.js";
 import { buildSystemPrompt, buildSystemPromptWithTelemetry, type BuildSystemPromptInput } from "../agent-request/prepare-request/build-system-prompt.js";
-import { localPromptSplit } from "../canonical-loop/chat-runner/local-prompt-split.js";
+import { localPromptSplit } from "../canonical-loop/public/test-surface.js";
 import { PROVIDER_IDS } from "../providers/provider-ids.js";
 import { _resetSessionProjectsForTest, setSessionProject } from "../session/project.js";
 import { projectInstructionsSection } from "./project-instructions-section.js";

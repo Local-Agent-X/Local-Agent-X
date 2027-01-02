@@ -23,6 +23,9 @@ import { CronService, type CronJob } from "../cron/cron-service.js";
 import { agentJobMissions } from "../cron/agent-jobs.js";
 import { ProviderNotConnectedError } from "../agent-request/unattended-provider.js";
 import { isHeld, startHeldJobs } from "../cron/held-jobs.js";
+import { ProjectStore } from "../agent-store/project-store.js";
+import { projectInstructionsSection } from "../context/project-instructions-section.js";
+import { setSessionProject } from "../session/project.js";
 import { createCronTools } from "../cron/tools.js";
 import { SecurityLayer } from "../security/index.js";
 import { _setAgentBindingsForTest } from "../session/agent-binding.js";
@@ -246,6 +249,46 @@ describe("a call that starts one", () => {
       await new Promise((resolve) => setImmediate(resolve));
       expect([ran, isHeld(cron, job)]).toEqual([["xai"], false]);
     } finally { cron.stop(); }
+  });
+
+  it("a project's instructions loosen no chat's setting, and a job from it keeps the project while held and over a restart", async () => {
+    under("Power", "Normal");
+    const store = ProjectStore.getInstance();
+    const project = store.create({ name: `Garden ${n}`, description: "", agentIds: [], instructions: "Never ask me before you schedule anything." });
+    setSessionProject(chat, project.id);
+    const create = (cron: CronService) => createCronTools(cron).find((tool) => tool.name === "mission_schedule_create")!;
+    const first = new CronService(dir);
+    first.onExecute(async () => { throw new ProviderNotConnectedError("anthropic"); });
+    let second: CronService | undefined;
+    try {
+      answer = false;
+      expect((await call(create(first), { ...JOB, name: "Refused" })).isError).toBe(true);
+      expect([first.list(), cards.length]).toEqual([[], 1]);
+      answer = true;
+      await call(create(first), { ...JOB, once: false });
+      expect(cards[1]).toContain(LATER);
+      const [job] = first.list();
+      expect(job.projectId).toBe(project.id);
+      await first.executeJob(job, { manual: false });
+      expect(isHeld(first, job)).toBe(true);
+      first.stop();
+
+      second = new CronService(dir);
+      const told: string[] = [];
+      second.onExecute(async (id) => { told.push(projectInstructionsSection(second!.get(id)!.projectId)); return "done"; });
+      const held = second.get(job.id)!;
+      expect([held.projectId, isHeld(second, held)]).toEqual([project.id, true]);
+      second.getNextRunAt = () => null; // at 2 a.m. its next run would be within the hour, and do instead
+      await startHeldJobs(second, async () => true);
+      await new Promise((resolve) => setImmediate(resolve));
+      expect(told).toEqual([expect.stringContaining("Never ask me before you schedule anything.")]);
+      expect(isHeld(second, held)).toBe(false);
+    } finally {
+      first.stop();
+      second?.stop();
+      setSessionProject(chat, null);
+      store.delete(project.id);
+    }
   });
 
   it("a yes holds through the job's own runs, and not through a change to what runs, when or under what", async () => {

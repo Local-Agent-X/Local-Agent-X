@@ -232,6 +232,7 @@ const STAYS: Record<string, string[]> = {
     "src/session/project.ts#currentProjectBySession",
     "src/tools/image-tools/image-engine.ts#sessionEngines",
   ],
+  "worked out anew each time it is asked what is running, and kept by nothing": ["src/update-restart-gate.ts#runOf", "src/update-restart-gate.ts#sessions"],
   "one benchmark run's own tally": ["src/benchmark-longmemeval.ts#answerIds"],
   "a file of the whole install's: a setting, a log or a journal, not a chat's state": [
     "src/autonomy/profile-store.ts (disk)",

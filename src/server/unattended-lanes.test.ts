@@ -92,10 +92,10 @@ const LANES: Record<string, () => Promise<unknown>> = {
     return configureDelegatedRuntime({ id: "op-d", lane: "interactive", contextPack: { routing: { lane: "interactive", targetPin: { provider: "anthropic" } } } } as never, "chat");
   },
   "a check the harness submits": async () => {
-    const { configureWorkerOpRuntime } = await import("../canonical-loop/worker-op-runtime.js");
+    const { configureWorkerOpRuntime } = await import("../canonical-loop/public/test-surface.js");
     return configureWorkerOpRuntime({ id: "op-w", contextPack: { routing: { lane: "interactive" } } } as never, "agent-op-w", {} as never);
   },
-  "a step of an app build": async () => (await import("../canonical-loop/adapters/app-build-provider-factory.js")).defaultProviderAdapterFactory("gemini" as never, {} as never),
+  "a step of an app build": async () => (await import("../canonical-loop/public/test-surface.js")).defaultProviderAdapterFactory("gemini" as never, {} as never),
   "autopilot, from its page": async () => {
     const { handleAutopilotRoutes } = await import("../routes/autopilot.js");
     const req = Object.assign(Readable.from([Buffer.from(JSON.stringify({ topic: "t", scope: [] }))]), { headers: {} });

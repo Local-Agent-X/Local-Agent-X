@@ -83,12 +83,19 @@ const ownerMessages: number[] = [];
  *  the next one starts, for a call that lands after a stop released it. */
 const heardLatest = new Set<string>();
 
+/** Chats whose newest message of the owner's came from the paired phone, by the
+ *  channel it arrived on. A turn the app starts after it (a background task ended)
+ *  is still for the person holding the phone, so the mark is kept between turns,
+ *  until they write from somewhere else. */
+const fromPhone = new Set<string>();
+
 /** Record who started the turn holding `sessionId`'s slot, and the messaging
- *  channel it came in on, if one. Without a held slot nothing would ever
+ *  channel it came in on, if one. `phone`: it came from the paired phone. Without a held slot nothing would ever
  *  forget the record, so nothing is recorded. */
-export function recordTurnStarter(sessionId: string, starter: TurnStarter, bridge?: MessagingChannelId): void {
+export function recordTurnStarter(sessionId: string, starter: TurnStarter, bridge?: MessagingChannelId, phone = false): void {
   if (!hasActiveTurn(sessionId)) return;
   live.set(sessionId, starter);
+  if (phone) fromPhone.add(sessionId); else if (starter.who !== "app") fromPhone.delete(sessionId);
   if (bridge) bridged.set(sessionId, bridge); else bridged.delete(sessionId);
   if (starter.who === "owner") ownerSpoke.set(sessionId, { at: Date.now(), number: noteOwnerMessage() });
   if (starter.who === "owner" && starter.heard) heardLatest.add(sessionId); else heardLatest.delete(sessionId);
@@ -99,6 +106,16 @@ export function recordTurnStarter(sessionId: string, starter: TurnStarter, bridg
     live.delete(sessionId);
     bridged.delete(sessionId);
   });
+}
+
+/** The session's running turn read a message the owner sent it from the paired phone:
+ *  they took part from there, whoever started it. */
+export function notePhoneTookPart(sessionId: string): void { fromPhone.add(sessionId); }
+
+/** Whether the session's turn came from the paired phone, or had the owner take part
+ *  from it. What its ops are stamped with (Op.fromPhone). */
+export function turnCameFromPhone(sessionId: string | undefined): boolean {
+  return sessionId !== undefined && fromPhone.has(sessionId);
 }
 
 /** The owner sent a message just now, in any chat: its number. For one that waits for a

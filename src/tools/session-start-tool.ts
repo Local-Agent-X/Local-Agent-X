@@ -30,6 +30,7 @@ import { callContextOf, sessionIdOf } from "../tool-execution/internal-args.js";
 import { overLimitRefusal, uncutText } from "./shared/uncut-text.js";
 import { hasExternalIngestion } from "../data-lineage/external.js";
 import { delegatingStarter } from "../ops/delegation.js";
+import { turnCameFromPhone } from "../session/turn-starter.js";
 import { getLinkedChatStarter, StartChatError } from "../session/start-linked-chat.js";
 
 /** The offer as the clients draw it (metadata.sessionOffer; agentxos progress.ts). */
@@ -112,7 +113,7 @@ export const sessionStartTool: ToolDefinition = {
     const starter = getLinkedChatStarter();
     if (refusal || !starter) return offered(offer, ` It could not start on its own: ${refusal ?? "the chat runner is not up"}.`);
     try {
-      const chat = await starter({ originId: sessionIdOf(args)!, ...offer });
+      const chat = await starter({ originId: sessionIdOf(args)!, ...offer, ...(turnCameFromPhone(sessionIdOf(args)) ? { fromPhone: true } : {}) });
       return {
         content: `Started "${chat.title}" in its own chat${chat.folder ? `, in Code mode on ${chat.folder}` : ""}. ` +
           "It runs its first turn on its own; you'll hear here when it finishes. Don't do this work here.",

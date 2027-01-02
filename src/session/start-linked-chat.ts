@@ -34,6 +34,8 @@ export interface LinkedChatRequest {
   brief: string;
   /** A project folder name: the chat runs in Code mode on `workspace/apps/<folder>`, created if missing. */
   folder?: string;
+  /** Started from the paired phone: a tap there, or a turn that came from it. */
+  fromPhone?: boolean;
 }
 
 export interface StartedChat {
@@ -74,6 +76,7 @@ export async function startLinkedChat(ctx: ServerContext, req: LinkedChatRequest
   void runLinkedChat(ctx, {
     originId: req.originId, originTitle: origin.title, sessionId, title: req.title, brief: req.brief,
     mode: code ? "code" : sessionModeOf(origin),
+    ...(req.fromPhone ? { channel: "mobile" as const } : {}),
   }).catch((e) => logger.warn(`[start-linked-chat] ${sessionId}: ${(e as Error).message}`));
   return { sessionId, title: req.title, ...(folder ? { folder } : {}) };
 }

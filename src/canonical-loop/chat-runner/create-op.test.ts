@@ -267,6 +267,19 @@ describe("createChatOp who started it", () => {
     expect(ownerOp.startedBy).toBeUndefined();
   });
 
+  it("stamps the op of a turn that came from the paired phone, and no other", async () => {
+    const { acquireTurn, releaseTurn } = await import("../../session/turn-lock.js");
+    const { OWNER_TURN, recordTurnStarter } = await import("../../session/turn-starter.js");
+    const stamps: unknown[] = [];
+    for (const phone of [true, false]) {
+      acquireTurn("sess-phone-op", new AbortController());
+      recordTurnStarter("sess-phone-op", OWNER_TURN, undefined, phone);
+      stamps.push((await createChatOp({ message: "go", sessionId: "sess-phone-op", prepared: prepared(), tools: [] } as never)).op.fromPhone);
+      releaseTurn("sess-phone-op");
+    }
+    expect(stamps).toEqual([true, undefined]);
+  });
+
   it("is the op of the turn holding the chat, unless the run outlived its turn", async () => {
     const { acquireTurn, isOpOfRunningTurn, releaseTurn } = await import("../../session/turn-lock.js");
     const sessionId = "sess-turn-op", turn = new AbortController();

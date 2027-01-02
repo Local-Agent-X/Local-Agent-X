@@ -401,7 +401,7 @@ export async function setupVoiceWs(deps: {
       // Claimed before the thread is read: a replaced turn (barge-in, or a
       // typed message) has saved its rows by the time this one loads them.
       const clock = createVoiceTurnClock();
-      const slot = await claimVoiceTurn(sessionId, input.signal);
+      const slot = await claimVoiceTurn(sessionId, input.signal, input.device);
       clock.mark("slot");
       if (!slot) {
         input.onDelta(VOICE_BUSY_REPLY);

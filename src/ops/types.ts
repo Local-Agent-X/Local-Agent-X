@@ -354,6 +354,10 @@ export interface Op {
    * tool-execution/who-asked.ts). Absent: the owner's work, or the app's.
    */
   startedBy?: OpStartedByOther;
+  /** A turn that came from the paired phone, or that the owner wrote to from it while
+   *  it ran. Its workers are read through `parentOpId` (ops/op-starter.ts
+   *  workCameFromPhone), so a later turn at the desk does not change whose they are. */
+  fromPhone?: true;
   /** A chat turn whose chat not having it yet is noted (ops/unsaved-turns.ts):
    *  with no note it was saved. Absent: an older version's, which kept none. */
   savedIsNoted?: true;

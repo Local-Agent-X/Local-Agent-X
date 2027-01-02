@@ -547,6 +547,13 @@ class ApprovalManager {
   /** List pending approvals (for diagnostics / stale cleanup). */
   pendingCount(): number { return this.pending.size; }
 
+  /** The work a pending card belongs to: the session that asks and, when its
+   *  caller is op-scoped, the op. Undefined once it settled. */
+  pendingCardWork(id: string): Pick<PendingApproval, "sessionId" | "opId"> | undefined {
+    const p = this.pending.get(id);
+    return p && { sessionId: p.sessionId, ...(p.opId ? { opId: p.opId } : {}) };
+  }
+
   /** A pending card as the user reads it, its args without the dispatcher's
    *  `_` keys, or undefined once it settled. */
   pendingCard(id: string): Pick<PendingApproval, "sessionId" | "toolName" | "context" | "spoken" | "preview" | "args"> | undefined {

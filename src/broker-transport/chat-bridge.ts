@@ -16,19 +16,24 @@ import type { ControlTransport } from "../screen-stream/peer.js";
 import { ChunkedLink } from "./vendor/protocol.js";
 import { createLogger } from "../logger.js";
 import { ChatResume } from "./chat-resume.js";
+import { notePhoneFrame, phoneLinkClosed, phoneLinkOpened } from "./phone-view.js";
 
 const logger = createLogger("broker-transport.chat-bridge");
 
-/** Mark a phone `chat` frame with its true origin so the chat pipeline (and the
- *  agent's channel-context prompt block) knows this user is on the AgentX phone
- *  app, not the desktop UI. Only the bridge can add this stamp — it sits on the
+/** The phone's frames that carry the user's own words: a message, one sent while a
+ *  turn runs, and a reply to an inbox item. */
+const WORDS_FRAMES: ReadonlySet<unknown> = new Set(["chat", "inject", "inbox_reply"]);
+
+/** Mark a phone frame that carries a message with its true origin so the chat
+ *  pipeline (and the agent's channel-context prompt block) knows this user is on
+ *  the AgentX phone app, not the desktop UI. Only the bridge can add this stamp — it sits on the
  *  desktop between the broker data channel and loopback /ws/chat, so the phone
- *  app itself needs no protocol change. Non-chat and non-JSON frames pass
+ *  app itself needs no protocol change. Other frames and non-JSON ones pass
  *  through untouched. Exported for the bridge unit tests. */
 export function stampMobileOrigin(text: string): string {
   try {
     const frame = JSON.parse(text) as { type?: unknown; origin?: unknown };
-    if (typeof frame !== "object" || frame === null || frame.type !== "chat") return text;
+    if (typeof frame !== "object" || frame === null || !WORDS_FRAMES.has(frame.type)) return text;
     frame.origin = "mobile";
     return JSON.stringify(frame);
   } catch {
@@ -111,16 +116,19 @@ export class ChatBridge implements ChatChannel {
     const resume = new ChatResume(); // per channel: a new one is a new link, which the phone re-subscribes
     transport.send(chunks.hello());
     this.openLoopback(transport, chunks, resume, false);
+    phoneLinkOpened(transport);
 
     transport.onMessage((text) => {
       const whole = chunks.incoming(text); // null: the phone's hello, or part of a frame
       if (whole === null) return;
       resume.fromPhone(whole);
+      notePhoneFrame(transport, whole);
       this.toServer(whole); // phone frame → server
     });
     // The chat data channel closed (the peer is rebuilding after a reconnect). Drop the
     // loopback but stay re-attachable — NOT a full close (that's the dialer-stop path).
-    transport.onClose(() => this.detach());
+    // A late close of a channel already replaced leaves the newer one alone.
+    transport.onClose(() => { if (this.transport === transport) this.detach(); });
   }
 
   /** Open the loopback for this channel. `restoring`: the previous loopback dropped
@@ -160,6 +168,7 @@ export class ChatBridge implements ChatChannel {
   /** Drop the current loopback + buffered frames but stay re-attachable (the peer is
    *  rebuilding). Distinct from close(), which is the permanent teardown. */
   private detach(): void {
+    if (this.transport) phoneLinkClosed(this.transport);
     try {
       this.socket?.close();
     } catch {
@@ -183,6 +192,7 @@ export class ChatBridge implements ChatChannel {
   close(): void {
     if (this.closed) return;
     this.closed = true;
+    if (this.transport) phoneLinkClosed(this.transport);
     try {
       this.socket?.close();
     } catch {

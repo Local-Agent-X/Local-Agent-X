@@ -9,8 +9,10 @@
 //     the card waits: the server copies the card to the inbox, which alerts
 //     the phone (src/inbox/live-approval.ts), where it can be answered.
 //
-// Nothing goes to the phone while the computer is in use, and a card answered
-// within TOAST_GRACE_MS raises no toast at all. However the card settles
+// Nothing goes to the phone from here while the computer is in use (the server
+// sends a card the phone asked for by where the phone is instead,
+// src/inbox/phone-card-alert.ts), and a card answered within TOAST_GRACE_MS
+// raises no toast at all. However the card settles
 // (answered here or on the phone, expired, dismissed by a chat reply), the
 // renderer reports it and the toast closes; the server closes the phone's copy.
 //

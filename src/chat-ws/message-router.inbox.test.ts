@@ -46,10 +46,12 @@ beforeEach(() => {
     mutate: (action, id) => mutateInbox(ctx, action, id) !== null,
     act: (id, action) => actOnInbox(ctx, id, action),
     rate: (id, rating) => rateFromInbox(ctx, id, rating),
-    reply: async (id, text) => (text.trim() ? { ok: true as const, sessionId: `reply-for-${id}` } : { ok: false as const, refused: "empty" as const }),
+    reply: async (id, text, from) => { repliedFrom.push(from); return (text.trim() ? { ok: true as const, sessionId: `reply-for-${id}` } : { ok: false as const, refused: "empty" as const }); },
   });
 });
 afterEach(() => { if (prev === undefined) delete process.env.LAX_DATA_DIR; else process.env.LAX_DATA_DIR = prev; rmSync(dir, { recursive: true, force: true }); });
+
+const repliedFrom: unknown[] = [];
 
 async function ask(frame: Record<string, unknown>): Promise<unknown[]> {
   const sent: string[] = [];
@@ -117,8 +119,9 @@ describe("rating and replying from the phone", () => {
 
   it("inbox_reply answers with the chat it opened, to this phone only", async () => {
     const { item } = inboxStore().post({ kind: "notice", title: "Mail digest", body: "", needsYou: false });
-    expect(await ask({ type: "inbox_reply", id: item.id, text: "anything urgent?" })).toEqual([{ type: "inbox_replied", id: item.id, sessionId: `reply-for-${item.id}` }]);
+    expect(await ask({ type: "inbox_reply", id: item.id, text: "anything urgent?", origin: "mobile" })).toEqual([{ type: "inbox_replied", id: item.id, sessionId: `reply-for-${item.id}` }]);
     expect(await ask({ type: "inbox_reply", id: item.id, text: " " })).toEqual([{ type: "error", message: "Write something to reply." }]);
+    expect(repliedFrom).toEqual(["mobile", undefined]);
   });
 });
 

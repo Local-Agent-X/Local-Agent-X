@@ -15,6 +15,7 @@ import type { WebSocket } from "ws";
 import type { InboxRepliedFrame, InboxSnapshotFrame } from "../broker-transport/vendor/protocol.js";
 import { listInbox } from "../inbox/index.js";
 import { INBOX_REFUSAL_TEXT, type InboxActResult } from "../inbox/approvals.js";
+import { parseFrameOrigin, type ChannelId } from "../channel-context.js";
 import { sendFrame } from "./frames.js";
 
 /** The bell's plain answers: everything but Approve and Decline. */
@@ -27,8 +28,9 @@ export interface InboxAnswerer {
   act(id: string, action: "approve" | "decline"): Promise<InboxActResult>;
   /** Rate an alert; false when no item has that id or it cannot be rated. */
   rate(id: string, rating: "useful" | "not-useful"): boolean;
-  /** Open (or continue) the chat about an item; its id, or a refusal. */
-  reply(id: string, text: string): Promise<{ ok: true; sessionId: string } | { ok: false; refused: "missing" | "empty" }>;
+  /** Open (or continue) the chat about an item; its id, or a refusal. `from`: the
+   *  app the reply was written in, when it is not the desktop's. */
+  reply(id: string, text: string, from?: ChannelId): Promise<{ ok: true; sessionId: string } | { ok: false; refused: "missing" | "empty" }>;
 }
 
 let answerer: InboxAnswerer | null = null;
@@ -56,7 +58,7 @@ export async function handleInboxFrame(ws: WebSocket, msg: Record<string, unknow
   if (!answerer) { refuse("The inbox cannot be answered yet: the server is still starting."); return true; }
   const id = typeof msg.id === "string" ? msg.id : "";
   if (type === "inbox_reply") {
-    const result = await answerer.reply(id, typeof msg.text === "string" ? msg.text : "");
+    const result = await answerer.reply(id, typeof msg.text === "string" ? msg.text : "", parseFrameOrigin(msg.origin) ?? undefined);
     if (!result.ok) refuse(result.refused === "empty" ? "Write something to reply." : `${INBOX_REFUSAL_TEXT.missing} (${id})`);
     // The answer to this phone's own request, like inbox_snapshot: not a broadcast.
     else if (ws.readyState === 1 /* OPEN */) ws.send(JSON.stringify({ type: "inbox_replied", id, sessionId: result.sessionId } satisfies InboxRepliedFrame));

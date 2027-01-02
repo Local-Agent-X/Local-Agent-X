@@ -264,6 +264,9 @@ describe("C3.1 — inject routing consults the turn lock", () => {
     // leaving the dead turn's partial next to the new turn's re-answer.
     expect(started).toEqual([]);
     expect(drainInjects(sessionId).map(i => i.text)).toEqual(["make it blue"]);
+    // One the phone sent (the bridge says so) keeps where it came from.
+    await r.dispatch({ type: "inject", sessionId, message: "from the sofa", injectId: "inj-c31p", origin: "mobile" });
+    expect(drainInjects(sessionId).map(i => i.channel)).toEqual(["mobile"]);
 
     const events = r.frames().filter(f => f.type === "event").map(f => f.event);
     // Pre-fix the client was told the running turn had absorbed the inject —

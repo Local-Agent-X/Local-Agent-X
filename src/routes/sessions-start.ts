@@ -20,6 +20,7 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import { createHash } from "node:crypto";
 import type { ServerContext } from "../server-context.js";
 import { isValidSessionId, readBody, jsonResponse } from "../server-utils.js";
+import { cameThroughPhoneTunnel } from "../broker-transport/phone-tunnel-marker.js";
 import { sessionOfferOf } from "../tools/session-start-tool.js";
 import { carriesMask, storedSessionOffer } from "../session/stored-offer.js";
 import { StartChatError, startLinkedChat, type StartedChat } from "../session/start-linked-chat.js";
@@ -62,7 +63,7 @@ export async function handleSessionStart(req: IncomingMessage, res: ServerRespon
 
   // Held before the first await, so a second tap arriving meanwhile waits on
   // this one instead of starting another chat.
-  const starting = startLinkedChat(ctx, { originId, ...offer });
+  const starting = startLinkedChat(ctx, { originId, ...offer, fromPhone: cameThroughPhoneTunnel(req) });
   pending.set(key, starting);
   try {
     const chat = await starting;

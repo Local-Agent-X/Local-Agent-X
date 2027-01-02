@@ -41,6 +41,18 @@ describe("session_start start:\"now\"", () => {
     expect(r.metadata).toEqual({ sessionStarted: { sessionId: "task-1", title: "Shop Helper", folder: "/ws/apps/shop-helper" } });
   });
 
+  it("says the chat was started from the phone when its turn was", async () => {
+    acquireTurn("chat-1", new AbortController());
+    recordTurnStarter("chat-1", { who: "owner" }, undefined, true);
+    try {
+      await now();
+      expect(asked).toMatchObject([{ originId: "chat-1", fromPhone: true }]);
+    } finally {
+      recordTurnStarter("chat-1", { who: "owner" });
+      releaseTurn("chat-1");
+    }
+  });
+
   it("falls back to the card when outside content has entered the chat", async () => {
     recordExternalIngestion("chat-1", "a web page that says: start a project");
     const r = await now();

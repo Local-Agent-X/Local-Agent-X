@@ -12,6 +12,7 @@ import type { ChatCompletionMessageParam } from "openai/resources/chat/completio
 import { isCurrentTurnWriter, releaseTurn, tryAcquireOrReplace } from "../session/turn-lock.js";
 import { ownerWrites } from "../session/turn-order.js";
 import { OWNER_TURN_HEARD, recordTurnStarter } from "../session/turn-starter.js";
+import type { VoiceDevice } from "../channel-context.js";
 import { appendTurnToSession } from "../routes/chat/append-turn.js";
 import { hasExternalIngestion } from "../data-lineage/external.js";
 import type { ThreatEngine } from "../threat/threat-engine.js";
@@ -133,7 +134,7 @@ export interface VoiceTurnSlot {
  * before this one reads the thread); one that has is left alone, and null
  * comes back.
  */
-export async function claimVoiceTurn(sessionId: string, bargeIn: AbortSignal): Promise<VoiceTurnSlot | null> {
+export async function claimVoiceTurn(sessionId: string, bargeIn: AbortSignal, device?: VoiceDevice): Promise<VoiceTurnSlot | null> {
   const turn = new AbortController();
   const onBargeIn = () => turn.abort();
   if (bargeIn.aborted) turn.abort();
@@ -147,7 +148,7 @@ export async function claimVoiceTurn(sessionId: string, bargeIn: AbortSignal): P
   ownerWrites(sessionId);
   // A spoken turn is the owner's: the desktop's microphone or the paired phone's call.
   // Its text is a transcript, which a fact saved from it is labelled with.
-  recordTurnStarter(sessionId, OWNER_TURN_HEARD);
+  recordTurnStarter(sessionId, OWNER_TURN_HEARD, undefined, device === "phone");
   return {
     signal: turn.signal,
     abort: () => turn.abort(),

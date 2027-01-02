@@ -11,7 +11,7 @@ import { drainInjects, hasInjects, pushInject } from "../agent-loop/inject-queue
 import { stopLine } from "../session/turn-order.js";
 import { canaryWatch, carriedToolRows, carriedHarnessRows, claimVoiceTurn, commitVoiceTurn, isCardMetadata, spokenReplyRow, spokenUserRow, voiceTurnRows } from "./voice-turn-guard.js";
 import { markHarnessRow } from "../harness-rows.js";
-import { turnStarterOf } from "../session/turn-starter.js";
+import { turnCameFromPhone, turnStarterOf } from "../session/turn-starter.js";
 import { clearExternalIngestion, hasExternalIngestion } from "../data-lineage/external.js";
 import { whoAsked } from "../tool-execution/who-asked.js";
 import type { ThreatEngine } from "../threat/threat-engine.js";
@@ -58,6 +58,17 @@ describe("claimVoiceTurn — the session's one turn slot", () => {
     expect(turnStarterOf(id)).toEqual({ who: "owner", heard: true });
     slot!.release();
     expect(turnStarterOf(id)).toBeNull();
+  });
+
+  it("puts on record a call made on the paired phone, and not one at the desk", async () => {
+    const id = sid(); opened.push(id);
+    const from: boolean[] = [];
+    for (const device of ["phone", "desktop"] as const) {
+      const slot = await claimVoiceTurn(id, new AbortController().signal, device);
+      from.push(turnCameFromPhone(id));
+      slot!.release();
+    }
+    expect(from).toEqual([true, false]);
   });
 
   // The outside-content mark lives in memory only: the owner's first spoken

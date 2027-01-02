@@ -12,12 +12,13 @@ import type { Op } from "../../ops/types.js";
 import type { OpMessageRow } from "../types.js";
 import { appendOpMessage, readOpMessages } from "../store.js";
 import { emit } from "../event-emitter.js";
+import { persistOpKeepingSignals } from "../op-persist.js";
 import { inTurnOrder } from "../turn-order.js";
 import { drainInjects, sentIdsOfInject } from "../../agent-loop/inject-queue.js";
 import { getSessionForOp, hasGivenChatBack } from "../../ops/session-bridge.js";
 import { OP_TYPE } from "../../ops/op-types.js";
 import { sentByStarter } from "../../session/sent-by-starter.js";
-import { APP_TURN, noteTypedMidTurn, ownerTurn } from "../../session/turn-starter.js";
+import { APP_TURN, notePhoneTookPart, noteTypedMidTurn, ownerTurn } from "../../session/turn-starter.js";
 import { recordInjectRun } from "../../chat-ws/state.js";
 import { broadcastToSession } from "../../chat-ws/broadcast.js";
 import { createLogger } from "../../logger.js";
@@ -89,6 +90,13 @@ export function drainInjectsIntoTurn(op: Op, turnIdx: number): void {
   const injects = drainInjects(sessionId);
   if (injects.length === 0) return;
   noteMessageRead(op.id, turnIdx);
+  if (injects.some((item) => item.channel === "mobile")) {
+    notePhoneTookPart(sessionId);
+    if (!op.fromPhone) {
+      op.fromPhone = true;
+      persistOpKeepingSignals(op);
+    }
+  }
   // Pair this with chat-ws's `[ws-chat] inject queued sess=… id=…` enqueue
   // line for end-to-end visibility — until this log existed there was no
   // way to confirm an inject ever made it into an iteration vs sat in the

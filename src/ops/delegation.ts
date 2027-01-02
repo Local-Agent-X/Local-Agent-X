@@ -9,8 +9,8 @@
 import { getOpLedger, isEnforcedPlanMode, PLAN_MODE_PROHIBITIONS } from "../canonical-loop/public/plan-ledger.js";
 import { readOp, isInteractiveHostOpType } from "./op-store.js";
 import { listOpsForSession } from "./session-bridge.js";
-import { LINEAGE_UNREADABLE, MAX_HOPS, opsRunningAs, opStarterStamp, rootStarterOf, type RootStarter } from "./op-starter.js";
-import { turnStarterOf } from "../session/turn-starter.js";
+import { LINEAGE_UNREADABLE, MAX_HOPS, opCameFromPhone, opsRunningAs, opStarterStamp, rootStarterOf, type RootStarter } from "./op-starter.js";
+import { turnCameFromPhone, turnStarterOf } from "../session/turn-starter.js";
 import type { TaskDelegation } from "./types.js";
 
 /**
@@ -40,6 +40,13 @@ export function delegatingOpId(sessionId: string, callerOpId?: string): string |
  *  another run stamps on it (agency/handler.ts). */
 export function delegatingStarter(sessionId: string, callerOpId?: string): RootStarter {
   return opStarterStamp(turnStarterOf(sessionId)) ?? rootStarterOf(delegatingOpId(sessionId, callerOpId));
+}
+
+/** Whether the work a call from `sessionId` (op `callerOpId`) belongs to came from
+ *  the paired phone: the turn that asks or the one that started the worker that
+ *  asks, by their ops; the session's turn itself when it has no op on record. */
+export function workCameFromPhone(sessionId: string, callerOpId?: string): boolean {
+  return opCameFromPhone(delegatingOpId(sessionId, callerOpId)) ?? turnCameFromPhone(sessionId);
 }
 
 /** Whether op `opId` is work a call from `sessionId` (op `callerOpId`)

@@ -90,6 +90,7 @@ const STAYS: Record<string, string[]> = {
     "src/drive-mode/turn-surface.ts#orbTurns",
     "src/drive-mode/turn-surface.ts#typedTurns",
     "src/session/turn-starter.ts#bridged",
+    "src/session/turn-starter.ts#fromPhone",
     "src/session/turn-starter.ts#heardLatest",
     "src/session/turn-starter.ts#live",
     "src/session/turn-starter.ts#ownerSpoke",

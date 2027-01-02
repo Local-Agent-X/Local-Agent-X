@@ -21,6 +21,7 @@ vi.mock("../inbox/producers.js", () => ({ inboxJobResult: vi.fn() }));
 import { handleSessionStart, _resetStartedOffersForTest } from "./sessions-start.js";
 import { startLinkedChat } from "../session/start-linked-chat.js";
 import { displayCopy } from "../session/display-copy.js";
+import { PHONE_TUNNEL_HEADER } from "../broker-transport/phone-tunnel-marker.js";
 import { setChatHandler } from "../chat-ws/chat-handler.js";
 import { drainPendingNotifications, formatNotificationsForSystemPrompt } from "../ops/pending-notifications.js";
 import { scheduleIdleNudge } from "../ops/idle-nudge.js";
@@ -48,6 +49,7 @@ const ctx = {
 } as unknown as ServerContext;
 
 const ran: Array<{ sessionId: string; message: string }> = [];
+const channels: unknown[] = [];
 let turnDone: () => void = () => {};
 const settled = () => new Promise<void>((r) => { turnDone = r; });
 
@@ -60,7 +62,9 @@ beforeEach(() => {
   sessions.set("origin", { id: "origin", title: "Phone apps", messages: [], createdAt: 0, updatedAt: 0, projectId: "p1" } as Session);
   onDisk.clear();
   for (const id of ["origin", "code-origin", "app-chat"]) onDisk.add(id);
-  setChatHandler(async (sessionId, message) => {
+  channels.length = 0;
+  setChatHandler(async (sessionId, message, _attachments, meta) => {
+    channels.push(meta?.channel);
     ran.push({ sessionId, message });
     sessions.get(sessionId)!.messages.push({ role: "user", content: message }, { role: "assistant", content: "Fixed the Recents layout and committed it." });
     turnDone();
@@ -68,11 +72,11 @@ beforeEach(() => {
 });
 afterEach(() => drainPendingNotifications("origin"));
 
-async function post(body: unknown): Promise<{ status: number; data: Record<string, unknown> }> {
+async function post(body: unknown, headers: Record<string, string> = {}): Promise<{ status: number; data: Record<string, unknown> }> {
   const server = createServer((req, res) => { void handleSessionStart(req, res, ctx); });
   await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
   const port = (server.address() as AddressInfo).port;
-  const res = await fetch(`http://127.0.0.1:${port}/api/sessions/start`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+  const res = await fetch(`http://127.0.0.1:${port}/api/sessions/start`, { method: "POST", headers: { "Content-Type": "application/json", ...headers }, body: JSON.stringify(body) });
   const data = await res.json() as Record<string, unknown>;
   await new Promise<void>((r) => server.close(() => r()));
   return { status: res.status, data };
@@ -95,6 +99,15 @@ describe("POST /api/sessions/start", () => {
     expect(notes).toEqual([expect.objectContaining({ status: "completed", linkedChat: { sessionId: id, title: "Fix Recents layout" }, summary: expect.stringContaining("committed it") })]);
     expect(formatNotificationsForSystemPrompt(notes)).toContain('The chat "Fix Recents layout" you started finished its turn');
     expect(scheduleIdleNudge).toHaveBeenCalledWith("origin", "Fix Recents layout");
+  });
+
+  it("is the phone's turn when the offer was tapped there, and the desk's when it was tapped here", async () => {
+    for (const [title, headers] of [["On the phone", { [PHONE_TUNNEL_HEADER]: "1" }], ["At the desk", {}]] as const) {
+      const done = settled();
+      await post({ ...offer, title }, headers);
+      await done;
+    }
+    expect(channels).toEqual(["mobile", "web"]);
   });
 
   it("starts one chat for one offer, however many times it is tapped", async () => {

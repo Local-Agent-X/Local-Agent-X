@@ -76,6 +76,23 @@ export function opsRunningAs(sessionId: string): string[] {
   ];
 }
 
+/** Whether op `opId`, or a turn up its spawn lineage, came from the paired phone
+ *  (Op.fromPhone). Undefined when there is no such op to read; false for a lineage
+ *  that ends, loops or cannot be read before one says so. */
+export function opCameFromPhone(opId: string | undefined): boolean | undefined {
+  const seen = new Set<string>();
+  let id = opId;
+  while (id && !seen.has(id) && seen.size < MAX_HOPS) {
+    seen.add(id);
+    let op: Op | null = null;
+    try { op = readOp(id); } catch { return false; }
+    if (!op && id === opId) return undefined;
+    if (op?.fromPhone) return true;
+    id = op?.parentOpId;
+  }
+  return opId ? false : undefined;
+}
+
 /** Logged once per op id, so a gate asked on every call does not flood the log. */
 const reported = new Set<string>();
 

@@ -108,7 +108,7 @@ export async function installEventWiring(input: InstallEventWiringInput): Promis
 
   // The turn slot is held (see abortController above): on record before any tool call.
   // A thread a caller wrote into is marked as reading outside content there too.
-  recordTurnStarter(sessionId, input.startedBy ?? APP_TURN, isMessagingChannelId(input.channel) ? input.channel : undefined);
+  recordTurnStarter(sessionId, input.startedBy ?? APP_TURN, isMessagingChannelId(input.channel) ? input.channel : undefined, input.channel === "mobile");
   let beforeEnd = () => {}; // until there is a reply to clean
   const wsChat = ctx.chatWs.startChat(sessionId, () => beforeEnd());
   input.onChatRegistered(wsChat.abort);

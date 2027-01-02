@@ -1,9 +1,13 @@
 // A chat's live approval card, copied into the inbox when the person it asks
-// has walked away from the computer, so the phone alert (src/phone-push/,
-// which hears every new inbox item) reaches them. The desktop app decides
-// "walked away" (no keyboard or mouse input on the whole machine for a while,
-// desktop/src/approval-presence.ts) and tells the server which card; the
-// server copies the card from its own record, never from the message.
+// is not where the card is, so the phone alert (src/phone-push/, which hears
+// every new inbox item) reaches them. Two things decide that, and a card is
+// copied once whichever speaks first:
+//   - the desktop app: they walked away from the computer (no keyboard or mouse
+//     input on the whole machine for a while, desktop/src/approval-presence.ts).
+//     It tells the server which card; the server copies the card from its own
+//     record, never from the message.
+//   - phone-card-alert.ts, for work that came from the paired phone: no phone
+//     shows the card's chat.
 //
 // The copy answers the card itself: Approve or Decline on the phone (or the
 // bell) resolves the card exactly as a click in the chat would, and the copy
@@ -13,12 +17,16 @@
 // Unlike a parked call (approvals.ts) nothing runs from the inbox: the card's
 // own turn is still waiting on the answer, and it runs the call.
 
-import { getApprovalManager, onApprovalSettled } from "../approval-manager.js";
+import { getApprovalManager, onApprovalAsked, onApprovalSettled } from "../approval-manager.js";
+import { chatOfSession } from "../agency/running-workers.js";
+import { onPhoneViewChange, phoneViewOf } from "../broker-transport/phone-view.js";
 import { registerDesktopApprovalAwayHandler } from "../desktop-bridge.js";
+import { workCameFromPhone } from "../ops/delegation.js";
 import { redactString } from "../ops/redactor.js";
 import type { ActionPreview } from "../types.js";
 import { inboxStore, postToInbox, resolveInboxWhere } from "./index.js";
 import { APPROVAL_ACTIONS, describeDeferredArgs, type InboxActResult } from "./approvals.js";
+import { createPhoneCardAlerts } from "./phone-card-alert.js";
 import { isPinned, MAX_INBOX_BODY } from "./store.js";
 import type { InboxItem } from "./types.js";
 
@@ -158,15 +166,34 @@ export function settleLiveApproval(approvalId: string): number {
 
 let started = false;
 
+/** Cards copied and still waiting: a second reason to ring is not a second ring. */
+const copied = new Set<string>();
+
+function copyCard(approvalId: string): void {
+  const card = copied.has(approvalId) ? undefined : getApprovalManager().pendingCard(approvalId);
+  if (card && inboxLiveApproval({ approvalId, ...card })) copied.add(approvalId);
+}
+
+/** The chat a card waits in, when the work that asks came from the paired phone. */
+function phoneChatOf(approvalId: string): string | undefined {
+  const work = getApprovalManager().pendingCardWork(approvalId);
+  return work && workCameFromPhone(work.sessionId, work.opId) ? chatOfSession(work.sessionId) : undefined;
+}
+
 /** Copy a card the desktop says its user walked away from (main's
- *  `lax:approval-away`), and close copies as their cards settle. Called once
- *  at boot, beside the phone alerts (src/server/lifecycle.ts). */
+ *  `lax:approval-away`) or one the phone that asked for it does not show, and
+ *  close copies as their cards settle. Called once at boot, beside the phone
+ *  alerts (src/server/lifecycle.ts). */
 export function startLiveApprovalCopies(): void {
   if (started) return;
   started = true;
-  registerDesktopApprovalAwayHandler((approvalId) => {
-    const card = getApprovalManager().pendingCard(approvalId);
-    if (card) inboxLiveApproval({ approvalId, ...card });
+  const phone = createPhoneCardAlerts({ phoneChatOf, viewOf: phoneViewOf, ring: copyCard });
+  registerDesktopApprovalAwayHandler(copyCard);
+  onApprovalAsked(phone.asked);
+  onPhoneViewChange(phone.viewChanged);
+  onApprovalSettled((approvalId) => {
+    phone.settled(approvalId);
+    copied.delete(approvalId);
+    settleLiveApproval(approvalId);
   });
-  onApprovalSettled((approvalId) => { settleLiveApproval(approvalId); });
 }

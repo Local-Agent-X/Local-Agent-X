@@ -115,7 +115,13 @@ describe("ChatBridge", () => {
         .toEqual({ type: "chat", origin: "mobile" });
     });
 
-    it("leaves non-chat frames untouched", () => {
+    it("stamps a message sent while a turn runs and a reply to an inbox item", () => {
+      for (const type of ["inject", "inbox_reply"]) {
+        expect(JSON.parse(stampMobileOrigin(JSON.stringify({ type, text: "hi" })))).toEqual({ type, text: "hi", origin: "mobile" });
+      }
+    });
+
+    it("leaves frames that carry no message untouched", () => {
       const subscribe = JSON.stringify({ type: "subscribe", sessionId: "s1" });
       expect(stampMobileOrigin(subscribe)).toBe(subscribe);
       const stop = JSON.stringify({ type: "stop", sessionId: "s1" });

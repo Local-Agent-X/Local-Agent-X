@@ -27,6 +27,7 @@ import { createLogger } from "../logger.js";
 import type { ServerContext } from "../server-context.js";
 import type { Session } from "../types.js";
 import type { ChatMode } from "./mode.js";
+import type { ChannelId } from "../channel-context.js";
 
 const logger = createLogger("session.linked-chat");
 
@@ -42,6 +43,8 @@ export interface LinkedChatStart {
   brief: string;
   /** The starting chat's mode: a code session starts a code session. */
   mode?: ChatMode;
+  /** Where the user who started it is; the desktop when absent. */
+  channel?: ChannelId;
 }
 
 /** The new chat's first message: the brief, saying where it came from. */
@@ -67,7 +70,7 @@ export async function runLinkedChat(ctx: ServerContext, start: LinkedChatStart):
   } else {
     inheritSessionLineage(start.sessionId, start.originId, "linked chat");
     try {
-      await handler(start.sessionId, firstMessage(start), [], { channel: "web", ...(start.mode ? { mode: start.mode } : {}) });
+      await handler(start.sessionId, firstMessage(start), [], { channel: start.channel ?? "web", ...(start.mode ? { mode: start.mode } : {}) });
       await ctx.flushSession(start.sessionId);
       outcome = outcomeOf(ctx.sessionStore.load(start.sessionId));
     } catch (e) {

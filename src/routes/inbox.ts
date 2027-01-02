@@ -42,6 +42,7 @@ import type { InboxMutation } from "../chat-ws/inbox-frames.js";
 import { recordExternalIngestion } from "../data-lineage/external.js";
 import { missedJobOf, RUN_NOW } from "../inbox/producers.js";
 import { missionRoleRefusal } from "../cron/job-authority.js";
+import type { ChannelId } from "../channel-context.js";
 import { createLogger } from "../logger.js";
 import { EventBus } from "../event-bus.js";
 
@@ -182,8 +183,8 @@ function runMissedJob(ctx: ServerContext, id: string): boolean {
 }
 
 /** Reply to an item: open (or continue) the chat about it, and tell every tab
- *  the item now links there. One function for the bell and the phone. */
-export async function replyFromInbox(ctx: ServerContext, id: string, text: string): Promise<InboxReplyResult> {
+ *  the item now links there. One function for the bell and the phone (`from`). */
+export async function replyFromInbox(ctx: ServerContext, id: string, text: string, from: ChannelId = "web"): Promise<InboxReplyResult> {
   const result = await replyToInboxItem(id, text, {
     chatExists: (sessionId) => ctx.sessionStore.load(sessionId) !== null,
     createChat: async ({ id: sessionId, title, context }) => {
@@ -193,7 +194,7 @@ export async function replyFromInbox(ctx: ServerContext, id: string, text: strin
     send: (sessionId, message) => {
       const handler = getChatHandler();
       if (!handler) { logger.warn(`[inbox] reply chat ${sessionId}: the chat runner is not up`); return; }
-      void Promise.resolve(handler(sessionId, message, [], { channel: "web", typedText: message }))
+      void Promise.resolve(handler(sessionId, message, [], { channel: from, typedText: message }))
         .catch((e) => logger.warn(`[inbox] reply chat ${sessionId}: ${(e as Error).message}`));
     },
     markExternal: (sessionId) => recordExternalIngestion(sessionId),

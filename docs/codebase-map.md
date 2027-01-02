@@ -13,7 +13,7 @@ code lines (comments and blank lines are free; tiers, not raw counts, so trivial
 *Oversized*: non-test files over 350 code lines and functions (`file#function`) over 100 of
 their own — the source-hygiene caps; each is held at its size in `.code-size-ratchet`.
 
-**Totals:** 87 top-level dirs · 87 live · 0 with no live importer · 3042 non-test source files · 13 oversized · 366 nearing the size cap.
+**Totals:** 87 top-level dirs · 87 live · 0 with no live importer · 3044 non-test source files · 13 oversized · 366 nearing the size cap.
 
 ## Live directories (by how wired-in they are)
 
@@ -31,9 +31,9 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 | `src/workspace/` | 113 | 4 | M |  |
 | `src/data-lineage/` | 84 | 18 | L |  |
 | `src/browser/` | 83 | 143 | XL | 1 |
-| `src/agency/` | 79 | 68 | XL |  |
+| `src/agency/` | 80 | 68 | XL |  |
 | `src/chat-ws/` | 77 | 31 | L |  |
-| `src/broker-transport/` | 67 | 61 | XL | 1 |
+| `src/broker-transport/` | 70 | 62 | XL | 1 |
 | `src/local-runtimes/` | 63 | 40 | XL |  |
 | `src/autonomy/` | 62 | 11 | L |  |
 | `src/tool-policy/` | 61 | 22 | L |  |
@@ -41,7 +41,7 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 | `src/auth/` | 55 | 19 | L |  |
 | `src/threat/` | 51 | 18 | L |  |
 | `src/context-manager/` | 47 | 24 | L |  |
-| `src/inbox/` | 47 | 10 | L |  |
+| `src/inbox/` | 47 | 11 | L |  |
 | `src/desktop-contract/` | 46 | 16 | M |  |
 | `src/agents/` | 43 | 53 | XL |  |
 | `src/agent-request/` | 39 | 24 | L |  |
@@ -352,6 +352,7 @@ job. Comments are free: never cut them to fit.
 - `src/tool-execution/side-effect-journal.ts` — 320+ code lines (cap 350)
 - `src/tools/document-tools.ts` — 320+ code lines (cap 350)
 - `src/whatsapp-bridge/index.ts` — 320+ code lines (cap 350)
+- `src/approval-manager.ts` — 310+ code lines (cap 350)
 - `src/auto-build/agents/chunk-runner.ts` — 310+ code lines (cap 350)
 - `src/canonical-loop/process-execution-backend.ts` — 310+ code lines (cap 350)
 - `src/canonical-loop/scheduler.ts` — 310+ code lines (cap 350)
@@ -359,7 +360,6 @@ job. Comments are free: never cut them to fit.
 - `src/routes/connector-proxy.ts` — 310+ code lines (cap 350)
 - `src/security/layer/security-audit.ts` — 310+ code lines (cap 350)
 - `src/tools/spreadsheet-tools.ts` — 310+ code lines (cap 350)
-- `src/approval-manager.ts` — 300+ code lines (cap 350)
 - `src/auth/storage.ts` — 300+ code lines (cap 350)
 - `src/autopilot/loop.ts` — 300+ code lines (cap 350)
 - `src/context/system-prompt-builder.ts` — 300+ code lines (cap 350)

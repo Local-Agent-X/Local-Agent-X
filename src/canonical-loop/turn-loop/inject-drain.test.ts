@@ -11,6 +11,7 @@ vi.mock("../store.js", () => ({
   // interrupted-work.ts reads an op's stored steps the first time it is asked.
   readOpTurns: vi.fn(() => []),
 }));
+vi.mock("../op-persist.js", () => ({ persistOpKeepingSignals: vi.fn() }));
 vi.mock("../event-emitter.js", () => ({ emit: vi.fn() }));
 const sessionOfOp: Record<string, string> = { "op-drain": "sess-drain", "op-other": "sess-other" };
 vi.mock("../../ops/session-bridge.js", () => ({ getSessionForOp: vi.fn((opId: string) => sessionOfOp[opId]), hasGivenChatBack: () => false }));
@@ -22,6 +23,8 @@ import { drainInjects, pushInject } from "../../agent-loop/inject-queue.js";
 import { recordInjectRun } from "../../chat-ws/state.js";
 import { broadcastToSession } from "../../chat-ws/broadcast.js";
 import { appendOpMessage } from "../store.js";
+import { persistOpKeepingSignals } from "../op-persist.js";
+import { turnCameFromPhone } from "../../session/turn-starter.js";
 import { keepTurnOrder } from "../turn-order.js";
 import { isMidTurnMessageRow, MID_TURN_TEXT_PREFIX } from "../public/message-ids.js";
 import type { Op } from "../../ops/types.js";
@@ -82,6 +85,19 @@ describe("drainInjectsIntoTurn after a reply the user cut off", () => {
 // A photo sent while a turn ran used to be dropped: the mid-turn message
 // carried only its words. It now reaches the model on the same row, as
 // `images`, which every provider's converter draws (images-to-openai-parts.ts).
+describe("drainInjectsIntoTurn with a message from the paired phone", () => {
+  it("marks the turn and its op as one the owner took part in from there, and a desktop message marks nothing", () => {
+    const turn = { id: "op-drain", type: "chat_turn" } as Op;
+    pushInject("sess-drain", "typed at the desk");
+    drainInjectsIntoTurn(turn, 1);
+    expect([turn.fromPhone, turnCameFromPhone("sess-drain")]).toEqual([undefined, false]);
+    pushInject("sess-drain", "from the sofa", undefined, undefined, undefined, true, undefined, undefined, "mobile");
+    drainInjectsIntoTurn(turn, 2);
+    expect([turn.fromPhone, turnCameFromPhone("sess-drain")]).toEqual([true, true]);
+    expect(persistOpKeepingSignals).toHaveBeenCalledExactlyOnceWith(turn);
+  });
+});
+
 describe("drainInjectsIntoTurn with a photo", () => {
   const photo = { isImage: true, name: "cat.png", url: "/uploads/cat.png" };
 

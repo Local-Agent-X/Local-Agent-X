@@ -106,7 +106,7 @@ export function wireWsChat(deps: {
     mutate: (action, id) => mutateInbox(buildCtx(), action, id) !== null,
     act: (id, action) => actOnInbox(buildCtx(), id, action),
     rate: (id, rating) => rateFromInbox(buildCtx(), id, rating),
-    reply: (id, text) => replyFromInbox(buildCtx(), id, text),
+    reply: (id, text, from) => replyFromInbox(buildCtx(), id, text, from),
   });
   // session_start's "start now" reaches the same chat creation a card's tap does.
   setLinkedChatStarter((req) => startLinkedChat(buildCtx(), req));

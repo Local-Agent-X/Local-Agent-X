@@ -247,6 +247,9 @@ export const LAX_DATA_CATALOG: readonly LaxDataEntry[] = [
   ...at("card", "holds your own themes for this app's window: backgrounds, colors and moving layers", "skins"),
   ...at("card", SETTINGS, "bridge-voice-prefs.json", "office-theme.json", "office-theme.json.migrated", "deck-designs.json", "tool-timeouts.json", "model-capabilities.json",
     "model-profiles", "local-context-sizing.json", "local-model-certifications.json", "session-model-pins.json", "session-worktrees.json"),
+  // The pins and the dragged order (session/sidebar-order.ts): what the lists
+  // show, never what a chat may do. The agent moves a chat through its tool.
+  ...at("card", "keeps which chats you pinned and the order you put your chats, projects and folders in", "sidebar-order.json"),
   // The tools each chat has loaded, in the order it loaded them
   // (agent-request/prepare-request/session-tool-memory.ts): read back at the
   // chat's next turn to send it the same tool list.

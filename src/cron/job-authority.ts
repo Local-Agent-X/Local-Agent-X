@@ -14,6 +14,7 @@
  * runs with the grants this computer gave the same mission, if any, never with
  * the ones the repo carries (sync/pull-files/pull-misc.ts).
  */
+import type { Role } from "../rbac.js";
 import type { CronJob } from "./cron-service-types.js";
 import { samePlan } from "./job-secret-plan.js";
 import { agentToolLimitRefusal } from "./job-tool-limit.js";
@@ -70,6 +71,25 @@ export function agentMissionRefusal(changes: Record<string, unknown>, job: CronJ
     return `Mission "${job.name}" runs with ${held.join(" and ")}, which the user granted for what it does now. Only the user can change its prompt or model, on the Missions page.`;
   }
   return agentToolLimitRefusal(changes, job);
+}
+
+/**
+ * Why `role` may not change or run missions at all, or null when it may. A run
+ * has every tool its job has, sending and the browser included, so a role held
+ * to fewer (rbac.ts: "user" sends nothing, "readonly" changes nothing) would
+ * reach them by making, switching on or starting a job. The desktop page and
+ * the paired phone both call as the operator; the agent is held to the rules
+ * of each call below.
+ */
+export function missionRoleRefusal(role: Role): string | null {
+  return role === "operator" || role === "agent" ? null : "Only the operator changes, switches or runs missions.";
+}
+
+/** Why the agent may not start `job` now, or null when it may. An agent's own
+ *  job runs as that agent, with its tools and connectors, so starting it is the
+ *  user's, as changing it is (agentMissionRefusal). */
+export function agentRunRefusal(job: CronJob): string | null {
+  return job.agent ? `Mission "${job.name}" is an agent's own scheduled job. Only the user runs it now, on that agent's page or the Missions page.` : null;
 }
 
 /** Why the agent may not switch `job` itself, or null when it may. It may pause

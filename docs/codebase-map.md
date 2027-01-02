@@ -52,9 +52,9 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 | `src/classifiers/` | 33 | 20 | L |  |
 | `src/protocols/` | 32 | 54 | XL |  |
 | `src/integrations/` | 29 | 39 | XL |  |
+| `src/cron/` | 27 | 21 | L |  |
 | `src/persistence/` | 27 | 4 | M |  |
 | `src/voice/` | 27 | 90 | XL |  |
-| `src/cron/` | 26 | 21 | L |  |
 | `src/sandbox/` | 26 | 19 | L |  |
 | `src/agent-loop/` | 23 | 2 | S |  |
 | `src/self-edit/` | 20 | 22 | L | 1 |
@@ -414,7 +414,7 @@ job. Comments are free: never cut them to fit.
 - `src/canonical-loop/adapters/anthropic-transport.ts#stream` — 100+ own code lines (cap 100)
 - `src/canonical-loop/adapters/anthropic/stream-consume.ts#streamConsume` — 100+ own code lines (cap 100)
 - `src/routes/bridges/auth/anthropic.ts#handleAnthropicAuthRoutes` — 100+ own code lines (cap 100)
-- `src/routes/bridges/cron.ts#handleCronRoutes` — 100+ own code lines (cap 100)
+- `src/routes/bridges/cron.ts#answerMissionRoute` — 100+ own code lines (cap 100)
 - `src/routes/chat/run-chat-turn/orchestrator.ts#runTurnInLine` — 100+ own code lines (cap 100)
 - `src/security/layer/shell-policy.ts#evaluateShellCommand` — 100+ own code lines (cap 100)
 - `src/server/background-jobs/index.ts#startBackgroundJobs` — 100+ own code lines (cap 100)

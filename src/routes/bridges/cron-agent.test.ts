@@ -366,3 +366,57 @@ describe("each mutating mission route tells every tab, once", () => {
     expect(broadcastAll).not.toHaveBeenCalled();
   });
 });
+
+// The desktop page and the paired phone both call with the operator's token
+// (the phone on /api/scheduled, cron/scheduled.test.ts). Run and switch once
+// took any role that got past the door.
+describe("which roles change, switch and run a mission", () => {
+  const AGENTS_OWN = { agent: { agentId: "tpl-steve", jobId: "job-0000aaaa" } };
+  const ran = vi.fn(async () => "done");
+  beforeEach(() => { ran.mockClear(); cron.onExecute(ran); cron.onAgentJob(ran as never); });
+
+  it("the operator runs one, and switches it off and on", async () => {
+    const job = cron.create("n", "1h", "p");
+    expect((await call("POST", `/api/cron/${job.id}/run`, {}, "operator")).status).toBe(200);
+    await vi.waitFor(() => expect(ran).toHaveBeenCalledTimes(1));
+    for (const enabled of [false, true]) {
+      expect((await call("POST", `/api/cron/${job.id}/toggle`, {}, "operator")).status).toBe(200);
+      expect(cron.get(job.id)?.enabled).toBe(enabled);
+    }
+  });
+
+  it.each(["user", "readonly"] as const)("the %s role does neither, nor anything else that changes one", async (role) => {
+    const job = cron.create("n", "1h", "p");
+    const tries: Array<["POST" | "PATCH" | "DELETE", string, Record<string, unknown>]> = [
+      ["POST", `/api/cron/${job.id}/run`, {}],
+      ["POST", `/api/cron/${job.id}/toggle`, {}],
+      ["POST", `/api/cron/${job.id}/cancel`, {}],
+      ["POST", `/api/cron/${job.id}/clear-error`, {}],
+      ["POST", `/api/cron/${job.id}/clear-sign-ins`, {}],
+      ["POST", "/api/cron", { name: "m", schedule: "1h", prompt: "p" }],
+      ["PATCH", `/api/cron/${job.id}`, { prompt: "q" }],
+      ["POST", "/api/cron/settings", { enabled: true }],
+      ["DELETE", `/api/cron/${job.id}/reports/r1.md`, {}],
+      ["DELETE", `/api/cron/${job.id}`, {}],
+    ];
+    for (const [method, path, body] of tries) {
+      const r = await call(method, path, body, role);
+      expect(r.status, `${method} ${path}`).toBe(403);
+      expect(r.body.error).toBe("Only the operator changes, switches or runs missions.");
+    }
+    expect(ran).not.toHaveBeenCalled();
+    expect(cron.list()).toMatchObject([{ id: job.id, prompt: "p", enabled: true }]);
+  });
+
+  it("the agent runs an ordinary mission, never another agent's own job", async () => {
+    const plain = cron.create("n", "1h", "p");
+    expect((await call("POST", `/api/cron/${plain.id}/run`, {}, "agent")).status).toBe(200);
+    await vi.waitFor(() => expect(ran).toHaveBeenCalledTimes(1));
+    const owned = cron.create("Steve", "1h", "p", false, AGENTS_OWN);
+    const r = await call("POST", `/api/cron/${owned.id}/run`, {}, "agent");
+    expect(r.status).toBe(403);
+    expect(r.body.error).toMatch(/is an agent's own scheduled job/);
+    expect((await call("POST", `/api/cron/${owned.id}/run`, {}, "operator")).status).toBe(200);
+    await vi.waitFor(() => expect(ran).toHaveBeenCalledTimes(2));
+  });
+});

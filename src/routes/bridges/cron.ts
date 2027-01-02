@@ -2,7 +2,7 @@ import { cronJobView } from "./cron/job-view.js";
 import type { RouteHandler } from "../../server-context.js";
 import { jsonResponse, safeParseBody, safeErrorMessage } from "../../server-utils.js";
 import { isProfileName } from "../../autonomy/profiles.js";
-import { agentMissionRefusal, agentToggleRefusal } from "../../cron/job-authority.js";
+import { agentMissionRefusal, agentToggleRefusal, missionRoleRefusal } from "../../cron/job-authority.js";
 import { MISSIONS_CHANGED_FRAME } from "../../cron/mission-changes.js";
 import { isImageEngine } from "../../tools/image-tools/image-engine.js";
 import { parseSecretPlan, type SecretPlanPair } from "../../cron/job-secret-plan.js";
@@ -47,7 +47,15 @@ function missionOptions(body: MissionBody, tz: string | undefined): CronJobOptio
   };
 }
 
+/** Whoever may not change or run missions is refused here, once for every call
+ *  that does; the calls below hold the agent to its own rules. */
 export const handleCronRoutes: RouteHandler = async (method, url, req, res, ctx, role) => {
+  const refusal = method !== "GET" && /^\/api\/cron(\/|$)/.test(url.pathname) ? missionRoleRefusal(role) : null;
+  if (refusal) { jsonResponse(res, 403, { error: refusal }, req); return true; }
+  return answerMissionRoute(method, url, req, res, ctx, role);
+};
+
+const answerMissionRoute: RouteHandler = async (method, url, req, res, ctx, role) => {
   const json = (status: number, data: unknown) => jsonResponse(res, status, data, req);
   // A route that changes a mission tells every tab through CronService, which
   // raises one notice per change (cron/mission-changes.ts); routes don't broadcast.

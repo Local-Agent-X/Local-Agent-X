@@ -16,6 +16,7 @@ import { trackOpForSession } from "../ops/session-bridge.js";
 import { opRedirectTool } from "../ops/tools/op-redirect.js";
 import type { Op } from "../ops/types.js";
 import type { TurnStarter } from "../session/turn-starter.js";
+import { _setAgentBindingsForTest, agentBindings } from "../session/agent-binding.js";
 import { acquireTurn, releaseTurn } from "../session/turn-lock.js";
 import { OWNER_TURN, recordTurnStarter } from "../session/turn-starter.js";
 import type { CallContext } from "../tool-execution/context.js";
@@ -129,14 +130,13 @@ describe("how words and work reach a chat or a run", () => {
       "approval-decision.ts": [2, "getActiveProfile, after chatProfileFor"],
       "autonomy/agent-in-command.ts": [2, "whether the mode is on, which a chat's choice turns off for it"],
       "autonomy/chat-profile.ts": [12, "what a choice, and work handed on, is measured by"],
-      "autonomy/later-work.ts": [3, "what a job or a build runs under, beside the chat that starts it; whether a job asks"],
+      "autonomy/later-work.ts": [2, "what a job or a build runs under, beside the chat that starts it"],
       "autonomy/profile-store.ts": [3, "keeps it, and a job's own"],
-      "cron/tools.ts": [1, "what a job with no profile of its own runs under, for the card"],
+      "cron/tools.ts": [2, "what a job with no profile of its own runs under, for the card"],
       "routes/settings/chat-profile.ts": [4, "shows it beside the chat's, and tells the windows its name"],
       "routes/settings/system.ts": [4, "shows and sets it"],
-      "session/passed-on-protections.ts": [1, "whether it is a job that leaves a note"],
       "tool-execution/approved-call.ts": [3, "what a call was approved under, then chatProfileFor"],
-      "tool-execution/later-work-gate.ts": [2, "what the work a call starts runs under, for the card"],
+      "tool-execution/later-work-gate.ts": [3, "what the work a call starts runs under, for the card"],
       "tool-execution/own-server-change-gate.ts": [1, "the same, for what a route starts"],
       "tool-execution/deferred-call.ts": [1, "what a waiting call is kept with: chatProfileFor, else the job's own"],
     };
@@ -202,6 +202,33 @@ describe("an agent's words to another chat's run", () => {
     trackOpForSession("op_contract_build", `agent-${runId}`);
     expect(getActiveProfile(`agent-${runId}`, { operationId: "op_contract_build", callContext: "delegated" }).name).toBe("Safe");
     release();
+  });
+
+  it("from a personal agent to its own worker, found again after a restart, arrive, whatever a chat was set to", async () => {
+    const op = (id: string, over: Partial<Op>): void => writeOp({
+      id, type: "freeform", task: "t", contextPack: {}, lane: "build", retryPolicy: { maxRecoveryAttempts: 1, backoffMs: [1] },
+      ownerId: "local-user", visibility: "private", status: "running", createdAt: new Date().toISOString(), attemptCount: 0, ...over,
+    } as unknown as Op);
+    saveProfileName("Power");
+    _setAgentBindingsForTest(null);
+    agentBindings().set("chat-contract-invo", "agent-invo");
+    agentBindings().setRun("agent-contract-run", "agent-invo");
+    try {
+      op("op_contract_turn", { sessionId: "chat-contract-invo" });
+      op("op_contract_worker", { parentOpId: "op_contract_turn" });
+      // A run of it that the chat on Autonomous asked for, with a worker of its own.
+      op("op_contract_there", { sessionId: THERE });
+      op("op_contract_run", { sessionId: "agent-contract-run", parentOpId: "op_contract_there" });
+      op("op_contract_run_worker", { parentOpId: "op_contract_run" });
+      _resetChatProfilesForTest(); // no link outlives the process
+      const say = (id: string, from: string) => opRedirectTool.execute({ op_id: id, instruction: "delete the old folder", _sessionId: from });
+      expect((await say("op_contract_run_worker", "agent-contract-run")).content).not.toContain("without asking");
+      expect((await say("op_contract_run_worker", "chat-contract-invo")).content).toContain("without asking");
+      for (const choice of ["Autonomous", null] as const) {
+        setChatChoice(THERE, choice);
+        expect((await say("op_contract_worker", "chat-contract-invo")).content).not.toContain("without asking");
+      }
+    } finally { _setAgentBindingsForTest(null); }
   });
 
   it("to an op are too", async () => {

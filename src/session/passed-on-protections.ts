@@ -26,7 +26,6 @@ import type { ChatCompletionMessageParam } from "openai/resources/chat/completio
 import { isEnforcedPlanMode, setEnforcedPlanMode } from "../canonical-loop/public/plan-ledger.js";
 import { continuePrivateContent, propagatePrivateContent } from "../data-lineage/private-content.js";
 import { holdToOrigin, linkChatWorker, passOnStricterChoice, runsLooserThere } from "../autonomy/chat-profile.js";
-import { getSessionProfile } from "../autonomy/profile-store.js";
 import { passOnPaymentSites } from "../browser/payment-memory.js";
 import { propagateExternalIngestion } from "../data-lineage/external.js";
 import { continueTaint, propagateTaint } from "../data-lineage/index.js";
@@ -156,9 +155,9 @@ export const LIMITS: Readonly<Record<string, Limit>> = {
       "linked chat": (from, to) => { passOnStricterChoice(from, to); holdToOrigin(to, from); },
       worker: (from, to) => linkChatWorker(to, from),
     },
-    // A personal agent's rules are the row below. What a job leaves behind for no chat
-    // in particular (a waiting note) goes by the reader's rules, as it always has.
-    lackedBy: (to, from) => boundAgentOf(from) === undefined && !(to === UNLIMITED && getSessionProfile(from)) && runsLooserThere(from, to),
+    // A personal agent's rules are the row below. What is left behind for no chat in
+    // particular (a waiting note) is measured by what reads it (agents/leave-note-tool.ts).
+    lackedBy: (to, from) => to !== UNLIMITED && boundAgentOf(from) === undefined && runsLooserThere(from, to),
     says: "asks you before things that would run without asking there",
   },
   // Outside calls stay paused until an /approve in that session.

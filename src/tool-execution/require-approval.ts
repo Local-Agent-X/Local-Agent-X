@@ -37,6 +37,7 @@ import { memorySaveShortcut, type SaveShortcut } from "./memory-save-shortcuts.j
 import { classifyShellTier, isShellTierTool } from "./shell-approval-tier.js";
 import { getSandboxStatus } from "../sandbox/index.js";
 import { takeUnnamedDeleteDecision, UNNAMED_DELETE_DECLINED_TEXT, UNNAMED_DELETE_USE_TRASH_TEXT } from "./unnamed-delete-gate.js";
+import { laterWorkChanged } from "./later-work-gate.js";
 import { secretEnvGate } from "./secret-env-approval.js";
 import { createLogger } from "../logger.js";
 import { attendedRun, buildRunsUnasked, nobodyWatching, parkOrRefuse, takeOwnerYes, unattendedAdvice } from "./deferred-call.js";
@@ -187,7 +188,10 @@ function profileSays(ctx: ToolCallContext, commanded: boolean) {
  *  from standing-asks.ts, once no reason standing on the call still asks. */
 export const requireApprovalPhase: Phase = async (ctx) => {
   const outcome = await settleAsks(ctx);
-  return isCleared(outcome) ? CONTINUE : outcome;
+  if (!isCleared(outcome)) return outcome;
+  if (!laterWorkChanged(ctx)) return CONTINUE;
+  return blockUnapprovedCall(ctx, `NOT RUN: what ${ctx.tc.name} starts was changed after the user was asked about it, so their yes was to something else.`,
+    "Make the call again: the user is asked about it as it is now.");
 };
 
 async function settleAsks(ctx: ToolCallContext): Promise<Halted | Cleared> {

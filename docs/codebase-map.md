@@ -21,7 +21,7 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 |---|--:|--:|:--:|--:|
 | `src/ops/` | 274 | 41 | XL |  |
 | `src/security/` | 273 | 100 | XL | 2 |
-| `src/session/` | 244 | 34 | L |  |
+| `src/session/` | 243 | 34 | L |  |
 | `src/tools/` | 239 | 346 | XL | 3 |
 | `src/tool-execution/` | 181 | 146 | XL | 1 |
 | `src/canonical-loop/` | 140 | 382 | XL |  |
@@ -34,8 +34,8 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 | `src/agency/` | 78 | 68 | XL |  |
 | `src/chat-ws/` | 77 | 31 | L |  |
 | `src/broker-transport/` | 64 | 60 | XL | 1 |
+| `src/autonomy/` | 62 | 11 | L |  |
 | `src/local-runtimes/` | 62 | 40 | XL |  |
-| `src/autonomy/` | 61 | 11 | L |  |
 | `src/tool-policy/` | 61 | 22 | L |  |
 | `src/agent-store/` | 53 | 9 | M |  |
 | `src/threat/` | 51 | 18 | L |  |
@@ -344,6 +344,7 @@ job. Comments are free: never cut them to fit.
 - `src/sandbox/docker-execution-runtime.ts` — 320+ code lines (cap 350)
 - `src/security/layer/shell-detectors.ts` — 320+ code lines (cap 350)
 - `src/sync/facts-sync.ts` — 320+ code lines (cap 350)
+- `src/tool-execution/require-approval.ts` — 320+ code lines (cap 350)
 - `src/tool-execution/sensitive-read-taint.ts` — 320+ code lines (cap 350)
 - `src/tool-execution/side-effect-journal.ts` — 320+ code lines (cap 350)
 - `src/tools/document-tools.ts` — 320+ code lines (cap 350)
@@ -355,7 +356,6 @@ job. Comments are free: never cut them to fit.
 - `src/memory/index-core.ts` — 310+ code lines (cap 350)
 - `src/routes/connector-proxy.ts` — 310+ code lines (cap 350)
 - `src/security/layer/security-audit.ts` — 310+ code lines (cap 350)
-- `src/tool-execution/require-approval.ts` — 310+ code lines (cap 350)
 - `src/tools/spreadsheet-tools.ts` — 310+ code lines (cap 350)
 - `src/auth/storage.ts` — 300+ code lines (cap 350)
 - `src/autopilot/loop.ts` — 300+ code lines (cap 350)

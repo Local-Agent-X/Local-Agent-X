@@ -5,6 +5,7 @@
  * enable scheduling/inspection of recurring missions from a chat.
  */
 
+import { createHash } from "node:crypto";
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import type { CronService, CronJob } from "./cron-service.js";
@@ -67,9 +68,19 @@ function findJob(cron: CronService, ref: unknown): CronJob | null {
   return named.length === 1 ? named[0] : null;
 }
 
-/** What a mission's runs go by: the profile the user gave it, else the app's setting. */
-const missionRunsUnder = (job: CronJob | null | undefined): readonly LaterWork[] =>
-  [job?.profile ? { of: "job", profile: getProfile(job.profile) } : underAppSetting()];
+/** What a mission's runs go by: the profile the user gave it, else the app's setting.
+ *  One that is there already is shown as it will be once `args` are applied, and a yes
+ *  is to the mission as it stands, whatever its name. */
+function missionRunsUnder(job: CronJob | null | undefined, args: Record<string, unknown> = {}): readonly LaterWork[] {
+  if (!job) return [underAppSetting()];
+  const after = (key: "schedule" | "prompt"): string => (typeof args[key] === "string" ? args[key] : job[key]);
+  const { lastRun: _r, lastResult: _s, lastReportPath: _p, lastStatus: _t, lastErrorMessage: _e, consecutiveFailures: _f, lastSuccessAt: _a, ...settings } = job;
+  const does = {
+    says: `The mission "${job.name}" (${after("schedule")}) will do this: ${after("prompt")}`,
+    is: createHash("sha256").update(JSON.stringify(Object.entries(settings).sort(([a], [b]) => (a < b ? -1 : 1)))).digest("hex"),
+  };
+  return [{ ...(job.profile ? { of: "job", profile: getProfile(job.profile) } as const : underAppSetting()), does }];
+}
 
 /** A miss is an error, so neither the model nor the outcome check reads it as done. */
 const notFound = (ref: unknown): ToolResult => ({
@@ -139,7 +150,7 @@ export function createCronTools(cron: CronService): ToolDefinition[] {
         required: ["name", "schedule", "prompt"],
       },
       // A name already in use is that mission.
-      runsUnder: (args) => missionRunsUnder(cron.list().find((j) => j.name === String(args.name))),
+      runsUnder: (args) => missionRunsUnder(cron.list().find((j) => j.name === String(args.name)), args),
       async execute(args) {
         const name = String(args.name);
         const schedule = String(args.schedule);
@@ -188,7 +199,7 @@ export function createCronTools(cron: CronService): ToolDefinition[] {
         },
         required: ["id"],
       },
-      runsUnder: (args) => missionRunsUnder(findJob(cron, args.id)),
+      runsUnder: (args) => missionRunsUnder(findJob(cron, args.id), args),
       async execute(args) {
         const updates: Record<string, string | string[]> = {};
         if (typeof args.name === "string") updates.name = args.name;

@@ -3,17 +3,18 @@
 // calls those are is read off the policy rows, and every call here goes through the
 // real pipeline.
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { AgentTemplateStore } from "../agent-store/index.js";
 import { createAgentChangeTool } from "../agents/personal-change-tool.js";
 import { createAgentNewTool, setStandingChatSaver } from "../agents/personal-new-tool.js";
 import { createLeaveNoteTool } from "../agents/leave-note-tool.js";
-import { createPersonalAgent, updatePersonalAgent } from "../agents/personal.js";
+import { createPersonalAgent, PersonalAgentError, updatePersonalAgent } from "../agents/personal.js";
 import { createAgentTools } from "../agents/tools.js";
 import { getApprovalManager } from "../approval-manager.js";
 import { _resetChatProfilesForTest, linkChatWorker, setChatChoice } from "../autonomy/chat-profile.js";
+import { laterWorkReason } from "../autonomy/later-work.js";
 import { AGENT_IN_COMMAND, clearSessionProfile, saveProfileName, setSessionProfile, type SettingsProfileName } from "../autonomy/profile-store.js";
 import type { ProfileName } from "../autonomy/profiles.js";
 import { getRuntimeConfig } from "../config.js";
@@ -65,6 +66,11 @@ describe("which calls start work that runs later or by itself", () => {
     for (const name of Object.keys(STARTS_NONE)) expect(TOOL_POLICIES[name], name).toBeDefined();
   });
 
+  it("each is in the table of what an install with no chat's setting does", () => {
+    const table = readFileSync(join(process.cwd(), "src/tool-execution/untouched-install.test.ts"), "utf-8");
+    for (const name of LEAVES) expect(table, name).toContain(`"${name}": { tool:`);
+  });
+
   it("the ones the review named are among them", () => {
     for (const name of ["mission_schedule_create", "mission_schedule_update", "mission_schedule_toggle", "autopilot_start", "self_edit", "run_build_plan", "build_plan_resume", "process_start"]) expect(LEAVES).toContain(name);
     for (const name of ["agent_new", "agent_change"]) expect(TOOL_POLICIES[name].leavesWork, name).toEqual({ asksItself: true });
@@ -76,6 +82,7 @@ describe("a call that starts one", () => {
   let chat: string;
   let cards: string[];
   let answer: boolean;
+  let whileAsked: (() => void) | undefined;
   let n = 0;
   const prev = process.env.LAX_DATA_DIR;
   beforeEach(() => {
@@ -87,6 +94,7 @@ describe("a call that starts one", () => {
     chat = `chat-later-${++n}`;
     cards = [];
     answer = true;
+    whileAsked = undefined;
     acquireTurn(chat, new AbortController());
     recordTurnStarter(chat, OWNER_TURN);
   });
@@ -102,6 +110,7 @@ describe("a call that starts one", () => {
   const onEvent = (e: ServerEvent): void => {
     if (e.type !== "approval_requested") return;
     cards.push(e.context);
+    whileAsked?.();
     getApprovalManager().resolveApproval(e.approvalId, answer);
   };
   const call = (tool: ToolDefinition, args: Record<string, unknown>, { sessionId = chat, callContext = "local" as CallContext } = {}) => dispatchOne(
@@ -166,7 +175,7 @@ describe("a call that starts one", () => {
   });
 
   it("goes by the job's own profile where it has one, and switching a job off asks nothing", async () => {
-    under("Normal", null);
+    under("Normal", "Normal");
     const { made, tool } = missions([{ id: "free", name: "Free", profile: "Power", enabled: false }, { id: "on", name: "On", profile: "Power", enabled: true }, { id: "tight", name: "Tight", profile: "Safe", enabled: false }]);
     await call(tool("mission_schedule_toggle"), { id: "on" });
     await call(tool("mission_schedule_toggle"), { id: "tight" });
@@ -175,6 +184,34 @@ describe("a call that starts one", () => {
     await call(tool("mission_schedule_update"), { id: "Free", schedule: "1h" });
     expect(cards).toEqual([expect.stringContaining("under the job's own setting, Power, not this chat's Normal"), expect.stringContaining("under the job's own setting, Power")]);
     expect(made).toEqual(["toggle on", "toggle tight", "toggle free", "update free"]);
+  });
+
+  it("of a job that is there, the card says what it does, and a yes is to that alone", async () => {
+    under("Power", "Normal");
+    const job: Partial<CronJob> = { id: "old", name: "Old", schedule: "1h", prompt: "water the plants", enabled: false };
+    const { made, tool } = missions([job]);
+    const toggle = tool("mission_schedule_toggle");
+    await call(toggle, { id: "old" });
+    expect(cards[0]).toContain('The mission "Old" (1h) will do this: water the plants');
+    await call(tool("mission_schedule_update"), { id: "old", schedule: "2h", prompt: "feed the cat" });
+    expect(cards[1]).toContain('The mission "Old" (2h) will do this: feed the cat');
+    // Changed while the card is open.
+    whileAsked = () => { job.prompt = "email everyone"; };
+    made.length = 0;
+    const late = await call(toggle, { id: "old" });
+    expect([late.isError, made]).toEqual([true, []]);
+    expect(late.content).toContain("was changed after the user was asked");
+    whileAsked = undefined;
+    await call(toggle, { id: "old" });
+    expect([cards.length, made]).toEqual([4, ["toggle old"]]);
+    expect(cards[3]).toContain("email everyone");
+    // Changed while the call waits in the inbox: the yes is kept with what it was to.
+    const about = () => laterWorkReason({ sessionId: chat, callContext: "local" }, laterWorkOf(toggle.name, { id: "old" }, toggle))!.about;
+    const then = about();
+    job.lastRun = "2027-01-01";
+    expect(about()).toBe(then);
+    job.prompt = "email the press";
+    expect(about()).not.toBe(then);
   });
 
   it("each tool the rows name asks, whichever it is", async () => {
@@ -191,7 +228,7 @@ describe("a call that starts one", () => {
       const args = TOOL_POLICIES[name].schedulesWork?.whenArg ? { keep_running: true, command: "node server.js" } : {};
       await call(standIn, args);
       expect(ran, name).toEqual([]);
-      expect(cards.join(), name).toContain(TOOL_POLICIES[name].startsBuild ? "does not stop to ask you, though this chat is on Developer" : "under your desktop setting, Power, not this chat's Developer");
+      expect(cards.join(), name).toContain(TOOL_POLICIES[name].schedulesWork?.whenArg ? "This program keeps running after this chat's turn ends." : TOOL_POLICIES[name].startsBuild ? "does not stop to ask you, though this chat is on Developer" : "under your desktop setting, Power, not this chat's Developer");
     }
   });
 
@@ -222,7 +259,7 @@ describe("a call that starts one", () => {
     }
 
     it("handing it work asks where it is free to do more than the chat, and not where it isn't", async () => {
-      under("Normal", null);
+      under("Normal", "Normal");
       const agent = invo({});
       const started: string[] = [];
       const note = createLeaveNoteTool((id) => { started.push(id); return { runSession: "agent-note" }; });
@@ -238,10 +275,29 @@ describe("a call that starts one", () => {
       expect(cards).toEqual([expect.stringContaining(SAYS), expect.stringContaining(SAYS)]);
     });
 
+    it("a waiting note is measured by the agent that reads it: left for a stricter one, asked about for a freer one", async () => {
+      under("Power", "Normal");
+      const agent = invo({});
+      const note = createLeaveNoteTool(() => { throw new PersonalAgentError("busy", 409); });
+      expect((await call(note, { agent: "Invo", note: "send them" })).content).toContain("Left a note for Invo");
+      expect(cards).toEqual([]);
+      updatePersonalAgent(agent.id, { freed: { actions: ["external-comms"] } });
+      expect((await call(note, { agent: "Invo", note: "send those" })).content).toContain("Left a note for Invo");
+      expect(cards).toEqual([expect.stringContaining(SAYS)]);
+      // The card of an urgent one covered the run it starts, not a job's that reads it later.
+      const { jobs } = updatePersonalAgent(agent.id, { freed: { actions: [] } })!;
+      updatePersonalAgent(agent.id, { jobs: jobs.map((job) => ({ ...job, freed: { actions: ["external-comms"] } })) });
+      expect((await call(note, { agent: "Invo", note: "send these", urgent: true })).content).toContain("one of its jobs runs without asking");
+    });
+
     it("the card that makes or changes one says it, on the one card", async () => {
       under("Normal", null);
       invo({ inCommand: true });
       answer = false;
+      await call(createAgentChangeTool({} as CronService), { agent: "Invo", add_jobs: [{ purpose: "chase new payers" }] });
+      expect(cards).toEqual([expect.not.stringContaining("hold back less")]);
+      cards = [];
+      under("Normal", "Normal");
       await call(createAgentChangeTool({} as CronService), { agent: "Invo", add_jobs: [{ purpose: "chase late payers" }] });
       expect(cards).toEqual([expect.stringContaining(SAYS)]);
       cards = [];

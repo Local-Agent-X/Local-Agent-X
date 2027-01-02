@@ -21,11 +21,11 @@
  * Tightening the app's setting leaves a chat with a looser choice as it is: the
  * user picked that level for that chat. A chat with none follows the app at once.
  *
- * Work one chat hands another never runs looser than in the chat it came from,
- * whether that one has a choice or follows the app (looserThereRefusal,
- * holdToOrigin). chat-profile.contract.test.ts lists every door it goes through.
+ * Where either chat has a choice, work one hands the other never runs looser than in
+ * the chat it came from (looserThereRefusal, holdToOrigin). Where no choice bears on
+ * it, nothing here changes anything: an install that sets none runs as it always did. chat-profile.contract.test.ts lists every door it goes through.
  * Work that runs later or by itself, a job, a build or a personal agent, runs under
- * rules of its own: the call that starts it asks the user first (later-work.ts).
+ * rules of its own: a call from a chat with a choice asks the user first (later-work.ts).
  *
  * Kept beside the transcript for the reason the model pin is
  * (session/model-pin.ts). A choice that can't be read is the strictest profile,
@@ -196,15 +196,22 @@ const opsOfWorker = (sessionId: string, operationId: string | undefined): string
 /** Known to be the owner's work, with nobody else's words in it. */
 const ownersWork = (ops: readonly string[]): boolean => ops.length > 0 && ops.every((id) => rootStarterOf(id) === null);
 
-/** The choice of the chat an op was started from, for a worker with no link here. */
-function choiceUpTheLineage(operationId: string | undefined): ProfileName | undefined {
+/** The sessions an op was started from, nearest first, for a worker with no link here. */
+function* sessionsUpTheLineage(operationId: string | undefined): Generator<string> {
   let id = operationId;
   for (let hops = 0; id && hops < MAX_HOPS; hops++) {
     let op: ReturnType<typeof readOp>;
-    try { op = readOp(id); } catch { return undefined; }
-    const choice = chatChoiceOf(op?.canonical?.sessionId ?? undefined) ?? chatChoiceOf(op?.sessionId);
-    if (choice) return choice;
+    try { op = readOp(id); } catch { return; }
+    if (op?.canonical?.sessionId) yield op.canonical.sessionId;
+    if (op?.sessionId) yield op.sessionId;
     id = op?.parentOpId;
+  }
+}
+
+function choiceUpTheLineage(operationId: string | undefined): ProfileName | undefined {
+  for (const sessionId of sessionsUpTheLineage(operationId)) {
+    const choice = chatChoiceOf(sessionId);
+    if (choice) return choice;
   }
   return undefined;
 }
@@ -309,12 +316,19 @@ function mayRunUnder(sessionId: string): Profile[] {
 function ownWorkerOf(fromId: string, toId: string): boolean {
   if (!getSessionProfile(fromId) && boundAgentOf(fromId) === undefined) return false;
   const link = workerChats.get(toId);
-  return link !== undefined && link.chatId === (workerChats.get(fromId)?.chatId ?? fromId);
+  if (link) return link.chatId === (workerChats.get(fromId)?.chatId ?? fromId);
+  // Found again after a restart: whose it is is read off its op.
+  return opsOfWorker(toId, undefined).some((id) => [...sessionsUpTheLineage(id)].includes(fromId));
 }
+
+/** Does a chat's own choice bear on either side? Where none does, work goes where it
+ *  always went, whatever a job or a personal agent was set to. */
+const aChoiceBears = (fromId: string, toId: string): boolean =>
+  chatProfileFor({ sessionId: fromId }) !== undefined || chatChoiceOf(toId) !== undefined || chatProfileFor({ sessionId: toId }) !== undefined;
 
 /** Would `fromId`'s work meet anything looser in `toId` than where it is now? */
 export function runsLooserThere(fromId: string, toId: string): boolean {
-  if (ownWorkerOf(fromId, toId)) return false;
+  if (!aChoiceBears(fromId, toId) || ownWorkerOf(fromId, toId)) return false;
   const from = runsUnder({ sessionId: fromId });
   return mayRunUnder(toId).some((there) => looserAnywhere(there, from));
 }
@@ -329,7 +343,7 @@ export function looserThereRefusal(fromId: string | undefined, toId: string): st
  *  comes from. It only ever tightens, so it may be repeated. */
 export function holdToOrigin(toId: string, fromId: string): void {
   // A personal agent's own rules go along with the chat (passed-on-protections.ts).
-  if (boundAgentOf(fromId) !== undefined || !mayChoose(toId)) return;
+  if (boundAgentOf(fromId) !== undefined || !mayChoose(toId) || !aChoiceBears(fromId, toId)) return;
   const from = runsUnder({ sessionId: fromId });
   const there = chatProfile(toId);
   if (looserAnywhere(there, from)) write(toId, profileWithinBoth(there, from));

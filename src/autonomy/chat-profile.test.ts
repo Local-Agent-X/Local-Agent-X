@@ -400,11 +400,18 @@ describe("work handed to another chat", () => {
     setSessionProfile(worker, "Safe", "tight");
     linkChatWorker(worker, job);
     try {
-      for (const from of [job, worker]) for (const to of ["chat-there", "agent-there", "chat-follows"]) expect(looserThereRefusal(from, to), `${from} to ${to}`).toContain("without asking");
+      // No choice bears on these: as before there were any.
+      expect(looserThereRefusal(job, "chat-follows")).toBeUndefined();
+      holdToOrigin("chat-follows", job);
+      expect(chatChoiceOf("chat-follows")).toBeUndefined();
+      for (const from of [job, worker]) for (const to of ["chat-there", "agent-there"]) expect(looserThereRefusal(from, to), `${from} to ${to}`).toContain("without asking");
       expect(looserThereRefusal(job, worker)).toBeUndefined();
       expect(looserThereRefusal("chat-there", job)).toBeUndefined();
       setSessionProfile(job, "Autonomous", "tight");
-      expect(looserThereRefusal("chat-follows", job)).toContain("without asking");
+      expect(looserThereRefusal("chat-follows", job)).toBeUndefined(); // no choice bears on it: as before there were any
+      setChatChoice(CHAT, "Normal");
+      turn(CHAT, OWNER_TURN);
+      expect(looserThereRefusal(CHAT, job)).toContain("without asking");
       // What it leaves for no chat in particular goes by the reader's rules, as before.
       setSessionProfile(job, "Safe", "tight");
       expect(limitsWorkersTake(job)).toEqual([]);
@@ -418,6 +425,8 @@ describe("work handed to another chat", () => {
     try {
       agentBindings().set("chat-invo", "agent-invo");
       turn(CHAT, OWNER_TURN);
+      expect(looserThereRefusal("chat-invo", CHAT)).toBeUndefined(); // no choice bears on it
+      setChatChoice(CHAT, "Normal");
       expect(looserThereRefusal(CHAT, "chat-invo")).toBeUndefined();
       expect(looserThereRefusal("chat-invo", CHAT)).toContain("without asking");
       freed = { ...freed, risks: ["external-comms"] };
@@ -485,7 +494,7 @@ describe("what comes from the chat", () => {
     expect(handOverRefusal(CHAT, "chat-there")).toBeUndefined();
     setChatChoice(CHAT, "Normal");
     expect(handOverRefusal(CHAT, "chat-there")).toContain("asks you before things that would run without asking there");
-    expect(limitsWorkersTake(CHAT)).toEqual(["asks you before things that would run without asking there"]);
+    expect(limitsWorkersTake(CHAT)).toEqual([]); // a waiting note is measured by its reader (later-work-gate.test.ts)
     setChatChoice("chat-there", "Safe");
     expect(handOverRefusal(CHAT, "chat-there")).toBeUndefined();
     setChatChoice(CHAT, "Autonomous");

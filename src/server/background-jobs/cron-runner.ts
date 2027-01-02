@@ -184,7 +184,7 @@ export function registerCronRunner(deps: CronRunnerDeps): void {
   cronService.onAgentJobPaused((job) => {
     try { setAgentJobPaused(job, broadcastAll); } catch (e) { logger.warn(`[cron] Job ${job.jobId} of ${job.agentId} is ${job.paused ? "paused" : "on"}, and its agent does not say so: ${(e as Error).message}`); }
   });
-  // A job paused on its schedule alone before the handler above existed, or by a sync.
+  // A job paused or resumed on its schedule alone before the handler above existed, or by a sync.
   for (const agent of listPersonalAgents()) {
     try { agreeOnPausedJobs(cronService, agent.id, broadcastAll); } catch (e) { logger.warn(`[cron] Which of ${agent.name}'s jobs are paused was not settled: ${(e as Error).message}`); }
   }

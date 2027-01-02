@@ -86,20 +86,22 @@ it("paused or resumed on the Missions page, the agent's record says the same, an
   expect([mission.enabled, isPaused()]).toEqual([false, true]);
 });
 
-it("where only the record or only the schedule says a job is paused, both do from the start of the app on", async () => {
+it("where an agent and a schedule differ on what is paused, the agent says what the schedule does from the start of the app on", async () => {
   const { id } = createPersonalAgent({ name: "Lee", job: "Mail", chatId: "chat-lee" });
   const at = mkdtempSync(join(tmpdir(), "lax-agree-cron-"));
   const before = new CronService(at); // nobody listens, as before the record was told
-  const jobs = ["A", "B", "C"].map((name) => ({ name, purpose: name, schedule: "30m" }));
+  const jobs = ["A", "B", "C", "D"].map((name) => ({ name, purpose: name, schedule: "30m" }));
   await savePersonalAgentChange({ cron: before, broadcast: () => {}, fromPhone: false }, id, { jobs });
   const record = () => { const agent = AgentTemplateStore.getInstance().get(id); return isPersonalAgent(agent) ? agent.personal.jobs : []; };
-  const [a] = agentJobMissions(before, id);
-  before.toggle(a.id);
-  setAgentJobPaused({ agentId: id, jobId: record()[1].id, paused: true }, () => {});
+  const [a, , , d] = agentJobMissions(before, id);
+  before.toggle(a.id); // failures, or the Missions page: off on the schedule alone
+  setAgentJobPaused({ agentId: id, jobId: record()[1].id, paused: true }, () => {}); // resumed on the Missions page since
+  before.toggle(d.id);
+  setAgentJobPaused({ agentId: id, jobId: record()[3].id, paused: true }, () => {}); // both say paused; C, both on
   before.stop();
   const after = new CronService(at);
   registerCronRunner({ cronService: after } as never);
-  expect(record().map((job) => job.paused === true)).toEqual([true, true, false]);
-  expect(agentJobMissions(after, id).map((mission) => mission.enabled)).toEqual([false, false, true]);
+  expect(record().map((job) => job.paused === true)).toEqual([true, false, false, true]);
+  expect(agentJobMissions(after, id).map((mission) => mission.enabled)).toEqual([false, true, true, false]);
   after.stop();
 });

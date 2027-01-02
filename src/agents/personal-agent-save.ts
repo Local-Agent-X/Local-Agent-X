@@ -127,9 +127,9 @@ export function setAgentJobPaused(
 }
 
 /**
- * Make an agent's record and its jobs' schedules agree on what is paused, where
- * only one of them says so: paused. Failures, and the Missions page, used to pause
- * the schedule alone, and the next change saved to the agent turned it on again.
+ * Make an agent's record say of each scheduled job what its schedule does, paused
+ * or on. Failures, and the Missions page, used to change the schedule alone, so
+ * where the two differ the schedule has the latest choice. It is never changed here.
  */
 export function agreeOnPausedJobs(
   cron: CronService,
@@ -137,12 +137,7 @@ export function agreeOnPausedJobs(
   broadcast: (frame: typeof PERSONAL_AGENTS_CHANGED_FRAME) => unknown,
   store = AgentTemplateStore.getInstance(),
 ): void {
-  const agent = store.get(agentId);
-  if (!isPersonalAgent(agent)) return;
-  const paused = new Set(agent.personal.jobs.filter((job) => job.paused).map((job) => job.id));
   for (const mission of agentJobMissions(cron, agentId)) {
-    const jobId = mission.agent!.jobId!;
-    if (!mission.enabled) setAgentJobPaused({ agentId, jobId, paused: true }, broadcast, store);
-    else if (paused.has(jobId)) cron.update(mission.id, { enabled: false });
+    setAgentJobPaused({ agentId, jobId: mission.agent!.jobId!, paused: !mission.enabled }, broadcast, store);
   }
 }

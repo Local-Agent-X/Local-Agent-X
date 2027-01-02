@@ -64,6 +64,9 @@ export interface CronJob {
    *  (job-authority.ts): the agent may not set or change it, and sync never
    *  carries it in. */
   agent?: AgentJobLink;
+  /** The project of the chat this job was scheduled from: its runs carry that
+   *  project's instructions, and the agents they start are the project's. */
+  projectId?: string;
   lastRun?: string;
   lastResult?: string;
   lastReportPath?: string;

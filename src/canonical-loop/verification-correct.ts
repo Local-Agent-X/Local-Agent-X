@@ -22,6 +22,7 @@ import { dirname, sep } from "node:path";
 import { getRuntimeConfig } from "../config.js";
 import { SecurityLayer } from "../security/index.js";
 import { loadFileAccessModeAtLeast } from "../security/layer/index.js";
+import { sessionProjectInstructions } from "../context/project-instructions-section.js";
 import { delegatedWorkerPrompt } from "../server/background-jobs/prompts.js";
 import { buildContextPack } from "../ops/context-pack-builder.js";
 import { getRetryPolicy } from "../ops/heartbeat.js";
@@ -211,7 +212,7 @@ export async function attemptDeliverableCorrection(input: {
 		setSessionWorkRoot(op.id, workRoot);
 		await configureWorkerOpRuntime(op, op.id, {
 			tools: correctionBelt(workRoot),
-			systemPrompt: delegatedWorkerPrompt(workRoot),
+			systemPrompt: delegatedWorkerPrompt(workRoot) + sessionProjectInstructions(input.sessionId),
 			security,
 		});
 		CONTEXTS.set(op.id, {

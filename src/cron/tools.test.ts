@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { CronService } from "./cron-service.js";
 import { createCronTools } from "./tools.js";
+import { _resetSessionProjectsForTest, setSessionProject } from "../session/project.js";
 import type { ToolResult } from "../types.js";
 
 // The agent's mission tools obey the same rule as its self-calls to the cron
@@ -63,6 +64,20 @@ describe("mission_schedule_create", () => {
     const kept = await run("mission_schedule_create", { name: "brief", schedule: "0 10 * * *", prompt: "p" });
     expect(kept.content).toContain("(Europe/London)");
     expect(cron.list()[0]).toMatchObject({ schedule: "0 10 * * *", tz: "Europe/London" });
+  });
+});
+
+describe("a mission scheduled from a chat in a project", () => {
+  afterEach(() => _resetSessionProjectsForTest());
+
+  it("is that project's, and stays so when it is rescheduled from a chat in none", async () => {
+    setSessionProject("filed", "proj-a");
+    await run("mission_schedule_create", { name: "brief", schedule: "1h", prompt: "p", _sessionId: "filed" });
+    expect(cron.list()[0].projectId).toBe("proj-a");
+    await run("mission_schedule_create", { name: "brief", schedule: "2h", prompt: "p", _sessionId: "loose" });
+    expect(cron.list()[0]).toMatchObject({ schedule: "2h", projectId: "proj-a" });
+    await run("mission_schedule_create", { name: "other", schedule: "1h", prompt: "p", _sessionId: "loose" });
+    expect(cron.list().find((j) => j.name === "other")?.projectId).toBeUndefined();
   });
 });
 

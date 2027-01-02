@@ -71,6 +71,8 @@ export interface CronJobOptions {
   enabled?: boolean;
   /** The agent the job runs as (cron/agent-jobs.ts is the only caller that sets it). */
   agent?: AgentJobLink;
+  /** CronJob.projectId. */
+  projectId?: string;
 }
 
 const logger = createLogger("cron-service");
@@ -302,6 +304,7 @@ export class CronService {
         ...(opts?.secretPlan !== undefined ? { secretPlan: opts.secretPlan } : {}),
         ...(opts?.once !== undefined ? { once: opts.once } : {}),
         ...(opts?.allowedTools !== undefined ? { allowedTools: opts.allowedTools } : {}),
+        ...(opts?.projectId !== undefined ? { projectId: opts.projectId } : {}),
       }) || existing;
     }
     // The millisecond alone collided: two missions made in one millisecond (a
@@ -323,6 +326,7 @@ export class CronService {
       ...(opts?.once ? { once: true, finished: false } : {}),
       ...(opts?.allowedTools?.length ? { allowedTools: opts.allowedTools } : {}),
       ...(opts?.agent ? { agent: opts.agent } : {}),
+      ...(opts?.projectId ? { projectId: opts.projectId } : {}),
     };
     countIntervalFrom(job);
     this.jobs_internal.set(id, job);

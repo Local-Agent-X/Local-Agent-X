@@ -117,6 +117,10 @@ export const LAX_DATA_CATALOG: readonly LaxDataEntry[] = [
   // here could forge a note "from the user", which the agent reads as the
   // user's own words, or wake an agent.
   ...at("blocked", "holds the notes left for your agents, which they read as their senders' words, yours included", "agent-inbox.json"),
+  // Each project's instructions (agent-store/project-instructions.ts) reach
+  // every chat in it as the user's own words, and only the user writes them.
+  // The project tools change the rest of a project.
+  ...at("blocked", "holds your projects and the instructions you wrote for each, which its chats read as your own words", "agent-projects.json"),
   // Who each personal agent has written to before (session/agent-contacts.ts):
   // a write here would make a stranger look like someone it already writes to.
   ...at("blocked", "records who each personal agent has written to, which decides when a first message asks you", "agent-contacts.json"),
@@ -224,7 +228,7 @@ export const LAX_DATA_CATALOG: readonly LaxDataEntry[] = [
   ...at("card", PROGRAMS, "models", "pocket-tts", "python-voice", "python-chatterbox", "python-voxcpm", "runtime", "workspace/voice-chat"),
   ...at("card", UPDATES, "updates", "update-rollback", "update-rollback-superseded", "backups", "installed-source.json", "update-history.json", "update-health.json", "update-timing.json", "desktop-prebuild-pending.json", "update-interrupted.json", "update-from-phone.json", "deps-install-pending.json", "boot-status.json"),
   ...at("card", SCHEDULE, "cron", "custom-missions.json", "mission-schedules.json", "autopilot"),
-  ...at("card", AGENTS, "agent-templates.json", "agent-projects.json", "project-rosters.json"),
+  ...at("card", AGENTS, "agent-templates.json", "project-rosters.json"),
   ...at("card", INSTRUCTIONS, "skills", "protocols", "custom-protocols.json", "protocol-variables.json", "protocol-prefs", "orchestration-examples.json"),
   ...at("card", CHANNELS, "telegram-config.json", "whatsapp-config.json"),
   ...at("card", VOICE_ID, "voice-auth", "speakers"),

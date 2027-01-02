@@ -72,7 +72,10 @@ export const handleProjectRoutes: RouteHandler = async (method, url, req, res, c
     const id = url.pathname.split("/").pop()!;
     const body = await safeParseBody(req);
     if (!body) { json(400, { error: "Invalid JSON" }); return true; }
-    const updated = ctx.projectStore.update(id, body as Partial<Project>);
+    // The instructions are the owner's words, saved through the project's page
+    // (routes/project-page/), which the agent cannot reach; this route it can.
+    const { instructions: _ownersWords, ...fields } = body;
+    const updated = ctx.projectStore.update(id, fields as Partial<Project>);
     if (!updated) { json(404, { error: "Project not found" }); return true; }
     await broadcastProjectsChanged();
     json(200, updated); return true;

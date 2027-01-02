@@ -20,6 +20,9 @@ export interface Project {
   agentIds: string[];          // agent template IDs assigned to this project
   secretKeys?: string[];       // which secrets this project can access
   allowedTools?: string[];     // tool restrictions for this project's agents
+  /** The owner's words for every chat in the project (project-instructions.ts,
+   *  which is the one that sets it). No tool and no agent writes it. */
+  instructions?: string;
   createdAt: number;
   updatedAt: number;
 }

@@ -16,6 +16,8 @@ import { grantSecretPlanFromChat, SECRET_PLAN_PARAMETER } from "./secret-plan-ca
 import { inboxAgentNote } from "../inbox/producers.js";
 import { describeToolLimit, parseAllowedTools } from "./job-tool-limit.js";
 import { getProfile } from "../autonomy/profiles.js";
+import { getSessionProject } from "../session/project.js";
+import { sessionIdOf } from "../tool-execution/internal-args.js";
 import { underAppSetting, type LaterWork } from "../autonomy/later-work.js";
 
 /** The mission tools' `allowed_tools`: a job's tool limit (job-tool-limit.ts). */
@@ -72,7 +74,7 @@ function findJob(cron: CronService, ref: unknown): CronJob | null {
  *  which setting and grants. The rest is the scheduler's record of its runs, which
  *  changes with every run and voids no yes. A new field is put on one side here. */
 const IS_COVERED: Record<keyof CronJob, boolean> = {
-  id: true, name: true, prompt: true, provider: true, model: true, imageEngine: true, agent: true,
+  id: true, name: true, prompt: true, provider: true, model: true, imageEngine: true, agent: true, projectId: true,
   schedule: true, tz: true, once: true,
   profile: true, useSignedInBrowser: true, secretPlan: true, allowedTools: true,
   enabled: false, systemJob: false, createdAt: false,
@@ -174,7 +176,8 @@ export function createCronTools(cron: CronService): ToolDefinition[] {
         if (refusal) return refused(refusal);
         const tz = typeof args.timezone === "string" && args.timezone.trim() ? args.timezone.trim() : undefined;
         const once = args.once === true;
-        const job = cron.create(name, schedule, prompt, undefined, { tz, ...(once ? { once } : {}), ...(limit.tools ? { allowedTools: limit.tools } : {}) });
+        const projectId = getSessionProject(sessionIdOf(args) ?? "");
+        const job = cron.create(name, schedule, prompt, undefined, { tz, ...(projectId ? { projectId } : {}), ...(once ? { once } : {}), ...(limit.tools ? { allowedTools: limit.tools } : {}) });
         const keys = await grantSecretPlanFromChat(cron, job, args.secrets, args, "mission_schedule_create");
         const when = job.once ? `runs once at ${job.schedule}, then switches itself off` : `runs every ${job.schedule}`;
         const tools = job.allowedTools?.length ? `; ${describeToolLimit(job.allowedTools)}` : "";

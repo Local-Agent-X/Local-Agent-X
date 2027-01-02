@@ -1,5 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Op } from "../types.js";
+import { ProjectStore } from "../../agent-store/project-store.js";
+import { setSessionProject } from "../../session/project.js";
 import { clearSessionWorkRoot, sessionWorkRootOf } from "../../workspace/paths.js";
 
 const fixture = vi.hoisted(() => ({
@@ -162,6 +164,22 @@ describe("a submitted worker's model and think level", () => {
 });
 
 describe("configureDelegatedRuntime", () => {
+  it("seals in the instructions of the project the submitting chat is filed in", async () => {
+    // The data dir is mocked to a real folder here, so nothing is saved in it.
+    const get = vi.spyOn(ProjectStore.getInstance(), "get").mockReturnValue({ id: "proj-x", name: "Shop", description: "", agentIds: [], createdAt: 1, updatedAt: 1, instructions: "Never use em dashes." });
+    setSessionProject("chat-filed", "proj-x");
+    try {
+      const op = { id: "op-filed", lane: "interactive", contextPack: { routing: { lane: "interactive" } } } as Op;
+      await configureDelegatedRuntime(op, "chat-filed");
+      const prompt = (op.runtimeDescriptor as { surface: { systemPrompt: string } }).surface.systemPrompt;
+      expect(prompt.startsWith(DELEGATED_WORKER_PROMPT)).toBe(true);
+      expect(prompt).toContain("Never use em dashes.");
+    } finally {
+      setSessionProject("chat-filed", null);
+      get.mockRestore();
+    }
+  });
+
   it("binds the op record to the submitting session, or to the op itself when unattended", () => {
     expect(delegatedOwnerSessionId("op-unattended", "")).toBe("op-unattended");
     expect(delegatedOwnerSessionId("op-attended", "chat-session")).toBe("chat-session");

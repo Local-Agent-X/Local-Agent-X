@@ -13,7 +13,7 @@ code lines (comments and blank lines are free; tiers, not raw counts, so trivial
 *Oversized*: non-test files over 350 code lines and functions (`file#function`) over 100 of
 their own — the source-hygiene caps; each is held at its size in `.code-size-ratchet`.
 
-**Totals:** 87 top-level dirs · 87 live · 0 with no live importer · 3032 non-test source files · 14 oversized · 365 nearing the size cap.
+**Totals:** 87 top-level dirs · 87 live · 0 with no live importer · 3034 non-test source files · 14 oversized · 365 nearing the size cap.
 
 ## Live directories (by how wired-in they are)
 
@@ -21,9 +21,9 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 |---|--:|--:|:--:|--:|
 | `src/security/` | 275 | 100 | XL | 2 |
 | `src/ops/` | 274 | 41 | XL |  |
-| `src/session/` | 248 | 35 | L |  |
+| `src/session/` | 250 | 35 | L |  |
 | `src/tools/` | 239 | 346 | XL | 3 |
-| `src/tool-execution/` | 181 | 146 | XL | 1 |
+| `src/tool-execution/` | 182 | 146 | XL | 1 |
 | `src/providers/` | 146 | 39 | XL |  |
 | `src/canonical-loop/` | 140 | 382 | XL |  |
 | `src/util/` | 131 | 8 | M |  |
@@ -37,7 +37,7 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 | `src/local-runtimes/` | 63 | 40 | XL |  |
 | `src/autonomy/` | 62 | 11 | L |  |
 | `src/tool-policy/` | 61 | 22 | L |  |
-| `src/agent-store/` | 56 | 9 | M |  |
+| `src/agent-store/` | 57 | 10 | M |  |
 | `src/auth/` | 55 | 19 | L |  |
 | `src/threat/` | 51 | 18 | L |  |
 | `src/context-manager/` | 47 | 24 | L |  |
@@ -46,8 +46,8 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 | `src/agents/` | 43 | 53 | XL |  |
 | `src/agent-request/` | 39 | 24 | L |  |
 | `src/app-runtime/` | 38 | 20 | L |  |
+| `src/context/` | 37 | 14 | M |  |
 | `src/server/` *(entrypoint)* | 36 | 100 | XL |  |
-| `src/context/` | 34 | 13 | M |  |
 | `src/net/` | 34 | 15 | L |  |
 | `src/classifiers/` | 33 | 20 | L |  |
 | `src/protocols/` | 32 | 54 | XL |  |
@@ -319,6 +319,7 @@ job. Comments are free: never cut them to fit.
 - `src/canonical-loop/container-execution-backend.ts` — 340+ code lines (cap 350)
 - `src/canonical-loop/provider-adapter-factory.ts` — 340+ code lines (cap 350)
 - `src/canonical-loop/turn-loop/compact-history.ts` — 340+ code lines (cap 350)
+- `src/cron/cron-service.ts` — 340+ code lines (cap 350)
 - `src/memory/promotion-gate.ts` — 340+ code lines (cap 350)
 - `src/server/handler-events.ts` — 340+ code lines (cap 350)
 - `src/tool-execution/unnamed-delete-gate.ts` — 340+ code lines (cap 350)
@@ -330,7 +331,6 @@ job. Comments are free: never cut them to fit.
 - `src/auto-build/orchestrator/manager.ts` — 330+ code lines (cap 350)
 - `src/browser/in-app-actions.ts` — 330+ code lines (cap 350)
 - `src/canonical-loop/container-runtime-projection.ts` — 330+ code lines (cap 350)
-- `src/cron/cron-service.ts` — 330+ code lines (cap 350)
 - `src/mcp-client/index.ts` — 330+ code lines (cap 350)
 - `src/memory/tools/facts.ts` — 330+ code lines (cap 350)
 - `src/net/egress-proxy-core.ts` — 330+ code lines (cap 350)

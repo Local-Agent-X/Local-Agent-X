@@ -24,6 +24,7 @@ import {
 import { SecurityLayer } from "../../security/index.js";
 import { loadFileAccessModeAtLeast } from "../../security/layer/index.js";
 import { loadToolPolicy } from "../../tool-policy/index.js";
+import { sessionProjectInstructions } from "../../context/project-instructions-section.js";
 import { delegatedWorkerPrompt } from "../../server/background-jobs/prompts.js";
 import { buildContextPack } from "../context-pack-builder.js";
 import { getRetryPolicy } from "../heartbeat.js";
@@ -111,7 +112,7 @@ export async function configureDelegatedRuntime(
     op.lane === "build" ? "build" : op.lane === "background" ? "background" : "interactive",
     { workRoot },
   );
-  const systemPrompt = delegatedWorkerPrompt(workRoot);
+  const systemPrompt = delegatedWorkerPrompt(workRoot) + sessionProjectInstructions(parentSessionId);
   // Same construction recovery performs: a fresh SecurityLayer over the
   // configured workspace (file-access honors the user's global setting,
   // floored at "workspace" — the cron background-job posture) and the live

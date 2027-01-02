@@ -12,7 +12,7 @@ import { join } from "node:path";
 import { kokoroVoiceList } from "../src/voice/tier4/kokoro-voices.js";
 
 const source = [
-  "chat-model-pin.js", "chat-scope-chips.js", "chat-status-bar.js",
+  "chat-model-pin.js", "chat-scope-chips.js", "chat-permission.js", "chat-status-bar.js",
   "voice-picker-catalog.js", "voice-picker.js", "voice-picker-prereqs.js", "voice-picker-options.js",
 ].map((f) => readFileSync(join(__dirname, "../public/js", f), "utf8")).join("\n");
 

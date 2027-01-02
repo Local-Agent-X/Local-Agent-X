@@ -13,34 +13,34 @@ code lines (comments and blank lines are free; tiers, not raw counts, so trivial
 *Oversized*: non-test files over 350 code lines and functions (`file#function`) over 100 of
 their own — the source-hygiene caps; each is held at its size in `.code-size-ratchet`.
 
-**Totals:** 87 top-level dirs · 87 live · 0 with no live importer · 2998 non-test source files · 13 oversized · 366 nearing the size cap.
+**Totals:** 87 top-level dirs · 87 live · 0 with no live importer · 3001 non-test source files · 13 oversized · 366 nearing the size cap.
 
 ## Live directories (by how wired-in they are)
 
 | Directory | Importers | Files | Size | Oversized |
 |---|--:|--:|:--:|--:|
-| `src/ops/` | 273 | 41 | XL |  |
+| `src/ops/` | 274 | 41 | XL |  |
 | `src/security/` | 273 | 100 | XL | 2 |
-| `src/session/` | 242 | 34 | L |  |
+| `src/session/` | 243 | 34 | L |  |
 | `src/tools/` | 239 | 346 | XL | 3 |
 | `src/tool-execution/` | 181 | 145 | XL | 1 |
-| `src/canonical-loop/` | 138 | 382 | XL |  |
+| `src/canonical-loop/` | 140 | 382 | XL |  |
 | `src/providers/` | 128 | 34 | L |  |
-| `src/util/` | 127 | 8 | S |  |
-| `src/memory/` | 116 | 197 | XL | 1 |
+| `src/util/` | 128 | 8 | S |  |
+| `src/memory/` | 117 | 197 | XL | 1 |
 | `src/workspace/` | 113 | 4 | M |  |
 | `src/data-lineage/` | 84 | 18 | L |  |
 | `src/browser/` | 82 | 143 | XL | 1 |
 | `src/agency/` | 78 | 68 | XL |  |
-| `src/chat-ws/` | 76 | 30 | L |  |
+| `src/chat-ws/` | 77 | 31 | L |  |
 | `src/broker-transport/` | 64 | 60 | XL | 1 |
 | `src/local-runtimes/` | 62 | 40 | XL |  |
 | `src/tool-policy/` | 61 | 22 | L |  |
 | `src/agent-store/` | 52 | 9 | M |  |
+| `src/autonomy/` | 52 | 10 | L |  |
 | `src/threat/` | 51 | 18 | L |  |
 | `src/context-manager/` | 47 | 24 | L |  |
 | `src/auth/` | 45 | 15 | L |  |
-| `src/autonomy/` | 45 | 9 | M |  |
 | `src/desktop-contract/` | 45 | 16 | M |  |
 | `src/agents/` | 41 | 52 | XL |  |
 | `src/inbox/` | 40 | 10 | L |  |
@@ -63,7 +63,7 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 | `src/mcp-client/` | 18 | 31 | XL | 1 |
 | `src/drive-mode/` | 17 | 8 | M |  |
 | `src/messaging-bridge/` | 17 | 6 | M |  |
-| `src/routes/` | 17 | 168 | XL | 2 |
+| `src/routes/` | 17 | 169 | XL | 2 |
 | `src/anthropic-client/` | 16 | 28 | L |  |
 | `src/app-renderer/` | 16 | 8 | M |  |
 | `src/auto-build/` | 16 | 113 | XL |  |

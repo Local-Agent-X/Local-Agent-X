@@ -24,6 +24,7 @@ import {
 } from "./autonomy/profiles.js";
 import { loadAutonomyRulesProfile, getSessionProfile, profileSaves } from "./autonomy/profile-store.js";
 import { inCommand, type WorkRef } from "./autonomy/agent-in-command.js";
+import { chatProfileFor } from "./autonomy/chat-profile.js";
 import { boundAgentFreedoms, continuesAgentChat } from "./session/agent-binding.js";
 import { classifyToolRisk } from "./autonomy/risk.js";
 import { irreversibleToolReason } from "./irreversible-tools.js";
@@ -76,7 +77,9 @@ function currentProfileName(sessionId?: string): ProfileName {
 }
 
 /** The profile governing this session: a personal agent's sessions run under
- *  the personal-agent rules, whatever else is set; the owner's own work under
+ *  the personal-agent rules, whatever else is set; a chat's own turns and their
+ *  workers under what the user chose for that chat (autonomy/chat-profile.ts),
+ *  when they chose; the owner's own work under
  *  Agent in Command's (autonomy/agent-in-command.ts), whichever profile was
  *  chosen before it; otherwise the session's own override (cron jobs) when
  *  one is pinned, else the persisted global one. */
@@ -86,6 +89,8 @@ export function getActiveProfile(sessionId: string | undefined, work: WorkOf): P
     const agents = personalAgentProfile(freedoms.risks);
     return continuesAgentChat(sessionId) ? stricterProfile(agents, getProfile(currentProfileName(sessionId))) : agents;
   }
+  const chosen = chatProfileFor({ sessionId, ...work });
+  if (chosen) return getProfile(chosen);
   if (inCommand({ sessionId, ...work })) return AGENT_IN_COMMAND_PROFILE;
   return getProfile(currentProfileName(sessionId));
 }

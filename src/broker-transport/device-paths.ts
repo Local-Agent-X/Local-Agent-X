@@ -141,6 +141,9 @@ export const DEVICE_HTTP_ROUTES: ReadonlyArray<{ path: RegExp; methods: readonly
   // ordinary project from a name and reads nothing else sent. Changing or deleting
   // one, and all of /api/projects (folders, agents, secrets, tools), stays out.
   { path: /^\/api\/project-names$/, methods: ["GET", "POST"] },
+  // How much the agent may do without asking in one chat (routes/settings/chat-profile.ts),
+  // by the owner's call. The app's own setting, /api/autonomy/profile, stays out.
+  { path: /^\/api\/autonomy\/chat-profile$/, methods: ["GET", "POST"] },
 ];
 
 /** The prefixes that name a file by its path, whose path is checked here too. */

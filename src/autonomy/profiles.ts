@@ -251,6 +251,21 @@ export function tighterProfile(then: ProfileName, now: ProfileName): ProfileName
   return (Object.keys(getProfile(now).rules) as ToolRisk[]).every((risk) => stops(then, risk) >= stops(now, risk)) ? then : now;
 }
 
+/** What `to` lets run that `from` asks about or refuses. */
+export function risksSetFree(from: Profile, to: Profile): ToolRisk[] {
+  const stops = (profile: Profile, risk: ToolRisk): boolean => HOW_TIGHT[profile.rules[risk]] >= HOW_TIGHT.ask;
+  return (Object.keys(to.rules) as ToolRisk[]).filter((risk) => stops(from, risk) && !stops(to, risk));
+}
+
+/** How `one` stands to `other`. Running files with an undo counts as running them;
+ *  one that is looser anywhere is looser, so nothing mixed passes for stricter. */
+export function compareProfiles(one: Profile, other: Profile): "looser" | "stricter" | "same" {
+  const risks = Object.keys(one.rules) as ToolRisk[];
+  const weight = (profile: Profile, risk: ToolRisk): number => Math.max(HOW_TIGHT["allow-with-rollback"], HOW_TIGHT[profile.rules[risk]]);
+  if (risks.some((risk) => weight(one, risk) < weight(other, risk))) return "looser";
+  return risks.some((risk) => weight(one, risk) > weight(other, risk)) ? "stricter" : "same";
+}
+
 export function isProfileName(value: unknown): value is ProfileName {
   return typeof value === "string" && (PROFILE_NAMES as readonly string[]).includes(value);
 }

@@ -28,6 +28,7 @@ import { sentByStarter } from "../../session/sent-by-starter.js";
 import { isSlashCommandExpansion } from "../../slash-commands.js";
 import { acceptanceOnce } from "./run-chat-turn/acceptance.js";
 import { opStarterStamp } from "../../ops/op-starter.js";
+import { linkChatWorker } from "../../autonomy/chat-profile.js";
 import type { PlaceInLine } from "../../session/turn-order.js";
 import type { TurnStarter } from "../../session/turn-starter.js";
 
@@ -78,6 +79,7 @@ async function submitDelegationOp(
   // (ops/op-starter.ts): someone else's message hands off someone else's work.
   const stamp = opStarterStamp(startedBy);
   if (stamp) op.startedBy = stamp;
+  linkChatWorker(opId, sessionId); // while the turn that hands it off still runs
   // A Stop until here ends the message. From here on the worker has it, and a
   // Stop is for the reply that says so, whose stream starts in this same step.
   line.stillWanted();

@@ -14,6 +14,8 @@ const here = dirname(fileURLToPath(import.meta.url));
 // tells a chat from a code session with sidebar-mode.js's chatModeOf.
 const source = readFileSync(join(here, "../public/js/chat-model-pin.js"), "utf8")
   + "\n" + readFileSync(join(here, "../public/js/chat-scope-chips.js"), "utf8")
+  // The permission chip asks the server about the chat itself: test/chat-permission-chip.test.ts.
+  + "\nfunction laxPermissionChipHtml() { return ''; }"
   + "\n" + readFileSync(join(here, "../public/js/chat-status-bar.js"), "utf8");
 const chatModeOf = new Function(`${readFileSync(join(here, "../public/js/sidebar-mode.js"), "utf8")}\nreturn chatModeOf;`)();
 

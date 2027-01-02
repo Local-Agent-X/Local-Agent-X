@@ -36,6 +36,7 @@ describe("device allowlist", () => {
       "POST ^\\/api\\/compact$",
       "GET ^\\/api\\/chat-tool-call$",
       "GET,POST ^\\/api\\/project-names$",
+      "GET,POST ^\\/api\\/autonomy\\/chat-profile$",
     ]);
     expect(isDeviceAllowedRequest("patch", "/api/personal-agents/tpl-1")).toBe(true);
     expect(isDeviceAllowedRequest("GET", "/api/apps")).toBe(true);
@@ -81,6 +82,16 @@ describe("device allowlist", () => {
     expect(isDeviceAllowedRequest("POST", "/api/chat-tool-call")).toBe(false);
     expect(isDeviceAllowedRequest("POST", "/api/chat-tool-call/background")).toBe(false);
     expect(isDeviceAllowedRequest("GET", "/api/chat-tool-call/background")).toBe(false);
+  });
+
+  // One chat's permission setting, and never the app's own (owner's call).
+  it("lets the phone set how much the agent may do in one chat, and never the app's setting", () => {
+    for (const method of ["GET", "POST"]) expect(isDeviceAllowedRequest(method, "/api/autonomy/chat-profile"), method).toBe(true);
+    for (const method of ["PUT", "PATCH", "DELETE"]) expect(isDeviceAllowedRequest(method, "/api/autonomy/chat-profile"), method).toBe(false);
+    for (const p of ["/api/autonomy", "/api/autonomy/profile", "/api/autonomy/texts", "/api/autonomy/chat-profile/", "/api/autonomy/chat-profile/x", "/api/autonomy/chat-profileX"]) {
+      for (const method of ["GET", "POST"]) expect(isDeviceAllowedRequest(method, p), `${method} ${p}`).toBe(false);
+    }
+    expect(deviceRequestTarget("http://127.0.0.1:7007", "POST", "/api/autonomy/chat-profile/../profile")).toBeNull();
   });
 
   // The phone makes a new folder to code in (owner's call, 2026-12-26); a project

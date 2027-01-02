@@ -19,7 +19,7 @@ import { COMMAND_ANSWERS, consentOfRisk } from "./agent-in-command.js";
 import { COMMIT_KINDS, PRESSED_UNASKED } from "../tools/browser-tools/commit-names.js";
 import { deedsOf, riskOfDeed, type Deed } from "./deeds.js";
 import { AGENT_IN_COMMAND } from "./profile-store.js";
-import { decide, getProfile, personalAgentProfile, PROFILE_NAMES, type Profile, type ProfileName } from "./profiles.js";
+import { AGENT_IN_COMMAND_PROFILE, decide, getProfile, personalAgentProfile, PROFILE_NAMES, risksSetFree, type Profile, type ProfileName } from "./profiles.js";
 
 type Outcome = "runs" | "asks" | "refused";
 
@@ -241,6 +241,27 @@ function ownInCommand() {
     confirm: `LAX will stop asking before it acts on your work, in chats and in your scheduled jobs. It can ${doings(COMMAND_ACTS)} before you see it, and in your own chats change LAX's settings. Some of that cannot be undone. ${vault}`.trimEnd() + "\n\n"
       + `It still asks before: ${asks}. ${UNSEEN_PAYMENTS}\n\nRefused, without asking: ${refused}. LAX's security blocks still apply.\n\n${planted}`.trimEnd(),
   };
+}
+
+/** What one chat stops asking about when its setting goes from `from` to `to`, and
+ *  what it asks about still: the question before a chat is set looser. */
+export function looserChatText(from: Profile, to: Profile, leavesPlan: boolean): string {
+  const command = to === AGENT_IN_COMMAND_PROFILE;
+  const freed = risksSetFree(from, to);
+  const words = (risks: readonly ToolRisk[]): string[] => [
+    ...deedsOf(risks.filter((risk) => ACTS.includes(risk))).filter((deed) => !deed.agentOnly).map((deed) => deed.before),
+    ...(risks.includes("secrets") ? [ASK_TEXTS["vault-secret"]] : []),
+  ];
+  const stops = [...words(freed.filter((risk) => decide(from, risk) === "ask")), ...(command ? named("runs", outcomeInCommand, ownerKind) : [])];
+  const refused = words(freed.filter((risk) => decide(from, risk) === "deny"));
+  const settled = (kind: AskKind): Outcome => (command ? outcomeInCommand(kind) : kind === "vault-secret" ? outcomeUnder(to, "secrets") : "asks");
+  return [
+    ...(leavesPlan ? ["Plan mode ends: it can change files again."] : []),
+    ...(stops.length > 0 ? [`In this chat it stops asking before: ${semicolons([...new Set(stops)])}.`] : []),
+    ...(refused.length > 0 ? [`It can do these, which it refused until now: ${semicolons(refused)}.`] : []),
+    ...(from.askAfterInjectionExposure.length > 0 && to.askAfterInjectionExposure.length === 0 ? [PLANTED_CHANGES_NOTHING] : []),
+    `It still asks before: ${semicolons([...words(ACTS.filter((risk) => outcomeUnder(to, risk) === "asks")), ...named("asks", settled, ownerKind)])}. ${UNSEEN_PAYMENTS}`,
+  ].join("\n\n");
 }
 
 /** Every text a settings page shows about what asks. */

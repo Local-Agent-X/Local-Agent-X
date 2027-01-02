@@ -25,6 +25,7 @@
 import type { ChatCompletionMessageParam } from "openai/resources/chat/completions.js";
 import { isEnforcedPlanMode, setEnforcedPlanMode } from "../canonical-loop/public/plan-ledger.js";
 import { continuePrivateContent, propagatePrivateContent } from "../data-lineage/private-content.js";
+import { choiceHoldsBackMore, linkChatWorker, passOnStricterChoice } from "../autonomy/chat-profile.js";
 import { passOnPaymentSites } from "../browser/payment-memory.js";
 import { propagateExternalIngestion } from "../data-lineage/external.js";
 import { continueTaint, propagateTaint } from "../data-lineage/index.js";
@@ -142,6 +143,19 @@ export const LIMITS: Readonly<Record<string, Limit>> = {
     to: same((from, to) => { if (isEnforcedPlanMode(from)) setEnforcedPlanMode(to, true); }),
     lackedBy: (to, from) => isEnforcedPlanMode(from) && !isEnforcedPlanMode(to),
     says: "is in plan mode",
+  },
+  // How much it may do without asking, where the user chose that for the chat. A
+  // choice looser than the app's setting stays behind: it was for that chat. A
+  // worker reads its chat's as it is at each call, so it is linked, not handed a copy.
+  "the chat's permission setting": {
+    store: "src/autonomy/chat-profile.ts (disk)",
+    to: {
+      "goes on": (from, to) => passOnStricterChoice(from, to),
+      "linked chat": (from, to) => passOnStricterChoice(from, to),
+      worker: (from, to) => linkChatWorker(to, from),
+    },
+    lackedBy: (to, from) => choiceHoldsBackMore(from, to),
+    says: "asks you about more than your other chats do",
   },
   // Outside calls stay paused until an /approve in that session.
   "caught canary": {

@@ -94,6 +94,7 @@ describe("RBAC agent role is fenced out of the cage, autonomy, undo and voice-se
     ["POST", "/api/sandbox"],
     ["POST", "/api/sandbox/windows-cage"],
     ["POST", "/api/autonomy/profile"],
+    ["POST", "/api/autonomy/chat-profile"],
     ["POST", "/api/rollback/undo"],
     ["POST", "/api/mcp/servers"],
     ["POST", "/api/mcp/servers/toggle"],
@@ -200,7 +201,7 @@ describe("RBAC agent role is fenced out of the cage, autonomy, undo and voice-se
   });
 
   it("denies the agent the reads under the same paths; its sandbox and profile stay readable on /api/system-status", () => {
-    for (const path of ["/api/sandbox", "/api/autonomy/profile", "/api/rollback/list", "/api/voices/setup/status"]) {
+    for (const path of ["/api/sandbox", "/api/autonomy/profile", "/api/autonomy/chat-profile", "/api/rollback/list", "/api/voices/setup/status"]) {
       expect(rbac.checkEndpoint("agent", "GET", path).allowed, path).toBe(false);
     }
     expect(rbac.checkEndpoint("agent", "GET", "/api/system-status").allowed).toBe(true);

@@ -308,7 +308,7 @@ function updateStatusBar(force) {
   if (chips) chips.innerHTML = `
     ${planChip}
     ${laxScopeChipsHtml(force)}
-    ${modelChip}
+    ${laxPermissionChipHtml()}${modelChip}
   `;
 
   if (info) info.innerHTML = `

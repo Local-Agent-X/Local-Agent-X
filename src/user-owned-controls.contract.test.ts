@@ -239,6 +239,7 @@ describe("seams 2 & 3 — the agent RBAC role cannot reach its own leash", () =>
     ["POST", "/api/sandbox"],
     ["POST", "/api/sandbox/windows-cage"],
     ["POST", "/api/autonomy/profile"],
+    ["POST", "/api/autonomy/chat-profile"],
     ["POST", "/api/mcp/servers"],
     ["POST", "/api/sync/pull"],
   ] as const;

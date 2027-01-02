@@ -32,7 +32,7 @@ export const handleProjectFileRoutes: RouteHandler = async (method, url, req, re
     folder: dir,
     added,
     refused,
-    ...(refused.length ? { error: "Only documents can be added: PDF, Word, PowerPoint, text, Markdown, CSV, JSON, YAML, XML or HTML." } : {}),
+    ...(refused.length ? { error: "Only documents can be added: PDF, Word, PowerPoint, text, Markdown, CSV, JSON, YAML, XML or HTML. Files named as holding keys or passwords are left out." } : {}),
   });
   return true;
 };

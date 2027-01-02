@@ -187,6 +187,16 @@ describe("files", () => {
     expect(existsSync(join(root, "plan.md"))).toBe(false);
   });
 
+  it("are refused when the page would never list them, sent whole or uploaded first", async () => {
+    const hidden = ["credentials.json", "secrets.json", "secrets.yaml", "auth.json"];
+    const sent = await call("POST", "/files", form(...hidden.map((n): [string, string] => [n, n]), ["plan.json", "{}"]));
+    expect(sent).toMatchObject({ status: 200, data: { added: ["plan.json"], refused: hidden } });
+    const url = await phoneUpload("notes.json", Buffer.from("{1}"));
+    const named = await call("POST", "/files", { uploads: hidden.map((name) => ({ url, name })) });
+    expect(named).toMatchObject({ status: 200, data: { added: [], refused: hidden } });
+    expect(inFolder()).toEqual(["plan.json"]);
+  });
+
   it("are refused when too large, with the limit", async () => {
     expect(await call("POST", "/files", form(["big.txt", "x".repeat(MAX + 1)]))).toMatchObject({ status: 413, data: { code: "too_large", maxBytes: MAX } });
   });

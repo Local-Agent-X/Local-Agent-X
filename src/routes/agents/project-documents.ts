@@ -11,7 +11,7 @@ import { projectDocsDir, projectDocsFolders } from "../../memory/project-docs/fo
 import { isDocumentFile } from "../../memory/project-docs/extract.js";
 import { moveToTrash } from "../../safe-delete.js";
 import { parseMultipart } from "../../server-utils.js";
-import { browseWorkspaceFolder } from "../workspace-files.js";
+import { browseWorkspaceFolder, isUnlistedPath } from "../workspace-files.js";
 
 export interface ProjectDocument { name: string; size: number; addedAt: number }
 
@@ -83,15 +83,21 @@ export async function multipartFiles(req: IncomingMessage, maxBytes: number): Pr
   return { files: parts.flatMap((p) => (p.filename ? [{ name: p.filename, data: p.data }] : [])) };
 }
 
+/** May a file of this name go in the folder: a document, and one the folder's
+ *  own listing shows, which leaves out names that hold credentials. */
+function isTaken(projectId: string, name: string): boolean {
+  return isDocumentFile(name) && !isUnlistedPath(name, `projects/${projectId}/${name}`);
+}
+
 /** Keep each document in the project's folder, one whose name is taken under a
- *  numbered one. What is not a document is refused by the name it came with. */
+ *  numbered one. What can't go in is refused by the name it came with. */
 export function addProjectDocuments(projectId: string, files: ReadonlyArray<{ name: string; data: Buffer }>): DocumentsAdded {
   const dir = ownFolder(projectId);
   const added: string[] = [];
   const refused: string[] = [];
   for (const file of files) {
     const name = safeDocName(file.name);
-    if (!isDocumentFile(name)) { refused.push(file.name); continue; }
+    if (!isTaken(projectId, name)) { refused.push(file.name); continue; }
     const finalName = freeName(dir, name);
     writeFileSync(join(dir, finalName), file.data);
     added.push(finalName);
@@ -129,7 +135,7 @@ export function addUploadedDocuments(projectId: string, uploads: ReadonlyArray<{
   for (const { url, name } of uploads) {
     const path = uploadedFile(url);
     if (!path) { missing += 1; refused.push(name); continue; }
-    if (!isDocumentFile(safeDocName(name))) { refused.push(name); continue; }
+    if (!isTaken(projectId, safeDocName(name))) { refused.push(name); continue; }
     const data = readFileSync(path);
     const held = heldAs(projectId, data);
     added.add(held ?? addProjectDocuments(projectId, [{ name, data }]).added[0]);

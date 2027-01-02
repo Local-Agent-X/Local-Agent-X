@@ -2,6 +2,7 @@ import { existsSync, unlinkSync } from "node:fs";
 import { join } from "node:path";
 import { getLaxDir } from "../lax-data-dir.js";
 import { noteSignInLost } from "./sign-in-notice.js";
+import { renewalFailed, renewalStarts } from "./renewal-interrupted.js";
 import { BORROWED_SIGN_IN_MESSAGE, borrowsSignIn, readProviderCredentials, writeProviderCredentials } from "./storage.js";
 
 import { createLogger } from "../logger.js";
@@ -179,12 +180,14 @@ export function isTerminalRefreshError(failure: unknown): boolean {
 }
 
 export async function getXaiApiKey(): Promise<string | null> {
+  renewalStarts("xai");
   let tokens = loadXaiTokens();
   if (!tokens) return null;
   if (shouldRefreshXaiToken(tokens)) {
     try { tokens = await refreshXaiTokens(tokens); }
     catch (e) {
       const msg = (e as Error).message;
+      renewalFailed("xai", e);
       if (isTerminalRefreshError(e)) {
         // Quarantine the dead token so status reads "not connected" honestly and
         // we stop hammering xAI with a revoked refresh token on every call.

@@ -2,6 +2,7 @@ import { readFileSync, existsSync, unlinkSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { getLaxDir } from "../lax-data-dir.js";
+import { renewalFailed, renewalStarts } from "./renewal-interrupted.js";
 import { BORROWED_SIGN_IN_MESSAGE, borrowsSignIn, readProviderCredentials, writeProviderCredentials } from "./storage.js";
 
 import { isAnthropicCliTransportEnabled } from "../anthropic-client/cli-transport.js";
@@ -223,6 +224,7 @@ let rejectedCliFileToken: string | null = null;
  */
 export async function getAnthropicDirectToken(opts: { rejected?: string; onRenewalFailed?: (e: unknown) => void } = {}): Promise<string | null> {
   const rejected = opts.rejected;
+  renewalStarts("anthropic");
   const envTok = process.env.ANTHROPIC_OAUTH_TOKEN?.trim();
   if (envTok) return envTok === rejected ? null : envTok;
 
@@ -234,6 +236,7 @@ export async function getAnthropicDirectToken(opts: { rejected?: string; onRenew
       const fresh = mustRefresh ? await refreshAnthropicTokens(tokens) : tokens;
       if (fresh.accessToken && fresh.accessToken !== rejected) return fresh.accessToken;
     } catch (e) {
+      renewalFailed("anthropic", e);
       opts.onRenewalFailed?.(e);
       logger.warn(`[auth-anthropic] direct-token refresh failed: ${(e as Error).message} — falling back to CLI path`);
     }

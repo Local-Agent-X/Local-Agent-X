@@ -5,6 +5,7 @@ import { codexBuildMirrorActive, isCodexEagerMirrorEnabled, mirrorImpl } from ".
 import { BORROWED_SIGN_IN_MESSAGE, borrowsSignIn, readProviderCredentials, writeProviderCredentials } from "./storage.js";
 import { isLocalOnlyMode, LOCAL_ONLY_BLOCK_MESSAGE } from "../local-only-policy.js";
 import { generatePkce } from "./pkce.js";
+import { renewalFailed, renewalStarts } from "./renewal-interrupted.js";
 import { assertMayStore, exchangeSignIn, REPLACED_SIGN_IN, SignInEndedError, takePlaceOf, type SignInStartOptions, type StartedSignIn } from "./sign-in-flow.js";
 import { startLoopbackCallback, type CallbackResponse, type InvalidCallback, type LoopbackCallback } from "./loopback-callback.js";
 
@@ -128,6 +129,7 @@ export async function refreshTokens(tokens: OAuthTokens): Promise<OAuthTokens> {
 export async function getApiKey(configApiKey?: string): Promise<string> {
   // Direct API key takes priority
   if (configApiKey) return configApiKey;
+  renewalStarts("codex");
 
   // Try OAuth tokens
   let tokens = loadTokens();
@@ -142,7 +144,8 @@ export async function getApiKey(configApiKey?: string): Promise<string> {
   const REFRESH_MARGIN_MS = 5 * 60 * 1000;
   if (Date.now() > tokens.expiresAt - REFRESH_MARGIN_MS) {
     logger.info("[auth] Refreshing OAuth tokens...");
-    tokens = await refreshTokens(tokens);
+    try { tokens = await refreshTokens(tokens); }
+    catch (e) { renewalFailed("codex", e); throw e; }
   }
 
   return tokens.accessToken;

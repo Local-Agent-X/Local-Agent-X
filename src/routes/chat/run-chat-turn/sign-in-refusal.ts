@@ -1,5 +1,5 @@
 import type { ChannelKind, PreparedAgentRequest } from "../../../agent-request/types.js";
-import { providerLabel } from "../../../agent-request/unattended-provider.js";
+import { providerLabel, renewalTrouble } from "../../../agent-request/unattended-provider.js";
 
 /** Where to go to fix a credential, phrased for where the user actually is.
  *  The web chat IS the app, so Settings → Account is one click away; this
@@ -40,6 +40,8 @@ export function signInRefusal(
   const providerSwitch = prepared.providerSwitch;
   if (providerSwitch?.reason === "credential-unavailable") {
     const requested = providerLabel(providerSwitch.from);
+    const trouble = renewalTrouble(providerSwitch.from);
+    if (trouble !== null) return `${trouble} This turn was NOT rerouted to ${providerLabel(providerSwitch.to)}.`;
     return (
       `${requested} isn't authenticated — the sign-in has expired or been revoked. ` +
       `This turn was NOT rerouted to ${providerLabel(providerSwitch.to)}. ` +
@@ -49,7 +51,7 @@ export function signInRefusal(
 
   if (!prepared.apiKey) {
     const active = providerLabel(prepared.provider);
-    return `${active} isn't authenticated — the sign-in has expired or been revoked. ${reconnectHint(channel, active)}`;
+    return renewalTrouble(prepared.provider) ?? `${active} isn't authenticated — the sign-in has expired or been revoked. ${reconnectHint(channel, active)}`;
   }
   return null;
 }

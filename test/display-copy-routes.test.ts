@@ -84,7 +84,7 @@ const NOT_STORED_TEXT: Record<string, Record<string, string>> = {
   },
   "reply-pictures.ts": { "{ src }": "the served address of a saved picture, named by a hash", "{ src: kept }": "the same" },
   "runs.ts": {},
-  "session-context.ts": { "{ ...(status": "counts, a model's name, the names of the tools whose results it counts and one of the app's own refusals" },
+  "session-context.ts": { "{ ...(status": "counts, a model's name, the names of the tools whose results it counts and one of the app's own refusals", "{ error: `Session not found": "the asked-for id, and the plan's limits in the app's own words" },
   "session-folder.ts": {
     "processDetail(p)": "its output is a displayCopy, then cut", "{ stopped:": "an id", "{ path: file, text": "a file of the project, opened to read",
     "{ processes }": "background programs", "{ folder:": "the chat's folder", "{ path: rel, text:": "a document of the project, opened to read",

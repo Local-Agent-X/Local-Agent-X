@@ -468,15 +468,7 @@ describe("OTAManager — only CI-published, verified bytes are installable", () 
       const url = String(input);
       calls.push(url);
       const r = handler(url);
-      return {
-        ok: r.ok,
-        status: r.status,
-        text: async () => String(r.body ?? ""),
-        arrayBuffer: async () => {
-          const b = Buffer.isBuffer(r.body) ? r.body : Buffer.from(String(r.body ?? ""));
-          return b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength);
-        },
-      };
+      return new Response(Buffer.from(r.body ?? ""), { status: r.status });
     }) as unknown as typeof globalThis.fetch;
   };
 

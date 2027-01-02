@@ -12,6 +12,7 @@ import { Window } from "happy-dom";
 import { getRuntimeConfig, setRuntimeConfig } from "../src/config.js";
 import { PROJECT_INSTRUCTIONS_MAX_CHARS, projectInstructions, saveProjectInstructions } from "../src/agent-store/project-instructions.js";
 import { ProjectStore, type Project } from "../src/agent-store/index.js";
+import { DOCUMENT_EXTENSIONS } from "../src/memory/project-docs/extract.js";
 import { projectBriefPath } from "../src/memory/project-brief.js";
 import type { ServerContext } from "../src/server-context.js";
 import { jsonResponse } from "../src/server-utils.js";
@@ -47,6 +48,7 @@ const PAGE = `
 `;
 
 const store = ProjectStore.getInstance();
+const MAX = 100_000;
 let root = "";
 let saved: { config: ReturnType<typeof getRuntimeConfig>; dataDir: string | undefined };
 let server: Server;
@@ -66,7 +68,7 @@ beforeEach(async () => {
   for (const p of store.list()) store.delete(p.id);
   garden = store.create({ name: "Garden", description: "", agentIds: [] });
   shop = store.create({ name: "Shop <b>", description: "", agentIds: [] });
-  const ctx = { projectStore: store, sessionStore: { list: () => [] }, config: { maxUploadBytes: 100_000 }, broadcastAll() {}, agentSync: { notifyChange() {} } } as unknown as ServerContext;
+  const ctx = { projectStore: store, sessionStore: { list: () => [] }, config: { maxUploadBytes: MAX }, broadcastAll() {}, agentSync: { notifyChange() {} } } as unknown as ServerContext;
   server = createServer(async (req, res) => {
     const url = new URL(req.url ?? "/", "http://127.0.0.1");
     for (const handle of [handleProjectPageRoutes, handleProjectFileRoutes, handleProjectRoutes, handlePreferencesRoutes]) {
@@ -190,15 +192,15 @@ describe("a project in the sidebar", () => {
 });
 
 describe("the Projects page", () => {
-  it("lists every project, the last used first, marks the pinned ones, and finds one by name", async () => {
+  it("lists every project, the pinned ones first and marked, then the last used, and finds one by name", async () => {
     const app = await openApp();
     await app.run(`setChatPinned(projectPinId('${shop.id}'), true)`);
     await app.click(".projects-all");
     expect(app.route()).toBe("#projects");
     const cards = () => app.all(".project-card").map((c) => c.querySelector(".project-card-name")!.textContent);
-    expect(cards()).toEqual(["Garden", "Shop <b>"]);
-    expect(app.all(".project-card").map((c) => !!c.querySelector(".pin-icon"))).toEqual([false, true]);
-    expect(app.all(".project-card .project-when").map((w) => w.textContent)).toEqual([expect.stringMatching(/^at \d+ · 2 chats$/), expect.stringMatching(/^at \d+ · 0 chats$/)]);
+    expect(cards()).toEqual(["Shop <b>", "Garden"]);
+    expect(app.all(".project-card").map((c) => !!c.querySelector(".pin-icon"))).toEqual([true, false]);
+    expect(app.all(".project-card .project-when").map((w) => w.textContent)).toEqual([expect.stringMatching(/^at \d+ · 0 chats$/), expect.stringMatching(/^at \d+ · 2 chats$/)]);
     app.write("projects-search", "SHOP");
     expect(cards()).toEqual(["Shop <b>"]);
     await app.click(".project-card");
@@ -285,15 +287,17 @@ describe("a project's instructions", () => {
 describe("the rest of a project's page", () => {
   it("adds files and removes one, in the page and the sidebar", async () => {
     const app = await openApp(`#projects/${garden.id}`);
-    const input = {} as { files: File[]; onchange: () => Promise<void> };
+    const input = {} as { files: File[]; accept: string; onchange: () => Promise<void> };
     await app.run("window.realCreate = document.createElement.bind(document)");
-    (await app.run("window") as unknown as Record<string, unknown>).picked = Object.assign(input, { files: [new File(["# Plan"], "plan & <i>.md"), new File(["no"], "run.exe")], click() {} });
+    (await app.run("window") as unknown as Record<string, unknown>).picked = Object.assign(input, { files: [new File(["# Plan"], "plan & <i>.md"), new File(["no"], "run.exe"), new File(["x".repeat(MAX + 1)], "huge.txt")], click() {} });
     await app.run("document.createElement = (tag) => tag === 'input' ? window.picked : window.realCreate(tag)");
     app.el("project-files-add").click();
     await app.run("document.createElement = window.realCreate");
     await input.onchange();
     await app.settled();
-    expect(app.alerts.join()).toContain("run.exe");
+    expect(input.accept.split(",").sort()).toEqual([...DOCUMENT_EXTENSIONS].sort());
+    expect(app.alerts[0]).toContain("huge.txt");
+    expect(app.alerts[1]).toMatch(/Not added: run\.exe$/);
     const files = () => app.all("#project-files .project-file-name").map((f) => f.textContent);
     expect(files()).toHaveLength(1);
     expect(app.all("#project-files i")).toHaveLength(0);
@@ -301,6 +305,11 @@ describe("the rest of a project's page", () => {
     await app.click("#project-files .project-file-remove");
     expect(files()).toEqual([]);
     expect(app.all("#project-list .project-doc").map((d) => d.textContent).join()).toContain("None yet");
+  });
+
+  it("offers the sidebar's Add files the same kinds of file the desktop takes", async () => {
+    const app = await openApp();
+    expect(JSON.parse((await app.run("JSON.stringify(PROJECT_DOC_TYPES.sort())")) as string)).toEqual([...DOCUMENT_EXTENSIONS].sort());
   });
 
   it("shows the memory, and the project's chats in the sidebar's order", async () => {

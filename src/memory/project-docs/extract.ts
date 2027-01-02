@@ -26,9 +26,11 @@ const OCR_PAGE_WIDTH_PX = 2000;
 /** About 500K tokens: past it a document is indexed from its start only. */
 export const MAX_DOC_TEXT_CHARS = 2_000_000;
 
+/** Every extension a document can have, lower case with its dot. */
+export const DOCUMENT_EXTENSIONS: ReadonlySet<string> = new Set([".pdf", ...OFFICE_EXTENSIONS, ...TEXT_EXTENSIONS, ...HTML_EXTENSIONS, ...IMAGE_EXTENSIONS]);
+
 export function isDocumentFile(path: string): boolean {
-  const ext = extname(path).toLowerCase();
-  return TEXT_EXTENSIONS.has(ext) || HTML_EXTENSIONS.has(ext) || OFFICE_EXTENSIONS.has(ext) || IMAGE_EXTENSIONS.has(ext) || ext === ".pdf";
+  return DOCUMENT_EXTENSIONS.has(extname(path).toLowerCase());
 }
 
 /** Each page's text, with every scanned page read by OCR. */

@@ -1,6 +1,6 @@
 // ── The Projects page ──
-// All projects, the last used first, each with when that was and the pinned
-// ones marked; search and New project. On the route projects/<id> the page is
+// All projects, the pinned ones first and marked, then the last used first, each
+// with when that was; search and New project. On the route projects/<id> the page is
 // that project's own instead (project-page.js). #page-projects in app.html.
 //
 // External deps: esc (shared-escape.js); projects (app-state.js);
@@ -13,9 +13,10 @@ window.laxProjects = (function () {
 
   function paintList() {
     const wanted = $('projects-search').value.trim().toLowerCase();
+    const isPinned = (p) => isChatPinned(projectPinId(p.id));
     const rows = projects
       .filter((p) => p.name.toLowerCase().includes(wanted))
-      .sort((a, b) => projectLastActivity(b) - projectLastActivity(a));
+      .sort((a, b) => isPinned(b) - isPinned(a) || projectLastActivity(b) - projectLastActivity(a));
     $('projects-count').textContent = projects.length === 1 ? '1 project' : `${projects.length} projects`;
     $('projects-list').innerHTML = rows.map(cardHtml).join('')
       || `<p class="project-none">${wanted ? 'No project has that in its name.' : 'No projects yet. A project keeps its chats, files and instructions together.'}</p>`;

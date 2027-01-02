@@ -9,6 +9,7 @@ import { join } from "node:path";
 import { getRuntimeConfig, setRuntimeConfig, uploadsDir } from "../../config.js";
 import { ProjectStore, type Project } from "../../agent-store/index.js";
 import { projectDocsDir } from "../../memory/project-docs/folders.js";
+import { isDocumentFile } from "../../memory/project-docs/extract.js";
 import { projectBriefPath } from "../../memory/project-brief.js";
 import { AGENT_DENIED_ENDPOINTS, endpointUnder } from "../../rbac-agent-denials.js";
 import type { Role } from "../../rbac.js";
@@ -112,7 +113,10 @@ describe("the page", () => {
       instructions: { text: "", version: expect.any(String) },
       files: [{ name: "plan.md", size: 6, addedAt: expect.any(Number) }],
       memory: { text: "# Garden\nOpens in May.", updatedAt: expect.any(Number) },
+      accepts: expect.arrayContaining([".pdf", ".docx", ".md", ".jpg"]),
+      maxFileBytes: MAX,
     });
+    expect((data.accepts as string[]).every((ext) => isDocumentFile(`a${ext}`))).toBe(true);
   });
 
   it("is last active when the project changed if it has no chats, and has no memory until there is some", async () => {

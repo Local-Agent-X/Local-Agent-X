@@ -13,8 +13,8 @@
 // chatTitleSettled (chat-title-typing.js); sidebarMoreButton (sidebar-menus.js);
 // projectPinId, isChatPinned, togglePinChat, projectLastActivity
 // (sidebar-pins.js); projectChats (app-sidebar-render.js); newChat,
-// refusalReason (app-sidebar-actions.js); loadProjectDocs
-// (app-sidebar-project-files.js); formatBytes (settings-uploads.js); timeAgo
+// refusalReason (app-sidebar-actions.js); addProjectFiles,
+// loadProjectDocs (app-sidebar-project-files.js); formatBytes (settings-uploads.js); timeAgo
 // (apps.js); sendMessage (chat-send.js).
 window.laxProjectPage = (function () {
   const MAX_CHARS = 8000; // PROJECT_INSTRUCTIONS_MAX_CHARS, src/agent-store/project-instructions.ts
@@ -236,6 +236,7 @@ window.laxProjectPage = (function () {
   return {
     show, hide, load, save, saveMine, useSaved, typed, removeFile, startChat,
     openId: () => openId,
+    addFiles: (e) => addProjectFiles(openId, e, page),
     /** The sidebar was redrawn: the chats, the name and the pin may have changed. */
     refresh() { if (page) { paintHead(); paintChats(); } },
   };

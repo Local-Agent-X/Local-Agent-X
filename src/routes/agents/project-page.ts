@@ -13,6 +13,7 @@ import type { IncomingMessage } from "node:http";
 import { PROJECT_INSTRUCTIONS_MAX_CHARS, projectInstructions, saveProjectInstructions } from "../../agent-store/project-instructions.js";
 import { broadcastProjectsChanged } from "../../agent-store/code-folder-project.js";
 import type { Project } from "../../agent-store/index.js";
+import { DOCUMENT_EXTENSIONS } from "../../memory/project-docs/extract.js";
 import { projectBriefPath, readProjectBrief } from "../../memory/project-brief.js";
 import type { RouteHandler, ServerContext } from "../../server-context.js";
 import { jsonResponse, safeParseBody } from "../../server-utils.js";
@@ -54,6 +55,9 @@ async function pageOf(project: Project, ctx: ServerContext): Promise<unknown> {
     instructions: projectInstructions(project),
     files: projectDocuments(project.id),
     memory: await memoryOf(project.id),
+    // What can be added, for a device to refuse the rest before sending it.
+    accepts: [...DOCUMENT_EXTENSIONS],
+    maxFileBytes: ctx.config.maxUploadBytes,
   };
 }
 

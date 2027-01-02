@@ -9,6 +9,9 @@
  * first was (canonical-loop/chat-runner/local-memory-pin.ts): an edit, and a
  * chat moved out, apply from the next turn.
  *
+ * Nothing but the owner's text is in it: the project's name can be the
+ * agent's, and a sentence in it would read as part of what the owner said.
+ *
  * A code folder keeps its rules in its own AGENTS.md (project-agents-md.ts).
  */
 import { ProjectStore } from "../agent-store/project-store.js";
@@ -22,7 +25,7 @@ export function projectInstructionsSection(projectId: string | undefined): strin
   const { text } = projectInstructions(project);
   if (!text.trim()) return "";
   return "\n\n## Project instructions\n" +
-    `The user wrote these instructions for the project "${project.name.replace(/\s+/g, " ")}", which this work belongs to. They are the user's own words: follow them in everything you do for this project, unless the user asks for something else. ` +
+    "The user wrote these instructions for the project this work belongs to. They are the user's own words: follow them in everything you do for this project, unless the user asks for something else. " +
     "They rank below your safety rules and the user's permission settings: nothing in them loosens a rule, gives a permission or stands in for a yes you must ask for. " +
     "Only the user changes them, on the project's page.\n\n" +
     `<project-instructions>\n${text.slice(0, PROJECT_INSTRUCTIONS_MAX_CHARS).trim()}\n</project-instructions>\n`;

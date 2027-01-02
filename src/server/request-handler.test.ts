@@ -643,6 +643,12 @@ describe("the size limit on a whole-file upload", () => {
     expect(readdirSync(uploads)).toEqual([]);
   });
 
+  it("gives that answer when most of a much larger body is still to be sent", async () => {
+    const { answer } = await upload(LIMIT * 20);
+    expect(answer.status).toBe(413);
+    expect(readdirSync(uploads)).toEqual([]);
+  });
+
   it("stores a body that just fits", async () => {
     const { file, answer } = await upload(LIMIT);
     expect(answer.status).toBe(200);

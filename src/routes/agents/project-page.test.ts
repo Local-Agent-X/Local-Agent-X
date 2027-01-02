@@ -20,6 +20,7 @@ import { jsonResponse } from "../../server-utils.js";
 const broadcastAll = vi.hoisted(() => vi.fn());
 vi.mock("../../chat-ws/index.js", () => ({ broadcastAll }));
 const { handleProjectPageRoutes } = await import("./project-page.js");
+const { handleProjectFileRoutes } = await import("./project-files.js");
 const { handleProjectRoutes } = await import("./projects.js");
 
 const store = ProjectStore.getInstance();
@@ -48,6 +49,7 @@ beforeEach(async () => {
     const url = new URL(req.url ?? "/", "http://127.0.0.1");
     const json = (status: number, data: unknown) => jsonResponse(res, status, data, req);
     if (await handleProjectPageRoutes(req.method!, url, req, res, ctx, role)) return;
+    if (await handleProjectFileRoutes(req.method!, url, req, res, ctx, role)) return;
     if (await handleProjectRoutes(req.method!, url, req, res, ctx, role)) return;
     if (await handleUploadPartRoutes(req.method!, url, req, json, config, uploadsDir())) return;
     json(404, { error: "no such route" });
@@ -209,6 +211,13 @@ describe("files", () => {
 
   it("are refused when too large, with the limit", async () => {
     expect(await call("POST", "/files", form(["big.txt", "x".repeat(MAX + 1)]))).toMatchObject({ status: 413, data: { code: "too_large", maxBytes: MAX } });
+  });
+
+  it.each(["project-page", "projects"])("get that answer when most of the file is still to be sent (/api/%s)", async (route) => {
+    const answer = await fetch(`${origin}/api/${route}/${project.id}/files`, { method: "POST", body: form(["big.txt", "x".repeat(MAX * 100)]) });
+    expect(answer.status).toBe(413);
+    expect(await answer.json()).toMatchObject({ error: expect.stringMatching(/^Too large/) });
+    expect(names(await call("GET"))).toEqual([]);
   });
 
   it("go to the app's trash when removed, and again is no error", async () => {

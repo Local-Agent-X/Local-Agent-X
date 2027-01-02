@@ -10,7 +10,7 @@ import { uploadsDir, workspaceRoot } from "../../config.js";
 import { projectDocsDir, projectDocsFolders } from "../../memory/project-docs/folders.js";
 import { isDocumentFile } from "../../memory/project-docs/extract.js";
 import { moveToTrash } from "../../safe-delete.js";
-import { parseMultipart } from "../../server-utils.js";
+import { parseMultipart, readUploadBody } from "../../server-utils.js";
 import { browseWorkspaceFolder, isUnlistedPath } from "../workspace-files.js";
 
 export interface ProjectDocument { name: string; size: number; addedAt: number }
@@ -69,17 +69,11 @@ function listed(projectId: string): NonNullable<ReturnType<typeof browseWorkspac
 
 /** The files of a multipart body, or why it is not one that can be taken. */
 export async function multipartFiles(req: IncomingMessage, maxBytes: number): Promise<{ files: Array<{ name: string; data: Buffer }> } | { problem: "too_large" | "not_multipart" }> {
-  const chunks: Buffer[] = [];
-  let total = 0;
-  // Left open when it is too large: the answer goes out on the same connection.
-  for await (const chunk of req.iterator({ destroyOnReturn: false })) {
-    total += (chunk as Buffer).length;
-    if (total > maxBytes) return { problem: "too_large" };
-    chunks.push(chunk as Buffer);
-  }
+  const body = await readUploadBody(req, maxBytes);
+  if (!body) return { problem: "too_large" };
   const boundary = /boundary=(?:"([^"]{1,70})"|([^\s;]{1,70}))/.exec(req.headers["content-type"] || "");
   if (!boundary) return { problem: "not_multipart" };
-  const parts = parseMultipart(Buffer.concat(chunks), boundary[1] || boundary[2]);
+  const parts = parseMultipart(body, boundary[1] || boundary[2]);
   return { files: parts.flatMap((p) => (p.filename ? [{ name: p.filename, data: p.data }] : [])) };
 }
 

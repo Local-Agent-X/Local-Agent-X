@@ -23,7 +23,6 @@ export const handleProjectFileRoutes: RouteHandler = async (method, url, req, re
   if ("problem" in sent) {
     if (sent.problem === "not_multipart") { json(400, { error: "Multipart form data required" }); return true; }
     json(413, { error: `Too large. Max ${Math.round(ctx.config.maxUploadBytes / 1048576)}MB per upload.` });
-    req.destroy();
     return true;
   }
   const { added, refused } = addProjectDocuments(project.id, sent.files);

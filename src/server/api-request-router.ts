@@ -1,7 +1,7 @@
 import { existsSync, mkdirSync, readdirSync, statSync, unlinkSync } from "node:fs";
 import { join } from "node:path";
 import type { IncomingMessage, ServerResponse } from "node:http";
-import { parseMultipart, jsonResponse } from "../server-utils.js";
+import { parseMultipart, jsonResponse, readUploadBody } from "../server-utils.js";
 import { handleSessionRoutes, handleSecurityRoutes, handleSecurityDataGuardRoutes, handleMemoryRoutes, handleMemoryLearningRoutes, handleMemoryChangeRoutes, handleMemoryProblemRoutes, handleAgentRoutes, handleApprovalRoutes, handleInboxRoutes, handleAppChatGrantRoutes, handleCalendarRoutes, handleBrandRoutes, handleSkinRoutes, handleIssueRoutes, handleRunsRoutes, handleAppRoutes, handleSettingsRoutes, handleBridgeRoutes, handleChatRoutes, handleMcpRoutes, handleMcpServerRoutes, handleMcpServeRoutes, handleAutopilotRoutes, handleConnectorProxyRoutes, handleHealthRoutes, handleAccountRoutes, handleAiConnectionRoutes, handleArtifactRoutes, handleReplyPictureRoutes, handleSessionFolderRoute, handleChatToolCallRoute, handleBrowserHistoryRoutes, handleBrowserBookmarkRoutes, handleBrowserDenyReasonRoutes, handleHumanCheckRoutes } from "../routes/index.js";
 import type { LAXConfig } from "../types.js";
 import type { Role } from "../rbac.js";
@@ -37,17 +37,8 @@ export async function routeApiRequest(
   if (method === "POST" && url.pathname === "/api/upload") {
     const uploadsDir = join(dataDir, "uploads");
     mkdirSync(uploadsDir, { recursive: true });
-    const chunks: Buffer[] = [];
-    let totalSize = 0;
-    for await (const chunk of req) {
-      totalSize += (chunk as Buffer).length;
-      if (totalSize > config.maxUploadBytes) {
-        json(413, { error: `File too large. Max ${Math.round(config.maxUploadBytes / 1048576)}MB.` });
-        req.destroy();
-        return true;
-      }
-      chunks.push(chunk as Buffer);
-    }
+    const body = await readUploadBody(req, config.maxUploadBytes);
+    if (!body) { json(413, { error: `File too large. Max ${Math.round(config.maxUploadBytes / 1048576)}MB.` }); return true; }
     const contentType = req.headers["content-type"] || "";
     const boundaryMatch = contentType.match(/boundary=(?:"([^"]{1,70})"|([^\s;]{1,70}))/);
     if (!boundaryMatch) { json(400, { error: "Multipart form data required" }); return true; }
@@ -57,7 +48,7 @@ export async function routeApiRequest(
       return true;
     }
     const uploaded: StoredUpload[] = [];
-    for (const part of parseMultipart(Buffer.concat(chunks), boundary)) {
+    for (const part of parseMultipart(body, boundary)) {
       const stored = storeUpload(uploadsDir, part.filename, part.data);
       if (!stored.ok) { json(400, { error: stored.error }); return true; }
       uploaded.push(stored.file);

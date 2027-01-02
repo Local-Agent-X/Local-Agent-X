@@ -41,11 +41,7 @@ export const handleProjectPageRoutes: RouteHandler = async (method, url, req, re
   if (method === "GET") return answer([200, await pageOf(project, ctx)]);
   if (method === "PUT") return answer(await saveInstructions(project.id, await safeParseBody(req), ctx));
   if (method === "DELETE") return answer(await removeFile(project.id, file));
-  const added = await addFiles(project.id, req, ctx);
-  answer(added);
-  // What is left of a body that was too large is not read.
-  if (added[0] === 413) req.destroy();
-  return true;
+  return answer(await addFiles(project.id, req, ctx));
 };
 
 async function pageOf(project: Project, ctx: ServerContext): Promise<unknown> {

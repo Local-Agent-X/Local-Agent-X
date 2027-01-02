@@ -221,6 +221,21 @@ export async function readBody(req: IncomingMessage): Promise<string> {
 }
 
 
+/** An upload's whole body, or null when it is over `maxBytes`. One that is over
+ *  is still read to its end, and thrown away, before the caller answers: a
+ *  connection closed on a client that is still sending loses it the answer
+ *  ("connection reset" in place of "too large"). */
+export async function readUploadBody(req: IncomingMessage, maxBytes: number): Promise<Buffer | null> {
+  const chunks: Buffer[] = [];
+  let total = 0;
+  for await (const chunk of req) {
+    total += (chunk as Buffer).length;
+    if (total <= maxBytes) chunks.push(chunk as Buffer);
+    else chunks.length = 0;
+  }
+  return total > maxBytes ? null : Buffer.concat(chunks);
+}
+
 export async function safeParseBody(req: IncomingMessage): Promise<Record<string, unknown> | null> {
   const raw = await readBody(req);
   try {

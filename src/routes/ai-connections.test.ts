@@ -30,6 +30,7 @@ vi.mock("../auth/loopback-callback.js", async (importOriginal) => {
     },
   };
 });
+vi.mock("../anthropic-client/cli-path.js", async (importOriginal) => ({ ...(await importOriginal<object>()), cliVersionOutput: async () => null }));
 vi.mock("../auth/xai.js", async (importOriginal) => ({
   ...(await importOriginal<object>()),
   fetchOidcDiscovery: async () => ({ authorizationEndpoint: "https://accounts.x.ai/oauth2/auth", tokenEndpoint: "https://auth.x.ai/oauth2/token" }),
@@ -55,6 +56,9 @@ import { PROVIDER_IDS, type ProviderId } from "../providers/provider-ids.js";
 import { watchAiConnections } from "../providers/ai-connections.js";
 import { SecretsStore } from "../secrets.js";
 import { handleAiConnectionRoutes } from "./ai-connections.js";
+import { handleAnthropicAuthRoutes } from "./bridges/auth/anthropic.js";
+import { handleCoreAuthRoutes } from "./bridges/auth/core-openai.js";
+import { handleXaiAuthRoutes } from "./bridges/auth/xai.js";
 import { startChatGptSignIn, startClaudeSignIn, startXaiSignIn, type SignInCtx } from "./bridges/auth/sign-in-flows.js";
 
 type Handler = typeof handleAiConnectionRoutes;
@@ -143,6 +147,19 @@ async function begin(id: Subscription) {
   const start = parseAiSignInStart(answer.json);
   if (!start) throw new Error(`${id} did not start: ${answer.text}`);
   return start;
+}
+
+/** What Settings on the computer shows of it. */
+const ON_DESKTOP = {
+  anthropic: [handleAnthropicAuthRoutes, "/api/auth/anthropic/status"], codex: [handleCoreAuthRoutes, "/api/auth/status"], xai: [handleXaiAuthRoutes, "/api/auth/xai/status"],
+} as const;
+async function onDesktop(id: Subscription): Promise<unknown> {
+  const [handler, path] = ON_DESKTOP[id];
+  let text = "";
+  const res = { writeHead: () => res, setHeader: () => res, end: (body?: string) => { text = body ?? ""; return res; } };
+  const ctx = { config: {}, rbac: { listTokens: () => [] }, secretsStore: { has: () => false } };
+  await handler("GET", new URL(`http://127.0.0.1${path}`), { headers: {} } as Parameters<Handler>[2], res as unknown as Parameters<Handler>[3], ctx as unknown as Parameters<Handler>[4], "operator");
+  return JSON.parse(text);
 }
 
 /** What the user copies at the end of this sign-in. */
@@ -310,11 +327,58 @@ describe.each(SUBSCRIPTIONS)("signing in to %s from the phone", (id) => {
     expect(sent).toHaveLength(1);
   });
 
-  it("is offered again once its sign-in is lost, and closes the notice", async () => {
-    const old = { accessToken: "old", refreshToken: "old-refresh", expiresAt: Date.now() - 1 };
+  function signInFromBefore(expiresAt = Date.now() - 1): void {
+    const old = { accessToken: "old", refreshToken: "old-refresh", expiresAt };
     if (id === "codex") saveTokens(old);
     else if (id === "anthropic") saveAnthropicTokens({ ...old, method: "oauth", provider: "anthropic" });
     else saveXaiTokens({ ...old, tokenEndpoint: "https://auth.x.ai/oauth2/token", authorizationEndpoint: "https://accounts.x.ai/oauth2/auth", provider: "xai" });
+  }
+  const unclear = () => Response.json({ error: "invalid_client" }, { status: 401 });
+
+  it("needs a new sign-in, which is then taken, once it ran out and renewing it was answered unclearly", async () => {
+    signInFromBefore();
+    provider = unclear;
+    await tick[id]();
+    expect((await rows())[id]).toMatchObject({ state: "sign_in_again", connect: EXPECTED[id].connect });
+    expect(await onDesktop(id)).toMatchObject({ authenticated: false, signInAgain: true });
+    expect(stored[id]()).toMatchObject({ accessToken: "old", refreshToken: "old-refresh" });
+    provider = () => Response.json(GRANT);
+    const start = await begin(id);
+    expect((await finish(id, start.signInId, copied(id, start.authUrl))).status).toBe(200);
+    expect((await rows())[id]).toMatchObject({ state: "connected" });
+    expect(await onDesktop(id)).toMatchObject({ authenticated: true, signInAgain: false });
+  });
+
+  it("is connected again by itself when a later renewal works", async () => {
+    signInFromBefore();
+    const clock = vi.spyOn(performance, "now").mockReturnValue(0);
+    provider = unclear;
+    await tick[id]();
+    expect((await rows())[id]).toMatchObject({ state: "sign_in_again" });
+    provider = () => Response.json(GRANT);
+    clock.mockReturnValue(60_000);
+    await tick[id]();
+    clock.mockRestore();
+    expect((await rows())[id]).toMatchObject({ state: "connected" });
+    expect(await onDesktop(id)).toMatchObject({ authenticated: true, signInAgain: false });
+  });
+
+  it.each<[string, number, () => Response]>([
+    ["no network reached it", -1, () => { throw new TypeError("fetch failed"); }],
+    ["the sign-in server was down", -1, () => new Response("", { status: 503 })],
+    ["the answer was unclear, but the access token still works", 60_000, unclear],
+  ])("needs no new sign-in when %s", async (_why, lasts, answer) => {
+    signInFromBefore(Date.now() + lasts);
+    provider = answer;
+    await tick[id]();
+    expect(sent).toHaveLength(1);
+    expect((await rows())[id]).toMatchObject({ state: "connected" });
+    expect(await onDesktop(id)).toMatchObject({ signInAgain: false });
+    expect(await ask("POST", aiSignInPath(id))).toMatchObject({ status: 409, json: { code: "already_connected" } });
+  });
+
+  it("is offered again once its sign-in is lost, and closes the notice", async () => {
+    signInFromBefore();
     expect((await rows())[id]).toMatchObject({ state: "connected" });
     provider = () => Response.json({ error: "invalid_grant" }, { status: 400 });
     await tick[id]();

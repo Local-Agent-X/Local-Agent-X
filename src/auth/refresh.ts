@@ -21,7 +21,7 @@ import { isLocalOnlyMode, registerLocalOnlyTeardown } from "../local-only-policy
 import { borrowsASignIn } from "./storage.js";
 
 import { createLogger } from "../logger.js";
-import { _resetFailedRenewalsForTests, renewalWasRefused } from "./renewal-outcome.js";
+import { _resetFailedRenewalsForTests, renewalIsDenied, renewalWasRefused } from "./renewal-outcome.js";
 const logger = createLogger("auth-refresh");
 
 const CHECK_INTERVAL_MS = 2 * 60 * 1000;     // Every 2 minutes
@@ -134,13 +134,16 @@ export async function tickCodex(): Promise<void> { await tickTarget(CODEX); }
 export async function tickAnthropic(): Promise<void> { await tickTarget(ANTHROPIC); }
 export async function tickXai(): Promise<void> { await tickTarget(XAI); }
 
-/** Whether the sign-in on file can no longer be used or renewed: its refresh token was
- *  refused (known since this process asked), or it ran out and came without one. */
+/** Whether only a new sign-in is known to help: the refresh token on file was refused (known since
+ *  this process asked), or the access token ran out and there is none to renew it with, or its last
+ *  renewal was answered with anything but a new one. A later renewal that works ends that; one that
+ *  found no network says nothing. */
 export function signInIsDead(provider: SignInProvider): boolean {
   const tokens = provider === "codex" ? loadTokens() : provider === "anthropic" ? loadAnthropicTokens() : loadXaiTokens();
   if (!tokens) return false;
-  if (tokens.refreshToken) return abandonedRefreshTokens.has(tokens.refreshToken);
-  return !!tokens.expiresAt && Date.now() > tokens.expiresAt;
+  const { refreshToken, expiresAt } = tokens;
+  if (refreshToken && abandonedRefreshTokens.has(refreshToken)) return true;
+  return !!expiresAt && Date.now() > expiresAt && (!refreshToken || renewalIsDenied(provider, refreshToken));
 }
 
 function tickAll(): void {

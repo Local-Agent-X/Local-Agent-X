@@ -57,13 +57,15 @@ export const handleAnthropicAuthRoutes: RouteHandler = async (method, url, req, 
     // /api/providers via one helper so Settings and the chat picker never disagree.
     const cliAuthenticated = isAnthropicCliAuthenticated();
     // Treat as authenticated if we have valid tokens OR the CLI's login works
-    const hasValidTokens = !!tokens && !isAnthropicTokenExpired(tokens);
+    const { signInIsDead } = await import("../../../auth/refresh.js");
+    const isDead = signInIsDead("anthropic");
+    const hasValidTokens = !!tokens && !isAnthropicTokenExpired(tokens) && !isDead;
     const authenticated = hasValidTokens || cliAuthenticated;
     // Method reflects the path actually being used at runtime:
     // - If our tokens are still valid, the app uses them
     // - Otherwise we spawn the CLI which uses its own login
     const method = hasValidTokens ? (tokens?.method || "oauth") : cliAuthenticated ? "cli-session" : "none";
-    json(200, { authenticated, method, expired: isAnthropicTokenExpired(tokens), cliInstalled, cliAuthenticated, cliVersion }); return true;
+    json(200, { authenticated, method, signInAgain: isDead && !authenticated, expired: isAnthropicTokenExpired(tokens), cliInstalled, cliAuthenticated, cliVersion }); return true;
   }
   if (method === "POST" && url.pathname === "/api/auth/anthropic/update-cli") {
     // Reinstall at @latest. Same shell command as install-cli except pinned to

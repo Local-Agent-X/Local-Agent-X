@@ -12,12 +12,12 @@ vi.mock("../chat-ws/broadcast.js", () => ({ broadcastAll: vi.fn() }));
 import { ProviderNotConnectedError } from "../agent-request/unattended-provider.js";
 import { RefreshRefusedError } from "../provider-error.js";
 import { signInRefusal } from "../routes/chat/run-chat-turn/sign-in-refusal.js";
-import { saveAnthropicTokens } from "./anthropic.js";
+import { loadAnthropicTokens, saveAnthropicTokens } from "./anthropic.js";
 import { AUTH_PROVIDERS } from "./auth-provider.js";
-import { saveTokens } from "./index.js";
-import { _resetFailedRenewalsForTests, renewalFailureKind, renewalFailureOf } from "./renewal-outcome.js";
+import { loadTokens, saveTokens } from "./index.js";
+import { _resetFailedRenewalsForTests, asUsersTry, renewalFailureKind, renewalFailureOf } from "./renewal-outcome.js";
 import { _resetMasterKeyCacheForTests, _setMasterKeyCacheForTests } from "./storage.js";
-import { saveXaiTokens } from "./xai.js";
+import { loadXaiTokens, saveXaiTokens } from "./xai.js";
 
 let dir: string;
 beforeEach(() => {
@@ -38,11 +38,13 @@ afterEach(() => {
 
 const RAN_OUT = { accessToken: "old", refreshToken: "old-refresh", expiresAt: Date.now() - 1 };
 const SIGNED_IN = {
-  anthropic: () => saveAnthropicTokens({ ...RAN_OUT, method: "oauth", provider: "anthropic" }),
-  codex: () => saveTokens(RAN_OUT),
-  xai: () => saveXaiTokens({ ...RAN_OUT, tokenEndpoint: "https://auth.x.ai/oauth2/token", authorizationEndpoint: "https://accounts.x.ai/oauth2/auth", provider: "xai" }),
+  anthropic: (over = {}) => saveAnthropicTokens({ ...RAN_OUT, ...over, method: "oauth", provider: "anthropic" }),
+  codex: (over = {}) => saveTokens({ ...RAN_OUT, ...over }),
+  xai: (over = {}) => saveXaiTokens({ ...RAN_OUT, ...over, tokenEndpoint: "https://auth.x.ai/oauth2/token", authorizationEndpoint: "https://accounts.x.ai/oauth2/auth", provider: "xai" }),
 };
 type Subscription = keyof typeof SIGNED_IN;
+const stored = { anthropic: loadAnthropicTokens, codex: loadTokens, xai: loadXaiTokens };
+const UNCLEAR = async () => Response.json({ error: "invalid_client" }, { status: 401 });
 const read = (id: Subscription) => AUTH_PROVIDERS[id].resolve({}, null);
 const refusals = (id: Subscription) => [
   new ProviderNotConnectedError(id).message,
@@ -111,12 +113,52 @@ describe.each(Object.keys(SIGNED_IN) as Subscription[])("%s", (id) => {
     for (const minute of [0, 0.9, 1, 2.9, 3, 6.9]) expect(await readAt(minute)).toBeNull();
     expect(asked).toHaveBeenCalledTimes(3); // at 0, 1 and 3 minutes
     for (const said of refusals(id)) {
-      expect(said).toMatch(/couldn't tell why/);
+      expect(said).toMatch(/couldn't tell why\. Sign in again in Settings → Account/);
       expect(said).not.toMatch(/don't need to sign in again|expired/);
     }
     expect(new ProviderNotConnectedError(id).isInterrupted).toBe(false);
     vi.stubGlobal("fetch", async () => Response.json({ access_token: "new", refresh_token: "r2", expires_in: 3600 }));
     expect(await readAt(7)).toMatchObject({ credential: expect.stringMatching(/new$/) });
+  });
+
+  it.each([["nothing answered", async () => { throw new TypeError("fetch failed"); }], ["the answer was unclear", UNCLEAR]])(
+    "runs on an access token that still works though %s when it was renewed early", async (_why, answer) => {
+      vi.stubGlobal("fetch", answer);
+      SIGNED_IN[id]({ expiresAt: Date.now() + 60_000 });
+      expect(await read(id)).toMatchObject({ credential: expect.stringMatching(/old$/) });
+      expect(renewalFailureOf(id)).toBeUndefined();
+    });
+
+  it("the user's own try does not wait, once per press; one nobody made waits on", async () => {
+    const asked = vi.fn(UNCLEAR);
+    vi.stubGlobal("fetch", asked);
+    SIGNED_IN[id]();
+    const clock = vi.spyOn(performance, "now").mockReturnValue(0);
+    const press = () => asUsersTry(async () => { await read(id); await read(id); });
+    await press(); // the first try of all asks once too
+    expect(asked).toHaveBeenCalledTimes(1);
+    await read(id);
+    expect(asked).toHaveBeenCalledTimes(1);
+    await press();
+    await press();
+    expect(asked).toHaveBeenCalledTimes(3);
+    clock.mockReturnValue(59_000);
+    await read(id);
+    expect(asked).toHaveBeenCalledTimes(3);
+    clock.mockReturnValue(60_000); // the presses did not put the next one off
+    await read(id);
+    expect(asked).toHaveBeenCalledTimes(4);
+  });
+
+  it("the user's own try does not send a token the provider refused", async () => {
+    const asked = vi.fn(async () => Response.json({ error: "invalid_grant" }, { status: 400 }));
+    vi.stubGlobal("fetch", asked);
+    SIGNED_IN[id]();
+    const tokens = stored[id]()!;
+    await read(id);
+    if (id === "xai") saveXaiTokens(tokens as NonNullable<ReturnType<typeof loadXaiTokens>>);
+    await asUsersTry(() => read(id));
+    expect(asked).toHaveBeenCalledOnce();
   });
 });
 

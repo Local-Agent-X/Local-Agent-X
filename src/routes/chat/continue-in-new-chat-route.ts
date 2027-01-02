@@ -13,6 +13,7 @@ import { hasActiveTurn } from "../../session/turn-lock.js";
 import { pinnedRequestOverrides } from "../../session/model-pin.js";
 import { providerLabel, renewalTrouble } from "../../agent-request/unattended-provider.js";
 import { resolveProviderContext } from "../../providers/resolve-provider-context.js";
+import { asUsersTry } from "../../auth/renewal-outcome.js";
 import { getSetting } from "../../settings.js";
 
 const NO_PRIVATE_SUMMARY = "This chat is private, so only a model on this machine may summarize it, and none answered. Pick a local model for this chat and try again.";
@@ -63,8 +64,11 @@ export async function handleContinueInNewChatRoute(
 
   // A handoff brief keeps its own row beside the summary.
   const { briefs, rest } = splitOpeningBriefs(from.messages);
-  const summary = await summarizeOldMessages(rest, { sessionId });
-  if (!summary) { json(200, { ok: false, reason: await whyNoSummary(sessionId) }); return true; }
+  const { summary, why } = await asUsersTry(async () => {
+    const written = await summarizeOldMessages(rest, { sessionId });
+    return { summary: written, why: written ? "" : await whyNoSummary(sessionId) };
+  });
+  if (!summary) { json(200, { ok: false, reason: why }); return true; }
   // A message sent in the new chat while the summary was written is kept.
   await ctx.flushSession(newSessionId);
   if (hasActiveTurn(newSessionId) || hasMessages(ctx, newSessionId)) { json(200, { ok: false, reason: "The new chat already has messages." }); return true; }

@@ -215,6 +215,13 @@ async function readyMessage(args: RunChatTurnArgs, line: PlaceInLine): Promise<{
   return { message, session: await line.prepare(openSession(args, message)) };
 }
 
+/** What the session itself says of the turn that is about to be prepared. */
+const fromSession = (session: Session, sessionId: string) => ({
+  quietForMs: quietForMs(session),
+  compactionCheckpoint: session.compactionCheckpoint,
+  mode: sessionModeOf({ id: sessionId, mode: session.mode }),
+});
+
 async function runTurnInLine(args: RunChatTurnArgs, line: PlaceInLine): Promise<void> {
   const { sessionId, attachments, ctx, requestRole, sseSink } = args;
   const channel = args.channel ?? "web";
@@ -283,9 +290,9 @@ async function runTurnInLine(args: RunChatTurnArgs, line: PlaceInLine): Promise<
     const prepared = await line.prepare(preparePerTurnRequest({
       sessionId, message, sessionMessages: session.messages, attachments, ctx,
       channel, bridgeContext: args.bridgeContext,
-      skipMemory: args.skipMemory, quietForMs: quietForMs(session), maxHistory: args.maxHistory,
-      compactionCheckpoint: session.compactionCheckpoint,
-      mode: sessionModeOf({ id: sessionId, mode: session.mode }),
+      skipMemory: args.skipMemory, maxHistory: args.maxHistory,
+      ...fromSession(session, sessionId),
+      isOwnersTry: args.startedBy?.who === "owner",
     }));
     // A checkpoint computed for THIS request is stored on the session so every
     // later message reuses the same summary bytes — recomputing it per message

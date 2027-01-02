@@ -47,7 +47,7 @@ async function checkAnthropicAuth() {
       if (discBtn) discBtn.style.display = '';
     } else {
       el.className = 'status-badge err';
-      el.innerHTML = '<span class="status-dot"></span> Not connected';
+      el.innerHTML = '<span class="status-dot"></span> ' + (d.signInAgain ? 'Sign in again to use it' : 'Not connected');
       if (cliLoginBtn) { cliLoginBtn.textContent = 'Sign in with Claude subscription'; cliLoginBtn.disabled = false; }
       if (discBtn) discBtn.style.display = 'none';
     }

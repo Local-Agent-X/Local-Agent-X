@@ -39,7 +39,9 @@ export const handleCoreAuthRoutes: RouteHandler = async (method, url, req, res, 
   }
   if (method === "GET" && url.pathname === "/api/auth/status") {
     const { loadTokens } = await import("../../../auth/index.js");
-    const tokens = loadTokens();
+    const { signInIsDead } = await import("../../../auth/refresh.js");
+    const isDead = signInIsDead("codex");
+    const tokens = isDead ? null : loadTokens();
     const operatorEntry = ctx.rbac.listTokens().find(t => t.id === "operator-default");
     const expiresAt = operatorEntry?.expiresAt || null;
     const daysRemaining = expiresAt ? Math.max(0, Math.ceil((expiresAt - Date.now()) / (24 * 60 * 60 * 1000))) : null;
@@ -59,6 +61,7 @@ export const handleCoreAuthRoutes: RouteHandler = async (method, url, req, res, 
     }
     json(200, {
       authenticated: !!tokens || !!ctx.config.openaiApiKey,
+      signInAgain: isDead && !ctx.config.openaiApiKey,
       method: ctx.config.openaiApiKey ? "api_key" : tokens ? "oauth" : "none",
       tokenExpiresAt: expiresAt, tokenDaysRemaining: daysRemaining,
       tokenExpiringSoon: daysRemaining !== null && daysRemaining <= 7,

@@ -42,6 +42,7 @@ import { pinnedRequestOverrides } from "../session/model-pin.js";
 import { providerSearchIn, type SearchArgs } from "../providers/provider-search-history.js";
 import { forgetSessionContextReading } from "../canonical-loop/public/context-reading.js";
 import { runForSession } from "../session/private-session.js";
+import { asUsersTry } from "../auth/renewal-outcome.js";
 const logger = createLogger("server.lifecycle");
 
 /**
@@ -192,7 +193,7 @@ export async function setupVoiceWs(deps: {
       const said = withAttachedFiles(attachments, text);
       const sentBy = sentByStarter(OWNER_TURN_HEARD, text, said);
 
-      const prepared = onChosenProvider(await prepareAgentRequest({
+      const prepared = await asUsersTry(async () => onChosenProvider(await prepareAgentRequest({
         // The chat's own model and think level, as a typed turn uses them.
         ...pinnedRequestOverrides(sessionId),
         channel: "voice",
@@ -218,7 +219,7 @@ export async function setupVoiceWs(deps: {
         // each was seconds of silence. Tools and prompt are a typed turn's.
         leanPrep: true,
         quietForMs: quietFor,
-      }));
+      })));
 
       clock.mark("prepare");
       const { voiceModel, ability, voiceSplit, voicePromptTelemetry } = await planSpokenTurn(prepared, config, allAgentTools);

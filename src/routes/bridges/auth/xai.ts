@@ -18,6 +18,9 @@ function grokAugmentedEnv(): NodeJS.ProcessEnv {
   return env;
 }
 
+/** Whether only a new sign-in brings the subscription back. */
+const grokSignInIsDead = async (): Promise<boolean> => (await import("../../../auth/refresh.js")).signInIsDead("xai");
+
 export const handleXaiAuthRoutes: RouteHandler = async (method, url, req, res, ctx, _role) => {
   const json = (status: number, data: unknown) => jsonResponse(res, status, data, req);
 
@@ -89,7 +92,7 @@ export const handleXaiAuthRoutes: RouteHandler = async (method, url, req, res, c
         try { const { existsSync } = await import("node:fs"); cliAuthenticated = existsSync(join(homedir(), ".grok", "auth.json")); }
         catch { /* leave cliAuthenticated=false on any fs error */ }
       }
-      json(200, { authenticated, method, hasOAuth, hasApiKey, expired, cliInstalled, cliAuthenticated });
+      json(200, { authenticated, method, signInAgain: !authenticated && await grokSignInIsDead(), hasOAuth, hasApiKey, expired, cliInstalled, cliAuthenticated });
     } catch (e) { json(500, { error: safeErrorMessage(e) }); }
     return true;
   }

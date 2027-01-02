@@ -4,7 +4,7 @@
 import { expect, it, vi } from "vitest";
 import type { VoiceTurnRunner } from "../voice/voice-session/index.js";
 
-const seen = vi.hoisted(() => ({ runner: null as unknown, options: [] as Array<{ sentBy?: unknown }>, asked: [] as string[] }));
+const seen = vi.hoisted(() => ({ runner: null as unknown, options: [] as Array<{ sentBy?: unknown }>, asked: [] as string[], isTheirs: [] as boolean[] }));
 vi.mock("../voice/audio-ws.js", () => ({ setupVoiceWebSocket: vi.fn(), setVoiceSessionFactory: vi.fn() }));
 vi.mock("../voice/keep-ready.js", () => ({ startKeepVoiceReady: vi.fn() }));
 vi.mock("../voice/voice-session/index.js", async (importOriginal) => ({
@@ -13,7 +13,10 @@ vi.mock("../voice/voice-session/index.js", async (importOriginal) => ({
 }));
 vi.mock("../agent-request/index.js", async (importOriginal) => ({
   ...await importOriginal<typeof import("../agent-request/index.js")>(),
-  prepareAgentRequest: async () => ({ provider: "openai", model: "m", apiKey: "k", systemPrompt: "sys", renderedPromptSections: [], tools: [], cleanHistory: [], images: [], maxIterations: 1, promptTelemetry: {} }),
+  prepareAgentRequest: async () => {
+    seen.isTheirs.push(await runsAsUsersTry());
+    return { provider: "openai", model: "m", apiKey: "k", systemPrompt: "sys", renderedPromptSections: [], tools: [], cleanHistory: [], images: [], maxIterations: 1, promptTelemetry: {} };
+  },
 }));
 vi.mock("./spoken-turn-options.js", () => ({ spokenTurnAbility: () => ({ tools: [] }) }));
 vi.mock("../canonical-loop/index.js", async (importOriginal) => ({
@@ -21,6 +24,7 @@ vi.mock("../canonical-loop/index.js", async (importOriginal) => ({
   runAgentViaCanonical: async (said: string, _history: unknown, options: { sentBy?: unknown }) => { seen.asked.push(said); seen.options.push(options); return { messages: [], stopReason: "end_turn" }; },
 }));
 
+import { runsAsUsersTry } from "../auth/users-try.test-helper.js";
 import type { Session } from "../types.js";
 import { sentByOf } from "../sent-by.js";
 import { hasActiveTurn } from "../session/turn-lock.js";
@@ -42,6 +46,7 @@ it.each([
   if (attachments.length) expect(row.content).toContain("Denver");
   expect(sentByOf(row)).toEqual(by);
   expect(seen.options[0].sentBy).toEqual(by);
+  expect(seen.isTheirs.at(-1), "their own try: it waits for no renewal").toBe(true);
 });
 
 it("a spoken turn that throws gives its chat back", async () => {

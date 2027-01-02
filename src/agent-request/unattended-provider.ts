@@ -23,7 +23,7 @@ export function renewalTrouble(provider: string): string | null {
   }
   if (why !== "unknown") return null;
   return `${providerLabel(provider)}'s sign-in could not be renewed, and Local Agent X couldn't tell why. ` +
-    "Try again in a few minutes. If it keeps happening, sign in again in Settings → Account.";
+    "Sign in again in Settings → Account, or try once more: if renewing it works then, you don't need to.";
 }
 
 /** Nothing ran: the user has to connect the provider, or pick another. */

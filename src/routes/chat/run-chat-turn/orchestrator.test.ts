@@ -126,6 +126,15 @@ describe("orchestrator transport parity", () => {
     expect(routeMessage).toHaveBeenCalledWith("xai", "continue", "telegram");
   });
 
+  it.each([[{ who: "owner" }, true], [{ who: "app" }, false], [{ who: "other", by: "a peer" }, false], [undefined, false]] as const)(
+    "only the owner's message is their own try at a sign-in (%o)", async (startedBy, isOwnersTry) => {
+      await runChatTurn({
+        sessionId: SESSION_CHANNEL, message: "continue", attachments: [], projectId: null, ctx: makeCtx(() => {}).ctx as never,
+        requestRole: "operator", sseSink: vi.fn(), ...(startedBy ? { startedBy } : {}),
+      });
+      expect(preparePerTurnRequest).toHaveBeenCalledWith(expect.objectContaining({ isOwnersTry }));
+    });
+
   it("hands the ids a message was sent under to its event and to the turn that saves it", async () => {
     const turn = { sessionId: SESSION_CHANNEL, message: "one\n\ntwo", attachments: [], projectId: null, requestRole: "operator" as const, sseSink: vi.fn() };
     for (const ids of [{ joinedMessageIds: ["cid-1", "inj-2"] }, { clientMessageId: "cid-3" }, { injectId: "inj-4" }, {}]) {

@@ -4,6 +4,7 @@
  * the sign-in server failing), or neither can be told. The background timer (refresh.ts), the
  * credential readers and what the user is told (agent-request/unattended-provider.ts) all ask here.
  */
+import { AsyncLocalStorage } from "node:async_hooks";
 import { RefreshRefusedError } from "../provider-error.js";
 
 export type RenewalFailure = "refused" | "unreachable" | "unknown";
@@ -40,27 +41,46 @@ interface Failed { token: string | undefined; failure: unknown; waitMs: number; 
 // How each provider's last renewal failed. A new sign-in has another token, and waits for nothing.
 const failed = new Map<string, Failed>();
 
+// The providers a try of the user's own has asked already.
+const usersTry = new AsyncLocalStorage<Set<string>>();
+
+/** Run what the user just asked for by hand (a message, Run now): the first renewal of each provider
+ *  in it does not wait. Anything that tries by itself stays outside. */
+export const asUsersTry = <T>(run: () => T): T => usersTry.run(new Set(), run);
+
+function isFirstOfUsersTry(provider: string): boolean {
+  const asked = usersTry.getStore();
+  if (!asked || asked.has(provider)) return false;
+  asked.add(provider);
+  return true;
+}
+
 /**
  * Run a renewal. A token the provider refused is not sent again, and after an answer that cannot
  * be read it is not sent for a minute, then two, up to half an hour: until then this throws what
- * was said last. `attempt` must not follow redirects, so that only the provider's own host is heard.
+ * was said last, except to the user's own try (asUsersTry). `attempt` must not follow redirects, so that only the provider's own host is heard.
  */
 export async function renewing<T>(provider: string, token: string | undefined, attempt: () => Promise<T>): Promise<T> {
   const last = failed.get(provider);
   const before = last?.token === token ? last : undefined;
-  if (before && performance.now() < before.until) throw before.failure;
+  const isFirst = isFirstOfUsersTry(provider);
+  const isWaiting = before !== undefined && performance.now() < before.until;
+  if (isWaiting && (!isFirst || before.until === Infinity)) throw before.failure;
   try {
     const renewed = await attempt();
     failed.delete(provider);
     return renewed;
   } catch (failure) {
     const kind = renewalFailureKind(failure);
-    const waitMs = Math.min(before ? before.waitMs * 2 : FIRST_WAIT_MS, LONGEST_WAIT_MS);
+    const waitMs = Math.min(!before ? FIRST_WAIT_MS : isWaiting ? before.waitMs : before.waitMs * 2, LONGEST_WAIT_MS);
     if (kind === "unreachable") failed.delete(provider);
     else failed.set(provider, { token, failure, waitMs, until: kind === "refused" ? Infinity : performance.now() + waitMs });
     throw failure;
   }
 }
+
+/** Whether the last renewal of this token was answered, and not with a new one. */
+export const renewalIsDenied = (provider: string, token: string): boolean => failed.get(provider)?.token === token;
 
 export function _resetFailedRenewalsForTests(): void { failed.clear(); }
 

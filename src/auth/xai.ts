@@ -182,6 +182,8 @@ export async function getXaiApiKey(): Promise<string | null> {
     try { tokens = await refreshXaiTokens(tokens); }
     catch (e) {
       const msg = (e as Error).message;
+      // Renewed early: until it runs out it still works.
+      if (!renewalWasRefused(e) && !isXaiTokenExpired(tokens)) return tokens.accessToken;
       renewalFailed("xai", e);
       if (renewalWasRefused(e)) {
         // Quarantine the dead token so status reads "not connected" honestly and

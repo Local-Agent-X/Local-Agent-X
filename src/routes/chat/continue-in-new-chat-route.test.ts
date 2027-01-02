@@ -5,12 +5,13 @@ import { describe, expect, it, vi, beforeEach } from "vitest";
 import { Readable } from "node:stream";
 import type { IncomingMessage, ServerResponse } from "node:http";
 
-const state = vi.hoisted(() => ({ active: false, summary: "what was decided" as string | null, credential: null as string | null }));
+const state = vi.hoisted(() => ({ active: false, summary: "what was decided" as string | null, credential: null as string | null, during: null as (() => Promise<void>) | null }));
 vi.mock("../../auth/resolve.js", () => ({ resolveCredential: async () => (state.credential ? { credential: state.credential } : null) }));
 vi.mock("../../session/turn-lock.js", () => ({ hasActiveTurn: () => state.active }));
-vi.mock("../../context-manager/compaction.js", () => ({ summarizeOldMessages: () => Promise.resolve(state.summary) }));
+vi.mock("../../context-manager/compaction.js", () => ({ summarizeOldMessages: async () => { await state.during?.(); return state.summary; } }));
 
 import { renewalFailed, renewalStarts } from "../../auth/renewal-outcome.js";
+import { runsAsUsersTry } from "../../auth/users-try.test-helper.js";
 import { sessionModelPins } from "../../session/model-pin.js";
 import { handleContinueInNewChatRoute } from "./continue-in-new-chat-route.js";
 
@@ -84,6 +85,14 @@ describe("continue in a new chat with a summary", () => {
     expect(failed).toMatch(/internet connection/);
     expect(failed).not.toMatch(/model|expired/);
     sessionModelPins().clear("old");
+  });
+
+  it("is the user's own try, so it waits for no renewal", async () => {
+    let isTheirs: boolean | undefined;
+    state.during = async () => { isTheirs = await runsAsUsersTry(); };
+    await post(world(40).ctx, { sessionId: "old", newSessionId: "fresh" });
+    state.during = null;
+    expect(isTheirs).toBe(true);
   });
 
   it("rejects the same chat as both ends and a malformed id", async () => {

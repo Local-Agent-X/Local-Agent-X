@@ -105,7 +105,9 @@ start is held, not failed (`src/cron/held-jobs.ts`), on this computer only
 (`held-jobs.json`, never synced). Every minute the resolver its run uses is asked
 whether it could start now (`src/server/background-jobs/job-can-start.ts`); then
 it runs once. It does not when its next run is within the hour, when it was
-paused or given another time, or when the app stopped during that run. A
+paused or given another time, or when the app stopped during that run or a Run now.
+While another program has `held-jobs.json` open it is not written over: the change
+is kept, and saved at the next look. A
 one-time job over a day late is offered in the inbox with Run now instead.
 The inbox says once that work waits (`src/providers/waiting-work.ts`), until the
 provider is connected or nothing is to run on it any more
@@ -118,7 +120,11 @@ refused by the provider, which only an OAuth code for a dead grant says
 (the network, or the sign-in server failing): no new sign-in needed; or unknown
 (any other answer, a firewall's page or a redirect among them), which is said as
 such, keeps the sign-in, and is tried again after a minute, then two, up to half
-an hour.
+an hour. What the user starts by hand (a message, Run now) does not wait for that,
+once each time; a refused token is not sent again even then. Once the access token
+has run out too, the phone, Settings and chat all say to sign in again, and a new
+sign-in is taken; if a later renewal works first, it is connected again by itself.
+Until it runs out, a turn runs on it.
 
 Provider-auth writes fail closed. If LAX cannot obtain a valid master key or
 encrypt a credential, the normal login/setup-token routes refuse the write;

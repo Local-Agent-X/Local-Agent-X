@@ -64,6 +64,9 @@ export interface CronJob {
    *  (job-authority.ts): the agent may not set or change it, and sync never
    *  carries it in. */
   agent?: AgentJobLink;
+  /** Did not run because this provider is not connected: owed one run
+   *  (held-jobs.ts). `chosen`: what the user had chosen for it then. */
+  heldFor?: { provider: string; chosen: string };
   lastRun?: string;
   lastResult?: string;
   lastReportPath?: string;

@@ -8,6 +8,7 @@ import { readOp } from "../ops/op-store.js";
 import { boundAgentOf } from "../session/agent-binding.js";
 import { answerAsker } from "../agents/personal-asks.js";
 import { Handler } from "../agency/handler.js";
+import { tellWorkWaits } from "../providers/waiting-work.js";
 
 // Spawn/result lifecycle listeners, split out of handler-events.ts.
 // handler-events.ts still owns the driver + the shared pendingMeta
@@ -20,7 +21,7 @@ export interface AgentSpawnEvent { agentId: string; name: string; role: string; 
 // status)" — never as a failure. agentCompleteChatRow + the AgentRun status
 // mapping below and the client (public/js/chat-ws-handler-misc.js) all pivot
 // on `success === false` only.
-export interface AgentResultEvent { agentId: string; result: string; success?: boolean; error?: string; tokens?: number; name?: string; opId?: string }
+export interface AgentResultEvent { agentId: string; result: string; success?: boolean; error?: string; tokens?: number; name?: string; opId?: string; notConnected?: string }
 
 /**
  * The ONE chat-row format for a finished agent — the exact bytes persisted
@@ -148,7 +149,10 @@ export function registerAgentLifecycleEvents(deps: {
       // user's chats reports in that chat (the row below; an orchestrator
       // child to its orchestrator), so only a personal agent's run and an
       // agent woken by another agent (no chat) are posted here.
-      if (!reportsInItsChat(m.sessionId) && !(isOrchestratorChild(m) && m.sessionId)) {
+      const isPosted = !reportsInItsChat(m.sessionId) && !(isOrchestratorChild(m) && m.sessionId);
+      // Not connected is said once for all its work, not once per run.
+      if (isPosted && evt.notConnected) tellWorkWaits(evt.notConnected);
+      else if (isPosted) {
         // Where the run's result opens (a built app, the newest document it
         // created): the same resolver the background-op card uses.
         const url = status === "succeeded" && evt.opId ? resultUrlOfOp(evt.opId, readOp(evt.opId)) : undefined;

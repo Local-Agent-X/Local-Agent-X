@@ -97,8 +97,15 @@ agent is refused these routes, and strict local-only mode blocks them.
 ## Failure and recovery
 
 Work nobody watches runs on the provider chosen for it or fails naming it
-(`src/agent-request/unattended-provider.ts`); side calls run on none while the
-chosen provider's sign-in is over (`signInHasEnded` in `src/auth/refresh.ts`).
+(`src/agent-request/unattended-provider.ts`). Side work (titles, summaries,
+memory, classifiers, protocol upkeep) runs on the provider of the chat it is
+for, else the chosen one, and on no other
+(`src/providers/resolve-provider-context.ts`). A scheduled job that could not
+start is held, not failed (`src/cron/held-jobs.ts`). The inbox says once that
+work waits (`src/providers/waiting-work.ts`), and what can wait starts within a
+minute of the provider being connected
+(`src/server/background-jobs/waiting-work-job.ts`). A sign-in whose renewal the
+network stopped is not called expired (`src/auth/renewal-interrupted.ts`).
 
 Provider-auth writes fail closed. If LAX cannot obtain a valid master key or
 encrypt a credential, the normal login/setup-token routes refuse the write;

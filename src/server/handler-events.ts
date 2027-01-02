@@ -40,6 +40,7 @@ import { requiredPromptPlan } from "../context/system-prompt-builder.js";
 import { machineFactsText } from "../machine-facts/index.js";
 import { OP_TYPE } from "../ops/op-types.js";
 import { hiddenForSession } from "../tool-registry.js";
+import { ProviderNotConnectedError } from "../agent-request/unattended-provider.js";
 const logger = createLogger("server.handler-events");
 
 // AgentSpawnEvent / AgentResultEvent live in handler-events-agent-result.ts
@@ -511,7 +512,7 @@ export function registerHandlerEvents(deps: {
       // stop used to read "timed out", a cancel included, though no clock
       // runs on a spawned agent (wallClockMs: 0 above).
       const msg = (e as Error).name === "AbortError" || signal.aborted ? `Agent stopped: ${stopReason(signal)}` : safeErrorMessage(e);
-      return { result: p ? `[${msg}]\n\n${p}` : msg, success: false };
+      return { result: p ? `[${msg}]\n\n${p}` : msg, success: false, ...(e instanceof ProviderNotConnectedError ? { notConnected: e.provider } : {}) };
     } finally {
       if (workspace) releaseAgentWorkspace(workspace, security, runSessionId);
       // Tear down any inherited per-session profile override (set at spawn in

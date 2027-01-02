@@ -64,7 +64,9 @@ const LANES: Record<string, () => Promise<unknown>> = {
     const workDir = join(config.workspace, "apps", "a");
     mkdirSync(workDir, { recursive: true });
     invokeDefinition({ id: "k", name: "Worker", role: "code", systemPrompt: "Work.", allowedTools: ["read"], description: "" }, "Do it.", { workDir });
-    throw new Error(JSON.stringify(await ended));
+    const end = await ended;
+    expect(end).toMatchObject({ success: false, notConnected: "anthropic" }); // a fact its scheduler holds the job on
+    throw new Error(JSON.stringify(end));
   },
   "the self-edit surgeon": async () => {
     withDeps((await import("./background-jobs/self-edit-surgeon-runner.js")).registerSelfEditSurgeonForServer);

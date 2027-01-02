@@ -10,14 +10,17 @@ import { EventBus } from "../event-bus.js";
 import type { AgentJobLink, ExecuteResult } from "../cron/cron-service-types.js";
 import { invokeAgent } from "./invoke.js";
 import { runSessionOf, startPersonalAgentRun } from "./personal-runs.js";
+import { ProviderNotConnectedError } from "../agent-request/unattended-provider.js";
 import { redactCredentials } from "../security/secrets/index.js";
 
-/** Resolves when the run with this id reports its result. */
+/** Resolves when the run with this id reports its result; rejects when it never started
+ *  because its provider is not connected, as a mission's run does. */
 function finished(runId: string): Promise<ExecuteResult> {
-  return new Promise((resolve) => {
-    const onResult = (event: { agentId: string; result?: string; success?: boolean }): void => {
+  return new Promise((resolve, reject) => {
+    const onResult = (event: { agentId: string; result?: string; success?: boolean; notConnected?: string }): void => {
       if (event.agentId !== runId) return;
       EventBus.off("handler:agent-result", onResult);
+      if (event.notConnected) return reject(new ProviderNotConnectedError(event.notConnected));
       const output = event.result || "";
       // `success === false` is the one failure signal on this event.
       resolve(event.success === false

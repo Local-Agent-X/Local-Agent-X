@@ -53,6 +53,8 @@ import { renderOpTranscript, TRANSCRIPT_CHAR_CAP } from "../../canonical-loop/pu
 import { broadcastToSession } from "../../ops/session-bridge.js";
 import { OP_TYPE } from "../../ops/op-types.js";
 import { DEFAULT_REVIEW_TIMEOUT_MS, reviewFailure, runReviewFork } from "./review-fork.js";
+import { returnReviews } from "./skill-review-queue.js";
+import { ProviderNotConnectedError } from "../../agent-request/unattended-provider.js";
 
 const logger = createLogger("server.background-jobs.skill-review");
 
@@ -113,7 +115,7 @@ export interface SkillReviewPassResult {
   reviewed: number;
   failed: number;
   skipped: boolean;
-  reason?: "no-runner" | "empty" | "waiting" | "in-flight" | "breaker-backoff" | "parked";
+  reason?: "no-runner" | "empty" | "waiting" | "in-flight" | "breaker-backoff" | "parked" | "not-connected";
 }
 
 /**
@@ -140,11 +142,17 @@ export async function runSkillReviewPass(options: { force?: boolean } = {}): Pro
     const batch = takeEligibleReviews(MAX_REVIEWS_PER_PASS);
     if (batch.length === 0) return { reviewed: 0, failed: 0, skipped: false, reason: "waiting" };
 
-    for (const request of batch) {
+    for (const [i, request] of batch.entries()) {
       try {
         await runSingleReview(request, deps);
         reviewed++;
       } catch (e) {
+        if (e instanceof ProviderNotConnectedError) {
+          // Nothing was read or spent: this one and the rest wait for the sign-in.
+          returnReviews(batch.slice(i));
+          logger.warn(`[skill-review] ${batch.length - i} review(s) wait: ${e.message}`);
+          return { reviewed, failed, skipped: true, reason: "not-connected" };
+        }
         // Never swallow: a review that dies silently is a learning loop that
         // looks healthy and does nothing. The request is intentionally NOT
         // requeued — a persistently failing transcript would retry forever.

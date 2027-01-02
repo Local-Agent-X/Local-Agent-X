@@ -193,6 +193,7 @@ export class CronService {
     for (const job of this.jobs_internal.values()) {
       if (!job.enabled) continue;
       this.scheduleJob(job);
+      if (job.heldFor) continue; // its one catch-up is held-jobs.ts's
 
       const msSince = msSinceLastCronOccurrence(job.schedule, job.lastRun, job.tz);
       if (msSince === null || msSince > 24 * 3600_000) continue;
@@ -250,7 +251,7 @@ export class CronService {
    * skipped runs — and tracks consecutive failures with bounded retries.
    * The body (execution + retry state machine) lives in cron-service-execute.ts.
    */
-  executeJob(job: CronJob, opts: { manual: boolean; isCatchUp?: boolean } = { manual: false }): Promise<void> {
+  executeJob(job: CronJob, opts: { manual: boolean; isCatchUp?: boolean; isHeldStart?: boolean } = { manual: false }): Promise<void> {
     return runJob(this, job, opts);
   }
 
@@ -314,6 +315,8 @@ export class CronService {
     if (typeof updates.tz === "string" && updates.tz !== "" && !isValidTimeZone(updates.tz)) {
       throw new Error(`Invalid timezone "${updates.tz}" — use an IANA name like "America/New_York" or leave blank for server local time`);
     }
+    // Another time for it is a new plan: no run is owed from the old one.
+    if (updates.schedule !== undefined && updates.schedule !== job.schedule) delete job.heldFor;
     Object.assign(job, updates, { id });
     this.saveJobs();
     if (job.enabled) this.scheduleJob(job);

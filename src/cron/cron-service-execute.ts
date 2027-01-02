@@ -24,15 +24,16 @@ import {
 } from "./cron-service-types.js";
 import type { CronService } from "./cron-service.js";
 import { inboxJobResult } from "../inbox/producers.js";
+import { holdUnlessRan, mayRunWhileHeld, wasScheduledRun } from "./held-jobs.js";
 
 const logger = createLogger("cron-service");
 
 export async function runJob(
   svc: CronService,
   job: CronJob,
-  opts: { manual: boolean; isCatchUp?: boolean } = { manual: false },
+  opts: { manual: boolean; isCatchUp?: boolean; isHeldStart?: boolean } = { manual: false },
 ): Promise<void> {
-  if (!svc.executeHandler) return;
+  if (!svc.executeHandler || !mayRunWhileHeld(job, opts)) return;
   const scheduledAt = new Date().toISOString();
 
   if (!admitRun(svc, job, opts, scheduledAt)) return;
@@ -41,6 +42,7 @@ export async function runJob(
   svc.changes.raise();
   const startedAt = new Date().toISOString();
   let retryPending = false;
+  let didRun = true;
   const startMs = Date.now();
   try {
     logger.info(`[cron] Running job: ${job.name} (${job.id})${opts.manual ? " [manual]" : ""}`);
@@ -95,6 +97,8 @@ export async function runJob(
     if (!job.agent) postCronOutcome(job, status === "success" ? summarize(result.output) : (job.lastErrorMessage || status), status === "success", result.sessionId);
     maybeAutoPause(svc, job);
   } catch (e) {
+    didRun = !holdUnlessRan(svc, job, e, { manual: opts.manual, scheduledAt });
+    if (!didRun) return;
     const finishedAt = new Date().toISOString();
     const durationMs = Date.now() - startMs;
     const errorMessage = (e as Error).message || String(e);
@@ -125,7 +129,7 @@ export async function runJob(
     maybeAutoPause(svc, job);
   } finally {
     svc.running.delete(job.id);
-    if (!opts.manual) finishOneTime(svc, job, retryPending);
+    if (didRun && wasScheduledRun(svc, job, opts.manual)) finishOneTime(svc, job, retryPending);
   }
 }
 

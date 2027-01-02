@@ -14,11 +14,16 @@ const { registerAgentRunDriver, _resetAgentRunDriverForTest } = await import("./
 const personal = await import("./personal.js");
 const { runScheduledAgentJob } = await import("./scheduled-run.js");
 
+const { registerAgentLifecycleEvents } = await import("../server/handler-events-agent-result.js");
+const { EventBus } = await import("../event-bus.js");
+const { ProviderNotConnectedError } = await import("../agent-request/unattended-provider.js");
+const { inboxStore } = await import("../inbox/index.js");
+
 type DriverRequest = Parameters<Parameters<typeof registerAgentRunDriver>[0]>[0];
 
 const store = AgentTemplateStore.getInstance();
 const started: DriverRequest[] = [];
-let outcome: { result: string; success: boolean } = { result: "3 mails read; 1 reply waits for approval.", success: true };
+let outcome: { result: string; success: boolean; notConnected?: string } = { result: "3 mails read; 1 reply waits for approval.", success: true };
 
 beforeEach(() => {
   started.length = 0;
@@ -49,6 +54,14 @@ describe("runScheduledAgentJob", () => {
     const agent = personal.createPersonalAgent({ name: "Dotty", job: "Run my social accounts.", chatId: "chat-dotty-sched" });
     const result = await runScheduledAgentJob({ agentId: agent.id, jobId: agent.jobs[0].id }, "");
     expect(result).toMatchObject({ status: "failed", errorMessage: "Could not reach the mail server." });
+  });
+
+  it("rejects as a mission does when the agent's provider is not connected, and says so once in the inbox", async () => {
+    registerAgentLifecycleEvents({ eventBus: EventBus.getInstance(), pendingMeta: new Map(), persistRow: () => {}, agentRunStore: { save: () => {} }, broadcastAll: () => {} });
+    outcome = { result: "not connected", success: false, notConnected: "anthropic" };
+    const job = { agentId: "builtin-ceo", projectId: "proj-missing" };
+    for (let i = 0; i < 2; i++) await expect(runScheduledAgentJob(job, "Check in.")).rejects.toBeInstanceOf(ProviderNotConnectedError);
+    expect(inboxStore().list().map((item) => item.title)).toEqual(["Anthropic Claude isn't connected, so its work is waiting"]);
   });
 
   it("runs a teammate's heartbeat as that teammate, with the check-in as its task and its own tools", async () => {

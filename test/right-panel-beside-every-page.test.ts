@@ -40,7 +40,7 @@ function loadAppJs(pins: Array<{ name: string; url: string }>) {
 }
 
 const el = (id: string) => document.getElementById(id)!;
-const PAGES = ["page-chat", "page-missions", "page-apps", "page-agents", "page-pin"];
+const PAGES = ["page-chat", "page-missions", "page-apps", "page-agents", "page-projects", "page-pin"];
 
 /** Hidden by markup: an ancestor that is a page, and not the active one. */
 function hiddenByAPage(node: HTMLElement): boolean {

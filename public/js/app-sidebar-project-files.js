@@ -31,6 +31,7 @@ function addProjectFiles(projectId, e) {
     }
     expandedProjects.add(projectId);
     await loadProjectDocs(projectId);
+    if (window.laxProjects) window.laxProjects.changed();
   };
   input.click();
 }

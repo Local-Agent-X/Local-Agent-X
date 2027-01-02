@@ -1,0 +1,47 @@
+/* The Projects page and a project's own page (public/js/projects-view.js,
+   project-page.js). Colours come from the theme's tokens (app.css). */
+
+.projects-view{display:flex;flex-direction:column;flex:1;overflow:hidden}
+.projects-view[hidden],.project-parts[hidden]{display:none}
+.projects-body{flex:1;overflow-y:auto;padding:20px 28px 40px}
+.projects-search{width:260px;max-width:40vw}
+.project-none{font-size:.78rem;color:var(--muted);margin:4px 0;line-height:1.45}
+.project-when{font-size:.7rem;color:var(--muted);white-space:nowrap;flex-shrink:0}
+
+/* All projects */
+.projects-list{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:12px}
+.project-card{background:var(--surface);border:1px solid var(--border);border-radius:12px;padding:12px 14px;cursor:pointer;display:flex;flex-direction:column;gap:6px;min-width:0;transition:border-color .2s}
+.project-card:hover,.project-card:focus-visible{border-color:var(--accent-dim);outline:none}
+.project-card-top{display:flex;align-items:center;gap:6px;min-height:24px}
+.project-card-name{flex:1;font-weight:600;font-size:.88rem;color:var(--text);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.project-card:hover .sidebar-more-btn,.project-view-more .sidebar-more-btn,#project-chats .sidebar-more-btn{opacity:1}
+
+/* One project: what it is given side by side, then its chats across the page */
+.project-view-name{font-size:1.05rem;font-weight:650;color:var(--text);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.project-back{background:none;border:0;color:var(--accent);font-size:.78rem;cursor:pointer;padding:0;font-family:var(--font);white-space:nowrap}
+.project-panels{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:14px;margin-bottom:18px}
+.project-panel{background:var(--surface);border:1px solid var(--border);border-radius:12px;padding:12px 16px;display:flex;flex-direction:column;min-width:0}
+.project-panel-head{display:flex;align-items:center;gap:8px;min-height:30px;margin-bottom:6px}
+.project-panel-head h3{margin:0;font-size:.82rem;color:var(--text);flex:1}
+.project-panel-head h3 span{color:var(--muted);font-weight:400}
+.project-panel .action-btn{font-size:.7rem;padding:5px 11px}
+.project-panel .action-btn:disabled{opacity:.4;cursor:default;pointer-events:none}
+.project-scroll{height:220px;overflow-y:auto}
+#project-memory{font-size:.8rem;line-height:1.5;color:var(--text);overflow-wrap:anywhere}
+#project-instructions{width:100%;box-sizing:border-box;height:190px;resize:vertical;line-height:1.5;font-family:var(--font);font-size:.82rem}
+.project-instructions-foot{display:flex;align-items:center;gap:8px;margin-top:8px;font-size:.7rem;color:var(--muted)}
+#project-instructions-said{flex:1}
+#project-instructions-count.over{color:var(--danger)}
+.project-conflict{border:1px solid var(--attention);border-radius:8px;padding:10px 12px;margin-top:10px;font-size:.76rem;color:var(--text)}
+.project-conflict pre{white-space:pre-wrap;overflow-wrap:anywhere;max-height:140px;overflow-y:auto;margin:8px 0;color:var(--muted);font-family:var(--font)}
+.project-file{display:flex;align-items:center;gap:8px;padding:5px 0;border-bottom:1px solid var(--border);font-size:.78rem;color:var(--text)}
+.project-file-name{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.project-file-remove{background:none;border:0;color:var(--muted);cursor:pointer;font-size:.95rem;line-height:1;padding:3px 6px;border-radius:4px}
+.project-file-remove:hover,.project-file-remove:focus-visible{color:var(--danger);background:var(--hover)}
+.project-start{display:flex;align-items:flex-end;gap:10px;background:var(--input-bg);border:1px solid var(--border);border-radius:14px;padding:10px 14px;margin-bottom:12px}
+.project-start:focus-within{border-color:var(--accent)}
+#project-chat-input{flex:1;background:none;border:0;outline:0;color:var(--text);font-size:.88rem;resize:none;line-height:1.5;font-family:var(--font)}
+#project-chats{display:grid;grid-template-columns:repeat(auto-fill,minmax(320px,1fr));gap:4px 14px}
+#project-chats .project-none{grid-column:1/-1}
+.section-header .projects-header-actions{letter-spacing:0;text-transform:none;display:inline-flex;align-items:center}
+.projects-all{font-size:.68rem;font-family:var(--mono)}

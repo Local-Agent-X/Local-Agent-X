@@ -34,7 +34,9 @@ async function newProject() {
       body: JSON.stringify({ name, description: '', agentIds: [] }),
     });
     if (!r.ok) { alert(`Couldn't create the project: ${await refusalReason(r)}`); return; }
+    const made = await r.json().catch(() => null);
     await syncProjectsFromServer();
+    if (made?.id && window.laxProjects) openProjectPage(made.id);
   } catch (e) { alert('Couldn\'t create the project: ' + (e?.message || e)); }
 }
 
@@ -61,6 +63,7 @@ async function deleteProject(id, e, question) {
     // in localStorage; deleting a server project doesn't delete chats.
     chats.forEach(c => { if (c.projectId === id) delete c.projectId; });
     saveChats();
+    if (window.laxProjects && currentRoute() === `projects/${id}`) navigate('projects');
     await syncProjectsFromServer();
   } catch (err) { alert('Couldn\'t delete the project: ' + (err?.message || err)); }
 }
@@ -73,6 +76,23 @@ function toggleProject(id) {
     touchProject(id);
   }
   renderSidebar();
+}
+
+/** Show a project's page (project-page.js), its chats open beside it in the sidebar. */
+function openProjectPage(id) {
+  if (sidebarMode !== 'chat') setSidebarMode('chat');
+  expandedProjects.add(id);
+  touchProject(id);
+  renderSidebar();
+  navigate(`projects/${id}`);
+}
+
+/** A click on a project's name opens its page; on the page already shown it
+ *  folds the row, as a click anywhere else on the row does. */
+function openProjectFromRow(id, e) {
+  e.stopPropagation();
+  if (currentRoute() === `projects/${id}`) toggleProject(id);
+  else openProjectPage(id);
 }
 
 function projectChatsCount(pid) { return chats.filter(c => c.projectId === pid && chatModeOf(c) === 'chat').length; }
@@ -115,11 +135,8 @@ function showAllProjectsMenu(e) {
 function openProjectFromFlyout(id, e) {
   if (e) { e.stopPropagation(); }
   document.querySelectorAll('.projects-flyout').forEach(m => m.remove());
-  // Expand the project so the user sees its chats, and bump its access time
-  // so it surfaces into the top-4 next render.
-  if (!expandedProjects.has(id)) expandedProjects.add(id);
-  touchProject(id);
-  renderSidebar();
+  // Its access time is bumped too, so it surfaces into the top-4.
+  openProjectPage(id);
   // Scroll the now-visible project into view.
   requestAnimationFrame(() => {
     const items = document.querySelectorAll('#project-list .project-item');

@@ -1,9 +1,18 @@
 // App shell: routing, dynamic pins, update banner, and boot.
-const ROUTES = ['chat', 'missions', 'apps', 'agents'];
+const ROUTES = ['chat', 'missions', 'apps', 'agents', 'projects'];
 var _sidebarPins = []; // Dynamic pinned pages (var for cross-script WebSocket access)
+
+/** The built-in page a route is on: its own, or Projects for one project's
+ *  page (projects/<project id>, projects-view.js). Null when it is on none. */
+function pageOfRoute(route) {
+  if (/^projects\/proj-[\w-]+$/.test(route)) return 'projects';
+  return ROUTES.includes(route) ? route : null;
+}
+
 function navigate(route) {
   const isPin = route.startsWith('pin:');
-  if (!isPin && !ROUTES.includes(route)) route = 'chat';
+  if (!isPin && !pageOfRoute(route)) route = 'chat';
+  const shownPage = pageOfRoute(route);
   const prevRoute = currentRoute();
   // A pin already named by the hash keeps it as it is spelled: respelling a typed
   // link would add a history entry that Back could never get past.
@@ -29,9 +38,9 @@ function navigate(route) {
   ROUTES.forEach(r => {
     const page = document.getElementById('page-' + r);
     if (!page) return;
-    if (!isPin && r === route) {
+    if (!isPin && r === shownPage) {
       page.classList.add('active');
-      if (r !== prevRoute && typeof Spring !== 'undefined') {
+      if (r !== pageOfRoute(prevRoute) && typeof Spring !== 'undefined') {
         page.style.opacity = '0';
         page.style.transform = 'translateY(12px)';
         Spring.animate(page, 'opacity', 1, { from: 0, preset: 'stiff' });
@@ -76,7 +85,7 @@ function navigate(route) {
     b.classList.toggle('active', b.dataset.route === route);
   });
   // Init page if it has an init function
-  if (!isPin && window['init_' + route]) window['init_' + route]();
+  if (!isPin && window['init_' + shownPage]) window['init_' + shownPage]();
 }
 
 // The browser percent-encodes some characters of a hash and not others, and a
@@ -96,7 +105,7 @@ function currentRoute() {
     // A typed link can hold a stray "%", which has no decoding: read it as typed.
     try { return 'pin:' + decodeURIComponent(hash.slice(4)); } catch { return hash; }
   }
-  return ROUTES.includes(hash) ? hash : 'chat';
+  return pageOfRoute(hash) ? hash : 'chat';
 }
 
 // ── Sidebar Pins (dynamic, agent-controllable) ──

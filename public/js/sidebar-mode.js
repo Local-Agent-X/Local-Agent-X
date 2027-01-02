@@ -37,10 +37,10 @@ function setSidebarMode(mode) {
 }
 
 /** A click on the toggle: the side changes, and from the Agents hub
- *  (public/js/agents/hub.js) it goes back to the chat page. */
+ *  (public/js/agents/hub.js) or the Projects page it goes back to the chat page. */
 function pickSidebarMode(mode) {
   setSidebarMode(mode);
-  if (typeof navigate === 'function' && typeof currentRoute === 'function' && currentRoute() === 'agents') navigate('chat');
+  if (typeof navigate === 'function' && typeof currentRoute === 'function' && ['agents', 'projects'].includes(currentRoute().split('/')[0])) navigate('chat');
 }
 
 /** The sections each side shows: the rest are hidden while it shows. */

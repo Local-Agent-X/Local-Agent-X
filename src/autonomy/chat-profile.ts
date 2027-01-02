@@ -24,6 +24,8 @@
  * Work one chat hands another never runs looser than in the chat it came from,
  * whether that one has a choice or follows the app (looserThereRefusal,
  * holdToOrigin). chat-profile.contract.test.ts lists every door it goes through.
+ * Work that runs later or by itself, a job, a build or a personal agent, runs under
+ * rules of its own: the call that starts it asks the user first (later-work.ts).
  *
  * Kept beside the transcript for the reason the model pin is
  * (session/model-pin.ts). A choice that can't be read is the strictest profile,
@@ -31,21 +33,22 @@
  * holds every chat so, and nothing writes over it until the user says to
  * (resetChatChoices).
  */
-import { existsSync, readFileSync, renameSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { existsSync, readFileSync, renameSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { getLaxDir } from "../lax-data-dir.js";
 import { atomicWriteFileSync, ensureDirFor } from "../util/json-store.js";
 import { holdsCallerWrittenText, isHiddenFromChatLists } from "../memory/synthetic-sessions.js";
 import { readOp } from "../ops/op-store.js";
 import { MAX_HOPS, opsRunningAs, rootStarterOf } from "../ops/op-starter.js";
-import { boundAgentOf } from "../session/agent-binding.js";
+import { boundAgentFreedoms, boundAgentOf, continuesAgentChat, type BoundAgentFreedoms } from "../session/agent-binding.js";
 import { isMessagingSession } from "../session/channel-registry.js";
 import { isPinnableSessionId } from "../session/model-pin.js";
 import { declareProcessLocalState } from "../session/process-local-state.js";
 import { turnBridgeOf, turnStarterOf } from "../session/turn-starter.js";
 import type { WorkRef } from "./agent-in-command.js";
 import { AGENT_IN_COMMAND, getSessionProfile, loadAutonomyRulesProfile, loadProfileName } from "./profile-store.js";
-import { AGENT_IN_COMMAND_PROFILE, compareProfiles, getProfile, isProfileName, looserAnywhere, profileWithinBoth, tighterProfile, type Profile, type ProfileName } from "./profiles.js";
+import { AGENT_IN_COMMAND_PROFILE, compareProfiles, getProfile, isProfileName, looserAnywhere, personalAgentProfile, profileWithinBoth, stricterProfile, tighterProfile, type Profile, type ProfileName } from "./profiles.js";
 
 const STRICTEST: ProfileName = "Safe";
 const choicesFile = (): string => join(getLaxDir(), "session-permission-choices.json");
@@ -92,8 +95,16 @@ export function chatChoiceOf(sessionId: string | undefined): ProfileName | undef
   return isProfileName(choice) ? choice : STRICTEST;
 }
 
-/** The file the choices are in can't be read, so every chat is held to the strictest profile. */
+/** The file the choices are in can't be read, so every chat that can have one is held to the strictest profile. */
 export const choicesUnreadable = (): boolean => choicesNow() === null;
+
+/** Which unreadable file it is: another one, or the same one broken again, answers otherwise. */
+export function unreadableChoicesMark(): string {
+  const file = choicesFile();
+  let text: Buffer | string = "";
+  try { text = readFileSync(file); } catch { /* held open by another program, say: its time still tells it apart */ }
+  try { return createHash("sha256").update(text).update(String(statSync(file).mtimeMs)).digest("hex"); } catch { return "gone"; }
+}
 
 /** Only the user's own route and tests call this. */
 export function setChatChoice(sessionId: string, profile: ProfileName | null): void {
@@ -119,11 +130,17 @@ function save(file: string, choices: Record<string, unknown>): void {
 }
 
 /** The user's word, after they were told that every chat follows the app's setting
- *  again. Only for a file that can't be read, which is kept beside the new one. */
+ *  again. Only for a file that can't be read, which is kept beside the new one.
+ *  Throws, in the user's words, when it can't be set aside; it may be tried again. */
 export function resetChatChoices(): void {
   if (!choicesUnreadable()) return;
   const file = choicesFile();
-  renameSync(file, `${file}.unreadable-${Date.now()}`);
+  try {
+    renameSync(file, `${file}.unreadable-${Date.now()}`);
+  } catch (e) {
+    throw new Error(`The saved settings file could not be set aside (${(e as NodeJS.ErrnoException).code ?? (e as Error).message}), so nothing was changed. `
+      + `Another program may have it open: close it, or move or rename the file yourself, then choose Start over again. The file is ${file}`);
+  }
   save(file, {});
 }
 
@@ -242,43 +259,63 @@ export function chatProfile(sessionId: string): Profile {
   return choice ? getProfile(choice) : appProfile();
 }
 
-/** A chat that comes from another starts with its choice only where that holds back
- *  more than the app's setting. A looser one was the user's yes for that chat alone. */
+/** Looser than the app's setting and stricter in nothing: the user's yes to it was for
+ *  that chat alone. One that can't be ranked beside the app's (Autonomous under Agent in
+ *  Command) is not: it is what the user picked for the conversation, and without it the
+ *  app's would let run what it asks about. */
+const onlyLooser = (choice: ProfileName): boolean => compareProfiles(getProfile(choice), appProfile()) === "looser";
+
+/** A chat that comes from another starts with its choice, unless that is only looser
+ *  than the app's setting. */
 export function passOnStricterChoice(fromId: string, toId: string): void {
   const choice = chatChoiceOf(fromId);
-  if (choice && mayChoose(toId) && compareProfiles(getProfile(choice), appProfile()) === "stricter") write(toId, choice);
+  if (choice && mayChoose(toId) && compareProfiles(getProfile(choice), appProfile()) !== "same" && !onlyLooser(choice)) write(toId, choice);
 }
 
 /** A reused id starts a new chat (session/remove.ts startChatFresh): as with any
  *  other new one, a looser choice does not go along. */
 export function startWithoutLooserChoice(sessionId: string): void {
   const choice = chatChoiceOf(sessionId);
-  if (choice && looserAnywhere(getProfile(choice), appProfile())) write(sessionId, null);
+  if (choice && onlyLooser(choice)) write(sessionId, null);
 }
 
 // ── Work handed from one chat to another ──
 
-/** What `sessionId`'s work runs under now, with a choice or without one; undefined for
- *  a job or a personal agent, whose rules are their own and pass on by their own. */
-function runsUnder(sessionId: string): Profile | undefined {
-  if (getSessionProfile(sessionId) || boundAgentOf(sessionId) !== undefined) return undefined;
-  const chosen = chatProfileFor({ sessionId });
+/** What a personal agent the user set free for this much runs under. */
+export const agentsProfile = (freed: BoundAgentFreedoms): Profile => (freed.inCommand ? AGENT_IN_COMMAND_PROFILE : personalAgentProfile(freed.risks));
+
+/** What this work runs under now: a job's own profile, a personal agent's rules, its
+ *  chat's choice, or the app's setting. */
+export function runsUnder(ref: WorkRef & { sessionId: string }): Profile {
+  const pinned = getSessionProfile(ref.sessionId);
+  if (pinned) return getProfile(pinned);
+  const freed = boundAgentFreedoms(ref.sessionId);
+  if (freed) return continuesAgentChat(ref.sessionId) ? stricterProfile(agentsProfile(freed), appProfile()) : agentsProfile(freed);
+  const chosen = chatProfileFor(ref);
   return chosen ? getProfile(chosen) : appProfile();
 }
 
 /** The loosest that work handed to `sessionId` may meet there. */
 function mayRunUnder(sessionId: string): Profile[] {
-  const pinned = getSessionProfile(sessionId);
-  if (pinned) return [getProfile(pinned)];
   const link = workerChats.get(sessionId);
-  if (link) return [link.own ? chatProfile(link.chatId) : runsUnder(sessionId) ?? appProfile()];
+  if (link?.own && !getSessionProfile(sessionId) && boundAgentOf(sessionId) === undefined) return [chatProfile(link.chatId)];
+  // A worker found again after a restart has no link: its chat is read off its op.
+  if (link || chatChoiceOf(sessionId) === undefined) return [runsUnder({ sessionId })];
   return [chatProfile(sessionId), ...(turnIn(sessionId) === "not its own" ? [appProfile()] : [])];
+}
+
+/** A job or a personal agent and a worker of its own. What such a worker runs under was
+ *  settled when it was started, and its words to it change nothing of that. */
+function ownWorkerOf(fromId: string, toId: string): boolean {
+  if (!getSessionProfile(fromId) && boundAgentOf(fromId) === undefined) return false;
+  const link = workerChats.get(toId);
+  return link !== undefined && link.chatId === (workerChats.get(fromId)?.chatId ?? fromId);
 }
 
 /** Would `fromId`'s work meet anything looser in `toId` than where it is now? */
 export function runsLooserThere(fromId: string, toId: string): boolean {
-  const from = runsUnder(fromId);
-  if (!from || boundAgentOf(toId) !== undefined) return false;
+  if (ownWorkerOf(fromId, toId)) return false;
+  const from = runsUnder({ sessionId: fromId });
   return mayRunUnder(toId).some((there) => looserAnywhere(there, from));
 }
 
@@ -291,8 +328,9 @@ export function looserThereRefusal(fromId: string | undefined, toId: string): st
 /** `toId`, a chat doing `fromId`'s work, is held to what that work runs under where it
  *  comes from. It only ever tightens, so it may be repeated. */
 export function holdToOrigin(toId: string, fromId: string): void {
-  const from = runsUnder(fromId);
-  if (!from || !mayChoose(toId)) return;
+  // A personal agent's own rules go along with the chat (passed-on-protections.ts).
+  if (boundAgentOf(fromId) !== undefined || !mayChoose(toId)) return;
+  const from = runsUnder({ sessionId: fromId });
   const there = chatProfile(toId);
   if (looserAnywhere(there, from)) write(toId, profileWithinBoth(there, from));
 }

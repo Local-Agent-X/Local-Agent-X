@@ -13,18 +13,19 @@
  * with 409 `{confirm: {title, words, yes, token}}`: what to ask the user. Sent again
  * with `confirmed: token` it is made. The token stands for that question alone: what
  * the chat is under (beneath plan mode too), what it is to be set to, what that
- * leads to and the words. Where any of them is another by then, the answer is 409
+ * leads to and the words. It is good once, for a few minutes, while this server
+ * runs. Where it is not, or any of those is another by then, the answer is 409
  * again, with the question as it is now.
  *
  * Only the operator: the desktop's own pages, and the paired phone over its
  * tunnel (broker-transport/device-paths.ts). rbac-agent-denials.ts keeps the
  * agent out of every /api/autonomy path, in command or not.
  */
-import { createHash } from "node:crypto";
+import { randomBytes } from "node:crypto";
 import type { RouteHandler } from "../../server-context.js";
 import { jsonResponse, readBody } from "../../server-utils.js";
 import { askingTexts, CHOICES_UNREADABLE, looserChatText, startOverText } from "../../autonomy/asking-rules-text.js";
-import { appProfile, chatChoiceOf, chatProfile, choicesUnreadable, mayChoose, resetChatChoices, setChatChoice } from "../../autonomy/chat-profile.js";
+import { appProfile, chatChoiceOf, chatProfile, choicesUnreadable, mayChoose, resetChatChoices, setChatChoice, unreadableChoicesMark } from "../../autonomy/chat-profile.js";
 import { AGENT_IN_COMMAND, loadProfileName } from "../../autonomy/profile-store.js";
 import { compareProfiles, getProfile, isProfileName, looserAnywhere, PROFILE_NAMES, type ProfileName, type ProfileStanding } from "../../autonomy/profiles.js";
 import { isEnforcedPlanMode } from "../../canonical-loop/public/plan-ledger.js";
@@ -57,11 +58,32 @@ export interface ChatProfileView {
   options: Array<{ id: string; summary: string }>;
 }
 
-interface Question { title: string; words: string; yes: string; token: string }
+interface Question { title: string; words: string; yes: string; about: string }
 
 /** `about`: all that the yes is to, beside the words. */
 function question(title: string, yes: string, words: string, about: readonly unknown[]): Question {
-  return { title, words, yes, token: createHash("sha256").update(JSON.stringify([title, words, ...about])).digest("hex") };
+  return { title, words, yes, about: JSON.stringify([title, words, ...about]) };
+}
+
+/** Long enough to read the question. */
+const YES_GOOD_FOR_MS = 5 * 60_000;
+/** What each token handed out is a yes to. Gone with the process. */
+const asked = new Map<string, { about: string; until: number }>();
+
+/** The question as it is sent, with a token of its own. */
+function put({ title, words, yes, about }: Question): { title: string; words: string; yes: string; token: string } {
+  for (const [token, { until }] of asked) if (until <= Date.now()) asked.delete(token);
+  const token = randomBytes(24).toString("hex");
+  asked.set(token, { about, until: Date.now() + YES_GOOD_FOR_MS });
+  return { title, words, yes, token };
+}
+
+/** Is `token` the yes to this question? It is spent by being shown, whatever the answer. */
+function saidYes(token: unknown, { about }: Question): boolean {
+  if (typeof token !== "string") return false;
+  const given = asked.get(token);
+  asked.delete(token);
+  return given !== undefined && given.until > Date.now() && given.about === about;
 }
 
 /** What the user is asked before the chat's own setting is `choice`; undefined when nothing. */
@@ -76,7 +98,7 @@ function questionFor(sessionId: string, choice: ProfileName | null): Question | 
 
 function startOverQuestion(): Question {
   const { name } = appProfile();
-  return question("Start the permissions of every chat over?", "Start over", startOverText(name), ["start over", name]);
+  return question("Start the permissions of every chat over?", "Start over", startOverText(name), ["start over", name, unreadableChoicesMark()]);
 }
 
 export function chatProfileView(sessionId: string): ChatProfileView {
@@ -115,15 +137,15 @@ export const handleChatProfileRoute: RouteHandler = async (method, url, req, res
   const sessionId = body?.sessionId;
   if (!body || typeof sessionId !== "string") { json(400, { error: "sessionId required" }); return true; }
   if (!mayChoose(sessionId)) { json(409, { error: "This chat has no permission setting of its own." }); return true; }
-  const needsYes = (asked: Question | undefined): boolean => {
-    if (!asked || body.confirmed === asked.token) return false;
-    json(409, { error: "This needs your confirmation first.", confirm: asked });
+  const needsYes = (now: Question | undefined): boolean => {
+    if (!now || saidYes(body.confirmed, now)) return false;
+    json(409, { error: "This needs your confirmation first.", confirm: put(now) });
     return true;
   };
   if (body.startOver === true) {
     if (!choicesUnreadable()) { json(409, { error: "Your chats' permission settings can be read again." }); return true; }
     if (needsYes(startOverQuestion())) return true;
-    resetChatChoices();
+    try { resetChatChoices(); } catch (e) { json(500, { error: (e as Error).message }); return true; }
     // Every chat's is another now, which is what this tells every window to ask for.
     ctx.broadcastAll({ type: "settings_changed", settings: { autonomyProfile: loadProfileName() } });
     json(200, chatProfileView(sessionId));

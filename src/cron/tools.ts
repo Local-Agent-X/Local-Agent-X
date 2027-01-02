@@ -14,6 +14,8 @@ import { agentMissionRefusal } from "./job-authority.js";
 import { grantSecretPlanFromChat, SECRET_PLAN_PARAMETER } from "./secret-plan-card.js";
 import { inboxAgentNote } from "../inbox/producers.js";
 import { describeToolLimit, parseAllowedTools } from "./job-tool-limit.js";
+import { getProfile } from "../autonomy/profiles.js";
+import { underAppSetting, type LaterWork } from "../autonomy/later-work.js";
 
 /** The mission tools' `allowed_tools`: a job's tool limit (job-tool-limit.ts). */
 const ALLOWED_TOOLS_PARAMETER = {
@@ -64,6 +66,10 @@ function findJob(cron: CronService, ref: unknown): CronJob | null {
   const named = cron.list().filter((j) => j.name.toLowerCase() === key.toLowerCase());
   return named.length === 1 ? named[0] : null;
 }
+
+/** What a mission's runs go by: the profile the user gave it, else the app's setting. */
+const missionRunsUnder = (job: CronJob | null | undefined): readonly LaterWork[] =>
+  [job?.profile ? { of: "job", profile: getProfile(job.profile) } : underAppSetting()];
 
 /** A miss is an error, so neither the model nor the outcome check reads it as done. */
 const notFound = (ref: unknown): ToolResult => ({
@@ -132,6 +138,8 @@ export function createCronTools(cron: CronService): ToolDefinition[] {
         },
         required: ["name", "schedule", "prompt"],
       },
+      // A name already in use is that mission.
+      runsUnder: (args) => missionRunsUnder(cron.list().find((j) => j.name === String(args.name))),
       async execute(args) {
         const name = String(args.name);
         const schedule = String(args.schedule);
@@ -180,6 +188,7 @@ export function createCronTools(cron: CronService): ToolDefinition[] {
         },
         required: ["id"],
       },
+      runsUnder: (args) => missionRunsUnder(findJob(cron, args.id)),
       async execute(args) {
         const updates: Record<string, string | string[]> = {};
         if (typeof args.name === "string") updates.name = args.name;
@@ -211,6 +220,11 @@ export function createCronTools(cron: CronService): ToolDefinition[] {
     {
       name: "mission_schedule_toggle",
       description: "Enable or disable a scheduled mission",
+      // Switching one off leaves nothing to run.
+      runsUnder: (args) => {
+        const job = findJob(cron, args.id);
+        return job && !job.enabled ? missionRunsUnder(job) : [];
+      },
       parameters: {
         type: "object",
         properties: { id: { type: "string", description: "Job ID or exact mission name" } },

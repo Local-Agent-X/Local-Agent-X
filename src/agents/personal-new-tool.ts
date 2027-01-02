@@ -28,6 +28,9 @@
  * (its fence), and is refused here too: no agent makes an agent.
  */
 import { randomBytes } from "node:crypto";
+import { workOfArgs } from "../approval-decision.js";
+import { laterWorkReason } from "../autonomy/later-work.js";
+import { personalAgentProfile } from "../autonomy/profiles.js";
 import type { ToolDefinition, ToolResult } from "../types.js";
 import type { CronService } from "../cron/cron-service.js";
 import { getApprovalManager } from "../approval-manager.js";
@@ -119,7 +122,8 @@ async function planFor(args: Record<string, unknown>, suggest: Suggest): Promise
  *  needs-you result that parks the call there. */
 async function userSaysYes(plan: Plan, args: Record<string, unknown>, sessionId: string): Promise<true | ToolResult> {
   if (userGrantOf(args, ASKS) || commandGrantOf(args)) return true;
-  const summary = `Make a new agent:\n${plan.lines.map((line) => `- ${line}`).join("\n")}`;
+  const looser = laterWorkReason({ sessionId, ...workOfArgs(args) }, [{ of: "agent", name: plan.name, profile: personalAgentProfile(plan.freed) }]);
+  const summary = `Make a new agent:\n${plan.lines.map((line) => `- ${line}`).join("\n")}${looser ? `\n\n${looser.reason}` : ""}`;
   const emit = onEventOf(args);
   if (!emit || unattendedCall(args)) return needsUser(err(`${summary}\nThis needs the user's yes, and nobody is here to give it.`), summary, ASKS);
   const asked = await getApprovalManager().requestApprovalDetailed({

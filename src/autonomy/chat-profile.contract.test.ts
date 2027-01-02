@@ -29,11 +29,16 @@ const sources = readdirSync(SRC, { recursive: true, encoding: "utf-8" })
   .map((path) => ({ path, text: readFileSync(join(SRC, path), "utf-8").replaceAll("\r\n", "\n") }));
 
 /** The files that use one of `names` in code: a call, or handing it on; not a comment, an import or its own declaration. */
-function usersOf(...names: string[]): string[] {
-  const used = new RegExp(`\\b(${names.join("|")})\\b`);
+const usersOf = (...names: string[]): string[] => Object.keys(usesOf(...names)).sort();
+
+/** The same, with how often each does. */
+function usesOf(...names: string[]): Record<string, number> {
+  const used = new RegExp(`\\b(${names.join("|")})\\b`, "g");
   const declares = new RegExp(`\\bfunction (${names.join("|")})\\b`);
-  return sources.filter(({ text }) => text.replace(/^(import|export) (type )?\{[^}]*\} from .*$/gm, "").split("\n")
-    .some((line) => !/^\s*(\*|\/\*)/.test(line) && !declares.test(line) && used.test(line.replace(/(^|\s)\/\/.*$/, "")))).map(({ path }) => path).sort();
+  const counted = sources.map(({ path, text }) => [path, text.replace(/^(import|export) (type )?\{[^}]*\} from .*$/gm, "").split("\n")
+    .filter((line) => !/^\s*(\*|\/\*)/.test(line) && !declares.test(line))
+    .reduce((sum, line) => sum + (line.replace(/(^|\s)\/\/.*$/, "").match(used)?.length ?? 0), 0)] as const);
+  return Object.fromEntries(counted.filter(([, count]) => count > 0));
 }
 const named = (table: Record<string, string>): string[] => Object.keys(table).sort();
 const textOf = (path: string): string => sources.find((source) => source.path === path)!.text;
@@ -119,16 +124,25 @@ describe("how words and work reach a chat or a run", () => {
   });
 
   it("the app's setting is read for a call only where its chat's is asked first", () => {
-    expect(usersOf("loadProfileName", "loadAutonomyRulesProfile", "getSessionProfile")).toEqual(named({
-      "approval-decision.ts": "getActiveProfile, after chatProfileFor",
-      "autonomy/agent-in-command.ts": "whether the mode is on, which a chat's choice turns off for it",
-      "autonomy/chat-profile.ts": "what a choice is measured by",
-      "autonomy/profile-store.ts": "keeps it",
-      "routes/settings/chat-profile.ts": "tells the windows its name",
-      "routes/settings/system.ts": "shows and sets it",
-      "tool-execution/approved-call.ts": "what a call was approved under, then chatProfileFor",
-    }));
-    for (const file of ["approval-decision.ts", "autonomy/agent-in-command.ts", "tool-execution/approved-call.ts"]) expect(textOf(file), file).toContain("chatProfileFor(");
+    // With how often each reads it: one more in a file that is known here is looked at too.
+    const READERS: Record<string, [uses: number, what: string]> = {
+      "approval-decision.ts": [2, "getActiveProfile, after chatProfileFor"],
+      "autonomy/agent-in-command.ts": [2, "whether the mode is on, which a chat's choice turns off for it"],
+      "autonomy/chat-profile.ts": [12, "what a choice, and work handed on, is measured by"],
+      "autonomy/later-work.ts": [3, "what a job or a build runs under, beside the chat that starts it; whether a job asks"],
+      "autonomy/profile-store.ts": [3, "keeps it, and a job's own"],
+      "cron/tools.ts": [1, "what a job with no profile of its own runs under, for the card"],
+      "routes/settings/chat-profile.ts": [4, "shows it beside the chat's, and tells the windows its name"],
+      "routes/settings/system.ts": [4, "shows and sets it"],
+      "session/passed-on-protections.ts": [1, "whether it is a job that leaves a note"],
+      "tool-execution/approved-call.ts": [3, "what a call was approved under, then chatProfileFor"],
+      "tool-execution/later-work-gate.ts": [2, "what the work a call starts runs under, for the card"],
+      "tool-execution/own-server-change-gate.ts": [1, "the same, for what a route starts"],
+      "tool-execution/deferred-call.ts": [1, "what a waiting call is kept with: chatProfileFor, else the job's own"],
+    };
+    const uses = usesOf("loadProfileName", "loadAutonomyRulesProfile", "getSessionProfile", "sessionProfilePin", "appProfile", "underAppSetting");
+    expect(uses).toEqual(Object.fromEntries(Object.entries(READERS).map(([file, [count]]) => [file, count])));
+    for (const file of ["approval-decision.ts", "autonomy/agent-in-command.ts", "tool-execution/approved-call.ts", "tool-execution/deferred-call.ts"]) expect(textOf(file), file).toContain("chatProfileFor(");
   });
 });
 

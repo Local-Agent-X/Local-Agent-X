@@ -4,6 +4,7 @@ import { ProjectRosterStore } from "../../project-rosters.js";
 import { ok, err } from "../result-helpers.js";
 import { operationIdOf, sessionIdOf } from "../../tool-execution/internal-args.js";
 import { delegationFrom } from "../../ops/delegation.js";
+import { workOfAgents } from "../../agents/agent-later-work.js";
 
 export const agentWakeupTool: ToolDefinition = {
   name: "agent_wakeup",
@@ -20,6 +21,7 @@ export const agentWakeupTool: ToolDefinition = {
     },
     required: ["issueId", "targetAgentId", "message"],
   },
+  runsUnder: (args) => workOfAgents([args.targetAgentId]),
   async execute(args) {
     const issueStore = IssueStore.getInstance();
     const templateStore = AgentTemplateStore.getInstance();

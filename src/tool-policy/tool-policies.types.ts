@@ -535,6 +535,13 @@ interface ToolPolicyRowFacts {
    *  revocation. Every `app-build` row that is not `safe` declares it or is
    *  named with why not (app-change-gate.test.ts). Absent: it starts none. */
   startsBuild?: { what: string };
+  /** The call starts or sets up work that runs later or by itself under rules
+   *  other than the chat's, beside what `schedulesWork` and `startsBuild` say:
+   *  where those are looser, the user is asked (tool-execution/later-work-gate.ts).
+   *  `asksItself`: the tool's own card, shown every time, says it. Every row
+   *  that changes the app or hands work to an agent declares it or is named
+   *  with why not (later-work-gate.test.ts). Absent: it starts none. */
+  leavesWork?: { asksItself?: true };
   /** Tools that must ship whenever this one does, because its own result text
    *  promises them (delete_file offers restore_file): the tier cap keeps them
    *  (tools/tool-companions.ts). Absent: none. Each is a registered tool

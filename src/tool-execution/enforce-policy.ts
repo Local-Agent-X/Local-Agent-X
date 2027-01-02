@@ -29,6 +29,7 @@ import { askUserGates } from "./ask-user-gates.js";
 import { ownServerChangeGate } from "./own-server-change-gate.js";
 import { runningBuildGate } from "./running-build-gate.js";
 import { appChangeGate } from "./app-change-gate.js";
+import { laterWorkGate } from "./later-work-gate.js";
 import { heldSecretWriteGate } from "./held-secret-write-gate.js";
 import { recordUserGiven } from "../security/secrets/index.js";
 import { peerLoopGate } from "./peer-loop-gate.js";
@@ -313,6 +314,7 @@ async function securityAndValidationGates(ctx: ToolCallContext): Promise<PhaseOu
   // decided before pre-dispatch, whose gates raise cards.
   outcome = appChangeGate(ctx);
   if (outcome.kind !== "continue") return outcome;
+  laterWorkGate(ctx);
   // A stored secret goes in no file, whichever tool would write it.
   outcome = heldSecretWriteGate(ctx);
   if (outcome.kind !== "continue") return outcome;

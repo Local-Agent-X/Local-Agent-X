@@ -20,6 +20,7 @@
 import type { ToolDefinition } from "../types.js";
 import { wrapExternalContent } from "../sanitize.js";
 import { listPersonalAgents } from "../agents/personal.js";
+import { workOfAgents } from "../agents/agent-later-work.js";
 import { AgentCatalog } from "../agents/catalog.js";
 import { builtInTemplateDefaults } from "../agent-store/template-defaults.js";
 import { toolsTagged } from "../tool-registry.js";
@@ -94,6 +95,7 @@ function askTool(deps: () => RoomDeps): ToolDefinition {
       },
       required: ["agents", "request"],
     },
+    runsUnder: (args) => workOfAgents(Array.isArray(args.agents) ? args.agents : []),
     async execute(args) {
       const room = roomOf(args);
       if (typeof room === "string") return err(room);

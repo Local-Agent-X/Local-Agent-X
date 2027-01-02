@@ -31,6 +31,7 @@ import { agentInbox, notesBlock, NOTE_MAX, type NoteFrom } from "./agent-inbox.j
 import { carryRequestLineage } from "./personal-ask-lineage.js";
 import { listPersonalAgents, PersonalAgentError } from "./personal.js";
 import { announceHandOff } from "./personal-asks.js";
+import { workOfAgents } from "./agent-later-work.js";
 
 /** Run sessions an urgent note started: they leave notes, but wake no one. */
 const wokenByNote = new Set<string>();
@@ -105,6 +106,7 @@ export function createLeaveNoteTool(start: (agentId: string, task: string, deleg
       },
       required: ["agent", "note"],
     },
+    runsUnder: (args) => workOfAgents([args.agent], args.urgent !== true),
     async execute(args) {
       const sessionId = sessionIdOf(args);
       const from = senderOf(sessionId);

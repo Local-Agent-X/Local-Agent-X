@@ -18,9 +18,10 @@ import { OP_TYPE } from "../ops/op-types.js";
 import { trackOpForSession } from "../ops/session-bridge.js";
 import type { Op } from "../ops/types.js";
 import type { CallContext } from "../tool-execution/context.js";
-import { _setAgentBindingsForTest, agentBindings } from "../session/agent-binding.js";
+import { _setAgentBindingsForTest, agentBindings, setBoundAgentSource, type BoundAgentFreedoms } from "../session/agent-binding.js";
 import { getMessagingChannelDefinition, linkedSessionId, messagingChannelIds } from "../session/channel-registry.js";
 import { processLocalStateOf } from "../session/process-local-state.js";
+import { CHOICES_UNREADABLE } from "./asking-rules-text.js";
 import { handOverRefusal, limitsWorkersTake, passOnLimits } from "../session/passed-on-protections.js";
 import { acquireTurn, releaseTurn } from "../session/turn-lock.js";
 import { APP_TURN, OWNER_TURN, OWNER_TURN_HEARD, recordTurnStarter, type TurnStarter } from "../session/turn-starter.js";
@@ -299,6 +300,18 @@ describe("a choice that can't be read", () => {
     expect(kept.map((name) => readFileSync(join(dir, name), "utf-8"))).toEqual([broken]);
   });
 
+  it("says of each kind of chat what is so of it", () => {
+    writeFileSync(choicesFile(), "{");
+    _resetChatProfilesForTest();
+    const messaging = `${getMessagingChannelDefinition(messagingChannelIds()[0]).sessionPrefix}15555550123`;
+    turn(CHAT, OWNER_TURN);
+    turn(messaging, OWNER_TURN, "whatsapp");
+    expect([CHAT, messaging].map((sessionId) => profileOf({ sessionId, callContext: "local" }).name)).toEqual(["Safe", "Power"]);
+    expect(CHOICES_UNREADABLE).toContain("each of them is held to Safe");
+    expect(CHOICES_UNREADABLE).toContain("Chats on a messaging channel, scheduled jobs and personal agents never had one here and go on as before");
+    expect(CHOICES_UNREADABLE).not.toContain("every chat");
+  });
+
   it("starting over does nothing to a file that can be read", () => {
     setChatChoice(CHAT, "Safe");
     resetChatChoices();
@@ -376,6 +389,62 @@ describe("work handed to another chat", () => {
     expect(handOverRefusal(CHAT, "chat-there")).toBeUndefined();
   });
 
+  it("from a job is measured by the job's own profile, and into one too", () => {
+    app("Power");
+    setChatChoice("chat-there", "Autonomous");
+    turn("chat-there", OWNER_TURN);
+    linkChatWorker("agent-there", "chat-there");
+    trackOpForSession(op({ type: OP_TYPE.agentSpawn }), "agent-there");
+    const job = "cron-tight-1", worker = "agent-of-job";
+    setSessionProfile(job, "Safe", "tight");
+    setSessionProfile(worker, "Safe", "tight");
+    linkChatWorker(worker, job);
+    try {
+      for (const from of [job, worker]) for (const to of ["chat-there", "agent-there", "chat-follows"]) expect(looserThereRefusal(from, to), `${from} to ${to}`).toContain("without asking");
+      expect(looserThereRefusal(job, worker)).toBeUndefined();
+      expect(looserThereRefusal("chat-there", job)).toBeUndefined();
+      setSessionProfile(job, "Autonomous", "tight");
+      expect(looserThereRefusal("chat-follows", job)).toContain("without asking");
+      // What it leaves for no chat in particular goes by the reader's rules, as before.
+      setSessionProfile(job, "Safe", "tight");
+      expect(limitsWorkersTake(job)).toEqual([]);
+    } finally { clearSessionProfile(job); clearSessionProfile(worker); }
+  });
+
+  it("to and from a personal agent is measured by what the user set it free for", () => {
+    app("Normal");
+    let freed: BoundAgentFreedoms = { risks: [], firstContact: false, privateToPublic: false };
+    setBoundAgentSource({ freedoms: () => freed, label: () => undefined } as never);
+    try {
+      agentBindings().set("chat-invo", "agent-invo");
+      turn(CHAT, OWNER_TURN);
+      expect(looserThereRefusal(CHAT, "chat-invo")).toBeUndefined();
+      expect(looserThereRefusal("chat-invo", CHAT)).toContain("without asking");
+      freed = { ...freed, risks: ["external-comms"] };
+      expect(looserThereRefusal(CHAT, "chat-invo")).toContain("without asking");
+      freed = { ...freed, risks: [], inCommand: true };
+      saveProfileName("Power");
+      expect(looserThereRefusal(CHAT, "chat-invo")).toContain("without asking");
+      freed = { ...freed, inCommand: false };
+      // Its own worker, which the user gave it, still takes its words.
+      linkChatWorker("agent-invos-worker", "chat-invo");
+      expect(looserThereRefusal("chat-invo", "agent-invos-worker")).toBeUndefined();
+      expect(limitsWorkersTake("chat-invo")).not.toContain("asks you before things that would run without asking there");
+    } finally { setBoundAgentSource(null); }
+  });
+
+  it("a chat's own worker found again after a restart takes its words, and a stricter chat's are still refused", () => {
+    app("Power");
+    setChatChoice(CHAT, "Normal");
+    const found = op({ parentOpId: op({ sessionId: CHAT }) });
+    _resetChatProfilesForTest();
+    turn(CHAT, OWNER_TURN);
+    expect(profileOf({ sessionId: found, operationId: found, callContext: "delegated" }).name).toBe("Normal");
+    expect(looserThereRefusal(CHAT, found)).toBeUndefined();
+    setChatChoice("chat-strict", "Safe");
+    expect(looserThereRefusal("chat-strict", found)).toContain("without asking");
+  });
+
   it("an offer made under a worker is held to what the worker runs under", () => {
     setChatChoice(CHAT, "Safe");
     turn(CHAT, OWNER_TURN);
@@ -396,16 +465,16 @@ describe("work handed to another chat", () => {
 
 describe("what comes from the chat", () => {
   for (const kind of ["goes on", "linked chat"] as const) {
-    it(`a chat that ${kind === "goes on" ? "goes on from it" : "it offers"} takes a stricter choice along and never a looser one`, () => {
+    it(`a chat that ${kind === "goes on" ? "goes on from it" : "it offers"} takes its choice along, unless that is only looser than the app's setting`, () => {
       for (const app of SETTINGS) {
         saveProfileName(app, true);
         for (const choice of PROFILE_NAMES) {
           const next = `chat-next-${++n}`;
           setChatChoice(CHAT, choice);
+          turn(CHAT, OWNER_TURN);
           passOnLimits(CHAT, next, kind);
-          // With no turn on record the choice only tightens, and it is measured beside the rules under Agent in Command.
           const stands = compareProfiles(getProfile(choice), app === AGENT_IN_COMMAND ? AGENT_IN_COMMAND_PROFILE : getProfile(app));
-          const held = stands === "stricter" ? choice : stands === "different" && kind === "linked chat" ? "Power" : undefined;
+          const held = stands === "stricter" || stands === "different" ? choice : undefined;
           expect(chatChoiceOf(next), `app ${app}, chat ${choice}`).toBe(held);
         }
       }
@@ -447,5 +516,16 @@ describe("what comes from the chat", () => {
     setChatChoice(CHAT, "Normal");
     startWithoutLooserChoice(CHAT);
     expect(chatChoiceOf(CHAT)).toBe("Normal");
+  });
+
+  it("Autonomous under Agent in Command stays with the conversation, which goes on asking what it asked", () => {
+    saveProfileName(AGENT_IN_COMMAND, true);
+    setChatChoice(CHAT, "Autonomous");
+    passOnLimits(CHAT, "chat-goes-on", "goes on");
+    startWithoutLooserChoice(CHAT);
+    for (const id of [CHAT, "chat-goes-on"]) {
+      turn(id, OWNER_TURN);
+      expect([chatChoiceOf(id), inCommand({ sessionId: id, callContext: "local" })], id).toEqual(["Autonomous", false]);
+    }
   });
 });

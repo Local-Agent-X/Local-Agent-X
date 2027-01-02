@@ -35,6 +35,7 @@ import { describeAgentModel } from "../agency/handler-status.js";
 import { delegationFrom } from "../ops/delegation.js";
 import { AgentTemplateStore } from "../agent-store/index.js";
 import { operationIdOf, sessionIdOf } from "../tool-execution/internal-args.js";
+import { workOfAgents } from "./agent-later-work.js";
 // Loaded for its effect: it registers what a personal agent holds with the
 // fence on a personal agent's chat (session/agent-binding.ts), in every process
 // that builds the tool registry. Unregistered, such a chat reaches no tool.
@@ -192,6 +193,8 @@ export function createAgentTools(): ToolDefinition[] {
         },
         required: ["task", "when_done"],
       },
+      // A worker works for this chat; one of the user's own agents by its own permissions.
+      runsUnder: (args) => (args.agent ? workOfAgents([AgentCatalog.getInstance().get(String(args.agent), parseScope(args))?.id ?? args.agent]) : []),
       async execute(args) {
         try {
           const kind = args.kind;

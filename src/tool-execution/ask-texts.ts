@@ -66,6 +66,7 @@ export const ASK_TEXTS: Record<AskKind, string> = {
   "connect-server": "connecting LAX to something new",
   "tool-confirm": "a step that needs your word",
   "unrecorded-starter": "work with no record of who started it",
+  "runs-looser-later": "starting work that runs on its own under a looser setting than the chat's",
   "handler-step": "sending, buying or deleting in Handler mode",
   "outbound-guess": "sending out text that may hold a key",
   "planted-text-in-chat": PLANTED,

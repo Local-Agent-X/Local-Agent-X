@@ -30,6 +30,9 @@ import { saveAvatar } from "./personal-avatar.js";
 import { existsSync, readFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import { workspaceDir } from "../tools/image-tools/shared.js";
+import { laterWorkReason } from "../autonomy/later-work.js";
+import { workOfArgs } from "../approval-decision.js";
+import { agentsWork } from "./agent-later-work.js";
 
 interface Change {
   patch: Record<string, unknown>;
@@ -143,7 +146,8 @@ function buildChange(agent: PersonalAgentTemplate, args: Record<string, unknown>
  *  inbox, or a needs-you result that parks the call there. */
 async function userSaysYes(agent: PersonalAgentTemplate, change: Change, args: Record<string, unknown>, sessionId: string): Promise<true | ToolResult> {
   if (userGrantOf(args, ASKS) || commandGrantOf(args)) return true;
-  const summary = `Change ${agent.name}:\n${change.lines.map((line) => `- ${line}`).join("\n")}`;
+  const looser = laterWorkReason({ sessionId, ...workOfArgs(args) }, agentsWork(agent, true));
+  const summary = `Change ${agent.name}:\n${change.lines.map((line) => `- ${line}`).join("\n")}${looser ? `\n\n${looser.reason}` : ""}`;
   const emit = onEventOf(args);
   if (!emit || unattendedCall(args)) return needsUser(err(`${summary}\nThis needs the user's yes, and nobody is here to give it.`), summary, ASKS);
   const asked = await getApprovalManager().requestApprovalDetailed({

@@ -110,7 +110,7 @@ export const TOOL_POLICIES_APPS: Record<string, ToolPolicyRow> = {
   op_redirect:       { io: "internal", risk: "workspace-write", capabilities: [], tags: [], blurb: { does: "Redirect a running worker with new instructions." }, reads: ["session"] },
 
   // ── Autopilot (autopilot_* glob) ──
-  autopilot_start:  { io: "internal", risk: "workspace-write", capabilities: [], tags: [], changesApp: { what: "its own source" }, blurb: { say: "autopilot: fix Local Agent X's cron edge cases", does: "Start an autonomous session that edits and builds Local Agent X's own source in a git worktree, one commit per round. Not for your own projects. Requires the developer_mode setting; turning it off stops the session." } },
+  autopilot_start:  { io: "internal", risk: "workspace-write", capabilities: [], tags: [], changesApp: { what: "its own source" }, leavesWork: {}, blurb: { say: "autopilot: fix Local Agent X's cron edge cases", does: "Start an autonomous session that edits and builds Local Agent X's own source in a git worktree, one commit per round. Not for your own projects. Requires the developer_mode setting; turning it off stops the session." } },
   autopilot_status: { io: "internal", risk: "safe", capabilities: [], tags: [], blurb: { does: "Check autopilot status." }, liveState: "fresh" },
   autopilot_stop:   { io: "internal", risk: "destructive", capabilities: [], tags: [], blurb: { does: "Stop autopilot." }, undo: { pairedWith: "autopilot_start" } },
 

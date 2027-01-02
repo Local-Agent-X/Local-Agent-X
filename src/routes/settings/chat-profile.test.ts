@@ -1,7 +1,7 @@
 // The picker's route: who may use it, what it says, and that a chat is set to one
 // of the loosest settings only after the user read what it stops asking about.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Readable } from "node:stream";
@@ -14,6 +14,16 @@ import { ASK_TEXTS } from "../../tool-execution/ask-texts.js";
 import { _resetEnforcedPlanMode, isEnforcedPlanMode, setEnforcedPlanMode } from "../../canonical-loop/public/plan-ledger.js";
 import { _setAgentBindingsForTest, agentBindings } from "../../session/agent-binding.js";
 import { handleChatProfileRoute } from "./chat-profile.js";
+
+// Another program holds the file open, so that it can't be renamed.
+const held = vi.hoisted(() => ({ open: false }));
+vi.mock("node:fs", async (original) => {
+  const fs = await original<typeof import("node:fs")>();
+  return { ...fs, renameSync: (from: string, to: string) => {
+    if (held.open && String(to).includes(".unreadable-")) throw Object.assign(new Error("busy"), { code: "EBUSY" });
+    fs.renameSync(from, to);
+  } };
+});
 
 const PATH = "/api/autonomy/chat-profile";
 const CHAT = "chat-picker";
@@ -29,6 +39,8 @@ beforeEach(() => {
   broadcastAll.mockClear();
 });
 afterEach(() => {
+  held.open = false;
+  vi.useRealTimers();
   _setAgentBindingsForTest(null);
   _resetChatProfilesForTest();
   _resetEnforcedPlanMode();
@@ -143,10 +155,39 @@ describe("before one of the loosest settings", () => {
     setChatChoice(CHAT, "Power");
     const other = await pick("Power", { confirmed: alike.token });
     expect([other.status, other.body.confirm.words]).toEqual([409, alike.words]);
+    const inPlan = (await pick("Autonomous")).body.confirm;
     setEnforcedPlanMode(CHAT, false);
-    expect((await pick("Autonomous", { confirmed: planned.token })).status).toBe(409);
+    expect((await pick("Autonomous", { confirmed: inPlan.token })).status).toBe(409);
     setEnforcedPlanMode(CHAT, true);
-    expect((await pick("Autonomous", { confirmed: planned.token })).status).toBe(200);
+    expect((await agreed("Autonomous")).status).toBe(200);
+  });
+
+  it("a yes is good once, and for a few minutes", async () => {
+    const { token } = (await pick("Autonomous")).body.confirm;
+    expect((await pick("Autonomous", { confirmed: token })).status).toBe(200);
+    setChatChoice(CHAT, null); // exactly as it was when they were asked
+    expect((await pick("Autonomous", { confirmed: token })).status).toBe(409);
+    // Shown for another question, it is spent as well.
+    const second = (await pick("Autonomous")).body.confirm.token;
+    setChatChoice(CHAT, "Safe");
+    await pick("Autonomous", { confirmed: second });
+    setChatChoice(CHAT, null);
+    expect((await pick("Autonomous", { confirmed: second })).status).toBe(409);
+    const late = (await pick("Autonomous")).body.confirm.token;
+    vi.useFakeTimers({ toFake: ["Date"], now: Date.now() + 5 * 60_000 });
+    expect((await pick("Autonomous", { confirmed: late })).status).toBe(409);
+    expect(chatChoiceOf(CHAT)).toBeUndefined();
+  });
+
+  it("a yes from before the server started again is none", async () => {
+    const { token } = (await pick("Autonomous")).body.confirm;
+    vi.resetModules();
+    const again = await import("./chat-profile.js");
+    const req = Object.assign(Readable.from([Buffer.from(JSON.stringify({ sessionId: CHAT, profile: "Autonomous", confirmed: token }))]), { headers: {} });
+    let status = 0;
+    const res = { setHeader() {}, writeHead(s: number) { status = s; return res; }, end() { return res; } };
+    await again.handleChatProfileRoute("POST", new URL(`http://127.0.0.1${PATH}`), req as never, res as never, { broadcastAll } as never, "operator" as never);
+    expect(status).toBe(409);
   });
 
   it("going back to a looser app setting asks as well, and so does leaving plan mode for one", async () => {
@@ -201,8 +242,32 @@ describe("when the chats' settings can't be read", () => {
     saveProfileName("Autonomous");
     expect((await over({ confirmed: asked.body.confirm.token })).status).toBe(409);
     saveProfileName("Power");
-    expect((await over({ confirmed: asked.body.confirm.token })).body).toMatchObject({ unreadable: false, note: null, effective: "Power" });
+    expect((await over({ confirmed: (await over()).body.confirm.token })).body).toMatchObject({ unreadable: false, note: null, effective: "Power" });
     expect(broadcastAll).toHaveBeenCalledWith({ type: "settings_changed", settings: { autonomyProfile: "Power" } });
     expect((await over()).body.confirm).toBeUndefined();
+  });
+
+  const file = () => join(dir, "session-permission-choices.json");
+  const over = (more: object = {}) => request("POST", { sessionId: CHAT, startOver: true, ...more });
+
+  it("a yes to start one over does not clear the next that breaks", async () => {
+    writeFileSync(file(), "{one");
+    const unused = (await over()).body.confirm.token;
+    expect((await over({ confirmed: (await over()).body.confirm.token })).status).toBe(200);
+    writeFileSync(file(), "{two");
+    _resetChatProfilesForTest();
+    expect((await over({ confirmed: unused })).status).toBe(409);
+    expect(readFileSync(file(), "utf-8")).toBe("{two");
+  });
+
+  it("says what to do when the old file can't be set aside, and can be tried again", async () => {
+    writeFileSync(file(), "{broken");
+    held.open = true;
+    const failed = await over({ confirmed: (await over()).body.confirm.token });
+    expect(failed.status).toBe(500);
+    for (const said of ["EBUSY", "close it", "choose Start over again", file()]) expect(failed.body.error).toContain(said);
+    expect([readFileSync(file(), "utf-8"), (await request("GET")).body.unreadable]).toEqual(["{broken", true]);
+    held.open = false;
+    expect((await over({ confirmed: (await over()).body.confirm.token })).body).toMatchObject({ unreadable: false });
   });
 });

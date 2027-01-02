@@ -218,16 +218,16 @@ export function msUntilNextCron(schedule: string, tz?: string, now: Date = new D
 }
 
 /** How long ago the most recent matching cron time was, in `tz`. Null if none. */
-export function msSinceLastCronOccurrence(schedule: string, lastRun?: string, tz?: string): number | null {
+export function msSinceLastCronOccurrence(schedule: string, lastRun?: string, tz?: string, now: Date = new Date()): number | null {
   const parts = schedule.trim().split(/\s+/);
   if (parts.length !== 5) return null;
   const [min, hour, dom, mon, dow] = parts;
 
-  const now = new Date();
   for (let offset = 1; offset <= 2880; offset++) {
     const candidate = new Date(now.getTime() - offset * 60_000);
     if (cronMatchesAt(candidate, { min, hour, dom, mon, dow }, tz)) {
-      if (lastRun && new Date(lastRun).getTime() >= candidate.getTime()) return null;
+      // The minute it was due in: a run that began and ended within it was that one.
+      if (lastRun && new Date(lastRun).getTime() >= Math.floor(candidate.getTime() / 60_000) * 60_000) return null;
       return offset * 60_000;
     }
   }

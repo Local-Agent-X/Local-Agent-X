@@ -24,7 +24,8 @@ import {
 } from "./cron-service-types.js";
 import type { CronService } from "./cron-service.js";
 import type { StartOptions } from "./job-starts.js";
-import { inboxJobResult } from "../inbox/producers.js";
+import { AgentTemplateStore } from "../agent-store/index.js";
+import { inboxJobPaused, inboxJobResult } from "../inbox/producers.js";
 
 const logger = createLogger("cron-service");
 
@@ -33,9 +34,10 @@ const MAX_WAITS = 3;
 
 export async function runJob(
   svc: CronService,
-  job: CronJob,
+  toRun: CronJob,
   asked: StartOptions = { manual: false },
 ): Promise<void> {
+  let job = toRun;
   if (!svc.executeHandler) return;
   const scheduledAt = new Date().toISOString();
 
@@ -56,6 +58,7 @@ export async function runJob(
     const raw = job.agent
       ? await runAsAgent(svc, job as CronJob & { agent: AgentJobLink }, { scheduledAt, manual: opts.manual })
       : await svc.executeHandler(job.id, job.prompt, { scheduledAt, manual: opts.manual });
+    job = asItIsNow(svc, job);
     const result: ExecuteResult = typeof raw === "string" ? { output: raw } : raw;
     const finishedAt = new Date().toISOString();
     const durationMs = Date.now() - startMs;
@@ -102,6 +105,7 @@ export async function runJob(
     if (!job.agent) postCronOutcome(job, status === "success" ? summarize(result.output) : (job.lastErrorMessage || status), status === "success", result.sessionId);
     maybeAutoPause(svc, job);
   } catch (e) {
+    job = asItIsNow(svc, job);
     const finishedAt = new Date().toISOString();
     const durationMs = Date.now() - startMs;
     const errorMessage = (e as Error).message || String(e);
@@ -134,6 +138,15 @@ export async function runJob(
     svc.running.delete(job.id);
     if (!opts.manual) finishOneTime(svc, job, retryPending);
   }
+}
+
+/** The job a run that began as `ran` ends on: a sync that replaced jobs.json
+ *  meanwhile replaced the job too, and what is written on the old one is lost.
+ *  The failures counted are this computer's, which the synced copy may lack. */
+function asItIsNow(svc: CronService, ran: CronJob): CronJob {
+  const job = svc.get(ran.id) ?? ran;
+  if (job !== ran) job.consecutiveFailures = ran.consecutiveFailures;
+  return job;
 }
 
 /** Run a job that belongs to an agent. With no agent runner registered the
@@ -219,16 +232,17 @@ export function recordSkip(svc: CronService, job: CronJob, scheduledAt: string, 
  * retry first. A manual "Run now" ends nothing: the date has not come yet.
  */
 function finishOneTime(svc: CronService, job: CronJob, retryPending: boolean): void {
-  if (!job.once || job.systemJob || !job.enabled) return;
+  if (!job.once || job.systemJob) return;
   if (job.lastStatus !== "success" && retryPending) return;
   logger.info(`[cron] One-time mission "${job.name}" ran (${job.lastStatus}); switched off, kept with its history and report`);
   job.finished = true;
-  svc.toggle(job.id);
+  if (job.enabled) svc.toggle(job.id);
+  else svc.saveJobs(); // paused while it ran: it has had its run all the same
 }
 
 /** Schedule a transient-failure retry. True when one is coming. */
 function scheduleTransientRetry(svc: CronService, job: CronJob, opts: StartOptions): boolean {
-  if (opts.manual) return false; // manual runs surface failure to the caller; no auto-retry
+  if (opts.manual || !job.enabled) return false; // manual runs surface failure to the caller; a paused job does not start
   const attempt = (svc.transientRetryCount.get(job.id) || 0);
   if (attempt >= svc.settings.maxTransientRetries) {
     svc.transientRetryCount.delete(job.id);
@@ -248,4 +262,10 @@ function maybeAutoPause(svc: CronService, job: CronJob): void {
   if (!job.enabled) return;
   svc.pauseAfterFailures(job);
   logger.error(`[cron] Auto-paused job ${job.name} (${job.id}) after ${job.consecutiveFailures} consecutive failures`);
+  if (svc.get(job.id) !== job) return; // deleted while it ran: there is nothing to resume
+  const agent = job.agent?.jobId === undefined ? null : AgentTemplateStore.getInstance().get(job.agent.agentId);
+  inboxJobPaused({
+    jobId: job.id, jobName: job.name, failures: job.consecutiveFailures || cap, why: job.lastErrorMessage || "it gave no reason",
+    ...(agent ? { from: { agentId: agent.id, name: agent.name, job: job.name } } : {}),
+  });
 }

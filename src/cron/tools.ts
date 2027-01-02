@@ -10,7 +10,7 @@ import { join } from "node:path";
 import type { CronService, CronJob } from "./cron-service.js";
 import type { ToolDefinition, ToolResult } from "../types.js";
 import { blocked } from "../tools/result-helpers.js";
-import { agentMissionRefusal } from "./job-authority.js";
+import { agentMissionRefusal, agentToggleRefusal } from "./job-authority.js";
 import { grantSecretPlanFromChat, SECRET_PLAN_PARAMETER } from "./secret-plan-card.js";
 import { inboxAgentNote } from "../inbox/producers.js";
 import { describeToolLimit, parseAllowedTools } from "./job-tool-limit.js";
@@ -218,6 +218,8 @@ export function createCronTools(cron: CronService): ToolDefinition[] {
       },
       async execute(args) {
         const found = findJob(cron, args.id);
+        const refusal = agentToggleRefusal(found);
+        if (refusal) return refused(refusal);
         const job = found ? cron.toggle(found.id) : null;
         if (!job) return notFound(args.id);
         return { content: `Job "${job.name}" is now ${job.enabled ? "enabled" : "disabled"}.` };

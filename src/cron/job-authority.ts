@@ -72,6 +72,15 @@ export function agentMissionRefusal(changes: Record<string, unknown>, job: CronJ
   return agentToolLimitRefusal(changes, job);
 }
 
+/** Why the agent may not switch `job`, or null when it may. It may pause any. On
+ *  again, an agent's own job would also start from its triggers, which the user
+ *  or the app stopped with it. */
+export function agentToggleRefusal(job: CronJob | null | undefined): string | null {
+  return job?.agent?.jobId !== undefined && !job.enabled
+    ? `Mission "${job.name}" is an agent's own scheduled job. Only the user resumes it, in that agent's settings.`
+    : null;
+}
+
 /**
  * The grants `incoming` may run with on this computer: the ones this
  * computer's own copy of the mission was given, while the mission still does

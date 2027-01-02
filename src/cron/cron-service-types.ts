@@ -73,8 +73,9 @@ export interface CronJob {
   /** Switched off by the app after this many failures in a row; gone once it is
    *  switched on again or the user dismisses the failure. */
   pausedAfterFailures?: number;
-  /** A one-time job whose scheduled run has been (finishOneTime); gone once it is
-   *  switched on again or given another time. */
+  /** Whether a one-time job's scheduled run has been (finishOneTime); false again once
+   *  it is switched on or given another time. Absent only on a job from before this
+   *  was recorded, until it is loaded (one-time-run.ts). */
   finished?: boolean;
   lastSuccessAt?: string;
   createdAt: string;

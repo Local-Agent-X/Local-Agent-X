@@ -105,6 +105,34 @@ export function inboxJobResult(j: {
   });
 }
 
+/** Each pause is its own item, and news: the same words again must not fold into one already answered. */
+const jobPausedKey = (jobId: string): string => `cron-paused:${jobId}:`;
+
+/**
+ * Failures in a row paused a scheduled job (cron/cron-service-execute.ts): it
+ * does nothing more on its own until the user resumes it, and for an agent's job
+ * that is its triggers too, so they are told once, with where. Resuming it,
+ * wherever that is done, answers the item.
+ */
+export function inboxJobPaused(p: { jobId: string; jobName: string; failures: number; why: string; from?: InboxFrom }): void {
+  const resume = p.from
+    ? `Until you resume it, neither its schedule nor its triggers start it. Resume it in ${p.from.name}'s settings, or in Scheduled on your phone.`
+    : "Until you resume it, its schedule does not start it. Resume it on the Missions page, or in Scheduled on your phone.";
+  postToInbox({
+    kind: "notice",
+    title: `${p.from ? `${p.from.name}'s job` : "Scheduled job"} "${p.jobName}" is paused`,
+    body: `It failed ${p.failures} times in a row. The last time: ${p.why}\n\n${resume}`,
+    needsYou: true,
+    key: `${jobPausedKey(p.jobId)}${Date.now()}`,
+    ...(p.from ? { from: p.from } : {}),
+  });
+}
+
+/** The job is on again, or deleted: the item saying it was paused is answered. */
+export function inboxJobPauseOver(jobId: string): void {
+  resolveInboxWhere((item) => item.key?.startsWith(jobPausedKey(jobId)) === true);
+}
+
 export function inboxUpdateAvailable(u: { version: string; commit: string; notes: string }): void {
   postToInbox({
     kind: "update",

@@ -35,6 +35,8 @@ import {
   type CronSettings,
   type ExecuteHandler,
 } from "./cron-service-types.js";
+import { inboxJobPauseOver } from "../inbox/producers.js";
+import { hasHadItsRun } from "./one-time-run.js";
 import { recordSkip, runJob } from "./cron-service-execute.js";
 import { JobStarts, type StartOptions } from "./job-starts.js";
 import { MissionChangeNotice } from "./mission-changes.js";
@@ -43,6 +45,9 @@ import type { ImageEngine } from "../tools/image-tools/image-engine.js";
 import type { SecretPlanPair } from "./job-secret-plan.js";
 
 export type { AgentJobHandler, AgentJobLink, CronJob, CronSettings, ExecuteResult, ExecuteContext, ExecuteHandler } from "./cron-service-types.js";
+
+/** An agent's own job, and whether its schedule is paused. */
+export interface AgentJobPause { agentId: string; jobId: string; paused: boolean }
 
 /** The optional fields a job is created with, beyond name, schedule and prompt. */
 export interface CronJobOptions {
@@ -73,6 +78,7 @@ export class CronService {
   readonly starts = new JobStarts({
     job: (id) => this.jobs_internal.get(id),
     isOn: () => this.settings.enabled,
+    isRunning: (id) => this.running.has(id),
     run: (job, opts) => this.executeJob(job, opts),
   });
   private dataDir: string;
@@ -84,7 +90,7 @@ export class CronService {
   executeHandler: ExecuteHandler | null = null;
   /** @internal accessed by cron-service-execute.ts: runs a job that belongs to an agent */
   agentJobHandler: AgentJobHandler | null = null;
-  private agentJobPausedHandler: ((job: AgentJobLink & { jobId: string }) => void) | null = null;
+  private agentJobPausedHandler: ((job: AgentJobPause) => void) | null = null;
   /** @internal accessed by cron-service-execute.ts */
   running = new Set<string>();
   private runAborts = new Map<string, AbortController>();
@@ -119,7 +125,10 @@ export class CronService {
     try {
       const data = JSON.parse(readFileSync(this.jobsFile, "utf-8"));
       this.jobs_internal.clear();
-      for (const job of data) this.jobs_internal.set(job.id, job);
+      for (const job of data as CronJob[]) {
+        if (job.once && job.finished === undefined) job.finished = hasHadItsRun(job, this.history.list(job.id, Infinity));
+        this.jobs_internal.set(job.id, job);
+      }
       this.lastFileMtime = statSync(this.jobsFile).mtimeMs;
     } catch (e) {
       // Log loudly — silent corruption used to silently swallow jobs.json
@@ -173,8 +182,13 @@ export class CronService {
 
   onExecute(handler: ExecuteHandler): void { this.executeHandler = handler; }
   onAgentJob(handler: AgentJobHandler): void { this.agentJobHandler = handler; }
-  /** Told when failures pause an agent's own job, whose record says whether it is paused. */
-  onAgentJobPaused(handler: (job: AgentJobLink & { jobId: string }) => void): void { this.agentJobPausedHandler = handler; }
+  /** Told when an agent's own job is paused or resumed here, since the agent's record says which it is. */
+  onAgentJobPaused(handler: (job: AgentJobPause) => void): void { this.agentJobPausedHandler = handler; }
+  /** Have the agent's record say what its job's schedule does now. Never from
+   *  update(): that is how the record's own changes arrive (agent-jobs.ts). */
+  tellAgent(job: CronJob): void {
+    if (job.agent?.jobId !== undefined) this.agentJobPausedHandler?.({ agentId: job.agent.agentId, jobId: job.agent.jobId, paused: !job.enabled });
+  }
   onChange(listener: () => void): void { this.changes.listen(listener); }
 
   /** Computed next-run time for a job, in ISO. Returns null if disabled / unscheduled. */
@@ -216,7 +230,8 @@ export class CronService {
     if (enabled) {
       job.consecutiveFailures = 0;
       delete job.pausedAfterFailures;
-      delete job.finished;
+      if (job.once) job.finished = false;
+      inboxJobPauseOver(job.id);
       return;
     }
     this.transientRetryCount.delete(job.id);
@@ -233,7 +248,7 @@ export class CronService {
     job.pausedAfterFailures = job.consecutiveFailures;
     this.setEnabled(job, false);
     this.saveJobs();
-    if (job.agent?.jobId !== undefined) this.agentJobPausedHandler?.({ ...job.agent, jobId: job.agent.jobId });
+    this.tellAgent(job);
   }
 
   /**
@@ -290,7 +305,7 @@ export class CronService {
       ...(opts?.imageEngine ? { imageEngine: opts.imageEngine } : {}),
       ...(opts?.useSignedInBrowser ? { useSignedInBrowser: true } : {}),
       ...(opts?.secretPlan?.length ? { secretPlan: opts.secretPlan } : {}),
-      ...(opts?.once ? { once: true } : {}),
+      ...(opts?.once ? { once: true, finished: false } : {}),
       ...(opts?.allowedTools?.length ? { allowedTools: opts.allowedTools } : {}),
       ...(opts?.agent ? { agent: opts.agent } : {}),
     };
@@ -309,8 +324,9 @@ export class CronService {
     }
     const { enabled, ...fields } = updates;
     // Given another time, a one-time job has not had that one.
-    if ((["schedule", "tz", "once"] as const).some((f) => f in fields && fields[f] !== job[f])) delete job.finished;
+    const isMoved = (["schedule", "tz", "once"] as const).some((f) => f in fields && fields[f] !== job[f]);
     Object.assign(job, fields, { id });
+    if (isMoved) job.finished = job.once ? false : undefined;
     if (enabled !== undefined) this.setEnabled(job, Boolean(enabled));
     this.saveJobs();
     this.starts.arm(id);
@@ -334,6 +350,7 @@ export class CronService {
     this.transientRetryCount.delete(id);
     const deleted = this.jobs_internal.delete(id);
     if (deleted) {
+      inboxJobPauseOver(id);
       this.saveJobs();
       this.history.purge(id);
       // Its sign-ins go with it: nothing else would ever remove that profile.
@@ -351,6 +368,7 @@ export class CronService {
     this.setEnabled(job, !job.enabled);
     this.starts.arm(id);
     this.saveJobs();
+    this.tellAgent(job);
     return job;
   }
 

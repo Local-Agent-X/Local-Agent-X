@@ -20,9 +20,10 @@ afterEach(() => { if (prev === undefined) delete process.env.LAX_DATA_DIR; else 
 function service(handler: ExecuteHandler): CronService {
   return {
     executeHandler: handler,
+    get: () => null,
     running: new Set<string>(),
     settings: { ...DEFAULT_SETTINGS, maxTransientRetries: 0, maxConsecutiveFailures: 0 },
-    starts: new JobStarts({ job: () => undefined, isOn: () => true, run: async () => {} }),
+    starts: new JobStarts({ job: () => undefined, isOn: () => true, isRunning: () => false, run: async () => {} }),
     transientRetryCount: new Map<string, number>(),
     history: { append: () => {} },
     saveJobs: () => {},

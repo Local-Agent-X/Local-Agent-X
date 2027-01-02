@@ -6,6 +6,7 @@ import { mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from "no
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { listInbox } from "../inbox/index.js";
 import { setHeartbeat, syncAgentJobSchedules } from "./agent-jobs.js";
 import { CronService } from "./cron-service.js";
 import type { CronJob, ExecuteResult } from "./cron-service-types.js";
@@ -216,7 +217,7 @@ describe("what switched a job off is recorded", () => {
     await syncAgentJobSchedules(cron, "tpl-steve", [mail]);
     const [job] = cron.list();
     await failFiveTimes(job);
-    expect(told.mock.calls).toEqual([[{ agentId: "tpl-steve", jobId: mail.jobId }]]);
+    expect(told.mock.calls).toEqual([[{ agentId: "tpl-steve", jobId: mail.jobId, paused: true }]]);
     await syncAgentJobSchedules(cron, "tpl-steve", [mail]);
     expect(job).toMatchObject({ enabled: true, consecutiveFailures: 0 });
   });
@@ -226,7 +227,7 @@ describe("what switched a job off is recorded", () => {
     await pass(1);
     expect(job).toMatchObject({ enabled: false, finished: true });
     cron.update(job.id, { schedule: "0 9 6 1 *" });
-    expect(job.finished).toBeUndefined();
+    expect(job.finished).toBe(false);
     cron.toggle(job.id);
     await pass(24 * 60);
     expect(started).toEqual(["once@1", "once@1260"]);
@@ -255,6 +256,120 @@ it("an interval's next run is its timer's, also after the clock jumped as a slee
   vi.spyOn(cron, "executeJob").mockImplementation(async () => { at.push(Date.now()); });
   await pass(50);
   expect(at).toEqual([due, due + 30 * MIN]);
+});
+
+/** Put `jobs` in jobs.json the way a sync does: the file replaced under the running service. */
+const sync = (change: (job: CronJob) => CronJob): void => {
+  const file = join(dataDir, "cron", "jobs.json");
+  writeFileSync(file, JSON.stringify((JSON.parse(readFileSync(file, "utf-8")) as CronJob[]).map(change)));
+  utimesSync(file, new Date(Date.now() + 3600_000), new Date(Date.now() + 3600_000));
+};
+
+it("an interval longer than one timer can wait runs when it is due, and says when that is", async () => {
+  const job = make("month", "30d");
+  const day = 24 * 60;
+  await pass(25 * day);
+  expect(started).toEqual([]);
+  expect(Date.parse(cron.getNextRunAt(job)!)).toBe(START + 30 * day * MIN);
+  await pass(40 * day);
+  expect(started).toEqual([`month@${30 * day}`, `month@${60 * day}`]);
+  cron.toggle(job.id);
+  await pass(40 * day);
+  expect(started).toHaveLength(2);
+});
+
+describe("a run that was missed is caught up once", () => {
+  it("and not when the run going as settings are saved was that one", async () => {
+    takes = { a: 0.5, b: 4 };
+    make("a", "5 12 * * *");
+    make("b", "5 12 * * *");
+    await pass(5.2);
+    cron.updateSettings({ maxConcurrent: 9 });
+    await pass(60);
+    expect(started).toEqual(["a@5", "b@5"]);
+    expect(cron.list().flatMap(skips)).toEqual([]);
+  });
+
+  it("nor when it was made, in seconds, just before", async () => {
+    make("a", "5 12 * * *");
+    await pass(5.1);
+    vi.setSystemTime(Date.now() + 70_000); // the next minute, and later in it than the run ended in its own
+    cron.updateSettings({ maxConcurrent: 9 });
+    await pass(60);
+    expect(started).toHaveLength(1);
+  });
+
+  it("but when nothing ran it, it is, and a failure of that is tried again", async () => {
+    make("a", "5 12 * * *");
+    cron.updateSettings({ enabled: false });
+    await pass(20);
+    outcome = () => { throw new Error("no network"); };
+    cron.updateSettings({ enabled: true });
+    await pass(1);
+    expect(started).toEqual(["a@21"]);
+    await pass(5);
+    expect(started.length).toBeGreaterThan(1);
+  });
+});
+
+describe("one-time jobs that ended before that was recorded", () => {
+  it("are marked from their history as they are loaded, once", async () => {
+    const at = (name: string, schedule = "1 12 5 1 *"): CronJob => make(name, schedule, { once: true });
+    const [ran, moved, paused, byHand, every] = [at("ran"), at("moved"), at("paused", "0 9 6 11 *"), at("byHand", "0 9 6 11 *"), at("every", "1m")];
+    await cron.executeJob(byHand, { manual: true });
+    for (const job of [paused, byHand]) cron.toggle(job.id);
+    await pass(2);
+    cron.update(moved.id, { schedule: "0 9 7 11 *" });
+    sync(({ finished: _unrecorded, ...job }) => job);
+    const names = (): string[] => cron.list().filter((job) => job.finished).map((job) => job.name).sort();
+    expect(names()).toEqual(["every", "ran"]);
+    expect([every, ran].map(({ id }) => cron.get(id)?.enabled)).toEqual([false, false]);
+    cron.update(ran.id, { schedule: "0 9 8 11 *" }); // given another day: what ran before is not that
+    sync((job) => job);
+    expect(names()).toEqual(["every"]);
+  });
+});
+
+describe("a sync that replaces jobs.json during a run", () => {
+  it("does not lose the pause after the fifth failure", async () => {
+    const job = make("a", "5m");
+    takes = { a: 1 };
+    outcome = () => ({ output: "", status: "failed", errorMessage: "no" });
+    await pass(25.5);
+    sync((synced) => ({ ...synced, consecutiveFailures: 0 }));
+    cron.list(); // reads it again
+    await pass(60);
+    expect(started).toHaveLength(5);
+    expect(cron.get(job.id)).toMatchObject({ enabled: false, pausedAfterFailures: 5 });
+    expect((JSON.parse(readFileSync(join(dataDir, "cron", "jobs.json"), "utf-8")) as CronJob[])[0].enabled).toBe(false);
+  });
+
+  it.each([["", true], [", also where the synced one is paused", false]])("nor that a one-time job has had its run%s", async (_how, enabled) => {
+    const job = make("once", "1 12 5 1 *", { once: true });
+    takes = { once: 1 };
+    await pass(1.5);
+    sync((synced) => ({ ...synced, enabled }));
+    cron.list();
+    await pass(5);
+    expect(cron.get(job.id)).toMatchObject({ enabled: false, finished: true, lastStatus: "success" });
+  });
+});
+
+it("failures that pause a job are told once in the inbox, until it is resumed or deleted", async () => {
+  const notices = () => listInbox().items.filter((item) => item.title.includes('"Backup" is paused'));
+  const open = () => notices().filter((item) => !item.resolvedAt);
+  const job = make("Backup", "5m");
+  outcome = () => ({ output: "", status: "failed", errorMessage: "disk full" });
+  await pass(60);
+  expect(open()).toHaveLength(1);
+  expect(open()[0]).toMatchObject({ kind: "notice", title: 'Scheduled job "Backup" is paused', needsYou: true });
+  expect(open()[0].body).toMatch(/failed 5 times in a row.*disk full[^]*Resume it on the Missions page/);
+  cron.toggle(job.id);
+  expect(open()).toEqual([]);
+  await pass(60);
+  expect(open()).toHaveLength(1);
+  await cron.delete(job.id);
+  expect(open()).toEqual([]);
 });
 
 // Measured on the service as it was before job-starts.ts.

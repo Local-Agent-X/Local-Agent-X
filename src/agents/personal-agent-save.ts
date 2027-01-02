@@ -107,20 +107,21 @@ export async function savePersonalAgentChange(
 }
 
 /**
- * Failures paused a job's schedule (cron-service.ts): the agent's record says it
- * is paused too, so its page shows it, a later change to the agent does not start
- * it again unasked, and Resume there is what does. All of the job waits, its
- * triggers included, as when the user pauses it. Nothing else of the agent's is
- * scheduled again: the schedule is paused already.
+ * A job's schedule was paused or resumed where the agent's record is not what
+ * was changed (cron-service.ts tellAgent: failures, the Missions page): the
+ * record says the same, so the agent's page shows it and a later change to the
+ * agent does not undo it. All of the job waits while paused, its triggers
+ * included. The schedule is as it should be already, so nothing is scheduled
+ * again.
  */
-export function pauseFailedAgentJob(
-  { agentId, jobId }: { agentId: string; jobId: string },
+export function setAgentJobPaused(
+  { agentId, jobId, paused }: { agentId: string; jobId: string; paused: boolean },
   broadcast: (frame: typeof PERSONAL_AGENTS_CHANGED_FRAME) => unknown,
   store = AgentTemplateStore.getInstance(),
 ): void {
   const agent = store.get(agentId);
-  if (!isPersonalAgent(agent) || !agent.personal.jobs.some((job) => job.id === jobId && !job.paused)) return;
-  updatePersonalAgent(agentId, { jobs: agent.personal.jobs.map((job) => (job.id === jobId ? { ...job, paused: true } : job)) }, store);
+  if (!isPersonalAgent(agent) || !agent.personal.jobs.some((job) => job.id === jobId && (job.paused === true) !== paused)) return;
+  updatePersonalAgent(agentId, { jobs: agent.personal.jobs.map((job) => (job.id === jobId ? { ...job, paused } : job)) }, store);
   announceHooks();
   broadcast(PERSONAL_AGENTS_CHANGED_FRAME);
 }

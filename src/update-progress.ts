@@ -139,6 +139,20 @@ export function promoteToInstalling(): void {
   if (run) run.mode = "installing";
 }
 
+let installs = 0;
+
+/** Runs an install from its click to its end, network checks before the bar
+ *  starts included: cut off in between, it is undone. */
+export async function whileInstalling<T>(install: () => Promise<T>): Promise<T> {
+  installs++;
+  try { return await install(); } finally { installs--; }
+}
+
+/** Whether an install is under way, whoever started it: no restart may happen now. */
+export function isInstallingUpdate(): boolean {
+  return installs > 0 || run?.mode === "installing";
+}
+
 /** The run ended (prepared, installed, or failed): the bar goes away or shows ready. */
 export function endUpdateProgress(): void {
   run = null;

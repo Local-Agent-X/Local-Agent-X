@@ -455,13 +455,13 @@ export function programsStillRunning(startedBy: string): string[] {
   return [...SESSIONS.values()].filter((s) => s.startedBy === startedBy && s.exitedAt === null && !s.keptAs).map((s) => s.command);
 }
 
-/** Commands still running that end by themselves (`endsBy`): work a restart
- *  would cut off. A dev server never ends, so it holds nothing up. */
-export function commandsStillRunning(): number {
-  let n = 0;
-  for (const s of SESSIONS.values()) if (s.exitedAt === null && s.endsBy !== undefined) n++;
-  return n;
+/** Commands still running that end by themselves (`endsBy`), by session: work a
+ *  restart would cut off. A dev server never ends, so it holds nothing up. */
+export function runningCommandIds(): string[] {
+  return [...SESSIONS].filter(([, s]) => s.exitedAt === null && s.endsBy !== undefined).map(([id]) => id);
 }
+
+export const commandsStillRunning = (): number => runningCommandIds().length;
 
 export function runningSessionsForPath(absPath: string): { sessionId: string; command: string }[] {
   const target = resolve(absPath);

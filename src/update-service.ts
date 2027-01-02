@@ -20,6 +20,7 @@ import { isLocalOnlyMode, LOCAL_ONLY_BLOCK_MESSAGE } from "./local-only-policy.j
 import { composeGitArgs, execGit } from "./git-safety.js";
 import { inboxUpdateAvailable, inboxUpdateCurrent } from "./inbox/producers.js";
 import { readyUpdate } from "./update-staging.js";
+import { whileInstalling } from "./update-progress.js";
 
 export interface UpdateCheckResult {
   localVersion: string;
@@ -271,7 +272,15 @@ export async function sourceIncludes(commit: string): Promise<boolean | null> {
  * the machine lock. Does NOT restart — the caller decides (the route tells the
  * browser user to restart; apply_update triggers a relaunch).
  */
-export async function applyUpdateNow(): Promise<ApplyUpdateResult> {
+let applying: Promise<ApplyUpdateResult> | null = null;
+
+/** Installs the newest version. Asked for again while it does, from the app, the
+ *  agent or the phone, it is the same install with the same result. */
+export function applyUpdateNow(): Promise<ApplyUpdateResult> {
+  return applying ??= whileInstalling(installNewest).finally(() => { applying = null; });
+}
+
+async function installNewest(): Promise<ApplyUpdateResult> {
   if (isLocalOnlyMode()) {
     return { ok: false, held: true, fromCommit: "", toCommit: "", detail: LOCAL_ONLY_BLOCK_MESSAGE };
   }

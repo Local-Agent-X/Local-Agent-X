@@ -17,6 +17,8 @@ const box = vi.hoisted(() => ({
   commands: 0,
   notices: [] as string[],
   reports: [] as unknown[],
+  localOnly: false,
+  turnLocalOnly: () => {},
 }));
 vi.mock("./desktop-bridge.js", () => ({ desktopBridgeAvailable: () => box.bridge, desktopRelaunchApp: box.relaunch }));
 vi.mock("./update-service.js", () => ({
@@ -24,7 +26,8 @@ vi.mock("./update-service.js", () => ({
   sourceCommit: async () => box.files, sourceIncludes: async () => box.includes,
 }));
 vi.mock("./canonical-loop/index.js", () => ({ listActiveCanonicalOps: () => box.ops }));
-vi.mock("./tools/process-session.js", () => ({ commandsStillRunning: () => box.commands }));
+vi.mock("./tools/process-session.js", () => ({ commandsStillRunning: () => box.commands, runningCommandIds: () => Array.from({ length: box.commands }, (_, i) => `c${i}`) }));
+vi.mock("./local-only-policy.js", () => ({ isLocalOnlyMode: () => box.localOnly, registerLocalOnlyTeardown: (_name: string, teardown: () => void) => { box.turnLocalOnly = teardown; } }));
 vi.mock("./inbox/producers.js", () => ({ inboxUpdateFromPhone: (id: string) => { box.notices.push(id); } }));
 vi.mock("./restart-notify.js", () => ({
   askForRestartReport: (_args: unknown, request: unknown) => { box.reports.push(request); return "in the inbox"; },
@@ -49,7 +52,7 @@ const restarted = async (): Promise<void> => {
 };
 
 beforeEach(async () => {
-  Object.assign(box, { bridge: true, files: OLD, includes: null, check: AVAILABLE, ops: [], commands: 0, notices: [], reports: [] });
+  Object.assign(box, { bridge: true, files: OLD, includes: null, check: AVAILABLE, ops: [], commands: 0, notices: [], reports: [], localOnly: false });
   box.relaunch.mockClear();
   box.apply.mockReset().mockImplementation(async () => { box.files = NEW; return { ok: true, fromCommit: "aaaaaaa", toCommit: "bbbbbbb", detail: "" }; });
   rmSync(join(getLaxDir(), "update-from-phone.json"), { force: true });
@@ -196,11 +199,59 @@ describe("running work", () => {
 
   it("is cut off only by Restart now", async () => {
     await installOverWork();
-    expect(phone.restartNowFromPhone()).toBeNull();
+    expect(phone.restartNowFromPhone((await phone.phoneUpdateStatus()).work!.stamp)).toBeNull();
     expect(box.relaunch).toHaveBeenCalledOnce();
-    expect(phone.restartNowFromPhone()).toBe("No restart is waiting.");
+    expect(phone.restartNowFromPhone("")).toEqual({ error: "No restart is waiting." });
     vi.advanceTimersByTime(gate.RESTART_POLL_MS * 5);
     expect(box.relaunch).toHaveBeenCalledOnce();
+  });
+
+  it("Restart now is refused over more than the phone showed, and taken over less", async () => {
+    await installOverWork();
+    const shown = (await phone.phoneUpdateStatus()).work!.stamp;
+    expect(shown).not.toContain("chat");
+    box.ops = [...box.ops, { opId: "later", state: "queued" }];
+    expect(phone.restartNowFromPhone(shown)).toEqual({ error: expect.stringContaining("2 running tasks"), moreRunning: true });
+    expect(phone.restartNowFromPhone("")).toMatchObject({ moreRunning: true });
+    box.ops = [{ opId: "other", state: "running" }];
+    expect(phone.restartNowFromPhone(shown), "another task in its place").toMatchObject({ moreRunning: true });
+    box.ops = [];
+    box.commands = 1;
+    expect(phone.restartNowFromPhone(shown)).toMatchObject({ moreRunning: true });
+    expect(box.relaunch).not.toHaveBeenCalled();
+    box.commands = 0;
+    expect(phone.restartNowFromPhone(shown)).toBeNull();
+    expect(box.relaunch).toHaveBeenCalledOnce();
+  });
+
+  it("neither button touches a restart the phone did not start", async () => {
+    box.ops = [{ opId: "chat", state: "running" }];
+    const restart = vi.fn();
+    gate.restartWhenIdle({ kind: "server", restart });
+    expect(phone.restartNowFromPhone((await phone.phoneUpdateStatus()).work!.stamp)).toEqual({ error: "No restart is waiting." });
+    expect(phone.cancelRestartFromPhone()).toBe("No restart is waiting.");
+    gate.restartWhenIdle({ kind: "app", restart });
+    expect((await phone.phoneUpdateStatus()).canCancel).toBe(false);
+    expect(phone.cancelRestartFromPhone()).toContain("waiting for this restart too");
+    expect(gate.pendingRestart()).toBe("app");
+    expect(restart).not.toHaveBeenCalled();
+  });
+
+  it("local-only mode, which cuts off the phone's Cancel, takes its restart back", async () => {
+    await installOverWork();
+    box.turnLocalOnly();
+    expect(gate.pendingRestart()).toBeNull();
+    gate.restartWhenIdle({ kind: "app", restart: () => {} });
+    box.turnLocalOnly();
+    expect(gate.pendingRestart(), "the agent's stays").toBe("app");
+  });
+
+  it("local-only mode turned on during the install: no restart follows", async () => {
+    phone.startUpdateFromPhone();
+    box.localOnly = true;
+    await phone._phoneInstallForTest();
+    expect(box.apply).toHaveBeenCalledOnce();
+    expect(gate.pendingRestart()).toBeNull();
   });
 
   it("Cancel leaves the update installed, and it can be restarted into later", async () => {
@@ -224,6 +275,66 @@ describe("running work", () => {
     expect((await phone.phoneUpdateStatus()).canCancel).toBe(false);
     expect(phone.cancelRestartFromPhone()).toContain("waiting for this restart too");
     expect(gate.pendingRestart()).toBe("app");
+  });
+});
+
+describe("an install and a restart never overlap", () => {
+  const heldInstall = (): (() => void) => {
+    let finish = (): void => {};
+    box.apply.mockImplementation(() => new Promise((resolve) => { finish = () => { box.files = NEW; resolve({ ok: true, detail: "" }); }; }));
+    return () => finish();
+  };
+
+  it("the agent's restart waits for an install the phone started", async () => {
+    const finish = heldInstall();
+    box.ops = [{ opId: "chat", state: "running" }];
+    const server = vi.fn();
+    gate.restartWhenIdle({ kind: "server", restart: server });
+    phone.startUpdateFromPhone();
+    await vi.waitFor(() => expect(box.apply).toHaveBeenCalled());
+    box.ops = [];
+    vi.advanceTimersByTime(gate.RESTART_SETTLE_MS + gate.RESTART_POLL_MS * 20);
+    expect(server).not.toHaveBeenCalled();
+    finish();
+    await phone._phoneInstallForTest();
+    vi.advanceTimersByTime(gate.RESTART_POLL_MS);
+    expect(box.relaunch, "one restart, into the new version").toHaveBeenCalledOnce();
+    expect(server).not.toHaveBeenCalled();
+  });
+
+  it("the phone's restart waits for an install the computer started, Restart now too", async () => {
+    box.ops = [{ opId: "chat", state: "running" }];
+    phone.startUpdateFromPhone();
+    await phone._phoneInstallForTest();
+    let finish = (): void => {};
+    const install = progress.whileInstalling(() => new Promise<void>((resolve) => { finish = resolve; }));
+    const status = await phone.phoneUpdateStatus();
+    expect(status.state).toBe("installing");
+    expect(phone.restartNowFromPhone(status.work!.stamp)).toEqual({ error: expect.stringContaining("being installed") });
+    box.ops = [];
+    vi.advanceTimersByTime(gate.RESTART_SETTLE_MS + gate.RESTART_POLL_MS * 20);
+    expect(box.relaunch).not.toHaveBeenCalled();
+    finish();
+    await install;
+    vi.advanceTimersByTime(gate.RESTART_POLL_MS);
+    expect(box.relaunch).toHaveBeenCalledOnce();
+  });
+
+  it("a press during the computer's install, before its bar starts, joins it", async () => {
+    const install = progress.whileInstalling(() => new Promise<void>((resolve) => { setTimeout(resolve, 1000); }));
+    expect(phone.startUpdateFromPhone()).toBeNull();
+    const status = await phone.phoneUpdateStatus();
+    expect(status.state).toBe("installing");
+    expect(status.last).toBeUndefined();
+    expect(box.apply).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(1000);
+    await install;
+  });
+
+  it("nothing is installed while the server is about to be restarted", () => {
+    gate.restartWhenIdle({ kind: "server", restart: () => {} });
+    vi.advanceTimersByTime(gate.RESTART_SETTLE_MS);
+    expect(phone.startUpdateFromPhone()).toContain("is restarting");
   });
 });
 

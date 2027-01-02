@@ -280,7 +280,7 @@ Loose files at the root of `src/` (entry + cross-cutting surfaces).
 | `src/update-rollback-state.ts` | S |
 | `src/update-rollback.ts` | M |
 | `src/update-rolling.ts` | S |
-| `src/update-service.ts` | S |
+| `src/update-service.ts` | M |
 | `src/update-staging.ts` | S |
 | `src/user-notice.ts` | S |
 | `src/worker-session.ts` | S |

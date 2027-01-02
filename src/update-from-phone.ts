@@ -6,8 +6,9 @@
  * applyUpdateNow (update-service.ts), with its checks and its lock; the restart
  * waits for running work at the same gate as the Restart button and the agent's
  * apply_update (update-restart-gate.ts), and "Restart now" and "Cancel" are that
- * button's own two ways out. The phone sends nothing but the press: it can't name
- * a version, a source or a path.
+ * button's own two ways out. The phone sends nothing but the press, and with
+ * "Restart now" the stamp of the work it showed: it can't name a version, a source
+ * or a path.
  *
  * A phone loses its link when the app restarts, so it can't be told how that
  * went. The run is therefore on record in the data dir, and the next server says
@@ -25,14 +26,15 @@ import { redactCredentials } from "./security/secrets/credentials.js";
 import { desktopBridgeAvailable, desktopRelaunchApp } from "./desktop-bridge.js";
 import { inboxUpdateFromPhone } from "./inbox/producers.js";
 import { getLaxDir } from "./lax-data-dir.js";
+import { isLocalOnlyMode, registerLocalOnlyTeardown } from "./local-only-policy.js";
 import { createLogger } from "./logger.js";
 import { askForRestartReport, restartAndReport } from "./restart-notify.js";
 import { safeErrorMessage } from "./server-utils.js";
 import { readInterruptedUpdate } from "./update-interrupted.js";
-import { updateProgress } from "./update-progress.js";
+import { isInstallingUpdate, updateProgress, whileInstalling } from "./update-progress.js";
 import {
-  canCancelRestart, cancelRestart, isIdle, pendingRestart, relaunchUnderWay, restartNow, restartWhenIdle, runningWork,
-  type RunningWork,
+  canCancelPhoneRestart, cancelPhoneRestart, describeRunningWork, isIdle, pendingRestart, restartNow, restartUnderWay,
+  restartWhenIdle, runningWork, workStamp, type RunningWork,
 } from "./update-restart-gate.js";
 import { applyUpdateNow, checkForUpdate, sourceCommit, sourceIncludes, type UpdateCheckResult } from "./update-service.js";
 import { atomicWriteFileSync } from "./util/json-store.js";
@@ -66,8 +68,8 @@ export interface PhoneUpdateStatus {
   /** The phone's run under way. */
   runId?: string;
   progress?: { label: string; percent: number; stepNumber?: number; stepCount?: number };
-  /** What a restart now would cut off. */
-  work?: RunningWork;
+  /** What a restart now would cut off; "Restart now" sends the stamp back. */
+  work?: RunningWork & { stamp: string };
   canCancel?: boolean;
   /** Why the check failed. */
   reason?: string;
@@ -151,6 +153,9 @@ async function readAtBoot(): Promise<{ running: InstalledVersion; commit: string
 /** The server listens: note what runs, before any update can change the files,
  *  and work out how the phone's last run went. */
 export function notePhoneUpdateAtBoot(): Promise<unknown> {
+  // Local-only mode cuts the phone off, and with it the phone's Cancel: its
+  // restart goes too, and the update starts at the next one.
+  registerLocalOnlyTeardown("phone-update-restart", () => { cancelPhoneRestart(); });
   return booted ??= readAtBoot();
 }
 
@@ -167,9 +172,9 @@ async function restartOwed(runningCommit: string): Promise<string | null> {
 
 /** An install, a restart waiting, or one on its way: a press starts nothing beside it. */
 function underWay(): "installing" | "waiting" | "restarting" | null {
-  if (installing || updateProgress(false).mode === "installing") return "installing";
+  if (installing || isInstallingUpdate()) return "installing";
   if (pendingRestart() === "app") return isIdle(runningWork()) ? "restarting" : "waiting";
-  return relaunchUnderWay(RELAUNCH_TAKES_MS) ? "restarting" : null;
+  return restartUnderWay(RELAUNCH_TAKES_MS) === "app" ? "restarting" : null;
 }
 
 /** The check under way, one for every phone that asks meanwhile. */
@@ -186,7 +191,7 @@ async function checkInTime(): Promise<UpdateCheckResult | null> {
 export async function phoneUpdateStatus(): Promise<PhoneUpdateStatus> {
   const { running, commit } = await atBoot();
   const base = {
-    bootId, running, work: runningWork(),
+    bootId, running, work: { ...runningWork(), stamp: workStamp() },
     ...(desktopBridgeAvailable() ? {} : { cannot: NO_DESKTOP_APP }),
     ...(process.platform === "linux" ? { mayNotReopen: true as const } : {}),
     ...(record && !record.outcome ? { runId: record.id } : {}),
@@ -197,7 +202,7 @@ export async function phoneUpdateStatus(): Promise<PhoneUpdateStatus> {
     const { mode, label, percent, stepNumber, stepCount } = updateProgress(false);
     return { ...base, state: active, ...(mode === "installing" ? { progress: { label, percent, stepNumber, stepCount } } : {}) };
   }
-  if (active) return { ...base, state: active, canCancel: canCancelRestart() };
+  if (active) return { ...base, state: active, canCancel: canCancelPhoneRestart() };
 
   const check = await checkInTime();
   if (!check) return { ...base, state: "checking" };
@@ -209,10 +214,12 @@ export async function phoneUpdateStatus(): Promise<PhoneUpdateStatus> {
   return check.error ? { ...base, state: "check-failed", reason: words(check.error) } : { ...base, ...shell, state: "current" };
 }
 
-/** Relaunch once nothing is running; the next server reports it in the inbox. */
+/** Relaunch once nothing is running; the next server reports it in the inbox.
+ *  Not in local-only mode, turned on meanwhile: the phone could not cancel it. */
 function restartToFinish(from: string, to: string): void {
+  if (isLocalOnlyMode()) return;
   askForRestartReport({}, { reason: `update to ${short(to)}`, update: { from: short(from), to: short(to) } });
-  restartWhenIdle({ kind: "app", restart: () => restartAndReport(RELAUNCH_BUDGET_MS, desktopRelaunchApp) });
+  restartWhenIdle({ kind: "app", fromPhone: true, restart: () => restartAndReport(RELAUNCH_BUDGET_MS, desktopRelaunchApp) });
 }
 
 async function install(run: RunRecord, started: Promise<{ commit: string }>): Promise<void> {
@@ -248,21 +255,29 @@ async function install(run: RunRecord, started: Promise<{ commit: string }>): Pr
 export function startUpdateFromPhone(): string | null {
   if (!desktopBridgeAvailable()) return NO_DESKTOP_APP;
   if (underWay()) return null;
+  if (restartUnderWay(RELAUNCH_TAKES_MS)) return "Local Agent X is restarting. Try again in a moment.";
   const run: RunRecord = { id: randomUUID(), at: Date.now(), from: "" };
   record = run;
-  installing = install(run, atBoot().then((found) => { record = run; return found; })).finally(() => { installing = null; });
+  installing = whileInstalling(() => install(run, atBoot().then((found) => { record = run; return found; }))).finally(() => { installing = null; });
   return null;
 }
 
-/** "Restart now": over the work still running. */
-export function restartNowFromPhone(): string | null {
-  return restartNow() ? null : "No restart is waiting.";
+/** "Restart now": over the work still running, as long as it is no more than what
+ *  the phone showed. Refused for more, the phone reads the new list and asks again. */
+export function restartNowFromPhone(shown: string): { error: string; moreRunning?: true } | null {
+  const outcome = pendingRestart() === "app" ? restartNow(shown) : "none";
+  switch (outcome) {
+    case "restarting": return null;
+    case "none": return { error: "No restart is waiting." };
+    case "installing": return { error: "An update is being installed. The restart waits until it is in." };
+    case "more": return { error: `More is running by now (${describeRunningWork(runningWork())}), so nothing was cut off.`, moreRunning: true };
+  }
 }
 
 /** "Cancel": the update stays installed and starts at the next restart. */
 export function cancelRestartFromPhone(): string | null {
-  if (cancelRestart()) return null;
-  return pendingRestart() ? "Something else on the computer is waiting for this restart too, so it can't be cancelled from here." : "No restart is waiting.";
+  if (cancelPhoneRestart()) return null;
+  return pendingRestart() === "app" ? "Something else on the computer is waiting for this restart too, so it can't be cancelled from here." : "No restart is waiting.";
 }
 
 /** Test seam: the process ends, and what is in memory with it. */

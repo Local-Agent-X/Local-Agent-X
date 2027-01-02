@@ -142,7 +142,8 @@ export const DEVICE_HTTP_ROUTES: ReadonlyArray<{ path: RegExp; methods: readonly
   // one, and all of /api/projects (folders, agents, secrets, tools), stays out.
   { path: /^\/api\/project-names$/, methods: ["GET", "POST"] },
   // Update this app (update-from-phone.ts), by the owner's call (2027-01-01): where
-  // the update stands, and three presses that carry nothing. The phone can't name a
+  // the update stands, and three presses. One carries the stamp of the running work it
+  // showed (updates-phone.ts), the others nothing. The phone can't name a
   // version, a source or a path, and the restart waits for running work as the
   // desktop's own does. The desktop's /api/updates routes stay out.
   { path: /^\/api\/updates\/phone$/, methods: ["GET"] },

@@ -61,6 +61,12 @@ const NOT_STORED_TEXT: Record<string, Record<string, string>> = {
     "{ suggestions:": "capabilities suggested for the caller's own words", "agent ? { agent }": "one agent's settings, edited and posted back", "{ ok: true, runId:": "an id",
     "{ agent }": "the settings just saved", "{ error: e.message, agent:": "the settings as they now stand", "{ error: e.message, code:": "a refusal and its fixed code",
   },
+  "agents/project-page.ts": { "a[1]": "the owner's own instructions, file names and sizes, and the memory, which is a displayCopy; of the chats only when the newest was used" },
+  "agents/projects.ts": {
+    "ctx.projectStore.list()": "projects, and of their chats only when the newest was used", project: "a project's own settings, or its name alone", updated: "the settings just saved",
+    "codeFolderView(": "a folder's name and place", "await codeFolderProject": "a code folder's own settings",
+    "{ error: `Project name": "a refusal and the project that has the name", "{ error: made.error": "a refusal and its fixed code", "answer.body": "folders to pick from",
+  },
   "agents/work-claims.ts": { "{ holders, ...forChat }": "chat names and branches" },
   "app-chat.ts": {
     "{ error: refusal.error": "a refusal", "{ agents: appChatAgents()": "names and icons", "{ messages: threadHistory": "threadHistory returns a displayCopy",

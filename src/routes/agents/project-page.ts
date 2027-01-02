@@ -15,6 +15,7 @@ import { broadcastProjectsChanged } from "../../agent-store/code-folder-project.
 import type { Project } from "../../agent-store/index.js";
 import { DOCUMENT_EXTENSIONS } from "../../memory/project-docs/extract.js";
 import { projectBriefPath, readProjectBrief } from "../../memory/project-brief.js";
+import { displayCopy } from "../../session/display-copy.js";
 import type { RouteHandler, ServerContext } from "../../server-context.js";
 import { jsonResponse, safeParseBody } from "../../server-utils.js";
 import { projectActivity } from "./project-activity.js";
@@ -61,9 +62,10 @@ async function pageOf(project: Project, ctx: ServerContext): Promise<unknown> {
   };
 }
 
-/** The project's brief (memory/project-brief.ts), which its chats keep. */
+/** The project's brief (memory/project-brief.ts), which its chats keep, with
+ *  any key noted in it masked as in a chat's own rows. */
 async function memoryOf(projectId: string): Promise<{ text: string; updatedAt: number | null }> {
-  const text = await readProjectBrief(projectId);
+  const text = displayCopy(await readProjectBrief(projectId));
   const path = projectBriefPath(projectId);
   if (!text || !path) return { text: "", updatedAt: null };
   try { return { text, updatedAt: Math.round(statSync(path).mtimeMs) }; } catch { return { text, updatedAt: null }; }

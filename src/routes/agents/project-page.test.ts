@@ -119,6 +119,16 @@ describe("the page", () => {
     expect((data.accepts as string[]).every((ext) => isDocumentFile(`a${ext}`))).toBe(true);
   });
 
+  it("shows a key noted in the memory masked, as a chat's rows are", async () => {
+    const key = "ghp_" + "a1B2".repeat(10);
+    const brief = projectBriefPath(project.id)!;
+    mkdirSync(join(brief, ".."), { recursive: true });
+    writeFileSync(brief, `Deploy key ${key}.`);
+    const { text } = (await call("GET")).data.memory as { text: string };
+    expect(text).toContain("Deploy key");
+    expect(text).not.toContain(key);
+  });
+
   it("is last active when the project changed if it has no chats, and has no memory until there is some", async () => {
     const { data } = await call("GET");
     expect(data).toMatchObject({ lastActivityAt: project.updatedAt, files: [], memory: { text: "", updatedAt: null } });

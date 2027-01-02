@@ -11,6 +11,7 @@ import {
   type XaiTokens,
   type OidcEndpoints,
 } from "./xai.js";
+import { forgetProviderUsage } from "../providers/usage-windows.js";
 import { readErrorBody } from "../provider-error.js";
 
 const logger = createLogger("auth-xai");
@@ -141,6 +142,7 @@ export async function exchangeXaiCodeManually(code: string): Promise<void> {
     challenge: pending.challenge,
   });
   saveXaiTokens(tokens);
+  forgetProviderUsage("xai"); // it may be another account
   pendingXaiLogin = null;
   logger.info("[auth-xai] OAuth tokens saved (manual code paste)");
 }
@@ -169,6 +171,7 @@ export async function initiateXaiLogin(): Promise<{ authUrl: string; promise: Pr
     exchange: async (code, redirectUri) => {
       const tokens = await performXaiTokenExchange({ code, endpoints, redirectUri, verifier, challenge });
       saveXaiTokens(tokens);
+      forgetProviderUsage("xai"); // it may be another account
       // Clear pending state so a parallel manual paste doesn't double-exchange
       // (xAI invalidates auth codes on first use; the second call would 400).
       pendingXaiLogin = null;

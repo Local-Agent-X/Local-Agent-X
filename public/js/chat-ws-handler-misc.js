@@ -25,6 +25,8 @@ function refreshChangedPanels(msg) {
   // One chat's own model changed (chat-model-pin.js): redraw if it is on screen.
   if (msg.settings.sessionModel && typeof laxOnSessionModelChanged === 'function') laxOnSessionModelChanged(msg.settings.sessionModel);
   if (msg.settings.sessionPrivate && typeof laxOnSessionModelChanged === 'function') laxOnSessionModelChanged(msg.settings.sessionPrivate);
+  // The model changed, for one chat or by default: its plan's usage re-reads (side-overview-plan.js).
+  if ((msg.settings.sessionModel || msg.settings.provider) && window.laxOverview) window.laxOverview.onModelChanged();
   // A background program was stopped from the Overview (another tab): its list re-reads (side-overview.js).
   if (msg.settings.processes && window.laxOverview) window.laxOverview.refresh();
 }

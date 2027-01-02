@@ -1,5 +1,6 @@
 import type { ChatCompletionMessageParam } from "openai/resources/chat/completions.js";
-import { keepSessionContextReading } from "../../../canonical-loop/public/context-reading.js";
+import { keepSessionContextReading, sessionContextReading } from "../../../canonical-loop/public/context-reading.js";
+import { planUsageAfterTurn } from "../../../providers/plan-usage.js";
 import type { ServerContext } from "../../../server-context.js";
 import type { ServerEvent, Session } from "../../../types.js";
 import type { Role } from "../../../rbac.js";
@@ -419,6 +420,7 @@ export async function persistTurnState(input: PersistInput): Promise<void> {
   appendTurnToSession(session, withCompletionsCarried(withRecallCarried(newChatMessages, recall ?? null), backgroundCompletions));
   session.updatedAt = Date.now();
   keepSessionContextReading(session);
+  planUsageAfterTurn(sessionContextReading(session.id)?.askedProvider);
 
   if (assistantText) {
     const isTrivialCanonical =

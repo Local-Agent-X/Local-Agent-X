@@ -3,7 +3,8 @@
  * provider last reported it: Claude's five-hour and weekly limits, ChatGPT's
  * Codex limits. Each successful reply carries the numbers in its headers; the
  * latest per provider is kept in memory and served at GET /api/usage/limits,
- * which a theme's overlay draws from (a "usage left" gauge).
+ * which a theme's overlay draws from (a "usage left" gauge), and, for the plan
+ * a chat runs on, with its context reading (plan-usage.ts).
  *
  * Which provider reports what (usage-windows.test.ts holds every provider to
  * this list):
@@ -13,14 +14,19 @@
  *     unified headers; an API key's per-minute limits are not a usage window.
  *     Read off this install's own logged 429s: unified-5h and unified-7d.
  *   - Codex (ChatGPT sign-in): x-codex-primary-used-percent, 0..100, with
- *     -window-minutes and -reset-after-seconds, and the same for secondary,
- *     the header names the Codex CLI reads.
+ *     -window-minutes and -reset-at, Unix seconds, and the same for secondary:
+ *     the names the Codex CLI reads (openai/codex codex-rs/codex-api/src/
+ *     rate_limits.rs, read 2027-01-01). Older replies counted the reset in
+ *     -reset-after-seconds, which is still read when -reset-at is not there.
+ *   - Grok (subscription sign-in): not in its replies; xai-usage.ts asks xAI.
  *   - The Claude CLI route never sees a response's headers, OpenAI-compatible
  *     endpoints (Grok, GPT API, local servers) send per-minute buckets, Gemini
  *     sends none, and Ollama runs on this machine: no usage window to report.
  *
  * In memory only: a number from before a restart may be hours stale, and the
- * next reply brings a fresh one.
+ * next reply brings a fresh one. They are of one account: signing in or out
+ * forgets them (forgetProviderUsage), and a reply to a request sent before that
+ * is not recorded.
  */
 
 export interface UsageWindow {
@@ -34,7 +40,15 @@ export interface UsageWindow {
   resetsAt?: number;
 }
 
-export type UsageProvider = "anthropic" | "codex";
+export type UsageProvider = "anthropic" | "codex" | "xai";
+
+/** Asking for a provider's usage failed; cleared by the next answer. */
+export interface UsageUnavailable {
+  /** Failures since the last answer. */
+  inARow: number;
+  /** Epoch ms. */
+  askAgainAt: number;
+}
 
 export interface ProviderUsage {
   provider: UsageProvider;
@@ -90,23 +104,70 @@ export function codexUsageWindows(headers: HeaderSource, now = Date.now()): Usag
     const used = fraction(header(headers, `x-codex-${slot}-used-percent`), 100);
     if (used === null) continue;
     const minutes = Number(header(headers, `x-codex-${slot}-window-minutes`));
-    const after = Number(header(headers, `x-codex-${slot}-reset-after-seconds`));
+    const resetsAt = codexReset(headers, slot, now);
+    // A plan without this window sends it empty: nothing used, of no length.
+    if (used === 0 && !(minutes > 0) && resetsAt === undefined) continue;
     out.push({
       id: minutes > 0 ? `${minutes}m` : slot,
       label: minutes > 0 ? windowLabel(minutes) : slot,
       usedFraction: used,
-      ...(after > 0 ? { resetsAt: now + after * 1000 } : {}),
+      ...(resetsAt === undefined ? {} : { resetsAt }),
     });
   }
   return out;
 }
 
-const latest = new Map<UsageProvider, ProviderUsage>();
+function codexReset(headers: HeaderSource, slot: string, now: number): number | undefined {
+  const at = Number(header(headers, `x-codex-${slot}-reset-at`));
+  if (at > 0) return at * 1000;
+  const after = Number(header(headers, `x-codex-${slot}-reset-after-seconds`));
+  return after > 0 ? now + after * 1000 : undefined;
+}
 
-/** Keep what one successful reply said about its provider's usage windows. */
-export function recordProviderUsage(provider: UsageProvider, headers: HeaderSource, now = Date.now()): void {
+const latest = new Map<UsageProvider, ProviderUsage>();
+/** When each provider's account last changed, epoch ms. */
+const accountSince = new Map<UsageProvider, number>();
+const unavailable = new Map<UsageProvider, UsageUnavailable>();
+
+/** Keep what one reply said about its provider's usage windows. `sentAt`: when
+ *  its request went out; one from before the account changed is another's. */
+export function recordProviderUsage(provider: "anthropic" | "codex", headers: HeaderSource, now = Date.now(), sentAt = now): void {
   const windows = provider === "anthropic" ? anthropicUsageWindows(headers) : codexUsageWindows(headers, now);
-  if (windows.length > 0) latest.set(provider, { provider, windows, at: now });
+  if (windows.length > 0) recordUsageWindows(provider, windows, now, sentAt);
+}
+
+/** Keep these windows as the provider's latest. */
+export function recordUsageWindows(provider: UsageProvider, windows: UsageWindow[], now: number, sentAt: number): void {
+  if (isOfAnEarlierAccount(provider, sentAt)) return;
+  latest.set(provider, { provider, windows, at: now });
+  unavailable.delete(provider);
+}
+
+/** Asking the provider failed: what it said before is no longer shown as so. */
+export function noteUsageUnavailable(provider: UsageProvider, failure: UsageUnavailable, sentAt: number): void {
+  if (isOfAnEarlierAccount(provider, sentAt)) return;
+  latest.delete(provider);
+  unavailable.set(provider, failure);
+}
+
+export function usageUnavailable(provider: UsageProvider): UsageUnavailable | undefined {
+  return unavailable.get(provider);
+}
+
+function isOfAnEarlierAccount(provider: UsageProvider, sentAt: number): boolean {
+  return sentAt <= (accountSince.get(provider) ?? -Infinity);
+}
+
+/** The account signed in to changed, or is gone: its numbers are nobody's now. */
+export function forgetProviderUsage(provider: UsageProvider, now = Date.now()): void {
+  latest.delete(provider);
+  unavailable.delete(provider);
+  accountSince.set(provider, now);
+}
+
+/** One provider's latest report. */
+export function providerUsage(provider: UsageProvider): ProviderUsage | undefined {
+  return latest.get(provider);
 }
 
 /** Every provider's latest report, newest first. */
@@ -116,4 +177,6 @@ export function latestProviderUsage(): ProviderUsage[] {
 
 export function _resetProviderUsageForTests(): void {
   latest.clear();
+  accountSince.clear();
+  unavailable.clear();
 }

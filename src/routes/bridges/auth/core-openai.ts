@@ -3,6 +3,7 @@ import { jsonResponse, safeErrorMessage, safeParseBody } from "../../../server-u
 import { createLogger } from "../../../logger.js";
 import { cliVersionOutput, resetNpmAugmentedEnvCache } from "../../../anthropic-client/cli-path.js";
 import { CODEX_BASE_URL } from "../../../codex-client/types.js";
+import { forgetProviderUsage } from "../../../providers/usage-windows.js";
 import { cancelCodexCliLogin, startCodexCliLogin } from "./codex-cli-login.js";
 
 const logger = createLogger("routes.bridges.auth");
@@ -47,6 +48,7 @@ export const handleCoreAuthRoutes: RouteHandler = async (method, url, req, res, 
       const { unlinkSync, existsSync } = await import("node:fs");
       const authPath = getAuthPath();
       if (existsSync(authPath)) unlinkSync(authPath);
+      forgetProviderUsage("codex");
       json(200, { ok: true });
     } catch (e) { json(500, { error: safeErrorMessage(e) }); }
     return true;

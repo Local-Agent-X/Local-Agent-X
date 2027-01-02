@@ -5,7 +5,7 @@
 // work. A build wrote its spec and plan and the owner had no way to read them
 // but to ask (2026-11-25). Pure producers, loaded via a Function factory like
 // the chat-agent-feeds-*.test.ts files.
-import { describe, it, expect, beforeAll, beforeEach } from "vitest";
+import { afterEach, describe, it, expect, beforeAll, beforeEach, vi } from "vitest";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
@@ -24,6 +24,7 @@ let api: {
   overviewProcessHtml: (p: Rec | null, now: number) => string;
   overviewFileHtml: (f: Rec | null, req: Rec) => string;
   overviewContentsHtml: (items: Rec[]) => string;
+  overviewPlanSection: (plan: Rec | null, now: number, open: boolean) => string;
 };
 
 beforeAll(() => {
@@ -33,9 +34,10 @@ beforeAll(() => {
     readFileSync(join(here, "../public/js/chat-agent-feeds-ambient.js"), "utf8") + "\n" +
     readFileSync(join(here, "../public/js/chat-agent-feeds-jobs.js"), "utf8") + "\n" +
     readFileSync(join(here, "../public/js/side-overview-detail.js"), "utf8") + "\n" +
+    readFileSync(join(here, "../public/js/side-overview-plan.js"), "utf8") + "\n" +
     readFileSync(join(here, "../public/js/side-overview.js"), "utf8");
   // eslint-disable-next-line no-new-func
-  api = new Function("md", src + "\nreturn { overviewWork, overviewSortDocs, overviewHtml, overviewDocHtml, overviewDocToOpen, overviewContextHtml, overviewProcessHtml, overviewFileHtml, overviewContentsHtml };")((t: string) => `<p>${t}</p>`);
+  api = new Function("md", src + "\nreturn { overviewWork, overviewSortDocs, overviewHtml, overviewDocHtml, overviewDocToOpen, overviewContextHtml, overviewProcessHtml, overviewFileHtml, overviewContentsHtml, overviewPlanSection };")((t: string) => `<p>${t}</p>`);
 });
 
 const NOW = 1_700_000_000_000;
@@ -341,6 +343,147 @@ describe("the Context row", () => {
     await settle();
     win.laxOverview.onTabHidden();
     expect(contextAsks()).toHaveLength(2);
+  });
+});
+
+// 2027-01-01: "I want users to be able to see their usage remaining ... in the
+// right sidebar by context."
+describe("Plan usage", () => {
+  const at = new Date(2027, 0, 5, 15, 0).getTime();
+  const plan = {
+    provider: "anthropic", label: "Anthropic Claude", state: "reported", at,
+    windows: [{ id: "5h", label: "5-hour limit", remainingPercent: 62, resetsAt: at + 42 * 60_000 }, { id: "7d", label: "Weekly limit (Opus)", remainingPercent: 8, resetsAt: at + 3 * 86_400_000 }],
+  };
+  const text = (e: Element | null) => e!.textContent!.replace(/\s+/g, " ").trim();
+  const time = (ms: number) => new Date(ms).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+
+  it("is one line: what is left of each limit, with how old it is once it is", () => {
+    const el = toEl(api.overviewPlanSection(plan, at + 60_000, false));
+    expect([...el.querySelectorAll(".overview-plan-window")].map(text)).toEqual(["5-hour 62% left", "Weekly (Opus) 8% left"]);
+    expect(el.querySelector(".low")!.textContent).toBe("8% left");
+    expect(el.textContent).not.toContain("As of");
+    expect(el.querySelector("[data-overview-plan]")!.getAttribute("aria-expanded")).toBe("false");
+    expect(text(toEl(api.overviewPlanSection(plan, at + 11 * 60_000, false)))).toContain("As of " + time(at).replace(/\s+/g, " "));
+  });
+
+  it("opens on a bar and a reset time for each", () => {
+    const el = toEl(api.overviewPlanSection(plan, at + 60_000, true));
+    expect([...el.querySelectorAll(".overview-bar")].map((b) => [b.getAttribute("aria-label"), (b.firstElementChild as HTMLElement).style.width]))
+      .toEqual([["5-hour limit, 62% left", "62%"], ["Weekly limit (Opus), 8% left", "8%"]]);
+    const limits = [...el.querySelectorAll(".overview-plan-limit")].map((e) => e.textContent);
+    expect(limits[0]).toContain("Resets " + time(at + 42 * 60_000));
+    expect(limits[1]).toContain("Resets " + new Date(at + 3 * 86_400_000).toLocaleDateString([], { weekday: "short" }) + " " + time(at));
+    expect(el.textContent).toContain("As of " + time(at));
+  });
+
+  it("drops a limit that has reset, and says why there are no numbers", () => {
+    const after = toEl(api.overviewPlanSection(plan, at + 3_600_000, false));
+    expect([...after.querySelectorAll(".overview-plan-window")].map(text)).toEqual(["Weekly (Opus) 8% left"]);
+    const all = toEl(api.overviewPlanSection(plan, at + 4 * 86_400_000, false));
+    expect(text(all)).toContain("Shows after the next reply.");
+    expect(all.querySelector("[data-overview-plan]")).toBeNull();
+    const none = toEl(api.overviewPlanSection({ provider: "x", label: "<b>X</b>", state: "none", windows: [], note: "Billed <i>per use</i>." }, at, false));
+    expect(text(none)).toBe("Plan usage<b>X</b> Billed <i>per use</i>.");
+    expect(api.overviewPlanSection(null, at, false)).toBe("");
+  });
+});
+
+describe("the Plan usage line on the page", () => {
+  type Overview = { onChatChanged: () => void; onModelChanged: () => void; refresh: () => void; onTabShown: () => void; onTabHidden: () => void; showContext: () => void };
+  const win = window as unknown as Record<string, unknown> & { laxOverview: Overview };
+  const asked: string[] = [];
+  let answer: () => Promise<{ status: number; body: unknown }>;
+  const reported = (left: number, more: Rec = {}) => ({ provider: "xai", label: "xAI Grok", state: "reported", at: Date.now(), windows: [{ id: "7d", label: "Weekly limit", remainingPercent: left }], ...more });
+  const line = () => document.querySelector(".overview-plan-line")?.textContent ?? "";
+  const settle = () => new Promise((r) => setTimeout(r, 0));
+  const plans = () => asked.filter((p) => p.includes("/context"));
+
+  beforeEach(async () => {
+    document.body.innerHTML = '<div id="overview-content"></div>';
+    win.activeChat = { id: "chat-1" };
+    win.lastContextStatus = null;
+    answer = async () => ({ status: 200, body: { known: false, planUsage: reported(70) } });
+    win.apiFetch = async (path: string) => {
+      asked.push(path);
+      const { status, body } = path.includes("/context") ? await answer() : { status: 200, body: { docs: [], processes: [] } };
+      return { status, ok: status < 400, json: async () => body };
+    };
+    win.apiJson = async (path: string) => (await (win.apiFetch as (p: string) => Promise<{ json: () => Promise<unknown> }>)(path)).json();
+    win.laxOverview.onTabHidden();
+    win.laxOverview.onChatChanged();
+    asked.length = 0;
+    win.laxOverview.onTabShown();
+    await settle();
+  });
+  afterEach(() => win.laxOverview.onTabHidden());
+
+  it("is read as the Overview opens, and again when the meter moves, the chat or its model changes", async () => {
+    expect([plans(), line()]).toEqual([["/api/sessions/chat-1/context"], "Weekly 70% left"]);
+    win.laxOverview.refresh();
+    await settle();
+    expect(plans()).toHaveLength(1);
+    answer = async () => ({ status: 200, body: { known: false, planUsage: reported(60) } });
+    win.lastContextStatus = { percentage: 1, usedTokens: 1, maxTokens: 100 };
+    win.laxOverview.refresh();
+    await settle();
+    expect([plans().length, line()]).toEqual([2, "Weekly 60% left"]);
+    answer = async () => { throw new Error("offline"); };
+    win.laxOverview.onModelChanged();
+    await settle();
+    expect([plans().length, line()]).toEqual([3, ""]);
+    answer = async () => ({ status: 404, body: { error: "Session not found", planUsage: reported(50) } });
+    win.activeChat = { id: "chat-2" };
+    win.laxOverview.onChatChanged();
+    await settle();
+    expect([plans()[3], line()]).toEqual(["/api/sessions/chat-2/context", "Weekly 50% left"]);
+  });
+
+  it("opens by a click and the keyboard, says so to the server, and reads again while newer numbers come", async () => {
+    answer = async () => ({ status: 200, body: { known: false, planUsage: reported(70, { refreshing: true }) } });
+    const row = () => document.querySelector<HTMLElement>("[data-overview-plan]")!;
+    row().focus();
+    row().dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
+    await settle();
+    expect(plans().at(-1)).toBe("/api/sessions/chat-1/context?plan=1");
+    expect([row().getAttribute("aria-expanded"), document.activeElement === row()]).toEqual(["true", true]);
+    const count = plans().length;
+    const now = Date.now();
+    vi.spyOn(Date, "now").mockReturnValue(now + 4_000);
+    try { win.laxOverview.refresh(); await settle(); } finally { vi.restoreAllMocks(); }
+    expect(plans().slice(count)).toEqual(["/api/sessions/chat-1/context"]);
+    row().click();
+    expect(row().getAttribute("aria-expanded")).toBe("false");
+  });
+
+  it("takes the open Context detail's answer", async () => {
+    answer = async () => ({ status: 200, body: { known: false, planUsage: reported(40) } });
+    asked.length = 0;
+    win.laxOverview.showContext();
+    await settle();
+    expect([plans(), line()]).toEqual([["/api/sessions/chat-1/context?detail=1"], "Weekly 40% left"]);
+  });
+
+  it("drops the answer to an older question", async () => {
+    const late: ((a: { status: number; body: unknown }) => void)[] = [];
+    answer = () => new Promise((r) => { late.push(r); });
+    win.lastContextStatus = { percentage: 2, usedTokens: 2, maxTokens: 100 };
+    win.laxOverview.refresh();
+    expect(late.length).toBeGreaterThan(0);
+    answer = async () => ({ status: 200, body: { known: false, planUsage: reported(30) } });
+    win.lastContextStatus = { percentage: 3, usedTokens: 3, maxTokens: 100 };
+    win.laxOverview.refresh();
+    await settle();
+    expect(line()).toBe("Weekly 30% left");
+    late.forEach((older) => older({ status: 200, body: { known: false, planUsage: reported(40) } }));
+    await settle();
+    expect(line()).toBe("Weekly 30% left");
+  });
+
+  it("shows nothing of it from a server that does not say", async () => {
+    answer = async () => ({ status: 200, body: { known: false } });
+    win.laxOverview.onModelChanged();
+    await settle();
+    expect(document.getElementById("overview-content")!.textContent).not.toContain("Plan usage");
   });
 });
 

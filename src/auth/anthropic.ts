@@ -7,6 +7,8 @@ import { BORROWED_SIGN_IN_MESSAGE, borrowsSignIn, readProviderCredentials, write
 import { createLogger } from "../logger.js";
 import { isLocalOnlyMode, LOCAL_ONLY_BLOCK_MESSAGE } from "../local-only-policy.js";
 import { providerErrorFieldsOf, readErrorBody, RefreshRefusedError } from "../provider-error.js";
+import { isAnthropicCliTransportEnabled } from "../anthropic-client/cli-transport.js";
+import { forgetProviderUsage } from "../providers/usage-windows.js";
 const logger = createLogger("auth-anthropic");
 
 /**
@@ -147,7 +149,6 @@ export async function getAnthropicApiKey(): Promise<string> {
   const tokens = loadAnthropicTokens();
   if (tokens?.method === "token") return `oauth:${tokens.accessToken}`;
 
-  const { isAnthropicCliTransportEnabled } = await import("../anthropic-client/cli-transport.js");
   if (isAnthropicCliTransportEnabled()) {
     // Hidden legacy path, explicitly re-enabled: the subprocess authenticates
     // from its own credential store, so the sentinel carries no bearer.
@@ -292,6 +293,15 @@ export function isAnthropicCliAuthenticated(): boolean {
   return false;
 }
 
+/** How a turn on the subscription reaches Claude: over HTTP, whose replies say
+ *  how much of the plan is used, through the hidden CLI, which does not tell
+ *  LAX, or not at all. Renews nothing and asks nobody. */
+export function claudeSignInRoute(): "http" | "cli" | null {
+  if (process.env.ANTHROPIC_OAUTH_TOKEN?.trim() || loadAnthropicTokens()) return "http";
+  if (isAnthropicCliTransportEnabled()) return "cli";
+  return isAnthropicCliAuthenticated() ? "http" : null;
+}
+
 export function saveAnthropicSetupToken(token: string): void {
   const trimmed = token.trim();
   if (!trimmed || trimmed.length < 20) {
@@ -302,6 +312,7 @@ export function saveAnthropicSetupToken(token: string): void {
     method: "token",
     provider: "anthropic",
   });
+  forgetProviderUsage("anthropic"); // it may be another account
 }
 
 // ── Delete tokens (disconnect) ──
@@ -309,4 +320,5 @@ export function saveAnthropicSetupToken(token: string): void {
 export function deleteAnthropicTokens(): void {
   const authPath = getAuthPath();
   if (existsSync(authPath)) unlinkSync(authPath);
+  forgetProviderUsage("anthropic");
 }

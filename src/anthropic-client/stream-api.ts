@@ -182,11 +182,12 @@ function requestHeaders(token: string, oauth: boolean, adaptive: boolean, betas:
 
 /** One POST to the Messages API. Every reply's headers say how much of the
  *  subscription's usage windows is spent, a refusal's included, and are kept
- *  for the theme overlay's gauge (providers/usage-windows.ts). */
+ *  for the theme overlay's gauge and the chat's plan usage (providers/usage-windows.ts). */
 async function postMessages(headers: Record<string, string>, body: Record<string, unknown>, signal: AbortSignal): Promise<Response> {
   refuseCloudModelSend("The chat model", { provider: "anthropic", model: String(body.model ?? "") });
+  const sentAt = Date.now();
   const response = await fetch(`${API_BASE}/v1/messages`, { method: "POST", headers, body: JSON.stringify(body), signal });
-  recordProviderUsage("anthropic", response.headers);
+  recordProviderUsage("anthropic", response.headers, Date.now(), sentAt);
   return response;
 }
 

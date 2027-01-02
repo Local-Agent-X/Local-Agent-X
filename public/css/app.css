@@ -1829,7 +1829,7 @@ body:not(.agents-panel-open) .side-panel-tab .agent-count,.side-panel-tab:not(.a
 .overview-bar i{display:block;height:100%;background:var(--accent)}
 .overview-dot{width:6px;height:6px;border-radius:50%;background:var(--accent);flex-shrink:0}
 .overview-bg-title{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-[data-overview-job],[data-overview-process],[data-overview-context],[data-overview-changes],[data-overview-contents]{cursor:pointer}
+[data-overview-job],[data-overview-process],[data-overview-context],[data-overview-plan],[data-overview-changes],[data-overview-contents]{cursor:pointer}
 .overview-chevron{display:inline-block;width:6px;height:6px;margin-left:8px;border-right:1.5px solid var(--muted);border-bottom:1.5px solid var(--muted);transform:rotate(-45deg);transition:transform .15s;vertical-align:middle;flex-shrink:0}
 .overview-drop-row.open .overview-chevron{transform:rotate(45deg)}
 .overview-drop-row .overview-row{align-items:center}
@@ -1869,7 +1869,7 @@ body:not(.agents-panel-open) .side-panel-tab .agent-count,.side-panel-tab:not(.a
 .overview-ctx-row{width:100%;padding:4px 0;background:none;border:none;font-family:inherit;text-align:left}
 button.overview-ctx-row{cursor:pointer;border-radius:4px}
 button.overview-ctx-row:hover{background:var(--hover)}
-[data-overview-context]:focus-visible,button.overview-ctx-row:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+[data-overview-context]:focus-visible,[data-overview-plan]:focus-visible,button.overview-ctx-row:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
 .overview-ctx-row .overview-chevron{margin-left:0}
 .ctx-swatch{width:8px;height:8px;border-radius:2px;flex-shrink:0;box-shadow:inset 0 0 0 1px color-mix(in srgb, var(--text) 15%, transparent)}
 .overview-ctx-figures{display:flex;align-items:center;gap:8px;margin-left:auto}
@@ -1877,6 +1877,19 @@ button.overview-ctx-row:hover{background:var(--hover)}
 .overview-ctx-finer{padding:0 0 4px 16px}
 .overview-ctx-name{overflow-wrap:anywhere;font-size:.74rem}
 .overview-ctx-row .overview-muted,.overview-ctx-finer .overview-muted{white-space:nowrap}
+/* How much is left of the plan. The number is always said; the color only adds to it. */
+.overview-plan-line{display:flex;flex-wrap:wrap;gap:2px 16px;flex:1;min-width:0}
+.overview-plan-window{white-space:nowrap}
+.overview-plan-name{color:var(--muted)}
+.overview-plan-left{font-variant-numeric:tabular-nums}
+.overview-plan-left.warn{color:var(--warn)}
+.overview-plan-left.low{color:var(--danger)}
+.overview-plan-note{font-size:.72rem;line-height:1.5;color:var(--muted)}
+.overview-plan-note span{color:var(--text)}
+.overview-plan-limit{margin-top:10px}
+.overview-plan-limit .overview-plan-left{margin-left:auto}
+.overview-plan-limit .overview-bar{margin:4px 0}
+.overview-plan-from{margin-top:10px;line-height:1.5}
 .overview-count{font-size:.68rem;color:var(--muted)}
 .overview-tool-name{font-family:var(--mono);font-size:.72rem;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .overview-fact{margin-left:0 !important;min-width:84px}

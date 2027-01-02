@@ -68,6 +68,8 @@ import { FakeAdapter, scriptTurn } from "./canonical-loop/fake-adapter.js";
 import { mockJsonRequest, mockResponse } from "./helpers/http-mocks.js";
 
 const MODEL = "claude-opus-5-5";
+/** Nobody is signed in here (test/plan-usage.test.ts has the rest). */
+const SIGNED_OUT = { provider: "anthropic", label: "Anthropic Claude", state: "none", windows: [], note: "Not signed in to Claude." };
 const PIXEL = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
 const MODELS: Record<ProviderId, string> = {
   anthropic: MODEL, "anthropic-api": MODEL, codex: "gpt-6.2-sol", openai: "gpt-6.2-sol", xai: "grok-4.7",
@@ -168,12 +170,12 @@ describe("GET /api/sessions/<id>/context", () => {
     expect(gauge.map((e) => (e as { usedTokens: number }).usedTokens)).toEqual([90_000, 121_000]);
     const { status, body } = await ask();
     expect(status).toBe(200);
-    expect(body).toEqual({ known: true, ...numbers(gauge.at(-1)), breakdown: expect.any(Array), model: MODEL, turnRunning: false, compacting: false, canCompact: true });
+    expect(body).toEqual({ known: true, planUsage: SIGNED_OUT, ...numbers(gauge.at(-1)), breakdown: expect.any(Array), model: MODEL, turnRunning: false, compacting: false, canCompact: true });
   });
 
   it("is not known before anything was measured, and still says whether it can be compacted", async () => {
     saved(4);
-    expect(await ask()).toEqual({ status: 200, body: { known: false, model: MODEL, turnRunning: false, compacting: false, canCompact: false, reason: "Only 4 messages (need 10+)" } });
+    expect(await ask()).toEqual({ status: 200, body: { known: false, planUsage: SIGNED_OUT, model: MODEL, turnRunning: false, compacting: false, canCompact: false, reason: "Only 4 messages (need 10+)" } });
   });
 
   it("is not known for a model whose window nobody has measured", async () => {
@@ -249,7 +251,7 @@ describe("GET /api/sessions/<id>/context", () => {
       saved(60);
       await startOfTurn("anthropic");
       await compact();
-      expect((await ask()).body).toEqual({ known: false, model: MODEL, turnRunning: false, compacting: false, canCompact: false, reason: nothingOlder({ summary: "", coversThrough: 1 }) });
+      expect((await ask()).body).toEqual({ known: false, planUsage: SIGNED_OUT, model: MODEL, turnRunning: false, compacting: false, canCompact: false, reason: nothingOlder({ summary: "", coversThrough: 1 }) });
     });
 
     it("is of the model it was estimated for only, and gone with the app", async () => {
@@ -317,6 +319,17 @@ describe("GET /api/sessions/<id>/context", () => {
     expect((await ask()).body).toMatchObject({ compacting: false, canCompact: true });
   });
 
+  it("carries how much is left of the plan the chat's model runs on, a chat with nothing in it too", async () => {
+    saved(12);
+    sessionModelPins().set(id, { provider: "anthropic-api", model: MODEL });
+    const planUsage = { provider: "anthropic-api", label: "Anthropic API", state: "none", windows: [], note: expect.stringContaining("billed per use") };
+    expect((await ask()).body).toMatchObject({ known: false, planUsage });
+    await turn([121_000], MODEL, "anthropic-api");
+    expect((await ask()).body).toMatchObject({ known: true, planUsage });
+    sessionModelPins().set("chat-new", { provider: "gemini", model: "gemini-4-carbon" });
+    expect(await ask("/api/sessions/chat-new/context")).toMatchObject({ status: 404, body: { planUsage: { provider: "gemini", state: "none" } } });
+  });
+
   it("answers 404 for a chat it does not hold and 400 for an id that is none, and makes no chat", async () => {
     expect((await ask("/api/sessions/chat-nobody/context")).status).toBe(404);
     expect((await ask("/api/sessions/..%2Fx/context")).status).toBe(400);
@@ -360,7 +373,7 @@ describe("the reading after a restart", () => {
   it("is the last one, as before it", async () => {
     saved(12);
     const gauge = await endedTurn([90_000, 121_000]);
-    expect(await askRestarted()).toEqual({ known: true, ...numbers(gauge.at(-1)), breakdown: expect.any(Array), model: MODEL, turnRunning: false, compacting: false, canCompact: true });
+    expect(await askRestarted()).toEqual({ known: true, planUsage: SIGNED_OUT, ...numbers(gauge.at(-1)), breakdown: expect.any(Array), model: MODEL, turnRunning: false, compacting: false, canCompact: true });
     // A row the app adds later is no other conversation.
     const session = store.load(id)!;
     session.messages.push({ role: "assistant", content: "a worker finished" });

@@ -89,7 +89,8 @@ export function refreshXaiUsage(opts: { ifOld: boolean }): Promise<void> {
   const now = Date.now();
   if (isLocalOnlyMode() || !loadXaiTokens()) return Promise.resolve();
   if ((usageUnavailable("xai")?.askAgainAt ?? 0) > now) return Promise.resolve();
-  if (opts.ifOld && now - (providerUsage("xai")?.at ?? -Infinity) < FRESH_MS) return Promise.resolve();
+  const known = providerUsage("xai");
+  if (opts.ifOld && now - (known?.confirmedAt ?? known?.at ?? -Infinity) < FRESH_MS) return Promise.resolve();
   inFlight = askXai(now).finally(() => { inFlight = null; });
   return inFlight;
 }

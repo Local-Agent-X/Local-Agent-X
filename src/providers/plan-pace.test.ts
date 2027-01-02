@@ -63,7 +63,8 @@ describe("a run out that was due while the numbers were fresh", () => {
   it("is not called near with more than a tenth left", () => {
     const due = [fiveHour(usedToRunOutAt(NOW + 20 * 60_000, NOW + 3 * HOUR, 5 * HOUR), NOW + 3 * HOUR)];
     expect(after(19, due)?.text).toMatch(/^At this pace/);
-    expect(after(21, due)?.text).toBe("At the last pace we saw, you'd have run out of your 5-hour limit by now. It resets tonight.");
+    expect(warn(due, { now: NOW + 21 * 60_000, came: NOW, zone: "Asia/Tokyo" })?.text).toBe("You were using your 5-hour limit fast enough to run out before today's reset.");
+    expect(after(21, due)?.text).toBe("You were using your 5-hour limit fast enough to run out before tonight's reset.");
   });
 
   it("is over with a newer reading that carries none", () => {
@@ -164,12 +165,12 @@ describe("another plan with more left", () => {
   const grok = (used: number, came = NOW, more: Partial<UsageWindow> = {}) => plan([weekly(used, NOW + 3 * DAY, more)], came, "Grok");
   const suggestion = (others: PlanNumbers[], windows = [weekly(0.9)]) => warn(windows, { others })?.suggestion;
 
-  it("is named, the one with the most, by what holds it back first", () => {
-    expect(suggestion([grok(0.01)])).toBe("Grok has 99% left this week.");
-    expect(suggestion([grok(0.3), plan([weekly(0.1)], NOW, "ChatGPT")])).toBe("ChatGPT has 90% left this week.");
-    expect(suggestion([plan([fiveHour(0.4, NOW + 2 * HOUR), weekly(0.1)], NOW, "ChatGPT")])).toBe("ChatGPT has 60% left of its 5-hour limit.");
-    expect(suggestion([grok(0.01, NOW, { label: "monthly", lengthMs: 31 * DAY })])).toBe("Grok has 99% left this month.");
-    expect(suggestion([grok(0.01, NOW, { label: "usage", lengthMs: undefined })])).toBe("Grok has 99% left.");
+  it("is named, the one with the most, by what holds it back first, always with the time of its numbers", () => {
+    expect(suggestion([grok(0.01)])).toBe("Grok had 99% left at 6:59 PM.");
+    expect(suggestion([grok(0.3), plan([weekly(0.1)], NOW, "ChatGPT")])).toBe("ChatGPT had 90% left at 6:59 PM.");
+    expect(suggestion([plan([fiveHour(0.4, NOW + 2 * HOUR), weekly(0.1)], NOW, "ChatGPT")])).toBe("ChatGPT had 60% left of its 5-hour limit at 6:59 PM.");
+    expect(suggestion([grok(0.01, NOW, { label: "monthly", lengthMs: 31 * DAY })])).toBe("Grok had 99% left at 6:59 PM.");
+    expect(suggestion([grok(0.01, NOW, { label: "usage", lengthMs: undefined })])).toBe("Grok had 99% left at 6:59 PM.");
   });
 
   it.each<[string, PlanNumbers[]]>([
@@ -194,7 +195,7 @@ describe("another plan with more left", () => {
   it("is only ever said with a warning, and clearly more than this one has", () => {
     expect(warn([weekly(0.5)], { others: [grok(0)] })).toBeUndefined();
     const half = [weekly(0.5, NOW + 5 * DAY)];
-    expect([suggestion([grok(0.21)], half), suggestion([grok(0.19)], half)]).toEqual([undefined, "Grok has 81% left this week."]);
+    expect([suggestion([grok(0.21)], half), suggestion([grok(0.19)], half)]).toEqual([undefined, "Grok had 81% left at 6:59 PM."]);
   });
 });
 

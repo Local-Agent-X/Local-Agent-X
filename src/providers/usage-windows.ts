@@ -61,7 +61,12 @@ export interface ProviderUsage {
   at: number;
   /** With no windows: the provider names the running one and says no use of it yet. */
   notYet?: Pick<UsageWindow, "label"> & { resetsAt: number };
+  /** When the provider last answered without numbers, and these still held. */
+  confirmedAt?: number;
 }
+
+/** Two ends of one period may be said this far apart. */
+const SAME_RESET_MS = 60_000;
 
 type HeaderSource = Headers | Record<string, string | undefined> | { get(name: string): string | null };
 
@@ -155,17 +160,19 @@ export function recordUsageWindows(provider: UsageProvider, windows: UsageWindow
   unavailable.delete(provider);
 }
 
-/** The provider answered, and has no use to report yet. Not the same as none. */
+/** The provider answered, and has no use to report. Not the same as none: what
+ *  it reported earlier in the same period stands, with its own time. */
 export function recordNoUsageYet(provider: UsageProvider, notYet: NonNullable<ProviderUsage["notYet"]>, now: number, sentAt: number): void {
   if (isOfAnEarlierAccount(provider, sentAt)) return;
-  latest.set(provider, { provider, windows: [], at: now, notYet });
+  const before = latest.get(provider);
+  const holds = before?.windows.some((w) => w.label === notYet.label && Math.abs((w.resetsAt ?? 0) - notYet.resetsAt) <= SAME_RESET_MS);
+  latest.set(provider, before && holds ? { ...before, confirmedAt: now } : { provider, windows: [], at: now, notYet });
   unavailable.delete(provider);
 }
 
 /** Asking the provider failed: what it said before is no longer shown as so. */
 export function noteUsageUnavailable(provider: UsageProvider, failure: UsageUnavailable, sentAt: number): void {
   if (isOfAnEarlierAccount(provider, sentAt)) return;
-  latest.delete(provider);
   unavailable.set(provider, failure);
 }
 
@@ -186,12 +193,12 @@ export function forgetProviderUsage(provider: UsageProvider, now = Date.now()): 
 
 /** One provider's latest report. */
 export function providerUsage(provider: UsageProvider): ProviderUsage | undefined {
-  return latest.get(provider);
+  return unavailable.has(provider) ? undefined : latest.get(provider);
 }
 
 /** Every provider's latest numbers, newest first. */
 export function latestProviderUsage(): ProviderUsage[] {
-  return [...latest.values()].filter((p) => p.windows.length > 0).sort((a, b) => b.at - a.at);
+  return [...latest.values()].filter((p) => p.windows.length > 0 && !unavailable.has(p.provider)).sort((a, b) => b.at - a.at);
 }
 
 export function _resetProviderUsageForTests(): void {

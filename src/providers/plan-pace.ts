@@ -116,12 +116,13 @@ function words({ window, runsOutAt, resetsAt }: Trouble, isOneOfMany: boolean, n
   if (runsOutAt <= now) {
     return 1 - window.usedFraction <= NEARLY_OUT
       ? `You're about to run out of your ${name}. It resets ${reset.phrase}.`
-      : `At the last pace we saw, you'd have run out of your ${name} by now. It resets ${reset.phrase}.`;
+      : `You were using your ${name} fast enough to run out before ${reset.whose} reset.`;
   }
   const out = days.when(runsOutAt);
   return `At this pace you'll run out${isOneOfMany ? ` of your ${name}` : ""} ${out.phrase}, before ${out.day === reset.day ? "the limit resets" : `${reset.whose} reset`}.`;
 }
 
+/** Always with the time of its numbers: a screen that hears nothing more keeps showing it. */
 function suggested(others: readonly PlanNumbers[], left: number, now: number, days: LocalDays): string | undefined {
   const best = others.flatMap(({ name, windows, at }) => {
     // What holds its chats back first, whatever their model. One that has reset since holds nothing back.
@@ -132,14 +133,9 @@ function suggested(others: readonly PlanNumbers[], left: number, now: number, da
     // Of old numbers with no reset given, nobody can say they are this period's.
     if (!isFresh && held.some((w) => w.resetsAt === undefined)) return [];
     const has = Math.floor((1 - tightest.usedFraction) * 100 + 1e-9);
-    return has >= PLENTY_LEFT && has - left >= CLEARLY_MORE ? [{ name, has, tightest, at, isFresh }] : [];
+    return has >= PLENTY_LEFT && has - left >= CLEARLY_MORE ? [{ name, has, tightest, at }] : [];
   }).sort((a, b) => b.has - a.has)[0];
-  if (!best) return undefined;
-  return best.isFresh ? `${best.name} has ${best.has}% left${span(best.tightest)}.` : `${best.name} had ${best.has}% left${ofLimit(best.tightest)} ${days.at(best.at)}.`;
-}
-
-function span(window: UsageWindow): string {
-  return thisPeriod(window.label) || ofLimit(window);
+  return best && `${best.name} had ${best.has}% left${ofLimit(best.tightest)} ${days.at(best.at)}.`;
 }
 
 /** " this week" of a weekly limit; '' of one that is no calendar period. */

@@ -5,7 +5,7 @@
 import { randomBytes } from "node:crypto";
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { get } from "node:http";
-import { homedir } from "node:os";
+import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { deleteAnthropicTokens, saveAnthropicSetupToken } from "../src/auth/anthropic.js";
@@ -28,7 +28,7 @@ import { sessionModelPins } from "../src/session/model-pin.js";
 import type { Session } from "../src/types.js";
 import { planUsageAfterTurn, planUsageOf, refreshOldPlanUsage, type PlanUsage } from "../src/providers/plan-usage.js";
 import { PROVIDER_IDS, type ProviderId } from "../src/providers/provider-ids.js";
-import { _resetProviderUsageForTests, latestProviderUsage, recordProviderUsage } from "../src/providers/usage-windows.js";
+import { _resetProviderUsageForTests, latestProviderUsage, providerUsage, recordProviderUsage } from "../src/providers/usage-windows.js";
 import { refreshXaiUsage, xaiUsageWindow } from "../src/providers/xai-usage.js";
 import { mockJsonRequest, mockResponse } from "./helpers/http-mocks.js";
 
@@ -169,8 +169,26 @@ describe("the warning that the plan runs out before it resets", () => {
 
   it("comes with the plan's numbers, and names another connected one with more left", () => {
     runsOut();
-    expect(shown("anthropic")).toEqual({ text: expect.stringMatching(/^At this pace you'll run out .*, before .*\.$/), suggestion: "ChatGPT has 96% left this week.", until: expect.any(Number) });
+    expect(shown("anthropic")).toEqual({ text: expect.stringMatching(/^At this pace you'll run out .*, before .*\.$/), suggestion: expect.stringMatching(/^ChatGPT had 96% left at \d+:\d\d [AP]M\.$/), until: expect.any(Number) });
     for (const other of PROVIDER_IDS.filter((p) => p !== "anthropic")) expect(shown(other)).toBeUndefined();
+  });
+
+  it("names no Claude plan whose command line sign-in has ended", () => {
+    runsOut();
+    deleteAnthropicTokens();
+    expect(homedir().startsWith(tmpdir())).toBe(true); // never the real one
+    const file = join(homedir(), ".claude", ".credentials.json");
+    const cli = (expiresAt: number) => {
+      mkdirSync(join(homedir(), ".claude"), { recursive: true });
+      writeFileSync(file, JSON.stringify({ claudeAiOauth: { accessToken: "made-up-cli", expiresAt } }));
+      recordProviderUsage("anthropic", claudeSays("0.04"), NOW + 5_000, Date.now() + 1);
+      recordProviderUsage("codex", new Headers({ "x-codex-primary-used-percent": "90", "x-codex-primary-window-minutes": "10080", "x-codex-primary-reset-at": seconds(NOW + 48 * HOUR) }), NOW + 5_000);
+      return [planUsageOf("anthropic", "x", NOW + 6_000).state, shown("codex")?.suggestion];
+    };
+    try {
+      expect(cli(Date.now() + HOUR)).toEqual(["reported", expect.stringMatching(/^Claude had /)]);
+      expect(cli(Date.now() - 1)).toEqual(["none", undefined]);
+    } finally { rmSync(file, { force: true }); }
   });
 
   it("names no plan signed out of, and no hosted one in local-only mode", () => {
@@ -411,6 +429,34 @@ describe("Grok's usage, asked of xAI", () => {
     expect(planUsageOf("codex", "x").warning).not.toHaveProperty("suggestion");
   });
 
+  it("keeps the earlier number, with its own time, when a later answer of the same period leaves the percent out", async () => {
+    const { creditUsagePercent: _left, ...config } = GROK.config;
+    const says = (body: object) => reached.mockImplementation(() => Response.json({ config: body }));
+    const ask = () => refreshXaiUsage({ ifOld: false });
+    says({ ...config, creditUsagePercent: 60 });
+    await ask();
+    const { at } = grok();
+    later(4 * 60_000);
+    says(config);
+    await ask();
+    expect(grok()).toMatchObject({ state: "reported", at, windows: [{ remainingPercent: 40 }] });
+    expect(latestProviderUsage()).toMatchObject([{ at }]);
+    await refreshXaiUsage({ ifOld: true }); // it has just answered
+    expect(reached).toHaveBeenCalledTimes(2);
+    // Nor does a failure in between make it forget.
+    reached.mockImplementation(() => new Response("", { status: 500 }));
+    await ask();
+    expect([grok(), latestProviderUsage(), providerUsage("xai")]).toEqual([expect.objectContaining(NOT_NOW), [], undefined]);
+    later(6 * 60_000);
+    says(config);
+    await ask();
+    expect(grok()).toMatchObject({ state: "reported", at, windows: [{ remainingPercent: 40 }] });
+    // Another period: that number is not of it.
+    says({ currentPeriod: { ...config.currentPeriod, end: new Date(NOW + 240 * HOUR).toISOString() } });
+    await ask();
+    expect(grok()).toMatchObject({ state: "waiting", note: expect.stringMatching(/^No usage reported yet this week/) });
+  });
+
   it("no percent and no running period, or a percent that makes no sense, is still a failure", async () => {
     const over = { ...GROK.config.currentPeriod, end: "2026-12-01T00:00:00+00:00" };
     for (const config of [{}, { currentPeriod: over }, { currentPeriod: {} }, { ...GROK.config, creditUsagePercent: "1" }, { ...GROK.config, creditUsagePercent: -1 }, { ...GROK.config, creditUsagePercent: null }]) {
@@ -433,7 +479,7 @@ describe("Grok's usage, asked of xAI", () => {
     refreshOldPlanUsage("codex", "x");
     expect(planUsageOf("codex", "x").refreshing).toBe(true);
     await refreshXaiUsage({ ifOld: true });
-    expect(planUsageOf("codex", "x").warning?.suggestion).toBe("Grok has 99% left this week.");
+    expect(planUsageOf("codex", "x").warning?.suggestion).toMatch(/^Grok had 99% left at \d+:\d\d [AP]M\.$/);
     refreshOldPlanUsage("codex", "x"); // recent enough
     expect(reached).toHaveBeenCalledTimes(1);
   });

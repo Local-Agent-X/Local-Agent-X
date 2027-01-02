@@ -32,6 +32,8 @@ vi.mock("../agent-request/index.js", () => ({
 }));
 
 const { setSetting } = await import("../settings.js");
+const { saveAnthropicTokens } = await import("../auth/anthropic.js");
+const { startAutopilot } = await import("./start.js");
 const { autopilotStartTool, autopilotStatusTool, setAutopilotToolsContext } = await import("./tools.js");
 const { handleAutopilotRoutes } = await import("../routes/autopilot.js");
 
@@ -90,6 +92,16 @@ describe("autopilot_start requires developer_mode", () => {
     expect(result.isError).toBeFalsy();
     expect(result.content).toContain("Autopilot launched");
     expect(runAutopilotLoop).toHaveBeenCalledTimes(1);
+  });
+
+  it("runs on the provider it was given, with Claude signed in beside it", async () => {
+    setSetting("developer_mode", true);
+    vi.stubEnv("LAX_DATA_DIR", dataDir);
+    saveAnthropicTokens({ accessToken: "made-up", method: "token", provider: "anthropic" });
+    const deps = { config: {} as never, apiKey: "key-codex", model: "gpt-6", provider: "codex" as const, allTools: [], workspaceDir: join(dataDir, "operations") };
+    await expect(startAutopilot(START, deps)).resolves.toMatchObject({ ok: true });
+    vi.unstubAllEnvs();
+    expect(runAutopilotLoop).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ provider: "codex", apiKey: "key-codex", model: "gpt-6" }));
   });
 
   it("POST /api/autopilot/start answers 403 with developer_mode off", async () => {

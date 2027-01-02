@@ -61,6 +61,7 @@ async function checkXaiAuth() {
         if (cliLoginBtn) { cliLoginBtn.disabled = true; cliLoginBtn.textContent = '✓ Signed in'; }
       }
     }
+    return d;
   } catch {}
 }
 
@@ -207,8 +208,6 @@ async function doXaiExchangeCode() {
   }
 }
 
-async function doXaiDisconnect() {
-  if (!confirm('Disconnect xAI OAuth? Removes the encrypted LAX credential envelope at ~/.lax/xai-auth.json. Any saved XAI_API_KEY stays in place.')) return;
-  try { await apiFetch('/api/auth/xai/logout', { method: 'POST' }); } catch {}
-  checkXaiAuth();
+function doXaiDisconnect() {
+  return disconnectAiAccount({ name: 'Grok', path: '/api/auth/xai/logout', button: 'btn-xai-disconnect', said: 'xai-disconnect-said', read: checkXaiAuth, also: 'With a saved API key Grok goes on, billed per use. ' });
 }

@@ -25,9 +25,6 @@ const OTHER_SETTINGS: ReadonlyArray<readonly [RegExp, string]> = [
   [/C:\\Documents and Settings$/, "a Windows folder"],
 ];
 
-/** Two sentences here still name the old place; they go with the disconnect route being added in these files. */
-const SIGN_IN_ROUTES = /^src\/routes\/bridges\/auth\//;
-
 const page = readFileSync("public/app.html", "utf-8");
 const tabs = settingsTabsIn(page).map((tab) => tab.name);
 
@@ -87,7 +84,7 @@ describe("every Settings direction leads to a place that exists", () => {
   // The sign-ins moved from Account to AI & Models (2027-01-02). What is still on
   // Account is always named by its section, so a bare "Settings → Account" is the old place.
   it("sends nobody to Account for a sign-in", () => {
-    const stale = SCANNED.flatMap(filesIn).filter((file) => !SIGN_IN_ROUTES.test(file.replace(/\\/g, "/"))).flatMap((file) =>
+    const stale = SCANNED.flatMap(filesIn).flatMap((file) =>
       directionsIn(readFileSync(file, "utf-8")).flatMap((said) => {
         const elsewhere = OTHER_SETTINGS.some(([pattern]) => pattern.test(said.before));
         const isOld = /^Account\b(?!\s*(?:→|>)\s*(?:Server|Watching for you|Calendars)\b)/.test(said.after) && !/Watching for you \(Settings$/.test(said.before);

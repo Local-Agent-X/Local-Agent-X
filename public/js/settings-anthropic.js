@@ -44,8 +44,7 @@ async function checkAnthropicAuth() {
         cliLoginBtn.classList.toggle('secondary', !onSetupToken);
         cliLoginBtn.disabled = usingCliSession;
       }
-      // Disconnect always visible while connected. The handler routes to the
-      // correct logout endpoint (CLI vs our tokens) based on auth method.
+      // Disconnect always visible while connected, whichever sign-in Claude runs on.
       if (discBtn) discBtn.style.display = '';
     } else {
       el.className = 'status-badge err';
@@ -53,6 +52,8 @@ async function checkAnthropicAuth() {
       if (cliLoginBtn) { cliLoginBtn.textContent = 'Sign in with Claude subscription'; cliLoginBtn.classList.replace('secondary', 'primary'); cliLoginBtn.disabled = false; }
       if (discBtn) discBtn.style.display = 'none';
     }
+    const note = document.getElementById('anthropic-disconnect-note');
+    if (note) note.style.display = hasValidAuth ? '' : 'none';
     // Claude CLI status
     if (cliEl) {
       if (d.cliInstalled) {
@@ -69,6 +70,7 @@ async function checkAnthropicAuth() {
     // Hide the Update CLI button when CLI isn't installed; the Install button covers that path.
     const updBtn = document.getElementById('btn-update-claude-cli');
     if (updBtn) updBtn.style.display = d.cliInstalled ? '' : 'none';
+    return d;
   } catch {}
 }
 
@@ -211,15 +213,11 @@ async function installClaudeCli() {
   }
 }
 
-async function doAnthropicDisconnect() {
-  if (!confirm('Disconnect from Anthropic? Removes saved tokens AND signs out the Claude CLI session.')) return;
-  // Both endpoints are safe to call regardless of which auth path is active:
-  // /logout deletes our stored OAuth/setup-token (no-op if none saved);
-  // /cli-logout runs `claude auth logout` (no-op if CLI isn't signed in).
-  try { await apiFetch('/api/auth/anthropic/logout', { method: 'POST' }); } catch {}
-  try { await apiFetch('/api/auth/anthropic/cli-logout', { method: 'POST' }); } catch {}
-  checkAnthropicAuth();
-  window.refreshProviderPicker?.(); // drop Anthropic from the picker on disconnect too
+function doAnthropicDisconnect() {
+  return disconnectAiAccount({
+    name: 'Claude', path: '/api/auth/anthropic/logout', button: 'btn-anthropic-disconnect', said: 'anthropic-disconnect-said', read: checkAnthropicAuth,
+    also: 'This also signs Claude Code out on this computer, if it is signed in. ',
+  });
 }
 
 async function checkServer(type) {

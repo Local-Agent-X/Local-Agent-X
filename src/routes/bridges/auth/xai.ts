@@ -4,7 +4,7 @@ import { createLogger } from "../../../logger.js";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { cliVersionOutput, npmAugmentedEnv } from "../../../anthropic-client/cli-path.js";
-import { aiConnectionsChanged, finishXaiSignIn, startXaiSignIn } from "./sign-in-flows.js";
+import { finishXaiSignIn, signOutOf, startXaiSignIn } from "./sign-in-flows.js";
 
 const logger = createLogger("routes.bridges.auth");
 
@@ -63,11 +63,11 @@ export const handleXaiAuthRoutes: RouteHandler = async (method, url, req, res, c
     return true;
   }
   if (method === "POST" && url.pathname === "/api/auth/xai/logout") {
-    try {
-      (await import("../../../auth/xai.js")).deleteXaiTokens();
-      aiConnectionsChanged(ctx);
-      json(200, { ok: true });
-    } catch (e) { json(500, { error: safeErrorMessage(e) }); }
+    try { await signOutOf(ctx, "xai"); json(200, { ok: true }); }
+    catch (e) {
+      logger.warn("Grok sign-out failed:", safeErrorMessage(e));
+      json(500, { error: safeErrorMessage(e) });
+    }
     return true;
   }
   if (method === "GET" && url.pathname === "/api/auth/xai/status") {

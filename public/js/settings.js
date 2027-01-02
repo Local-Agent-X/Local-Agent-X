@@ -90,9 +90,34 @@ function init_settings() {
 
 /** The sign-in cards on AI & Models: each reads whether its account is connected. */
 function loadAiAccounts() {
+  document.querySelectorAll('.ai-account-said').forEach(said => { said.textContent = ''; });
   checkAnthropicAuth();
   checkSettingsAuth();
   checkXaiAuth();
+}
+
+/**
+ * Disconnect on any of the cards. The server signs out (src/auth/sign-out.ts) and answers
+ * with a sentence when something still connects the account; the card is read again and says
+ * that, or that a saved API key goes on answering.
+ */
+async function disconnectAiAccount({ name, path, button, said, read, also = '' }) {
+  if (!confirm(`Disconnect ${name}? ${also}Once nothing connects it, chats, agents and scheduled jobs that use it won't run until you connect it again or choose another AI.`)) return;
+  const btn = document.getElementById(button);
+  const line = document.getElementById(said);
+  if (btn) btn.disabled = true;
+  line.textContent = '';
+  let problem = '';
+  try {
+    const reply = await apiPost(path, {});
+    if (!reply?.ok) problem = reply?.error || 'the server did not confirm it';
+  } catch (e) { problem = e?.message || 'the server did not answer'; }
+  const now = await read();
+  if (btn) btn.disabled = false;
+  if (problem) line.textContent = `${name} was not fully disconnected: ${problem}`;
+  else if (now?.method === 'api_key') line.textContent = `Your subscription is disconnected. ${name} is still connected with the saved API key, billed per use.`;
+  if (typeof checkAuth === 'function') checkAuth();
+  window.refreshProviderPicker?.();
 }
 
 function switchTab(id) {
@@ -246,6 +271,7 @@ async function checkSettingsAuth() {
         if (cliLoginBtn) cliLoginBtn.style.display = 'none';
       }
     }
+    return d;
   } catch {}
 }
 
@@ -339,10 +365,8 @@ async function doLogin() {
   } catch (e) { console.error('Login failed:', e); }
 }
 
-async function doDisconnect() {
-  if (!confirm('Disconnect from OpenAI?')) return;
-  await apiFetch('/api/auth/logout', { method: 'POST' });
-  checkSettingsAuth(); checkAuth();
+function doDisconnect() {
+  return disconnectAiAccount({ name: 'ChatGPT', path: '/api/auth/logout', button: 'btn-disconnect', said: 'openai-disconnect-said', read: checkSettingsAuth });
 }
 
 

@@ -1,8 +1,8 @@
 /**
  * What a subscription sign-in does beyond its own flow (src/auth/), the same
- * from every route that runs one: Settings → Account (the routes beside this
+ * from every route that runs one: Settings → AI & Models (the routes beside this
  * file) and the paired phone (routes/ai-connections.ts). A finished one closes
- * the "signed out" notice and has open pages read again.
+ * the "signed out" notice and has open pages read again. Signing out is one function too (signOutOf).
  */
 import { CODEX_BASE_URL } from "../../../codex-client/types.js";
 import { noteSignInHealthy, type SignInProvider } from "../../../auth/sign-in-notice.js";
@@ -24,6 +24,12 @@ export function signedIn(ctx: Pick<SignInCtx, "broadcastAll">, provider: SignInP
   logger.info(`${provider} sign-in completed`);
   noteSignInHealthy(provider);
   aiConnectionsChanged(ctx);
+}
+
+/** The user signs out of `provider`, from whatever button. Throws as signOut does (auth/sign-out.ts). */
+export async function signOutOf(ctx: Pick<SignInCtx, "broadcastAll">, provider: SignInProvider): Promise<void> {
+  const { signOut } = await import("../../../auth/sign-out.js");
+  try { await signOut(provider); } finally { aiConnectionsChanged(ctx); }
 }
 
 /** Claude: ends on a code its page shows, given to finishClaudeSignIn. */

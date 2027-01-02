@@ -30,17 +30,20 @@ const isShown = (id: string): boolean => {
 let answer: Record<string, unknown>;
 const asked = vi.fn(async (path: string) => (ACCOUNTS.some((a) => a.status === path) ? answer : {}));
 
-interface Page { switchTab(id: string): void; applyLocalOnlyUi(on: boolean): void }
+const posted = vi.fn(async (_path: string, _body: unknown): Promise<Record<string, unknown>> => ({ ok: true }));
+const confirmed = vi.fn((_words: string) => true);
+
+interface Page { doAnthropicDisconnect(): Promise<void>; doDisconnect(): Promise<void>; doXaiDisconnect(): Promise<void>; switchTab(id: string): void; applyLocalOnlyUi(on: boolean): void }
 
 /** The page's scripts in one scope; what they call from other files does nothing. */
 function load(): Page {
-  const page: Record<string, unknown> = { apiJson: asked, esc: (s: unknown) => String(s ?? "") };
+  const page: Record<string, unknown> = { apiJson: asked, apiPost: posted, confirm: confirmed, esc: (s: unknown) => String(s ?? "") };
   const elsewhere = new Proxy(page, {
     has: (_, name) => typeof name === "string" && (name in page || !(name in globalThis)),
     get: (_, name) => (name === Symbol.unscopables ? undefined : name in page ? page[name as string] : () => new Promise(() => {})),
   });
   const source = ["settings-anthropic.js", "settings-xai.js", "settings-tool-policy.js", "settings.js"].map((file) => read(`js/${file}`)).join("\n");
-  return new Function("elsewhere", `with (elsewhere) {\n${source}\nreturn { switchTab, applyLocalOnlyUi };\n}`)(elsewhere) as Page;
+  return new Function("elsewhere", `with (elsewhere) {\n${source}\nreturn { switchTab, applyLocalOnlyUi, doAnthropicDisconnect, doDisconnect, doXaiDisconnect };\n}`)(elsewhere) as Page;
 }
 
 const openAiTab = async (): Promise<Page> => {
@@ -52,6 +55,8 @@ const openAiTab = async (): Promise<Page> => {
 
 beforeEach(() => {
   asked.mockClear();
+  posted.mockClear();
+  confirmed.mockClear();
   answer = { authenticated: false, method: "none" };
   const from = appHtml.indexOf('<div id="settings-modal-overlay"');
   document.body.innerHTML = appHtml.slice(from, appHtml.indexOf('<div id="stab-usage"', from));
@@ -85,7 +90,9 @@ describe("where the sign-in cards are", () => {
 
   it("keeps in sight what a sign-in costs and when it does not work", () => {
     const inSight = (id: string) => el(id).closest(".ai-account")?.querySelector(".section-desc")?.textContent ?? "";
-    expect(inSight("btn-anthropic-cli-login")).toMatch(/Agent SDK credit pool.*\$200\/mo/);
+    expect(inSight("btn-anthropic-cli-login")).toMatch(/billed as extra/);
+    expect(el("btn-anthropic-cli-login").closest(".ai-account")?.querySelector(".section-desc a")?.getAttribute("href")).toBe("https://claude.ai/settings/usage");
+    expect(el("ai-accounts").textContent).not.toMatch(/\$\d/);
     expect(inSight("btn-xai-login")).toMatch(/refused \(error 403\): those need an API key/);
   });
 
@@ -149,6 +156,62 @@ describe("what a card says", () => {
     answer = { authenticated: true, method: "api_key", hasOAuth: false };
     await openAiTab();
     expect([isShown("btn-xai-login"), isShown("btn-xai-disconnect")]).toEqual([true, false]);
+  });
+});
+
+describe("Disconnect", () => {
+  const PRESS = {
+    Claude: { press: (page: Page) => page.doAnthropicDisconnect(), path: "/api/auth/anthropic/logout", said: "anthropic-disconnect-said" },
+    ChatGPT: { press: (page: Page) => page.doDisconnect(), path: "/api/auth/logout", said: "openai-disconnect-said" },
+    Grok: { press: (page: Page) => page.doXaiDisconnect(), path: "/api/auth/xai/logout", said: "xai-disconnect-said" },
+  };
+  const connected = async (): Promise<Page> => {
+    answer = { authenticated: true, method: "oauth", hasOAuth: true };
+    return openAiTab();
+  };
+
+  it.each(ACCOUNTS)("$name asks, signs out with one request and reads the card again", async ({ name, badge, disconnect }) => {
+    const page = await connected();
+    posted.mockImplementationOnce(async () => { answer = { authenticated: false, method: "none" }; return { ok: true }; });
+    await PRESS[name].press(page);
+    expect(confirmed.mock.calls[0]?.[0]).toMatch(new RegExp(`^Disconnect ${name}\\?.*won't run until you connect it again`));
+    expect(posted.mock.calls).toEqual([[PRESS[name].path, {}]]);
+    expect(el(badge).textContent).toContain("Not connected");
+    expect([isShown(disconnect), el(PRESS[name].said).textContent]).toEqual([false, ""]);
+  });
+
+  it.each(ACCOUNTS)("$name shows why it is still connected, as the server says it", async ({ name, badge, disconnect }) => {
+    const page = await connected();
+    posted.mockResolvedValueOnce({ error: "It is still connected through <b>something else</b>." });
+    await PRESS[name].press(page);
+    expect(el(PRESS[name].said).textContent).toBe(`${name} was not fully disconnected: It is still connected through <b>something else</b>.`);
+    expect(el(badge).textContent).toContain("Connected");
+    expect((el(disconnect) as HTMLButtonElement).disabled).toBe(false);
+  });
+
+  it("does nothing when the question is answered no", async () => {
+    const page = await connected();
+    confirmed.mockReturnValueOnce(false);
+    await page.doAnthropicDisconnect();
+    expect(posted).not.toHaveBeenCalled();
+  });
+
+  it("says Grok goes on with a saved API key", async () => {
+    const page = await connected();
+    posted.mockImplementationOnce(async () => { answer = { authenticated: true, method: "api_key", hasOAuth: false }; return { ok: true }; });
+    await page.doXaiDisconnect();
+    expect(confirmed.mock.calls[0]?.[0]).toContain("With a saved API key Grok goes on, billed per use");
+    expect(el("xai-auth-status").textContent).toContain("API key, billed per use");
+    expect(el("xai-disconnect-said").textContent).toContain("still connected with the saved API key");
+  });
+
+  it("says Claude Code is signed out too, beside the button and in the question", async () => {
+    expect(isShown("anthropic-disconnect-note")).toBe(false);
+    const page = await connected();
+    expect(isShown("anthropic-disconnect-note")).toBe(true);
+    expect(el("anthropic-disconnect-note").textContent).toContain("signs Claude Code out");
+    await page.doAnthropicDisconnect();
+    expect(confirmed.mock.calls[0]?.[0]).toContain("signs Claude Code out");
   });
 });
 

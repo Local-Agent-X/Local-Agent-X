@@ -7,7 +7,7 @@ import { isLocalOnlyMode, LOCAL_ONLY_BLOCK_MESSAGE } from "../local-only-policy.
 import { forgetProviderUsage } from "../providers/usage-windows.js";
 import { generatePkce } from "./pkce.js";
 import { renewalFailed, renewalStarts, renewalWasRefused, renewing } from "./renewal-outcome.js";
-import { assertMayStore, exchangeSignIn, REPLACED_SIGN_IN, SignInEndedError, takePlaceOf, type SignInStartOptions, type StartedSignIn } from "./sign-in-flow.js";
+import { assertMayStore, exchangeSignIn, REPLACED_SIGN_IN, SIGNED_OUT_MEANWHILE, SignInEndedError, takePlaceOf, watchSignOut, type SignInStartOptions, type StartedSignIn } from "./sign-in-flow.js";
 import { startLoopbackCallback, type CallbackResponse, type InvalidCallback, type LoopbackCallback } from "./loopback-callback.js";
 
 import { createLogger } from "../logger.js";
@@ -83,6 +83,7 @@ export async function refreshTokens(tokens: OAuthTokens): Promise<OAuthTokens> {
   if (borrowsSignIn(getAuthPath())) throw new Error(BORROWED_SIGN_IN_MESSAGE);
   if (inflightRefresh) return inflightRefresh;
   inflightRefresh = renewing("codex", tokens.refreshToken, async () => {
+    const isSignedOut = watchSignOut("codex");
     const res = await fetch(TOKEN_URL, {
       method: "POST",
       headers: { "Content-Type": "application/x-www-form-urlencoded" },
@@ -120,6 +121,7 @@ export async function refreshTokens(tokens: OAuthTokens): Promise<OAuthTokens> {
       ...(tokens.accountId ? { accountId: tokens.accountId } : {}),
     };
 
+    if (isSignedOut()) throw new SignInEndedError(SIGNED_OUT_MEANWHILE);
     saveTokens(newTokens);
     return newTokens;
   }).finally(() => { inflightRefresh = null; });
@@ -149,7 +151,7 @@ export async function getApiKey(configApiKey?: string): Promise<string> {
     try { tokens = await refreshTokens(tokens); }
     catch (e) {
       // Renewed early: until it runs out it still works.
-      if (!renewalWasRefused(e) && Date.now() < tokens.expiresAt) return tokens.accessToken;
+      if (!(e instanceof SignInEndedError) && !renewalWasRefused(e) && Date.now() < tokens.expiresAt) return tokens.accessToken;
       renewalFailed("codex", e);
       throw e;
     }

@@ -105,6 +105,7 @@ describe("RBAC agent role is fenced out of the cage, autonomy, undo and voice-se
     ["POST", "/api/ai-connections/codex/sign-in"],
     ["POST", "/api/ai-connections/codex/sign-in/finish"],
     ["POST", "/api/ai-connections/codex/sign-in/cancel"],
+    ["POST", "/api/ai-connections/codex/disconnect"],
     ["POST", "/api/sync/pull"],
     ["POST", "/api/sync/push"],
     ["POST", "/api/sync/configure"],

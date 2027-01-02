@@ -77,7 +77,7 @@ again.
 
 The paired phone's Settings lists which providers this computer is connected to
 and runs a subscription sign-in (Claude, ChatGPT, Grok) for one that is not
-connected or whose sign-in was lost (`src/routes/ai-connections.ts`). It uses
+connected or whose sign-in was lost, and signs out of one (`src/routes/ai-connections.ts`). It uses
 the same flows as Settings → AI & Models; what both do once signed in is in
 `src/routes/bridges/auth/sign-in-flows.ts`. The PKCE verifier, the `state` and
 the tokens never leave this computer: the phone opens the provider's page and
@@ -91,8 +91,23 @@ and the tab or paste of a replaced one is told that another took its place.
 One from the phone never replaces one whose code is being exchanged.
 Leaving one on the phone frees the port it listened on. What was pasted is
 never logged or answered. The computer's inbox says when a phone connected
-something. API keys, disconnecting and replacing stay on the computer, the
-agent is refused these routes, and strict local-only mode blocks them.
+or disconnected something. API keys stay on the computer, the agent is refused
+these routes, and strict local-only mode blocks them.
+
+## Signing out
+
+Every Disconnect, on the computer and on the phone, runs `signOut` in
+`src/auth/sign-out.ts`. It removes the sign-in stored here, ends one that waits,
+closes its notices, and what the provider still answers a sign-in, a renewal or a
+build's Codex CLI from before is not stored. Claude also runs on Claude Code's
+own sign-in, so `claude auth logout` is run when there is one. Chats, agents and
+jobs keep the provider they were set to. What can still answer afterwards:
+
+- Claude through `ANTHROPIC_OAUTH_TOKEN`, or through Claude Code's sign-in when
+  Claude Code is not installed to end it. The phone is then offered no
+  Disconnect; one that fails part-way says what still connects it.
+- Grok through a saved `XAI_API_KEY`. The list then shows it connected by key.
+- A probe or an eval server on another app's sign-in never signs that one out.
 
 ## Failure and recovery
 

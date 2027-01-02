@@ -1,6 +1,6 @@
 /**
  * Which AI providers this computer is connected to, as the phone's Settings lists
- * them: each one's state, and whether the phone may sign in to it now. Whether a
+ * them: each one's state, and whether the phone may sign in to it or out of it now. Whether a
  * credential is there is the provider's own adapter's answer (auth/auth-provider.ts);
  * what has become of a sign-in is auth/refresh.ts's and the inbox notice's.
  */
@@ -8,6 +8,7 @@ import type { AiConnection, AiConnectStep } from "../broker-transport/vendor/ind
 import type { HasCredentialCtx } from "../auth/auth-provider.js";
 import { anthropicCliSignIn, loadAnthropicTokens } from "../auth/anthropic.js";
 import { signInIsDead } from "../auth/refresh.js";
+import { signOutObstacle } from "../auth/sign-out.js";
 import { onSignInLost, type SignInProvider } from "../auth/sign-in-notice.js";
 import { loadXaiTokens } from "../auth/xai.js";
 import { signInLostNoticeIsOpen } from "../inbox/producers.js";
@@ -46,7 +47,7 @@ export function phoneSignInOf(id: string): { provider: SignInProvider; label: st
 
 function connectionOf(id: ProviderId, ctx: HasCredentialCtx): AiConnection {
   const kind = KINDS[id];
-  const base = { id, label: PROVIDERS[id].label, connect: [] };
+  const base = { id, label: PROVIDERS[id].label, connect: [], disconnect: false };
   // Its adapter always has a "credential", so what was found running decides (as for the model picker).
   if (kind.method === "local") return { ...base, method: "local", state: getLocalRuntimes()?.length ? "connected" : "not_connected" };
   const has = PROVIDERS[id].auth.hasCredential(ctx);
@@ -58,12 +59,15 @@ function connectionOf(id: ProviderId, ctx: HasCredentialCtx): AiConnection {
   const cliLogin = id === "anthropic" ? anthropicCliSignIn() : "none";
   const isDead = signInIsDead(provider) && !(cliLogin === "usable" && loadAnthropicTokens()?.method === "oauth");
   if (id === "xai" && ctx.secretsStore.get("XAI_API_KEY") && (isDead || !loadXaiTokens())) return { ...base, label, method: "key", state: "connected" };
-  if (has && !isDead) return { ...base, label, method: "subscription", state: "connected" };
+  if (has && !isDead) return { ...base, label, method: "subscription", state: "connected", disconnect: signOutObstacle(provider) === null };
   // A lost Grok sign-in is deleted, so only the notice remembers it.
   // A Claude CLI login that ran out is not one the user made here: it is left unsaid.
   const isLost = has || signInLostNoticeIsOpen(provider);
-  return { ...base, label, method: "subscription", state: isLost ? "sign_in_again" : "not_connected", connect: finish };
+  return { ...base, label, method: "subscription", state: isLost ? "sign_in_again" : "not_connected", connect: finish, disconnect: isLost && signOutObstacle(provider) === null };
 }
+
+/** How the list shows `id` now. */
+export const aiConnection = connectionOf;
 
 export function aiConnections(ctx: HasCredentialCtx): AiConnection[] {
   return (Object.keys(KINDS) as ProviderId[]).map((id) => connectionOf(id, ctx));

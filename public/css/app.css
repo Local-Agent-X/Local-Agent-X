@@ -1207,6 +1207,8 @@ button.diff-path:hover{color:var(--accent);text-decoration:underline}
 .ai-account{min-width:0;background:var(--bg);border:1px solid var(--border);border-radius:10px;padding:16px 18px;overflow-wrap:anywhere}
 .ai-account .action-btn{white-space:normal}
 .ai-account a{color:var(--accent)}
+.ai-account-said{margin-top:8px;font-size:.75rem;color:var(--warn)}
+.ai-account-said:empty{display:none}
 .ai-account-more{margin-top:10px;font-size:.75rem}
 .ai-account-more summary{cursor:pointer;color:var(--muted)}
 .ai-accounts-moved{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;font-size:.8rem;color:var(--text)}

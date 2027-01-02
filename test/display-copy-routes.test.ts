@@ -63,8 +63,8 @@ const NOT_STORED_TEXT: Record<string, Record<string, string>> = {
   },
   "agents/project-page.ts": { "a[1]": "the owner's own instructions, file names and sizes, and the memory, which is a displayCopy; of the chats only when the newest was used" },
   "agents/projects.ts": {
-    "ctx.projectStore.list()": "projects, and of their chats only when the newest was used", project: "a project's own settings", updated: "the settings just saved",
-    "codeFolderView(": "a folder's name and place", "projectNameView(": "a project's name", "await codeFolderProject": "a code folder's own settings",
+    "ctx.projectStore.list()": "projects, and of their chats only when the newest was used", project: "a project's own settings, or its name alone", updated: "the settings just saved",
+    "codeFolderView(": "a folder's name and place", "await codeFolderProject": "a code folder's own settings",
     "{ error: `Project name": "a refusal and the project that has the name", "{ error: made.error": "a refusal and its fixed code", "answer.body": "folders to pick from",
   },
   "agents/work-claims.ts": { "{ holders, ...forChat }": "chat names and branches" },

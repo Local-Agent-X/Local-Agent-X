@@ -147,6 +147,15 @@ export async function tickCodex(): Promise<void> { await tickTarget(CODEX); }
 export async function tickAnthropic(): Promise<void> { await tickTarget(ANTHROPIC); }
 export async function tickXai(): Promise<void> { await tickTarget(XAI); }
 
+/** Whether the sign-in on file can no longer be used or renewed: its refresh token was
+ *  refused (known since this process asked), or it ran out and came without one. */
+export function signInIsDead(provider: SignInProvider): boolean {
+  const tokens = provider === "codex" ? loadTokens() : provider === "anthropic" ? loadAnthropicTokens() : loadXaiTokens();
+  if (!tokens) return false;
+  if (tokens.refreshToken) return abandonedRefreshTokens.has(tokens.refreshToken);
+  return !!tokens.expiresAt && Date.now() > tokens.expiresAt;
+}
+
 function tickAll(): void {
   void tickCodex();
   void tickAnthropic();

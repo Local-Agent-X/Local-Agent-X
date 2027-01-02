@@ -106,6 +106,14 @@ export class LoopbackCallbackRefused extends Error {
   }
 }
 
+/** What the user pasted is not what this sign-in ends on: nothing was sent, and the sign-in still waits. */
+export class WrongPasteError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "WrongPasteError";
+  }
+}
+
 /**
  * Every answer closes the browser's connection: one kept alive past a sign-in
  * that ended would carry the next sign-in's redirect on the same port to this
@@ -245,7 +253,7 @@ export function startLoopbackCallback<T>(opts: LoopbackCallbackOptions<T>): Loop
     const params = pastedRedirectParams(address);
     const code = params?.get("code");
     if (!code || !stateMatches(params?.get("state") ?? null, state)) {
-      throw new Error("That address isn't from this sign-in. Copy the whole address of the page your browser ended on, or press Sign in again.");
+      throw new WrongPasteError("That address isn't from this sign-in. Copy the whole address of the page your browser ended on, or press Sign in again.");
     }
     exchanging = true;
     try {

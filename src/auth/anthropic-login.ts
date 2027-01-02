@@ -5,8 +5,7 @@
  *
  * Split from auth/anthropic.ts, which had grown two jobs: resolving the
  * token a request should carry (still there) and running an interactive
- * login (here). The route in routes/bridges/auth/anthropic.ts is the only
- * caller.
+ * login (here). The routes reach it through routes/bridges/auth/sign-in-flows.ts.
  */
 import { randomBytes } from "node:crypto";
 import { mkdirSync } from "node:fs";
@@ -15,6 +14,7 @@ import { join } from "node:path";
 import { createLogger } from "../logger.js";
 import { writeSecretFileAtomic } from "./secret-file.js";
 import { generatePkce } from "./pkce.js";
+import { WrongPasteError } from "./loopback-callback.js";
 import { isLocalOnlyMode, LOCAL_ONLY_BLOCK_MESSAGE } from "../local-only-policy.js";
 import {
   AUTH_URL, CLIENT_ID, CODE_REDIRECT_URI, SCOPES, TOKEN_URL,
@@ -72,14 +72,14 @@ export async function completeAnthropicCliOAuth(rawCode: string): Promise<void> 
   }
 
   const trimmed = (rawCode || "").trim();
-  if (!trimmed) throw new Error("Paste the code from the authorization page.");
+  if (!trimmed) throw new WrongPasteError("Paste the code from the authorization page.");
   // The callback page shows "<code>#<state>"; split it. If no "#", treat the
   // whole thing as the code and fall back to our stored state.
   const hashIdx = trimmed.indexOf("#");
   const code = hashIdx >= 0 ? trimmed.slice(0, hashIdx) : trimmed;
   const returnedState = hashIdx >= 0 ? trimmed.slice(hashIdx + 1) : pending.state;
   if (returnedState !== pending.state) {
-    throw new Error("State mismatch — the pasted code doesn't match this sign-in. Start again.");
+    throw new WrongPasteError("State mismatch — the pasted code doesn't match this sign-in. Start again.");
   }
 
   const res = await fetch(TOKEN_URL, {
@@ -96,7 +96,7 @@ export async function completeAnthropicCliOAuth(rawCode: string): Promise<void> 
     signal: AbortSignal.timeout(30_000),
   });
   if (!res.ok) {
-    const { text: body } = await readErrorBody(res);
+    const { text: body } = await readErrorBody(res, [code, pending.verifier]);
     throw new Error(`Token exchange failed (${res.status}): ${body.slice(0, 300)}`);
   }
   const data = (await res.json()) as {

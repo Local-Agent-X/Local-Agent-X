@@ -367,17 +367,26 @@ export function refreshFailureSays(failure: unknown, pattern: RegExp): boolean {
  * Read the body of a reply that refused a request: the one way provider-calling
  * code does (provider-error-body.test.ts). It can quote the request it refused,
  * key included, so it is masked here, whole, before any caller cuts it, and
- * after the fields were read from it. "" when it cannot be read.
+ * after the fields were read from it. "" when it cannot be read. `sent`: secrets
+ * of the request with no shape to know them by (a sign-in's code), taken out as
+ * they were sent.
  */
-export async function readErrorBody(res: { status: number; headers: HeaderSource; text(): Promise<string> }): Promise<RefusalBody> {
+export async function readErrorBody(res: { status: number; headers: HeaderSource; text(): Promise<string> }, sent: readonly string[] = []): Promise<RefusalBody> {
   const raw = await res.text().catch(() => "");
   const message = refusalMessage(raw);
+  const mask = (text: string): string => maskErrorText(withoutSent(text, sent));
   return {
-    text: maskErrorText(raw),
-    ...(message ? { message: maskErrorText(message) } : {}),
+    text: mask(raw),
+    ...(message ? { message: mask(message) } : {}),
     fields: providerErrorFields(res.status, res.headers, raw),
     says: (pattern) => pattern.test(raw),
   };
+}
+
+/** `text` without the values in `sent`, as they are or as a form or JSON writes them. */
+function withoutSent(text: string, sent: readonly string[]): string {
+  const forms = sent.flatMap((value) => [value, encodeURIComponent(value), new URLSearchParams({ v: value }).toString().slice(2), JSON.stringify(value).slice(1, -1)]);
+  return forms.filter(Boolean).reduce((out, form) => out.replaceAll(form, "[removed]"), text);
 }
 
 function refusalMessage(raw: string): string | undefined {

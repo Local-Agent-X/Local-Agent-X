@@ -36,6 +36,7 @@ export const AGENT_DENIED_ROUTES: readonly AgentDeniedRoute[] = [
   { prefix: "/api/tokens", place: "Settings → Security → Operator credential" },
   { prefix: "/api/plugins", place: "Settings → Tools & Integrations → Plugins" },
   { prefix: "/api/auth", place: "Settings → Account" },
+  { prefix: "/api/ai-connections", place: "Settings → Account" }, // the phone's way to the same sign-ins
   { prefix: "/api/audit", place: "Settings → Security → Audit Log" },
   { prefix: "/api/logs", place: "Settings → Security" },
   { prefix: "/api/manual-reports", place: "Settings → Security → Manual reports" },

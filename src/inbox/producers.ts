@@ -4,7 +4,7 @@
 // reads, how it dedupes and whether it needs them. A call parked for the
 // user's yes has its own builders in approvals.ts.
 
-import { postToInbox, resolveInboxWhere } from "./index.js";
+import { inboxStore, postToInbox, resolveInboxWhere } from "./index.js";
 import { boundAgentOf } from "../session/agent-binding.js";
 import { quotedName, shownName } from "../tool-execution/card-words.js";
 import type { InboxFrom, InboxLink } from "./types.js";
@@ -315,6 +315,21 @@ export function inboxSignInProblem(p: { provider: string; label: string; state: 
     ? `${p.detail}\n\nUntil you sign in again, nothing that runs on ${p.label} works. Settings → Account → sign in to ${p.label}.`
     : `${p.detail}\n\nSign in again soon, while you can, so it doesn't stop while you're away. Settings → Account → sign in to ${p.label}.`;
   return postToInbox({ kind: "notice", title, body, needsYou: true, key: `sign-in:${p.provider}:${p.state}:${p.day}` }) !== null;
+}
+
+/** Whether the user was told this sign-in is lost and it has not worked since. Kept over a restart. */
+export function signInLostNoticeIsOpen(provider: string): boolean {
+  return inboxStore().list().some((item) => !item.resolvedAt && item.key?.startsWith(`sign-in:${provider}:lost:`) === true);
+}
+
+/** The paired phone connected an AI (src/routes/ai-connections.ts): said on the
+ *  computer, for an owner who did not do it. The phone just did, so it isn't rung. */
+export function inboxAiConnectedFromPhone(label: string): void {
+  postToInbox({
+    kind: "notice", needsYou: false, quiet: true,
+    title: `${label} was connected from your phone`,
+    body: `Your paired phone signed this computer in to ${label}. If that wasn't you, disconnect it in Settings → Account.`,
+  });
 }
 
 /** The provider's sign-in works again: close its open sign-in notices. */

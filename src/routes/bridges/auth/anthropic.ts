@@ -1,15 +1,16 @@
 import type { RouteHandler } from "../../../server-context.js";
 import { jsonResponse, safeParseBody, safeErrorMessage } from "../../../server-utils.js";
 import { createLogger } from "../../../logger.js";
+import { aiConnectionsChanged, finishClaudeSignIn, signedIn, startClaudeSignIn } from "./sign-in-flows.js";
 import { cliVersionOutput, npmAugmentedEnv, resetNpmAugmentedEnvCache, resolveNpmGlobalBin } from "../../../anthropic-client/cli-path.js";
 
 const logger = createLogger("routes.bridges.auth");
 
-export const handleAnthropicAuthRoutes: RouteHandler = async (method, url, req, res, _ctx, _role) => {
+export const handleAnthropicAuthRoutes: RouteHandler = async (method, url, req, res, ctx, _role) => {
   const json = (status: number, data: unknown) => jsonResponse(res, status, data, req);
 
   if (method === "POST" && url.pathname === "/api/auth/anthropic/logout") {
-    try { const { deleteAnthropicTokens } = await import("../../../auth/anthropic.js"); deleteAnthropicTokens(); json(200, { ok: true }); }
+    try { const { deleteAnthropicTokens } = await import("../../../auth/anthropic.js"); deleteAnthropicTokens(); aiConnectionsChanged(ctx); json(200, { ok: true }); }
     catch (e) { json(500, { error: safeErrorMessage(e) }); }
     return true;
   }
@@ -22,6 +23,7 @@ export const handleAnthropicAuthRoutes: RouteHandler = async (method, url, req, 
         timeout: 15_000,
         env: npmAugmentedEnv(),
       });
+      aiConnectionsChanged(ctx);
       json(200, { ok: true, output: (stdout + stderr).slice(-300) });
     } catch (e) { json(500, { error: `CLI logout failed: ${safeErrorMessage(e)}` }); }
     return true;
@@ -32,6 +34,7 @@ export const handleAnthropicAuthRoutes: RouteHandler = async (method, url, req, 
       const token = String((body as { token?: string }).token || "").trim();
       const { saveAnthropicSetupToken } = await import("../../../auth/anthropic.js");
       saveAnthropicSetupToken(token);
+      signedIn(ctx, "anthropic");
       json(200, { ok: true, method: "token" });
     } catch (e) { json(400, { error: safeErrorMessage(e) }); }
     return true;
@@ -102,8 +105,7 @@ export const handleAnthropicAuthRoutes: RouteHandler = async (method, url, req, 
     // the browser a second time and can never receive the code, which is the
     // dead-end this replaces.
     try {
-      const { startAnthropicCliOAuth } = await import("../../../auth/anthropic-login.js");
-      const { authUrl } = startAnthropicCliOAuth();
+      const { authUrl } = await startClaudeSignIn();
       json(200, { ok: true, authUrl });
     } catch (e) { json(500, { error: safeErrorMessage(e) }); }
     return true;
@@ -112,8 +114,7 @@ export const handleAnthropicAuthRoutes: RouteHandler = async (method, url, req, 
     try {
       const body = await safeParseBody(req); if (body === null) { json(400, { error: "Invalid JSON" }); return true; }
       const code = String((body as { code?: string }).code || "").trim();
-      const { completeAnthropicCliOAuth } = await import("../../../auth/anthropic-login.js");
-      await completeAnthropicCliOAuth(code);
+      await finishClaudeSignIn(ctx, code);
       json(200, { ok: true, method: "cli-session" });
     } catch (e) { json(400, { error: safeErrorMessage(e) }); }
     return true;

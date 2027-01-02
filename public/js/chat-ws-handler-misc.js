@@ -27,6 +27,15 @@ function refreshChangedPanels(msg) {
   if (msg.settings.sessionPrivate && typeof laxOnSessionModelChanged === 'function') laxOnSessionModelChanged(msg.settings.sessionPrivate);
   // A background program was stopped from the Overview (another tab): its list re-reads (side-overview.js).
   if (msg.settings.processes && window.laxOverview) window.laxOverview.refresh();
+  if (msg.settings.aiConnections) refreshAiConnections();
+}
+
+/** An AI was connected or disconnected (the paired phone, another tab): Settings → Account,
+ *  the sidebar's sign-in line and the model picker re-read. */
+function refreshAiConnections() {
+  for (const read of ['checkSettingsAuth', 'checkAnthropicAuth', 'checkXaiAuth', 'checkAuth', 'refreshProviderPicker']) {
+    if (typeof window[read] === 'function') void window[read]();
+  }
 }
 
 /** Tool Policy toggles → re-sync the DOM state so the settings page reflects

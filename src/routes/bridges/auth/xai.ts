@@ -4,6 +4,7 @@ import { createLogger } from "../../../logger.js";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { cliVersionOutput, npmAugmentedEnv } from "../../../anthropic-client/cli-path.js";
+import { aiConnectionsChanged, finishXaiSignIn, startXaiSignIn } from "./sign-in-flows.js";
 
 const logger = createLogger("routes.bridges.auth");
 
@@ -23,9 +24,7 @@ export const handleXaiAuthRoutes: RouteHandler = async (method, url, req, res, c
   // ── xAI Grok OAuth (SuperGrok / X Premium+) ──
   if (method === "POST" && url.pathname === "/api/auth/xai/login") {
     try {
-      const { initiateXaiLogin } = await import("../../../auth/xai-login.js");
-      const { authUrl, promise } = await initiateXaiLogin();
-      promise.then(() => logger.info("xAI login completed")).catch((e) => logger.warn("xAI login failed:", e.message));
+      const { authUrl } = await startXaiSignIn(ctx);
       // Open in the system browser from the server process. The renderer's
       // window.open path is unreliable in the Electron wrapper for long URLs
       // with `+`-encoded scopes (Codex flow happens to work, xAI doesn't —
@@ -55,15 +54,17 @@ export const handleXaiAuthRoutes: RouteHandler = async (method, url, req, res, c
     try {
       const body = await safeParseBody(req);
       const code = typeof body?.code === "string" ? body.code : "";
-      const { exchangeXaiCodeManually } = await import("../../../auth/xai-login.js");
-      await exchangeXaiCodeManually(code);
+      await finishXaiSignIn(ctx, code);
       json(200, { ok: true });
     } catch (e) { json(400, { error: safeErrorMessage(e) }); }
     return true;
   }
   if (method === "POST" && url.pathname === "/api/auth/xai/logout") {
-    try { const { deleteXaiTokens } = await import("../../../auth/xai.js"); deleteXaiTokens(); json(200, { ok: true }); }
-    catch (e) { json(500, { error: safeErrorMessage(e) }); }
+    try {
+      (await import("../../../auth/xai.js")).deleteXaiTokens();
+      aiConnectionsChanged(ctx);
+      json(200, { ok: true });
+    } catch (e) { json(500, { error: safeErrorMessage(e) }); }
     return true;
   }
   if (method === "GET" && url.pathname === "/api/auth/xai/status") {

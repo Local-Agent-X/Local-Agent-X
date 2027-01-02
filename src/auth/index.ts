@@ -189,7 +189,7 @@ async function exchangeCodeForTokens(code: string, verifier: string): Promise<OA
   });
 
   if (!tokenRes.ok) {
-    const { text: body } = await readErrorBody(tokenRes);
+    const { text: body } = await readErrorBody(tokenRes, [code, verifier]);
     throw new Error(`Token exchange failed (${tokenRes.status}): ${body}`);
   }
 
@@ -213,8 +213,9 @@ async function exchangeCodeForTokens(code: string, verifier: string): Promise<OA
 /**
  * Initiate OAuth flow: generates PKCE, starts callback server, returns the auth URL.
  * Does NOT block — call this from an API endpoint and return the URL to the browser.
+ * `ready` settles once the callback listens; it rejects when its port is taken.
  */
-export function initiateOAuthLogin(): { authUrl: string; promise: Promise<OAuthTokens> } {
+export function initiateOAuthLogin(opts: { timeoutMs?: number } = {}): { authUrl: string; promise: Promise<OAuthTokens>; ready: Promise<unknown> } {
   // Replace any prior pending login: it holds the one port the redirect names.
   activeCallback?.close();
 
@@ -238,9 +239,15 @@ export function initiateOAuthLogin(): { authUrl: string; promise: Promise<OAuthT
     portFallback: false, onInvalid: "ignore", label: "OpenAI OAuth", successPage: SUCCESS_PAGE,
     invalidResponse: openaiInvalidCallbackPage, exchangeFailedResponse: () => EXCHANGE_FAILED,
     exchange: (code) => exchangeCodeForTokens(code, verifier),
+    ...(opts.timeoutMs ? { timeoutMs: opts.timeoutMs } : {}),
   });
 
-  return { authUrl: authUrl.toString(), promise: activeCallback.result };
+  return { authUrl: authUrl.toString(), promise: activeCallback.result, ready: activeCallback.redirectUri };
+}
+
+/** Give up the waiting sign-in, if there is one. */
+export function cancelOAuthLogin(): void {
+  activeCallback?.close();
 }
 
 /** Finish the waiting sign-in with the address the browser ended on. */

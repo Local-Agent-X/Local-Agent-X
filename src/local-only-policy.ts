@@ -112,7 +112,7 @@ export function localOnlyRouteDecision(
   config: Pick<LAXConfig, "localOnlyMode"> = getRuntimeConfig(),
 ): LocalOnlyDecision {
   if (!isLocalOnlyMode(config)) return { allowed: true };
-  if (pathname.startsWith("/api/auth/") || pathname.startsWith("/api/account/")) {
+  if (pathname.startsWith("/api/auth/") || pathname.startsWith("/api/account/") || pathname === "/api/ai-connections" || pathname.startsWith("/api/ai-connections/")) {
     return { allowed: false, reason: LOCAL_ONLY_BLOCK_MESSAGE };
   }
   if (pathname.startsWith("/api/updates/")) return { allowed: false, reason: LOCAL_ONLY_BLOCK_MESSAGE };

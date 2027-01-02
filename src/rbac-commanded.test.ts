@@ -45,7 +45,7 @@ describe("which routes a commanded turn reaches", () => {
   });
 
   it("keeps the agent's leash, secrets, egress grants and sends as the user closed even to a commanded turn", () => {
-    for (const p of ["/api/security", "/api/tool-policy", "/api/session-policy", "/api/sandbox", "/api/autonomy", "/api/rollback", "/api/mcp", "/api/mcp-serve/owner", "/api/secrets", "/api/tokens", "/api/local-runtimes", "/api/whatsapp/send"]) {
+    for (const p of ["/api/security", "/api/tool-policy", "/api/session-policy", "/api/sandbox", "/api/autonomy", "/api/rollback", "/api/mcp", "/api/mcp-serve/owner", "/api/secrets", "/api/tokens", "/api/auth", "/api/ai-connections", "/api/local-runtimes", "/api/whatsapp/send"]) {
       expect(leash.some((r) => r.prefix === p), p).toBe(true);
     }
     for (const r of leash) {

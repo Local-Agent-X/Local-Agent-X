@@ -1,0 +1,70 @@
+/**
+ * Which AI providers this computer is connected to, as the phone's Settings lists
+ * them: each one's state, and whether the phone may sign in to it now. Whether a
+ * credential is there is the provider's own adapter's answer (auth/auth-provider.ts);
+ * what has become of a sign-in is auth/refresh.ts's and the inbox notice's.
+ */
+import type { AiConnection, AiConnectStep } from "../broker-transport/vendor/index.js";
+import type { HasCredentialCtx } from "../auth/auth-provider.js";
+import { signInIsDead } from "../auth/refresh.js";
+import type { SignInProvider } from "../auth/sign-in-notice.js";
+import { loadXaiTokens } from "../auth/xai.js";
+import { signInLostNoticeIsOpen } from "../inbox/producers.js";
+import { getLocalRuntimes } from "../local-runtimes/index.js";
+import type { ProviderId } from "./provider-ids.js";
+import { PROVIDERS } from "./registry.js";
+
+/** How each provider is connected. A subscription says what its sign-in ends on when the
+ *  browser is the phone's, the likeliest first: Claude's page shows a code; ChatGPT's ends
+ *  on an address of this computer's; Grok's does too, or shows the code when it sees that
+ *  nothing answers there. */
+type Kind =
+  | { method: "subscription"; provider: SignInProvider; label: string; finish: AiConnectStep[] }
+  | { method: "key" }
+  | { method: "local" };
+
+/** In the order the phone lists them. Typed by ProviderId, so a new provider says what it is. */
+const KINDS: Record<ProviderId, Kind> = {
+  anthropic: { method: "subscription", provider: "anthropic", label: "Claude", finish: ["paste_code"] },
+  codex: { method: "subscription", provider: "codex", label: "ChatGPT", finish: ["paste_address"] },
+  xai: { method: "subscription", provider: "xai", label: "Grok", finish: ["paste_address", "paste_code"] },
+  "anthropic-api": { method: "key" },
+  openai: { method: "key" },
+  gemini: { method: "key" },
+  "ollama-cloud": { method: "key" },
+  custom: { method: "key" },
+  local: { method: "local" },
+};
+
+/** The sign-in the phone may run for `id`, or null: not a provider, or one that needs a key. */
+export function phoneSignInOf(id: string): { provider: SignInProvider; label: string; finish: AiConnectStep[] } | null {
+  const kind = Object.hasOwn(KINDS, id) ? KINDS[id as ProviderId] : null;
+  return kind?.method === "subscription" ? kind : null;
+}
+
+function connectionOf(id: ProviderId, ctx: HasCredentialCtx): AiConnection {
+  const kind = KINDS[id];
+  const base = { id, label: PROVIDERS[id].label, connect: [] };
+  // Its adapter always has a "credential", so what was found running decides (as for the model picker).
+  if (kind.method === "local") return { ...base, method: "local", state: getLocalRuntimes()?.length ? "connected" : "not_connected" };
+  const has = PROVIDERS[id].auth.hasCredential(ctx);
+  if (kind.method === "key") return { ...base, method: "key", state: has ? "connected" : "not_connected" };
+
+  const { provider, label, finish } = kind;
+  // Grok takes an API key too, which goes on working without a sign-in or beside a dead one.
+  const isDead = signInIsDead(provider);
+  if (id === "xai" && ctx.secretsStore.get("XAI_API_KEY") && (isDead || !loadXaiTokens())) return { ...base, label, method: "key", state: "connected" };
+  if (has && !isDead) return { ...base, label, method: "subscription", state: "connected" };
+  // A lost Grok sign-in is deleted, so only the notice remembers it.
+  const isLost = has || signInLostNoticeIsOpen(provider);
+  return { ...base, label, method: "subscription", state: isLost ? "sign_in_again" : "not_connected", connect: finish };
+}
+
+export function aiConnections(ctx: HasCredentialCtx): AiConnection[] {
+  return (Object.keys(KINDS) as ProviderId[]).map((id) => connectionOf(id, ctx));
+}
+
+/** Whether `id` is connected and works, as far as this computer knows. */
+export function isAiConnected(id: ProviderId, ctx: HasCredentialCtx): boolean {
+  return connectionOf(id, ctx).state === "connected";
+}

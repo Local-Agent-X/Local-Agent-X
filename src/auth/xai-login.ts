@@ -1,7 +1,7 @@
 import { randomBytes } from "node:crypto";
 import { createLogger } from "../logger.js";
 import { generatePkce } from "./pkce.js";
-import { pastedRedirectParams, startLoopbackCallback, stateMatches, type CallbackResponse, type InvalidCallback } from "./loopback-callback.js";
+import { pastedRedirectParams, startLoopbackCallback, stateMatches, WrongPasteError, type CallbackResponse, type InvalidCallback } from "./loopback-callback.js";
 import { escapeHtml } from "../app-renderer/sanitize.js";
 import {
   XAI_CLIENT_ID,
@@ -98,7 +98,7 @@ async function performXaiTokenExchange(params: {
     signal: AbortSignal.timeout(30_000),
   });
   if (!tokenRes.ok) {
-    const { text: body } = await readErrorBody(tokenRes);
+    const { text: body } = await readErrorBody(tokenRes, [params.code, params.verifier]);
     throw new Error(`xAI token exchange failed (${tokenRes.status}): ${body}`);
   }
   const data = await tokenRes.json() as {
@@ -122,7 +122,7 @@ async function performXaiTokenExchange(params: {
 // the saved verifier the token endpoint will reject the code.
 export async function exchangeXaiCodeManually(code: string): Promise<void> {
   const trimmed = (code || "").trim();
-  if (!trimmed) throw new Error("Paste the code from xAI first.");
+  if (!trimmed) throw new WrongPasteError("Paste the code from xAI first.");
   const pending = pendingXaiLogin;
   if (!pending) throw new Error("No xAI login in progress — click Sign In with xAI first.");
   if (pending.expiresAt < Date.now()) {
@@ -132,7 +132,7 @@ export async function exchangeXaiCodeManually(code: string): Promise<void> {
   // From another computer than this one, the browser ends on an address that
   // holds the code rather than on xAI's page that shows it.
   const params = pastedRedirectParams(trimmed);
-  if (params && !stateMatches(params.get("state"), pending.state)) throw new Error("That address isn't from this sign-in. Click Sign In with xAI again.");
+  if (params && (!params.get("code") || !stateMatches(params.get("state"), pending.state))) throw new WrongPasteError("That address isn't from this sign-in. Click Sign In with xAI again.");
   const tokens = await performXaiTokenExchange({
     code: params ? params.get("code") ?? "" : trimmed,
     endpoints: pending.endpoints,
@@ -143,6 +143,11 @@ export async function exchangeXaiCodeManually(code: string): Promise<void> {
   saveXaiTokens(tokens);
   pendingXaiLogin = null;
   logger.info("[auth-xai] OAuth tokens saved (manual code paste)");
+}
+
+/** Give up the waiting sign-in, if there is one: what is pasted next is refused. */
+export function cancelXaiLogin(): void {
+  pendingXaiLogin = null;
 }
 
 // ── OAuth Login Flow ──

@@ -73,6 +73,21 @@ normally issue access tokens for hours; a renewal under an hour long gets an
 notice closes itself when the sign-in renews normally or the user signs in
 again.
 
+## Signing in from the phone
+
+The paired phone's Settings lists which providers this computer is connected to
+and runs a subscription sign-in (Claude, ChatGPT, Grok) for one that is not
+connected or whose sign-in was lost (`src/routes/ai-connections.ts`). It uses
+the same flows as Settings → Account; what both do once signed in is in
+`src/routes/bridges/auth/sign-in-flows.ts`. The PKCE verifier, the `state` and
+the tokens never leave this computer: the phone opens the provider's page and
+sends back the code, or the address, its browser ended on. A sign-in belongs to
+a random id for ten minutes and five tries (`src/auth/pending-sign-ins.ts`), one
+per provider, and a provider that is connected is refused. What was pasted is
+never logged or answered. The computer's inbox says when a phone connected
+something. API keys, disconnecting and replacing stay on the computer, the
+agent is refused these routes, and strict local-only mode blocks them.
+
 ## Failure and recovery
 
 Provider-auth writes fail closed. If LAX cannot obtain a valid master key or

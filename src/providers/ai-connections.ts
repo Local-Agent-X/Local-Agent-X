@@ -60,7 +60,8 @@ function connectionOf(id: ProviderId, ctx: HasCredentialCtx): AiConnection {
   if (id === "xai" && ctx.secretsStore.get("XAI_API_KEY") && (isDead || !loadXaiTokens())) return { ...base, label, method: "key", state: "connected" };
   if (has && !isDead) return { ...base, label, method: "subscription", state: "connected" };
   // A lost Grok sign-in is deleted, so only the notice remembers it.
-  const isLost = has || cliLogin === "ended" || signInLostNoticeIsOpen(provider);
+  // A Claude CLI login that ran out is not one the user made here: it is left unsaid.
+  const isLost = has || signInLostNoticeIsOpen(provider);
   return { ...base, label, method: "subscription", state: isLost ? "sign_in_again" : "not_connected", connect: finish };
 }
 

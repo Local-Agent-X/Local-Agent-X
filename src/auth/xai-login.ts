@@ -1,8 +1,8 @@
 import { randomBytes } from "node:crypto";
 import { createLogger } from "../logger.js";
 import { generatePkce } from "./pkce.js";
-import { pastedRedirectParams, startLoopbackCallback, stateMatches, WrongPasteError, type CallbackResponse, type InvalidCallback } from "./loopback-callback.js";
-import { assertMayStore, SignInEndedError, type SignInStartOptions, type StartedSignIn } from "./sign-in-flow.js";
+import { pastedRedirectParams, REPLACED_ADDRESS, startLoopbackCallback, stateMatches, WrongPasteError, type CallbackResponse, type InvalidCallback } from "./loopback-callback.js";
+import { assertMayStore, exchangeSignIn, REPLACED_SIGN_IN, SignInEndedError, takePlaceOf, wasReplaced, type SignInStartOptions, type StartedSignIn } from "./sign-in-flow.js";
 import { escapeHtml } from "../app-renderer/sanitize.js";
 import {
   XAI_CLIENT_ID,
@@ -36,6 +36,7 @@ const SUCCESS_PAGE = `<html><body style="font-family:system-ui;background:#0a0a0
 /** The tab's answer to a refused callback: the provider's own `error` code
  *  (already in the tab's address bar), or a generic invalid-callback page. */
 function xaiInvalidCallbackPage(why: InvalidCallback): CallbackResponse {
+  if (why.replaced) return { status: 400, contentType: "text/html", body: `<html><body><h2>Another sign-in replaced this one</h2><p>${REPLACED_SIGN_IN}</p></body></html>` };
   if (why.error) {
     return { status: 200, contentType: "text/html", body: `<html><body><h2>Authentication failed</h2><p>${escapeHtml(why.error)}</p><p>You can close this window.</p></body></html>` };
   }
@@ -138,15 +139,17 @@ export async function exchangeXaiCodeManually(code: string, flow?: string): Prom
   // From another computer than this one, the browser ends on an address that
   // holds the code rather than on xAI's page that shows it.
   const params = pastedRedirectParams(trimmed);
-  if (params && (!params.get("code") || !stateMatches(params.get("state"), pending.state))) throw new WrongPasteError("That address isn't from this sign-in. Click Sign In with xAI again.");
-  const tokens = await performXaiTokenExchange({
+  if (params && (!params.get("code") || !stateMatches(params.get("state"), pending.state))) {
+    throw new WrongPasteError(wasReplaced(params.get("state")) ? REPLACED_ADDRESS : "That address isn't from this sign-in. Click Sign In with xAI again.");
+  }
+  const tokens = await exchangeSignIn("xai", () => performXaiTokenExchange({
     code: params ? params.get("code") ?? "" : trimmed,
     endpoints: pending.endpoints,
     redirectUri: pending.redirectUri,
     verifier: pending.verifier,
     challenge: pending.challenge,
-  });
-  assertMayStore(pendingXaiLogin === pending, pending.mayStore);
+  }));
+  assertMayStore(pending.state, pendingXaiLogin === pending, pending.mayStore);
   saveXaiTokens(tokens);
   cancelXaiLogin();
   logger.info("[auth-xai] OAuth tokens saved (manual code paste)");
@@ -162,7 +165,7 @@ export function cancelXaiLogin(flow?: string): void {
 
 // ── OAuth Login Flow ──
 
-export async function initiateXaiLogin({ mayStore }: SignInStartOptions = {}): Promise<StartedSignIn & { promise: Promise<void> }> {
+export async function initiateXaiLogin(opts: SignInStartOptions = {}): Promise<StartedSignIn & { promise: Promise<void> }> {
   const { verifier, challenge } = generatePkce();
   const state = randomBytes(16).toString("hex");
   const nonce = randomBytes(16).toString("hex");
@@ -172,19 +175,20 @@ export async function initiateXaiLogin({ mayStore }: SignInStartOptions = {}): P
   // discovery fails (offline, DNS/VPN blocked), surface the failure to the
   // caller before they ever see a "browser opening..." flash.
   const endpoints = await fetchOidcDiscovery();
+  takePlaceOf(pendingXaiLogin?.state, "xai", opts);
   cancelXaiLogin(); // it holds the port this one asks for
 
   // Bind the callback server BEFORE building redirect_uri — the loopback redirect
   // must carry whatever port we actually got (the fixed port may be reserved,
-  // so the listener falls back to an OS-assigned one). Any bad callback (an
-  // `error`, no code, a wrong state) ends the sign-in.
+  // so the listener falls back to an OS-assigned one). A callback with a wrong
+  // state is ignored: the tab of a replaced sign-in comes back to this port.
   const callback = startLoopbackCallback<void>({
     host: CALLBACK_HOST, port: CALLBACK_PORT, path: CALLBACK_PATH, state,
-    portFallback: true, onInvalid: "reject", label: "xAI OAuth", successPage: SUCCESS_PAGE,
+    portFallback: true, onInvalid: "ignore", label: "xAI OAuth", successPage: SUCCESS_PAGE,
     invalidResponse: xaiInvalidCallbackPage, exchangeFailedResponse: xaiExchangeFailedPage,
     exchange: async (code, redirectUri, isWaiting) => {
-      const tokens = await performXaiTokenExchange({ code, endpoints, redirectUri, verifier, challenge });
-      assertMayStore(isWaiting(), mayStore);
+      const tokens = await exchangeSignIn("xai", () => performXaiTokenExchange({ code, endpoints, redirectUri, verifier, challenge }));
+      assertMayStore(state, isWaiting(), opts.mayStore);
       saveXaiTokens(tokens);
       // Clear pending state so a parallel manual paste doesn't double-exchange
       // (xAI invalidates auth codes on first use; the second call would 400).
@@ -209,11 +213,12 @@ export async function initiateXaiLogin({ mayStore }: SignInStartOptions = {}): P
 
   // Stash the PKCE + endpoint state (with the real port) so a parallel manual-code
   // paste can complete the exchange. Replaces one begun while this one was starting.
+  takePlaceOf(pendingXaiLogin?.state, "xai", {});
   cancelXaiLogin();
   pendingXaiLogin = {
     verifier, challenge, state, endpoints, redirectUri,
     expiresAt: Date.now() + PENDING_LOGIN_TTL_MS,
-    mayStore, close: callback.close,
+    mayStore: opts.mayStore, close: callback.close,
   };
 
   return { authUrl, flow: state, promise: callback.result };

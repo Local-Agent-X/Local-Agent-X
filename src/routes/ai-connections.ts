@@ -20,7 +20,7 @@ import {
 } from "../broker-transport/vendor/index.js";
 import { WrongPasteError } from "../auth/loopback-callback.js";
 import { PendingSignIns, SIGN_IN_TTL_MS } from "../auth/pending-sign-ins.js";
-import { SignInEndedError, type StartedSignIn } from "../auth/sign-in-flow.js";
+import { SignInBusyError, SignInEndedError, type SignInStartOptions, type StartedSignIn } from "../auth/sign-in-flow.js";
 import type { SignInProvider } from "../auth/sign-in-notice.js";
 import { inboxAiConnectedFromPhone } from "../inbox/producers.js";
 import { createLogger } from "../logger.js";
@@ -38,8 +38,7 @@ const SIGN_IN = /^\/api\/ai-connections\/([a-z-]+)\/sign-in(?:\/(finish|cancel))
 const MAX_PASTED_CHARS = 8192;
 
 interface SignInFlow {
-  /** `mayStore` is asked again right before its tokens are written. */
-  start(ctx: SignInCtx, mayStore: () => boolean): Promise<StartedSignIn>;
+  start(ctx: SignInCtx, opts: SignInStartOptions): Promise<StartedSignIn>;
   finish(ctx: SignInCtx, pasted: string, flow: string): Promise<void>;
   /** Forget it and let its port go; any other that took its place stays. */
   cancel(flow: string): Promise<void>;
@@ -47,13 +46,13 @@ interface SignInFlow {
 
 const FLOWS: Record<SignInProvider, SignInFlow> = {
   anthropic: {
-    start: (_ctx, mayStore) => startClaudeSignIn({ mayStore }),
+    start: (_ctx, opts) => startClaudeSignIn(opts),
     finish: finishClaudeSignIn,
     cancel: async (flow) => (await import("../auth/anthropic-login.js")).cancelAnthropicCliOAuth(flow),
   },
   codex: {
-    async start(ctx, mayStore) {
-      const { authUrl, flow, ready } = await startChatGptSignIn(ctx, { timeoutMs: SIGN_IN_TTL_MS, mayStore });
+    async start(ctx, opts) {
+      const { authUrl, flow, ready } = await startChatGptSignIn(ctx, { timeoutMs: SIGN_IN_TTL_MS, ...opts });
       await ready;
       return { authUrl, flow };
     },
@@ -62,7 +61,7 @@ const FLOWS: Record<SignInProvider, SignInFlow> = {
     cancel: async (flow) => (await import("../auth/index.js")).cancelOAuthLogin(flow),
   },
   xai: {
-    start: (ctx, mayStore) => startXaiSignIn(ctx, { mayStore }),
+    start: startXaiSignIn,
     finish: finishXaiSignIn,
     cancel: async (flow) => (await import("../auth/xai-login.js")).cancelXaiLogin(flow),
   },
@@ -76,7 +75,7 @@ interface Answer { status: number; body: AiSignInStart | { ok: true } | { error:
 const refuse = (status: number, error: string, code?: AiSignInRefusal): Answer => ({ status, body: { error, ...(code ? { code } : {}) } });
 const alreadyConnected = (label: string): Answer =>
   refuse(409, `${label} is already connected. To change that, use Settings → Account on your computer.`, "already_connected");
-const BUSY = refuse(409, "Your computer is still checking the last try. Wait a moment.");
+const BUSY = refuse(409, "Your computer is still finishing another try at this sign-in. Wait a moment.");
 const EXPIRED = refuse(410, "This sign-in has ended. Start again.", "expired");
 
 type PhoneSignIn = NonNullable<ReturnType<typeof phoneSignInOf>>;
@@ -90,9 +89,13 @@ async function start({ provider, label, finish }: PhoneSignIn, ctx: ServerContex
   if (starting.has(provider)) return refuse(409, "This sign-in is already starting. Try again in a moment.");
   starting.add(provider);
   try {
-    const { authUrl, flow } = await FLOWS[provider].start(ctx, () => !isAiConnected(provider, credentialCtx(ctx)));
+    const { authUrl, flow } = await FLOWS[provider].start(ctx, {
+      mayStore: () => !isAiConnected(provider, credentialCtx(ctx)),
+      waitsItsTurn: true, // the computer may be finishing its own right now
+    });
     return { status: 200, body: { ...pending.begin(provider, flow), authUrl, finish } };
   } catch (e) {
+    if (e instanceof SignInBusyError) return BUSY;
     // Before anything was pasted: no code is in it.
     logger.warn(`${provider} sign-in could not start: ${(e as Error).message}`);
     return refuse(502, `Your computer couldn't start the ${label} sign-in. Check its internet connection, close any other sign-in open there, then try again.`, "unavailable");

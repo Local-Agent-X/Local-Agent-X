@@ -18,7 +18,7 @@
 import { timingSafeEqual } from "node:crypto";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { createLogger } from "../logger.js";
-import { SignInEndedError } from "./sign-in-flow.js";
+import { SignInEndedError, wasReplaced } from "./sign-in-flow.js";
 
 const logger = createLogger("auth-loopback");
 
@@ -40,6 +40,8 @@ export interface InvalidCallback {
   error: string | null;
   missingCode: boolean;
   stateMismatch: boolean;
+  /** It came back to a sign-in that another one has replaced (sign-in-flow.ts). */
+  replaced: boolean;
 }
 
 export interface LoopbackCallbackOptions<T> {
@@ -168,6 +170,9 @@ function listenOnExactPort(server: Server, port: number, host: string): Promise<
   });
 }
 
+/** What a pasted address of a replaced sign-in is answered. */
+export const REPLACED_ADDRESS = "That address isn't from this sign-in: another one was started after it. Finish the newer one, or press Sign in again.";
+
 /** A scheme or a host with a port, an IP address, a host with a path, or a redirect's own parameters. */
 const LOOKS_LIKE_ADDRESS = /^[a-z][a-z0-9+.-]*:|^\[|^\d{1,3}(?:\.\d{1,3}){3}|^[a-z0-9-]+(?:\.[a-z0-9-]+)+\/|(?:^|[?&#])(?:code|state|error)=/i;
 
@@ -240,7 +245,7 @@ export function startLoopbackCallback<T>(opts: LoopbackCallbackOptions<T>): Loop
       // The provider's refusal of this very sign-in ends it in either mode: waiting on would be for nothing.
       const refused = !!error && !stateMismatch;
       noteInvalid(error ? "error" : !code ? "no code" : "state mismatch", refused);
-      send(res, opts.invalidResponse({ error, missingCode: !code, stateMismatch }));
+      send(res, opts.invalidResponse({ error, missingCode: !code, stateMismatch, replaced: stateMismatch && wasReplaced(url.searchParams.get("state")) }));
       if (opts.onInvalid === "reject" || refused) {
         finish(error ? new LoopbackCallbackRefused(opts.label, error) : new Error(`${opts.label} callback invalid (code missing or state mismatch)`));
       }
@@ -263,6 +268,7 @@ export function startLoopbackCallback<T>(opts: LoopbackCallbackOptions<T>): Loop
     const params = pastedRedirectParams(address);
     const code = params?.get("code");
     if (!code || !stateMatches(params?.get("state") ?? null, state)) {
+      if (wasReplaced(params?.get("state"))) throw new WrongPasteError(REPLACED_ADDRESS);
       throw new WrongPasteError("That address isn't from this sign-in. Copy the whole address of the page your browser ended on, or press Sign in again.");
     }
     exchanging = true;

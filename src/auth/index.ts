@@ -5,7 +5,7 @@ import { codexBuildMirrorActive, isCodexEagerMirrorEnabled, mirrorImpl } from ".
 import { BORROWED_SIGN_IN_MESSAGE, borrowsSignIn, readProviderCredentials, writeProviderCredentials } from "./storage.js";
 import { isLocalOnlyMode, LOCAL_ONLY_BLOCK_MESSAGE } from "../local-only-policy.js";
 import { generatePkce } from "./pkce.js";
-import { assertMayStore, SignInEndedError, type SignInStartOptions, type StartedSignIn } from "./sign-in-flow.js";
+import { assertMayStore, exchangeSignIn, REPLACED_SIGN_IN, SignInEndedError, takePlaceOf, type SignInStartOptions, type StartedSignIn } from "./sign-in-flow.js";
 import { startLoopbackCallback, type CallbackResponse, type InvalidCallback, type LoopbackCallback } from "./loopback-callback.js";
 
 import { createLogger } from "../logger.js";
@@ -166,8 +166,9 @@ const SUCCESS_PAGE = `
 // Plain-text answers with no Content-Type, as this sign-in has always given.
 // A failed exchange names no reason: the error holds the token endpoint's reply.
 function openaiInvalidCallbackPage(why: InvalidCallback): CallbackResponse {
+  if (why.replaced) return { status: 400, body: REPLACED_SIGN_IN };
   return why.stateMismatch && !why.missingCode
-    ? { status: 400, body: "Invalid state parameter — possible CSRF attack" }
+    ? { status: 400, body: "This page isn't from the sign-in that is waiting. Go back to Local Agent X and sign in from there." }
     : { status: 400, body: "Missing authorization code" };
 }
 const EXCHANGE_FAILED: CallbackResponse = { status: 500, body: "Token exchange failed" };
@@ -219,6 +220,7 @@ async function exchangeCodeForTokens(code: string, verifier: string, beforeStori
  */
 export function initiateOAuthLogin(opts: SignInStartOptions & { timeoutMs?: number } = {}): StartedSignIn & { promise: Promise<OAuthTokens>; ready: Promise<unknown> } {
   // Replace any prior pending login: it holds the one port the redirect names.
+  takePlaceOf(active?.flow, "codex", opts);
   active?.callback.close();
 
   const { verifier, challenge } = generatePkce();
@@ -240,11 +242,14 @@ export function initiateOAuthLogin(opts: SignInStartOptions & { timeoutMs?: numb
     host: "127.0.0.1", port: CALLBACK_PORT, path: CALLBACK_PATH, redirectHost: "localhost", state,
     portFallback: false, onInvalid: "ignore", label: "OpenAI OAuth", successPage: SUCCESS_PAGE,
     invalidResponse: openaiInvalidCallbackPage, exchangeFailedResponse: () => EXCHANGE_FAILED,
-    exchange: (code, _redirectUri, isWaiting) => exchangeCodeForTokens(code, verifier, () => assertMayStore(isWaiting(), opts.mayStore)),
+    exchange: (code, _redirectUri, isWaiting) => exchangeSignIn("codex", () => exchangeCodeForTokens(code, verifier, () => assertMayStore(state, isWaiting(), opts.mayStore))),
     ...(opts.timeoutMs ? { timeoutMs: opts.timeoutMs } : {}),
   });
 
-  active = { callback, flow: state };
+  const mine = { callback, flow: state };
+  active = mine;
+  const over = () => { if (active === mine) active = null; };
+  callback.result.then(over, over);
   return { authUrl: authUrl.toString(), flow: state, promise: callback.result, ready: callback.redirectUri };
 }
 

@@ -378,6 +378,26 @@ describe.each(SUBSCRIPTIONS)("signing in to %s from the phone", (id) => {
     expect(stored[id]()).toMatchObject({ accessToken: "made-up-access" });
   });
 
+  it("does not start while the computer finishes its own, which then connects", async () => {
+    const own = await onComputer[id].begin();
+    const answer = holdProvider();
+    const done = onComputer[id].finish(copied(id, own.authUrl));
+    await vi.waitFor(() => expect(sent).toHaveLength(1));
+    expect(await ask("POST", aiSignInPath(id))).toMatchObject({ status: 409, json: { error: expect.stringContaining("still finishing another try") } });
+    answer();
+    await done;
+    expect(stored[id]()).toMatchObject({ accessToken: "made-up-access" });
+  });
+
+  it("tells the computer's own, when it took its place, that it did", async () => {
+    const own = await onComputer[id].begin();
+    await begin(id);
+    await expect(onComputer[id].finish(copied(id, own.authUrl))).rejects.toThrow("another one was started after it");
+    const start = await begin(id);
+    await expect(onComputer[id].finish(copied(id, start.authUrl).replace(/state=.*|#.*/, (s) => (s[0] === "#" ? "#other" : "state=other")))).rejects.not.toThrow("another one");
+    expect(sent).toEqual([]);
+  });
+
   it("is over when it is cancelled, by its own id only, and lets its port go", async () => {
     const start = await begin(id);
     const listener = listeners.at(-1);
@@ -477,19 +497,19 @@ describe("Claude through the Claude CLI's login", () => {
     expect(await row()).toMatchObject({ state: "connected", connect: [] });
   });
 
-  it("is to be signed in to again once it ran out, and the phone can", async () => {
+  it("is no sign-in lost here once it ran out, and the phone can make one", async () => {
     login("made-up-cli-2", Date.now() - 1);
     await expect(getAnthropicApiKey()).rejects.toThrow(/Not signed in/);
-    expect(await row()).toMatchObject({ state: "sign_in_again", connect: ["paste_code"] });
+    expect(await row()).toMatchObject({ state: "not_connected", connect: ["paste_code"] });
     const start = await begin("anthropic");
     expect((await finish("anthropic", start.signInId, copied("anthropic", start.authUrl))).status).toBe(200);
     expect(await row()).toMatchObject({ state: "connected" });
   });
 
-  it("is to be signed in to again once the API refused it", async () => {
+  it("nor once the API refused it", async () => {
     login("made-up-cli-3", Date.now() + HOUR);
     await getAnthropicDirectToken({ rejected: "made-up-cli-3" });
-    expect(await row()).toMatchObject({ state: "sign_in_again" });
+    expect(await row()).toMatchObject({ state: "not_connected" });
   });
 
   it("is none when only the CLI's settings name an account, unless the CLI itself runs the turns", async () => {

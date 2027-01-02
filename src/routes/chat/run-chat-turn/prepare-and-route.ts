@@ -4,6 +4,7 @@ import type { ServerEvent } from "../../../types.js";
 import type { PreparedAgentRequest } from "../../../agent-request/types.js";
 import type { ChannelKind } from "../../../agent-request/types.js";
 import type { ChatMode } from "../../../session/mode.js";
+import { asUsersTry } from "../../../auth/renewal-outcome.js";
 import { createLogger } from "../../../logger.js";
 import { hiddenForSession } from "../../../tool-registry.js";
 import { pinnedRequestOverrides } from "../../../session/model-pin.js";
@@ -29,6 +30,8 @@ export interface PrepareInput {
   compactionCheckpoint?: { summary: string; coversThrough: number };
   /** The session's mode (session/mode.ts). */
   mode?: ChatMode;
+  /** The owner sent this message: their own try, which waits for no renewal (auth/renewal-outcome.ts). */
+  isOwnersTry?: boolean;
 }
 
 export async function preparePerTurnRequest(input: PrepareInput): Promise<PreparedAgentRequest> {
@@ -36,7 +39,7 @@ export async function preparePerTurnRequest(input: PrepareInput): Promise<Prepar
   const { prepareAgentRequest } = await import("../../../agent-request/index.js");
   const prepStart = Date.now();
   // The chat's own model, when it has one; else the settings default.
-  const prepared = await prepareAgentRequest({
+  const prepare = (): Promise<PreparedAgentRequest> => prepareAgentRequest({
     ...pinnedRequestOverrides(sessionId),
     channel: input.channel ?? "web",
     message, sessionMessages: sessionMessages as Parameters<typeof prepareAgentRequest>[0]["sessionMessages"], sessionId,
@@ -52,6 +55,7 @@ export async function preparePerTurnRequest(input: PrepareInput): Promise<Prepar
     compactionCheckpoint: input.compactionCheckpoint,
     mode: input.mode,
   });
+  const prepared = await (input.isOwnersTry ? asUsersTry(prepare) : prepare());
   logger.info(`[timing] prepareAgentRequest ${Date.now() - prepStart}ms (sess=${sessionId.slice(0, 16)})`);
   console.log(`[chat-diag] prepared sess=${sessionId.slice(-8)} provider=${prepared.provider} model=${prepared.model || "EMPTY"} hasKey=${!!prepared.apiKey}`);
   // A chat on a cloud model frees the local model the last local chat held

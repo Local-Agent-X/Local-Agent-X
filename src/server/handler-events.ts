@@ -41,6 +41,7 @@ import { requiredPromptPlan } from "../context/system-prompt-builder.js";
 import { machineFactsText } from "../machine-facts/index.js";
 import { OP_TYPE } from "../ops/op-types.js";
 import { hiddenForSession } from "../tool-registry.js";
+import { ProviderNotConnectedError } from "../agent-request/unattended-provider.js";
 const logger = createLogger("server.handler-events");
 
 // AgentSpawnEvent / AgentResultEvent live in handler-events-agent-result.ts
@@ -300,13 +301,14 @@ function adoptChildRunSession(runSessionId: string, run: Parameters<typeof adopt
  * The provider and model a run's requests go to. resolveAgentModel (invoke.ts)
  * already walked run, roster, template and parent chat; the pin it found
  * arrives as `pin`, and with none the run takes the global default. What comes
- * back is not always the pin (a provider with no sign-in falls through to
- * another), so it goes on the run's record, where its spawner reads it
- * (agent_status).
+ * back is not always the pin (strict local-only mode runs on this machine), so
+ * it goes on the run's record, where its spawner reads it (agent_status). A
+ * provider with no sign-in fails the run.
  */
 async function resolveRunModel(agentId: string, pin: Parameters<AgentRunDriver>[0]["modelOverride"], from: { config: LAXConfig; secretsStore: SecretsStore; dataDir: string }) {
   const { resolveProvider } = await import("../agent-request/index.js");
-  const resolved = await resolveProvider(from.config, from.secretsStore, from.dataDir, pin?.provider, pin?.model);
+  const { onChosenProvider } = await import("../agent-request/unattended-provider.js");
+  const resolved = onChosenProvider(await resolveProvider(from.config, from.secretsStore, from.dataDir, pin?.provider, pin?.model));
   Handler.getInstance().noteAgentModel(agentId, `${resolved.provider}/${resolved.model}`);
   return resolved;
 }
@@ -511,7 +513,7 @@ export function registerHandlerEvents(deps: {
       // stop used to read "timed out", a cancel included, though no clock
       // runs on a spawned agent (wallClockMs: 0 above).
       const msg = (e as Error).name === "AbortError" || signal.aborted ? `Agent stopped: ${stopReason(signal)}` : safeErrorMessage(e);
-      return { result: p ? `[${msg}]\n\n${p}` : msg, success: false };
+      return { result: p ? `[${msg}]\n\n${p}` : msg, success: false, ...(e instanceof ProviderNotConnectedError ? { notConnected: e.provider } : {}) };
     } finally {
       if (workspace) releaseAgentWorkspace(workspace, security, runSessionId);
       // Tear down any inherited per-session profile override (set at spawn in

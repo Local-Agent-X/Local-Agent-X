@@ -4,6 +4,7 @@ import { createLogger } from "../../../logger.js";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { cliVersionOutput, npmAugmentedEnv } from "../../../anthropic-client/cli-path.js";
+import { aiConnectionsChanged, finishXaiSignIn, startXaiSignIn } from "./sign-in-flows.js";
 
 const logger = createLogger("routes.bridges.auth");
 
@@ -17,15 +18,16 @@ function grokAugmentedEnv(): NodeJS.ProcessEnv {
   return env;
 }
 
+/** Whether only a new sign-in brings the subscription back. */
+const grokSignInIsDead = async (): Promise<boolean> => (await import("../../../auth/refresh.js")).signInIsDead("xai");
+
 export const handleXaiAuthRoutes: RouteHandler = async (method, url, req, res, ctx, _role) => {
   const json = (status: number, data: unknown) => jsonResponse(res, status, data, req);
 
   // ── xAI Grok OAuth (SuperGrok / X Premium+) ──
   if (method === "POST" && url.pathname === "/api/auth/xai/login") {
     try {
-      const { initiateXaiLogin } = await import("../../../auth/xai-login.js");
-      const { authUrl, promise } = await initiateXaiLogin();
-      promise.then(() => logger.info("xAI login completed")).catch((e) => logger.warn("xAI login failed:", e.message));
+      const { authUrl } = await startXaiSignIn(ctx);
       // Open in the system browser from the server process. The renderer's
       // window.open path is unreliable in the Electron wrapper for long URLs
       // with `+`-encoded scopes (Codex flow happens to work, xAI doesn't —
@@ -55,15 +57,17 @@ export const handleXaiAuthRoutes: RouteHandler = async (method, url, req, res, c
     try {
       const body = await safeParseBody(req);
       const code = typeof body?.code === "string" ? body.code : "";
-      const { exchangeXaiCodeManually } = await import("../../../auth/xai-login.js");
-      await exchangeXaiCodeManually(code);
+      await finishXaiSignIn(ctx, code);
       json(200, { ok: true });
     } catch (e) { json(400, { error: safeErrorMessage(e) }); }
     return true;
   }
   if (method === "POST" && url.pathname === "/api/auth/xai/logout") {
-    try { const { deleteXaiTokens } = await import("../../../auth/xai.js"); deleteXaiTokens(); json(200, { ok: true }); }
-    catch (e) { json(500, { error: safeErrorMessage(e) }); }
+    try {
+      (await import("../../../auth/xai.js")).deleteXaiTokens();
+      aiConnectionsChanged(ctx);
+      json(200, { ok: true });
+    } catch (e) { json(500, { error: safeErrorMessage(e) }); }
     return true;
   }
   if (method === "GET" && url.pathname === "/api/auth/xai/status") {
@@ -88,7 +92,7 @@ export const handleXaiAuthRoutes: RouteHandler = async (method, url, req, res, c
         try { const { existsSync } = await import("node:fs"); cliAuthenticated = existsSync(join(homedir(), ".grok", "auth.json")); }
         catch { /* leave cliAuthenticated=false on any fs error */ }
       }
-      json(200, { authenticated, method, hasOAuth, hasApiKey, expired, cliInstalled, cliAuthenticated });
+      json(200, { authenticated, method, signInAgain: !authenticated && await grokSignInIsDead(), hasOAuth, hasApiKey, expired, cliInstalled, cliAuthenticated });
     } catch (e) { json(500, { error: safeErrorMessage(e) }); }
     return true;
   }

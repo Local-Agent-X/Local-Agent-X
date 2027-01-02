@@ -5,8 +5,7 @@
  *
  * Split from auth/anthropic.ts, which had grown two jobs: resolving the
  * token a request should carry (still there) and running an interactive
- * login (here). The route in routes/bridges/auth/anthropic.ts is the only
- * caller.
+ * login (here). The routes reach it through routes/bridges/auth/sign-in-flows.ts.
  */
 import { randomBytes } from "node:crypto";
 import { mkdirSync } from "node:fs";
@@ -15,6 +14,9 @@ import { join } from "node:path";
 import { createLogger } from "../logger.js";
 import { writeSecretFileAtomic } from "./secret-file.js";
 import { generatePkce } from "./pkce.js";
+import { pastedRedirectParams, stateMatches, WrongPasteError } from "./loopback-callback.js";
+import { assertMayStore, exchangeSignIn, SignInEndedError, takePlaceOf, wasReplaced, type SignInStartOptions, type StartedSignIn } from "./sign-in-flow.js";
+import { isAnthropicCliTransportEnabled } from "../anthropic-client/cli-transport.js";
 import { isLocalOnlyMode, LOCAL_ONLY_BLOCK_MESSAGE } from "../local-only-policy.js";
 import {
   AUTH_URL, CLIENT_ID, CODE_REDIRECT_URI, SCOPES, TOKEN_URL,
@@ -30,7 +32,7 @@ const logger = createLogger("auth-anthropic");
 // One pending authorization at a time — the verifier/state must survive between
 // "start" (build the URL) and "complete" (exchange the pasted code). In-memory
 // only: a restart cancels an in-flight login, which is fine (user re-clicks).
-let pendingOAuth: { verifier: string; state: string; createdAt: number } | null = null;
+let pendingOAuth: { verifier: string; state: string; createdAt: number; mayStore?: () => boolean } | null = null;
 
 /**
  * Begin the paste-the-code login. Returns the authorize URL to open. The user
@@ -38,10 +40,11 @@ let pendingOAuth: { verifier: string; state: string; createdAt: number } | null 
  * Does NOT open a browser or spawn anything (the old auto-spawn opened the browser
  * twice and could never finish — a backgrounded CLI can't receive the code).
  */
-export function startAnthropicCliOAuth(): { authUrl: string } {
+export function startAnthropicCliOAuth(opts: SignInStartOptions = {}): StartedSignIn {
+  takePlaceOf(pendingOAuth?.state, "anthropic", opts);
   const { verifier, challenge } = generatePkce();
   const state = randomBytes(16).toString("hex");
-  pendingOAuth = { verifier, state, createdAt: Date.now() };
+  pendingOAuth = { verifier, state, createdAt: Date.now(), mayStore: opts.mayStore };
 
   const authUrl = new URL(AUTH_URL);
   authUrl.searchParams.set("code", "true");
@@ -52,20 +55,37 @@ export function startAnthropicCliOAuth(): { authUrl: string } {
   authUrl.searchParams.set("code_challenge", challenge);
   authUrl.searchParams.set("code_challenge_method", "S256");
   authUrl.searchParams.set("state", state);
-  return { authUrl: authUrl.toString() };
+  return { authUrl: authUrl.toString(), flow: state };
 }
 
-export function cancelAnthropicCliOAuth(): void {
-  pendingOAuth = null;
+/** Give up the waiting sign-in; with `flow`, only if it is that one. */
+export function cancelAnthropicCliOAuth(flow?: string): void {
+  if (flow === undefined || pendingOAuth?.state === flow) pendingOAuth = null;
+}
+
+/** The code in what was pasted: "<code>#<state>" as the callback page shows it,
+ *  the code alone, or the address that page is at. */
+function pastedCode(pasted: string, state: string): string {
+  const address = pastedRedirectParams(pasted);
+  const [code, returnedState] = address ? [address.get("code"), address.get("state")] : pasted.split(/#(.*)/s);
+  // Without a state the code alone was pasted, and the exchange goes out with ours.
+  if (!code || ((address || returnedState !== undefined) && !stateMatches(returnedState ?? null, state))) {
+    throw new WrongPasteError(wasReplaced(returnedState)
+      ? "The pasted code doesn't match this sign-in: another one was started after it. Finish the newer one, or Start again."
+      : "State mismatch — the pasted code doesn't match this sign-in. Start again.");
+  }
+  return code;
 }
 
 /**
  * Exchange the pasted code and write tokens into ~/.claude/.credentials.json in
  * the CLI's format. The pasted value is typically "<code>#<state>" (the callback
- * page concatenates them); accept either form.
+ * page concatenates them); accept either form. With `flow`, only that sign-in
+ * is finished.
  */
-export async function completeAnthropicCliOAuth(rawCode: string): Promise<void> {
+export async function completeAnthropicCliOAuth(rawCode: string, flow?: string): Promise<void> {
   const pending = pendingOAuth;
+  if (flow !== undefined && pending?.state !== flow) throw new SignInEndedError();
   if (!pending) throw new Error("No sign-in in progress. Click “Sign in with Claude subscription” first.");
   if (Date.now() - pending.createdAt > 10 * 60 * 1000) {
     pendingOAuth = null;
@@ -73,15 +93,15 @@ export async function completeAnthropicCliOAuth(rawCode: string): Promise<void> 
   }
 
   const trimmed = (rawCode || "").trim();
-  if (!trimmed) throw new Error("Paste the code from the authorization page.");
-  // The callback page shows "<code>#<state>"; split it. If no "#", treat the
-  // whole thing as the code and fall back to our stored state.
-  const hashIdx = trimmed.indexOf("#");
-  const code = hashIdx >= 0 ? trimmed.slice(0, hashIdx) : trimmed;
-  const returnedState = hashIdx >= 0 ? trimmed.slice(hashIdx + 1) : pending.state;
-  if (returnedState !== pending.state) {
-    throw new Error("State mismatch — the pasted code doesn't match this sign-in. Start again.");
-  }
+  if (!trimmed) throw new WrongPasteError("Paste the code from the authorization page.");
+  const code = pastedCode(trimmed, pending.state);
+  await exchangeSignIn("anthropic", () => tradeCode(code, pending));
+  pendingOAuth = null;
+  logger.info("[anthropic-auth] subscription grant saved via paste-the-code OAuth");
+}
+
+/** Exchange the code and store the grant. */
+async function tradeCode(code: string, pending: NonNullable<typeof pendingOAuth>): Promise<void> {
 
   const res = await fetch(TOKEN_URL, {
     method: "POST",
@@ -97,7 +117,7 @@ export async function completeAnthropicCliOAuth(rawCode: string): Promise<void> 
     signal: AbortSignal.timeout(30_000),
   });
   if (!res.ok) {
-    const { text: body } = await readErrorBody(res);
+    const { text: body } = await readErrorBody(res, [code, pending.verifier]);
     throw new Error(`Token exchange failed (${res.status}): ${body.slice(0, 300)}`);
   }
   const data = (await res.json()) as {
@@ -107,6 +127,7 @@ export async function completeAnthropicCliOAuth(rawCode: string): Promise<void> 
     scope?: string;
   };
   if (!data.access_token) throw new Error("Token exchange returned no access_token.");
+  assertMayStore(pending.state, pendingOAuth === pending, pending.mayStore);
 
   // LAX's OWN store is the primary destination: it is the only one we can
   // REFRESH, and it doesn't touch a standalone Claude Code install's lineage.
@@ -128,7 +149,6 @@ export async function completeAnthropicCliOAuth(rawCode: string): Promise<void> 
   // transport is re-enabled — that file is the sole thing the subprocess reads.
   // With the CLI hidden this write is pure downside: it CLOBBERS the login of a
   // standalone Claude Code install the user may rely on outside LAX.
-  const { isAnthropicCliTransportEnabled } = await import("../anthropic-client/cli-transport.js");
   if (isAnthropicCliTransportEnabled()) {
     const credPath = getClaudeCredentialsPath();
     const credPayload = {
@@ -143,7 +163,4 @@ export async function completeAnthropicCliOAuth(rawCode: string): Promise<void> 
     mkdirSync(join(homedir(), ".claude"), { recursive: true });
     writeSecretFileAtomic(credPath, JSON.stringify(credPayload, null, 2));
   }
-
-  pendingOAuth = null;
-  logger.info("[anthropic-auth] subscription grant saved via paste-the-code OAuth");
 }

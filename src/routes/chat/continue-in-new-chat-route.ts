@@ -10,10 +10,26 @@ import { boundAgentOf, continuesAgentChat } from "../../session/agent-binding.js
 import { chatGoesOnFrom } from "../../session/chat-goes-on.js";
 import { isPrivateSession } from "../../session/private-session.js";
 import { hasActiveTurn } from "../../session/turn-lock.js";
+import { pinnedRequestOverrides } from "../../session/model-pin.js";
+import { providerLabel, renewalTrouble } from "../../agent-request/unattended-provider.js";
+import { resolveProviderContext } from "../../providers/resolve-provider-context.js";
+import { asUsersTry } from "../../auth/renewal-outcome.js";
+import { getSetting } from "../../settings.js";
 
 const NO_PRIVATE_SUMMARY = "This chat is private, so only a model on this machine may summarize it, and none answered. Pick a local model for this chat and try again.";
 
 const hasMessages = (ctx: ServerContext, id: string): boolean => ctx.getOrCreateSession(id).messages.length > 0;
+
+/** Why no summary came back, as far as it is known: the chat's provider has no sign-in to ask with, or the call failed. */
+async function whyNoSummary(sessionId: string): Promise<string> {
+  if (isPrivateSession(sessionId)) return NO_PRIVATE_SUMMARY;
+  if (await resolveProviderContext(sessionId) !== null) {
+    return "No summary came back, so nothing was carried over. Check this computer's internet connection and try again.";
+  }
+  const provider = pinnedRequestOverrides(sessionId).providerOverride ?? getSetting<string>("provider") ?? "";
+  return renewalTrouble(provider)
+    ?? `The summary could not be written: ${provider ? providerLabel(provider) : "no AI provider"} ${provider ? "isn't" : "is"} connected. Connect it in Settings → Account, then try again.`;
+}
 
 /**
  * POST /api/compact/continue — carry a long chat into a new one as a summary.
@@ -48,8 +64,11 @@ export async function handleContinueInNewChatRoute(
 
   // A handoff brief keeps its own row beside the summary.
   const { briefs, rest } = splitOpeningBriefs(from.messages);
-  const summary = await summarizeOldMessages(rest, { sessionId });
-  if (!summary) { json(200, { ok: false, reason: isPrivateSession(sessionId) ? NO_PRIVATE_SUMMARY : "The summary could not be written (the model did not answer). Try again, or use Compact." }); return true; }
+  const { summary, why } = await asUsersTry(async () => {
+    const written = await summarizeOldMessages(rest, { sessionId });
+    return { summary: written, why: written ? "" : await whyNoSummary(sessionId) };
+  });
+  if (!summary) { json(200, { ok: false, reason: why }); return true; }
   // A message sent in the new chat while the summary was written is kept.
   await ctx.flushSession(newSessionId);
   if (hasActiveTurn(newSessionId) || hasMessages(ctx, newSessionId)) { json(200, { ok: false, reason: "The new chat already has messages." }); return true; }

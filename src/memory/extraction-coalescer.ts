@@ -22,7 +22,8 @@
  *      (classifier can't run at all — signal and cursor survive; the next
  *      curate turn retries).
  *
- * State is in-memory only — the cursor does not survive a process restart.
+ * State is in-memory only but for the last held turn's ids (held-turns.ts) —
+ * the cursor does not survive a process restart.
  * Worst case after restart is one benign extra or skipped run per session;
  * both self-correct on the next turn. Runs escape the turn lock by design
  * (fire-and-forget after persist), so each unit of work is self-contained:
@@ -33,10 +34,14 @@
  */
 
 import { createLogger } from "../logger.js";
-import { hasCurateSignal } from "./curate-nudge.js";
+import { noteTurnOwed, turnsOwed } from "../providers/waiting-work.js";
+import type { Session } from "../types.js";
+import { boostNudgePriority, hasCurateSignal } from "./curate-nudge.js";
 import { runEndOfTurnMemoryWrite } from "./end-of-turn-write.js";
 import { runAsSideWork } from "../local-runtimes/conversation-quiet.js";
 import type { EndOfTurnContext } from "./end-of-turn-write.js";
+import { heldTurnFrom, keepHeldTurn } from "./held-turns.js";
+import type { MemoryIndex } from "./index-core.js";
 import { getLastWriteTick, getMemoryWriteTick } from "./write-safely.js";
 
 const logger = createLogger("memory.extraction-coalescer");
@@ -47,6 +52,8 @@ interface SessionExtractionState {
   inProgress: boolean;
   /** Stash-one-trailing slot — a mid-run request overwrites it, latest wins. */
   pending: EndOfTurnContext | null;
+  /** The last turn no provider could be asked about, until one can. */
+  held: EndOfTurnContext | null;
   /** Settles when the current run loop (including the trailing run) ends. */
   chain: Promise<void> | null;
 }
@@ -62,7 +69,7 @@ function getState(sessionId: string): SessionExtractionState {
   if (!s) {
     if (states.size >= MAX_SESSIONS) {
       for (const [key, candidate] of states) {
-        if (!candidate.inProgress && candidate.pending === null) {
+        if (!candidate.inProgress && candidate.pending === null && candidate.held === null) {
           states.delete(key);
           break;
         }
@@ -70,7 +77,7 @@ function getState(sessionId: string): SessionExtractionState {
     }
     // Cursor starts at the current tick: "since the cursor" means "since this
     // coalescer started tracking the session", not "ever in process history".
-    s = { cursorTick: getMemoryWriteTick(), inProgress: false, pending: null, chain: null };
+    s = { cursorTick: getMemoryWriteTick(), inProgress: false, pending: null, held: null, chain: null };
     states.set(sessionId, s);
   }
   return s;
@@ -107,6 +114,24 @@ export function requestEndOfTurnExtraction(ctx: EndOfTurnContext): void {
     });
 }
 
+/** Try again the turns no provider could be asked about, those of before a restart read back
+ *  from their chats. One that still cannot costs no model call. */
+export function retryHeldExtractions(chats: { load(id: string): Session | null; memory: MemoryIndex }): void {
+  for (const s of states.values()) {
+    const { held } = s;
+    s.held = null;
+    if (held) requestEndOfTurnExtraction(held);
+  }
+  for (const [sessionId, messageId] of turnsOwed()) {
+    if (states.get(sessionId)?.inProgress) continue;
+    const session = chats.load(sessionId);
+    const turn = session && heldTurnFrom(session, messageId, chats.memory);
+    if (!turn) { noteTurnOwed(sessionId, null); continue; }
+    boostNudgePriority(sessionId, "explicit-remember"); // it had its signal: that died with the process
+    requestEndOfTurnExtraction(turn);
+  }
+}
+
 async function runLoop(s: SessionExtractionState, first: EndOfTurnContext): Promise<void> {
   let ctx: EndOfTurnContext | null = first;
   while (ctx) {
@@ -122,6 +147,7 @@ async function runOne(s: SessionExtractionState, ctx: EndOfTurnContext): Promise
   // agent already curated memory — don't fight it. Skip AND advance.
   if (getLastWriteTick("tool") > s.cursorTick) {
     s.cursorTick = tickAtStart;
+    noteTurnOwed(ctx.sessionId, null);
     logger.info(
       `[coalescer] skip sess=${ctx.sessionId} — main agent wrote memory since cursor`,
     );
@@ -133,14 +159,18 @@ async function runOne(s: SessionExtractionState, ctx: EndOfTurnContext): Promise
     if (outcome === "unavailable") {
       // Classifier couldn't run at all (env-disabled / no credentialed
       // provider). The run did NOT consume the curate signal; hold the cursor
-      // too so the next curate turn retries the delta once a provider is
-      // back. A retry while still unavailable costs ~1ms (no LLM call).
+      // too so the next curate turn, or retryHeldExtractions, retries the
+      // delta once a provider is back. A retry while still unavailable costs ~1ms (no LLM call).
       logger.debug(
         `[coalescer] classifier unavailable sess=${ctx.sessionId} — cursor and curate signal held for retry`,
       );
+      s.held = ctx;
+      keepHeldTurn(ctx);
       return;
     }
     s.cursorTick = tickAtStart;
+    s.held = null;
+    noteTurnOwed(ctx.sessionId, null);
   } catch (e) {
     // Cursor deliberately NOT advanced — the next request retries the delta.
     logger.warn(

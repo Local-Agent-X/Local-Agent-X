@@ -1,12 +1,9 @@
 import type { RouteHandler } from "../../../server-context.js";
 import { jsonResponse, safeErrorMessage, safeParseBody } from "../../../server-utils.js";
-import { createLogger } from "../../../logger.js";
 import { cliVersionOutput, resetNpmAugmentedEnvCache } from "../../../anthropic-client/cli-path.js";
-import { CODEX_BASE_URL } from "../../../codex-client/types.js";
 import { forgetProviderUsage } from "../../../providers/usage-windows.js";
 import { cancelCodexCliLogin, startCodexCliLogin } from "./codex-cli-login.js";
-
-const logger = createLogger("routes.bridges.auth");
+import { aiConnectionsChanged, startChatGptSignIn } from "./sign-in-flows.js";
 
 export const handleCoreAuthRoutes: RouteHandler = async (method, url, req, res, ctx, _role) => {
   const json = (status: number, data: unknown) => jsonResponse(res, status, data, req);
@@ -14,19 +11,7 @@ export const handleCoreAuthRoutes: RouteHandler = async (method, url, req, res, 
   // ── Auth ──
   if (method === "POST" && url.pathname === "/api/auth/login") {
     try {
-      const { initiateOAuthLogin } = await import("../../../auth/index.js");
-      const { authUrl, promise } = initiateOAuthLogin();
-      promise.then(() => {
-        logger.info("OAuth login completed");
-        // Signing in with ChatGPT is the consent the web-access allowlist
-        // records for the backend the subscription's tools call (images), as
-        // connecting a built-in integration allows its API host: under strict
-        // web access a run with nobody to click "Allow & retry" is otherwise
-        // blocked at the first call. Chat itself is provider transport, not
-        // gated by this list.
-        ctx.security.egress.allow(new URL(CODEX_BASE_URL).hostname);
-        ctx.broadcastAll({ type: "settings_changed", settings: { egress: ctx.security.egress.snapshot() } });
-      }).catch((e) => logger.warn("OAuth login failed:", e.message));
+      const { authUrl } = await startChatGptSignIn(ctx);
       json(200, { ok: true, authUrl });
     } catch (e) { json(500, { error: safeErrorMessage(e) }); }
     return true;
@@ -49,13 +34,16 @@ export const handleCoreAuthRoutes: RouteHandler = async (method, url, req, res, 
       const authPath = getAuthPath();
       if (existsSync(authPath)) unlinkSync(authPath);
       forgetProviderUsage("codex");
+      aiConnectionsChanged(ctx);
       json(200, { ok: true });
     } catch (e) { json(500, { error: safeErrorMessage(e) }); }
     return true;
   }
   if (method === "GET" && url.pathname === "/api/auth/status") {
     const { loadTokens } = await import("../../../auth/index.js");
-    const tokens = loadTokens();
+    const { signInIsDead } = await import("../../../auth/refresh.js");
+    const isDead = signInIsDead("codex");
+    const tokens = isDead ? null : loadTokens();
     const operatorEntry = ctx.rbac.listTokens().find(t => t.id === "operator-default");
     const expiresAt = operatorEntry?.expiresAt || null;
     const daysRemaining = expiresAt ? Math.max(0, Math.ceil((expiresAt - Date.now()) / (24 * 60 * 60 * 1000))) : null;
@@ -75,6 +63,7 @@ export const handleCoreAuthRoutes: RouteHandler = async (method, url, req, res, 
     }
     json(200, {
       authenticated: !!tokens || !!ctx.config.openaiApiKey,
+      signInAgain: isDead && !ctx.config.openaiApiKey,
       method: ctx.config.openaiApiKey ? "api_key" : tokens ? "oauth" : "none",
       tokenExpiresAt: expiresAt, tokenDaysRemaining: daysRemaining,
       tokenExpiringSoon: daysRemaining !== null && daysRemaining <= 7,

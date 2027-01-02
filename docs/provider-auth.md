@@ -64,7 +64,7 @@ stronger storage.
 A background timer (`src/auth/refresh.ts`, every two minutes) renews each
 subscription sign-in LAX owns (ChatGPT/Codex, Anthropic, xAI) before its access
 token runs out; each provider's renewals share one request per process. When a
-provider refuses the refresh token itself (`invalid_grant`), LAX re-reads the
+provider refuses the refresh token itself, LAX re-reads the
 store first: a newer refresh token there means the failed one was simply old.
 Otherwise the sign-in is lost, and the user gets an inbox notice, which rings a
 phone that takes notices (`src/auth/sign-in-notice.ts`). Anthropic and xAI
@@ -73,7 +73,58 @@ normally issue access tokens for hours; a renewal under an hour long gets an
 notice closes itself when the sign-in renews normally or the user signs in
 again.
 
+## Signing in from the phone
+
+The paired phone's Settings lists which providers this computer is connected to
+and runs a subscription sign-in (Claude, ChatGPT, Grok) for one that is not
+connected or whose sign-in was lost (`src/routes/ai-connections.ts`). It uses
+the same flows as Settings → Account; what both do once signed in is in
+`src/routes/bridges/auth/sign-in-flows.ts`. The PKCE verifier, the `state` and
+the tokens never leave this computer: the phone opens the provider's page and
+sends back the code, or the address, its browser ended on. A sign-in belongs to
+a random id for ten minutes and five tries (`src/auth/pending-sign-ins.ts`), one
+per provider, and that id reaches only the flow it began, never one begun on the
+computer since. A provider that is connected is refused, and asked about again
+right before the tokens are written. From any place, a sign-in that was
+replaced, cancelled or timed out stores nothing (`src/auth/sign-in-flow.ts`),
+and the tab or paste of a replaced one is told that another took its place.
+One from the phone never replaces one whose code is being exchanged.
+Leaving one on the phone frees the port it listened on. What was pasted is
+never logged or answered. The computer's inbox says when a phone connected
+something. API keys, disconnecting and replacing stay on the computer, the
+agent is refused these routes, and strict local-only mode blocks them.
+
 ## Failure and recovery
+
+Work nobody watches runs on the provider chosen for it or fails naming it
+(`src/agent-request/unattended-provider.ts`). Side work (titles, summaries,
+memory, classifiers, protocol upkeep) runs on the provider of the chat it is
+for, else the chosen one, and on no other
+(`src/providers/resolve-provider-context.ts`). A scheduled job that could not
+start is held, not failed (`src/cron/held-jobs.ts`), on this computer only
+(`held-jobs.json`, never synced). Every minute the resolver its run uses is asked
+whether it could start now (`src/server/background-jobs/job-can-start.ts`); then
+it runs once. It does not when its next run is within the hour, when it was
+paused or given another time, or when the app stopped during that run or a Run now.
+While another program has `held-jobs.json` open it is not written over: the change
+is kept, and saved at the next look. A
+one-time job over a day late is offered in the inbox with Run now instead.
+The inbox says once that work waits (`src/providers/waiting-work.ts`), until the
+provider is connected or nothing is to run on it any more
+(`src/server/background-jobs/waiting-work-job.ts`).
+
+What a failed renewal means is read in one place (`src/auth/renewal-outcome.ts`):
+refused by the provider, which only an OAuth code for a dead grant says
+(`invalid_grant`, `invalid_token`, `unauthorized_client`, ChatGPT's
+`refresh_token_*`): sign in again, and that token is not sent again; not reached
+(the network, or the sign-in server failing): no new sign-in needed; or unknown
+(any other answer, a firewall's page or a redirect among them), which is said as
+such, keeps the sign-in, and is tried again after a minute, then two, up to half
+an hour. What the user starts by hand (a message, Run now) does not wait for that,
+once each time; a refused token is not sent again even then. Once the access token
+has run out too, the phone, Settings and chat all say to sign in again, and a new
+sign-in is taken; if a later renewal works first, it is connected again by itself.
+Until it runs out, a turn runs on it.
 
 Provider-auth writes fail closed. If LAX cannot obtain a valid master key or
 encrypt a credential, the normal login/setup-token routes refuse the write;

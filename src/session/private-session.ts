@@ -30,7 +30,13 @@ import { getLaxDir } from "../lax-data-dir.js";
 import { isLoopbackUrl } from "../local-only-policy.js";
 import { isPinnableSessionId, sessionModelPins } from "./model-pin.js";
 
-const scope = new AsyncLocalStorage<{ sessionId: string }>();
+interface SessionScope {
+  sessionId: string;
+  isPrivate: boolean;
+  /** The chat with a pinned model this one was opened inside (a run a chat started). */
+  pinnedOutside: string | null;
+}
+const scope = new AsyncLocalStorage<SessionScope>();
 
 function markerPath(sessionId: string): string {
   return join(getLaxDir(), "private-sessions", sessionId);
@@ -67,12 +73,21 @@ export function keepCopyPrivate(fromId: string, toId: string): void {
  *  model send inside it local-only. A scope already private stays private. */
 export function runForSession<T>(sessionId: string | undefined, fn: () => T): T {
   if (!sessionId || privateSessionInScope()) return fn();
-  return isPrivateSession(sessionId) ? scope.run({ sessionId }, fn) : fn();
+  return scope.run({ sessionId, isPrivate: isPrivateSession(sessionId), pinnedOutside: pinnedChatInScope() }, fn);
+}
+
+/** The chat whose own pinned model the current work follows: the session it serves, or the
+ *  chat that started that one; null when neither has a pin (the settings provider applies). */
+export function pinnedChatInScope(): string | null {
+  const now = scope.getStore();
+  if (!now) return null;
+  return sessionModelPins().get(now.sessionId) ? now.sessionId : now.pinnedOutside;
 }
 
 /** The private chat the current work serves, or null. */
 export function privateSessionInScope(): string | null {
-  return scope.getStore()?.sessionId ?? null;
+  const now = scope.getStore();
+  return now?.isPrivate ? now.sessionId : null;
 }
 
 /** Ollama's cloud models are served by ollama.com through the local daemon:

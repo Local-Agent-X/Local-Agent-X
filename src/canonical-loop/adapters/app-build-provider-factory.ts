@@ -46,13 +46,14 @@ export async function defaultProviderAdapterFactory(
   // openai-compat: qwen / grok / gemini / local / openai / xai / custom / ollama-cloud
   const { createOpenAICompatAdapter, resolveOpenAICompatTarget } = await import("./openai-compat.js");
   const { resolveProvider } = await import("../../agent-request/resolve-provider.js");
+  const { onChosenProvider } = await import("../../agent-request/unattended-provider.js");
   const { getRuntimeConfig } = await import("../../config.js");
   const { getOrInitSecretsStore } = await import("../../secrets.js");
   const { getLaxDir } = await import("../../lax-data-dir.js");
   const dataDir = getLaxDir();
   const config = getRuntimeConfig();
   const secrets = getOrInitSecretsStore(dataDir);
-  const prepared = await resolveProvider(config, secrets, dataDir, provider);
+  const prepared = onChosenProvider(await resolveProvider(config, secrets, dataDir, provider));
   // Local per-model routing (Turbo cloud override, LM Studio/vLLM/llama.cpp
   // runtime lookup) lives inside resolveOpenAICompatTarget — one seam.
   const target = await resolveOpenAICompatTarget(

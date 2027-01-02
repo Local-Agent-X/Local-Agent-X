@@ -8,16 +8,22 @@
  */
 import { EventBus } from "../event-bus.js";
 import type { AgentJobLink, ExecuteContext, ExecuteResult } from "../cron/cron-service-types.js";
-import { invokeAgent } from "./invoke.js";
+import { AgentCatalog } from "./catalog.js";
+import { invokeAgent, resolveAgentModel } from "./invoke.js";
+import { agentBindings } from "../session/agent-binding.js";
+import type { AgentModelPin } from "./types.js";
 import { runSessionOf, startPersonalAgentRun } from "./personal-runs.js";
+import { ProviderNotConnectedError } from "../agent-request/unattended-provider.js";
 import { redactCredentials } from "../security/secrets/index.js";
 
-/** Resolves when the run with this id reports its result. */
+/** Resolves when the run with this id reports its result; rejects when it never started
+ *  because its provider is not connected, as a mission's run does. */
 function finished(runId: string): Promise<ExecuteResult> {
-  return new Promise((resolve) => {
-    const onResult = (event: { agentId: string; result?: string; success?: boolean }): void => {
+  return new Promise((resolve, reject) => {
+    const onResult = (event: { agentId: string; result?: string; success?: boolean; notConnected?: string }): void => {
       if (event.agentId !== runId) return;
       EventBus.off("handler:agent-result", onResult);
+      if (event.notConnected) return reject(new ProviderNotConnectedError(event.notConnected));
       const output = event.result || "";
       // `success === false` is the one failure signal on this event.
       resolve(event.success === false
@@ -26,6 +32,14 @@ function finished(runId: string): Promise<ExecuteResult> {
     };
     EventBus.on("handler:agent-result", onResult);
   });
+}
+
+/** The model that run would be given, undefined for the user's default, and the chat it works for. */
+export function scheduledAgentModel(link: AgentJobLink): { model: AgentModelPin | undefined; chat: string | undefined } {
+  const scope = link.projectId ? { projectId: link.projectId } : undefined;
+  const chat = link.jobId ? agentBindings().chatOf(link.agentId) ?? undefined : undefined;
+  const definition = AgentCatalog.getInstance().get(link.agentId, scope);
+  return { model: definition ? resolveAgentModel(definition, { scope, parentSessionId: chat }) : undefined, chat };
 }
 
 /** Run the job an agent link names. `task` is the mission's own text: a

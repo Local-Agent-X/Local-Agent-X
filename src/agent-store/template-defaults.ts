@@ -161,7 +161,6 @@ function teamLeadTemplates(): Array<Omit<AgentTemplate, "createdAt" | "updatedAt
         except: { issue_checkout: "routes work and never claims an issue itself" },
       }),
       icon: "🧑‍💼",
-      defaultModel: { provider: "anthropic", model: "claude-opus-4-8" },
     },
     {
       id: "builtin-ceo",

@@ -16,6 +16,7 @@ import { requestStop, getActiveAutopilotOp, listActiveAutopilotOps } from "../au
 import type { ProviderId } from "../providers/provider-ids.js";
 import { readLock } from "../autopilot/lock.js";
 import { resolveProvider } from "../agent-request/index.js";
+import { onChosenProvider, ProviderNotConnectedError } from "../agent-request/unattended-provider.js";
 import type { StartAutopilotRequest } from "../autopilot/types.js";
 
 import { createLogger } from "../logger.js";
@@ -34,11 +35,7 @@ async function startAutopilotRoute(
     return true;
   }
   try {
-    const { provider, apiKey, model } = await resolveProvider(ctx.config, ctx.secretsStore, ctx.dataDir);
-    if (!apiKey) {
-      json(400, { error: "No provider API key available — check your auth setup" });
-      return true;
-    }
+    const { provider, apiKey, model } = onChosenProvider(await resolveProvider(ctx.config, ctx.secretsStore, ctx.dataDir));
     const workspaceDir = join(ctx.dataDir, "operations");
     const result = await startAutopilot(body as unknown as StartAutopilotRequest, {
       config: ctx.config,
@@ -55,7 +52,7 @@ async function startAutopilotRoute(
     json(200, result);
   } catch (e) {
     logger.error(`[autopilot.start] ${safeErrorMessage(e)}`);
-    json(500, { error: safeErrorMessage(e) });
+    json(e instanceof ProviderNotConnectedError ? 400 : 500, { error: safeErrorMessage(e) });
   }
   return true;
 }

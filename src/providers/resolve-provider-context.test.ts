@@ -1,19 +1,18 @@
 /**
- * Pins resolveProviderContext against the CONFIG CLASS that killed every
- * classifier in the app (2026-07 soak): settings.json selects a provider with
- * no usable credential (e.g. "codex" after the Codex login lapsed) while
- * another provider (e.g. anthropic CLI OAuth) IS credentialed. The chat
- * resolver reroutes and keeps working; this seam used to resolve the raw
- * settings value, fail credential resolution, and return null — silently
- * disabling compaction summaries, end-of-turn memory extraction, and every
- * other classifier while chat looked healthy.
+ * Which provider side work runs on. Settings may select one with no usable
+ * credential while another IS credentialed. Side work used to follow the chat
+ * resolver's reroute to that other one (2026-07), because chat kept working
+ * there and its classifiers silently died. Chat now refuses such a turn, and
+ * the owner's rule is no silent switch of provider, side work included: it does
+ * not run, and the user is told.
  *
  * Contract pinned here:
  *   - selected provider credentialed → byte-identical to the old behavior
  *     (provider + credential + settings model passed through)
- *   - selected provider uncredentialed, another credentialed → the EFFECTIVE
- *     provider chat would reroute to (shared chain: xai → anthropic → codex),
- *     with the orphaned settings model blanked
+ *   - selected provider uncredentialed → null, whatever else is credentialed,
+ *     and the user told, except when only the network is at fault
+ *   - nothing ever selected → the provider the chat resolver would pick
+ *     (shared chain: xai → anthropic → codex), with no model
  *   - NO provider credentialed → null (unchanged)
  *   - local needs no credential, and a stored "ollama" is local
  */
@@ -58,11 +57,18 @@ vi.mock("./registry.js", () => {
   return { PROVIDERS };
 });
 
+const told = vi.hoisted(() => [] as string[]);
+vi.mock("./waiting-work.js", () => ({ tellWorkWaits: (id: string) => { told.push(id); } }));
+
+const { renewalFailed, renewalStarts } = await import("../auth/renewal-outcome.js");
+const { runForSession } = await import("../session/private-session.js");
+const { sessionModelPins } = await import("../session/model-pin.js");
 const { resolveProviderContext } = await import("./resolve-provider-context.js");
 
 beforeEach(() => {
   credsPresent.clear();
   resolvable.clear();
+  told.length = 0;
   savedSettings = {};
   secretsSingleton = { get: () => undefined } as unknown as SecretsStore;
 });
@@ -83,40 +89,57 @@ describe("resolveProviderContext — credentialed selected provider (pinned unch
   });
 });
 
-describe("resolveProviderContext — the dead-classifier config class", () => {
-  it("selected provider uncredentialed + another credentialed → reroutes to the effective provider", async () => {
-    // The live soak shape: settings say codex, no codex credential, anthropic
-    // CLI credential present. Chat reroutes; classifiers must follow.
-    savedSettings = { provider: "codex", model: "gpt-5.5" };
-    credsPresent.add("anthropic");
-    resolvable.set("anthropic", "key-anthropic");
-
-    const ctx = await resolveProviderContext();
-    expect(ctx).toEqual({
-      provider: "anthropic",
-      apiKey: "key-anthropic",
-      // The settings model belongs to codex — must be blanked so callers
-      // apply anthropic's own default, mirroring the chat reroute.
-      model: "",
-    });
+describe("resolveProviderContext — nothing was ever selected", () => {
+  it("is the provider the chat resolver would pick, without a model saved for no provider", async () => {
+    savedSettings = { model: "gpt-5.5" };
+    credsPresent.add("codex");
+    resolvable.set("codex", "key-codex");
+    expect(await resolveProviderContext()).toEqual({ provider: "codex", apiKey: "key-codex", model: "" });
+    expect(told).toEqual([]);
   });
 
   it("mirrors the chat fallback priority (xai first)", async () => {
-    savedSettings = { provider: "codex" };
-    credsPresent.add("anthropic");
-    credsPresent.add("xai");
-    resolvable.set("anthropic", "key-anthropic");
-    resolvable.set("xai", "key-xai");
-
-    const ctx = await resolveProviderContext();
-    expect(ctx?.provider).toBe("xai");
-    expect(ctx?.apiKey).toBe("key-xai");
+    for (const id of ["codex", "xai"]) { credsPresent.add(id); resolvable.set(id, `key-${id}`); }
+    expect(await resolveProviderContext()).toMatchObject({ provider: "xai", apiKey: "key-xai" });
   });
 
-  it("returns null when NO provider is credentialed (unchanged)", async () => {
-    savedSettings = { provider: "codex" };
-    const ctx = await resolveProviderContext();
-    expect(ctx).toBeNull();
+  it("returns null when NO provider is credentialed", async () => {
+    expect(await resolveProviderContext()).toBeNull();
+  });
+
+  it("returns null when the fallback probe passes but its credential does not resolve", async () => {
+    credsPresent.add("codex");
+    expect(await resolveProviderContext()).toBeNull();
+  });
+
+  it("returns null (no reroute probe) when the secrets vault has not booted", async () => {
+    credsPresent.add("codex");
+    resolvable.set("codex", "key-codex");
+    secretsSingleton = null;
+    expect(await resolveProviderContext()).toBeNull();
+  });
+});
+
+describe("resolveProviderContext — a selected provider with no credential", () => {
+  const SELECTABLE = ["anthropic", "anthropic-api", "codex", "xai", "openai", "gemini", "ollama-cloud", "custom"];
+  const connectAllBut = (selected: string) => {
+    for (const other of SELECTABLE.filter((id) => id !== selected)) { credsPresent.add(other); resolvable.set(other, `key-${other}`); }
+  };
+
+  it.each(SELECTABLE)("%s: side work runs on no other provider, and the user is told", async (selected) => {
+    savedSettings = { provider: selected, model: "m" };
+    connectAllBut(selected);
+    expect(await resolveProviderContext()).toBeNull();
+    expect(told).toEqual([selected]);
+  });
+
+  it("is told to nobody when only the network kept its sign-in from being renewed", async () => {
+    savedSettings = { provider: "codex", model: "m" };
+    connectAllBut("codex");
+    renewalFailed("codex", new TypeError("fetch failed"));
+    expect(await resolveProviderContext()).toBeNull();
+    renewalStarts("codex");
+    expect(told).toEqual([]);
   });
 
   it("follows chat in refusing a provider LAX does not have: null, never another provider", async () => {
@@ -125,22 +148,29 @@ describe("resolveProviderContext — the dead-classifier config class", () => {
     resolvable.set("anthropic", "key-anthropic");
     expect(await resolveProviderContext()).toBeNull();
   });
+});
 
-  it("returns null when the fallback probe passes but its credential does not resolve", async () => {
-    savedSettings = { provider: "codex" };
-    credsPresent.add("anthropic"); // sync probe says yes…
-    // …but resolveCredential("anthropic") yields nothing.
-    const ctx = await resolveProviderContext();
-    expect(ctx).toBeNull();
+describe("resolveProviderContext — the chat the work is for", () => {
+  const inChat = <T,>(id: string, fn: () => T) => runForSession(id, fn);
+
+  it("keeps a pinned chat's side work on its own provider while the selected one is signed out", async () => {
+    savedSettings = { provider: "anthropic", model: "claude" };
+    resolvable.set("codex", "key-codex");
+    sessionModelPins().set("chat-pinned", { provider: "codex", model: "gpt-6" });
+    const own = { provider: "codex", apiKey: "key-codex", model: "gpt-6" };
+    expect(await inChat("chat-pinned", () => resolveProviderContext())).toEqual(own);
+    // A run that chat started has no pin of its own, and follows it.
+    expect(await inChat("chat-pinned", () => inChat("agent-1", () => resolveProviderContext()))).toEqual(own);
+    expect(told).toEqual([]);
+    expect(await inChat("chat-unpinned", () => resolveProviderContext())).toBeNull();
   });
 
-  it("returns null (no reroute probe) when the secrets vault has not booted", async () => {
-    savedSettings = { provider: "codex" };
-    credsPresent.add("anthropic");
+  it("is refused for a chat whose own pinned provider is signed out, whatever is selected", async () => {
+    savedSettings = { provider: "anthropic", model: "claude" };
     resolvable.set("anthropic", "key-anthropic");
-    secretsSingleton = null;
-
-    const ctx = await resolveProviderContext();
-    expect(ctx).toBeNull();
+    sessionModelPins().set("chat-lost", { provider: "xai", model: "grok" });
+    expect(await inChat("chat-lost", () => resolveProviderContext())).toBeNull();
+    expect(told).toEqual(["xai"]);
+    expect(await resolveProviderContext()).toMatchObject({ provider: "anthropic" });
   });
 });

@@ -96,6 +96,8 @@ export interface AgentRunDriverResult {
   opId?: string;
   /** The run's conversation, when the request asked to keep it and the run finished. */
   transcript?: ChatCompletionMessageParam[];
+  /** The run did not start: this provider, chosen for it, is not connected. */
+  notConnected?: string;
 }
 
 export type AgentRunDriver = (

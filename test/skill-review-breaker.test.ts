@@ -260,6 +260,37 @@ describe("skill-review breaker: park", () => {
   });
 });
 
+describe("reviews whose provider is not connected", () => {
+  const signedOut = { provider: "xai", apiKey: "k", model: "m", providerSwitch: { from: "anthropic", to: "xai", reason: "credential-unavailable" } };
+
+  it("wait in the queue as they were, however long it lasts, and cost the breaker nothing", async () => {
+    for (const id of ["a", "b", "c", "d"]) queueOne(id);
+    const queued = peekSkillReviewQueue();
+    mocks.resolveProvider.mockResolvedValue(signedOut);
+    for (let i = 0; i < BREAKER_PARK_AFTER + 2; i++) {
+      const { result } = await captureStderr(() => runSkillReviewPass());
+      expect(result).toEqual({ reviewed: 0, failed: 0, skipped: true, reason: "not-connected" });
+    }
+    expect(peekSkillReviewQueue()).toEqual(queued);
+    expect(getSkillReviewBreakerState()).toMatchObject({ phase: "active", streak: 0 });
+
+    mocks.resolveProvider.mockResolvedValue({ provider: "anthropic", apiKey: "k", model: "main-model" });
+    mocks.runAgent.mockResolvedValue(turn("end_turn"));
+    await expect(runSkillReviewPass()).resolves.toMatchObject({ reviewed: 3 });
+    await expect(runSkillReviewPass()).resolves.toMatchObject({ reviewed: 1 });
+  });
+
+  it("give way to a newer one of the same session", async () => {
+    queueOne("a");
+    mocks.resolveProvider.mockImplementation(async () => {
+      requestSkillReview({ sessionId: "a", opId: "op-newer", toolSequence: HEAVY_TURN, now: Date.now() });
+      return signedOut;
+    });
+    await captureStderr(() => runSkillReviewPass());
+    expect(peekSkillReviewQueue().map((r) => r.opId)).toEqual(["op-newer"]);
+  });
+});
+
 describe("skill-review breaker: reset", () => {
   it("a success mid-streak fully resets, and says so", async () => {
     await failUntilStreak(BREAKER_BACKOFF_AFTER);

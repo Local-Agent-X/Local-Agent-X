@@ -6,6 +6,8 @@ import { BORROWED_SIGN_IN_MESSAGE, borrowsSignIn, readProviderCredentials, write
 import { isLocalOnlyMode, LOCAL_ONLY_BLOCK_MESSAGE } from "../local-only-policy.js";
 import { forgetProviderUsage } from "../providers/usage-windows.js";
 import { generatePkce } from "./pkce.js";
+import { renewalFailed, renewalStarts, renewalWasRefused, renewing } from "./renewal-outcome.js";
+import { assertMayStore, exchangeSignIn, REPLACED_SIGN_IN, SignInEndedError, takePlaceOf, type SignInStartOptions, type StartedSignIn } from "./sign-in-flow.js";
 import { startLoopbackCallback, type CallbackResponse, type InvalidCallback, type LoopbackCallback } from "./loopback-callback.js";
 
 import { createLogger } from "../logger.js";
@@ -80,7 +82,7 @@ export async function refreshTokens(tokens: OAuthTokens): Promise<OAuthTokens> {
   if (isLocalOnlyMode()) throw new Error(LOCAL_ONLY_BLOCK_MESSAGE);
   if (borrowsSignIn(getAuthPath())) throw new Error(BORROWED_SIGN_IN_MESSAGE);
   if (inflightRefresh) return inflightRefresh;
-  inflightRefresh = (async () => {
+  inflightRefresh = renewing("codex", tokens.refreshToken, async () => {
     const res = await fetch(TOKEN_URL, {
       method: "POST",
       headers: { "Content-Type": "application/x-www-form-urlencoded" },
@@ -89,12 +91,13 @@ export async function refreshTokens(tokens: OAuthTokens): Promise<OAuthTokens> {
         client_id: CLIENT_ID,
         refresh_token: tokens.refreshToken,
       }),
+      redirect: "manual",
       signal: AbortSignal.timeout(15_000),
     });
 
     if (!res.ok) {
-      const { text: body, says } = await readErrorBody(res);
-      throw new RefreshRefusedError(`Token refresh failed (${res.status}): ${body}`, says);
+      const body = await readErrorBody(res);
+      throw new RefreshRefusedError(`Token refresh failed (${res.status}): ${body.text}`, body);
     }
 
     const data = (await res.json()) as {
@@ -119,7 +122,7 @@ export async function refreshTokens(tokens: OAuthTokens): Promise<OAuthTokens> {
 
     saveTokens(newTokens);
     return newTokens;
-  })().finally(() => { inflightRefresh = null; });
+  }).finally(() => { inflightRefresh = null; });
   return inflightRefresh;
 }
 
@@ -128,6 +131,7 @@ export async function refreshTokens(tokens: OAuthTokens): Promise<OAuthTokens> {
 export async function getApiKey(configApiKey?: string): Promise<string> {
   // Direct API key takes priority
   if (configApiKey) return configApiKey;
+  renewalStarts("codex");
 
   // Try OAuth tokens
   let tokens = loadTokens();
@@ -142,7 +146,13 @@ export async function getApiKey(configApiKey?: string): Promise<string> {
   const REFRESH_MARGIN_MS = 5 * 60 * 1000;
   if (Date.now() > tokens.expiresAt - REFRESH_MARGIN_MS) {
     logger.info("[auth] Refreshing OAuth tokens...");
-    tokens = await refreshTokens(tokens);
+    try { tokens = await refreshTokens(tokens); }
+    catch (e) {
+      // Renewed early: until it runs out it still works.
+      if (!renewalWasRefused(e) && Date.now() < tokens.expiresAt) return tokens.accessToken;
+      renewalFailed("codex", e);
+      throw e;
+    }
   }
 
   return tokens.accessToken;
@@ -166,16 +176,17 @@ const SUCCESS_PAGE = `
 // Plain-text answers with no Content-Type, as this sign-in has always given.
 // A failed exchange names no reason: the error holds the token endpoint's reply.
 function openaiInvalidCallbackPage(why: InvalidCallback): CallbackResponse {
+  if (why.replaced) return { status: 400, body: REPLACED_SIGN_IN };
   return why.stateMismatch && !why.missingCode
-    ? { status: 400, body: "Invalid state parameter — possible CSRF attack" }
+    ? { status: 400, body: "This page isn't from the sign-in that is waiting. Go back to Local Agent X and sign in from there." }
     : { status: 400, body: "Missing authorization code" };
 }
 const EXCHANGE_FAILED: CallbackResponse = { status: 500, body: "Token exchange failed" };
 
 // The sign-in whose callback is listening, so a second click replaces it.
-let activeCallback: LoopbackCallback<OAuthTokens> | null = null;
+let active: { callback: LoopbackCallback<OAuthTokens>; flow: string } | null = null;
 
-async function exchangeCodeForTokens(code: string, verifier: string): Promise<OAuthTokens> {
+async function exchangeCodeForTokens(code: string, verifier: string, beforeStoring: () => void): Promise<OAuthTokens> {
   const tokenRes = await fetch(TOKEN_URL, {
     method: "POST",
     headers: { "Content-Type": "application/x-www-form-urlencoded" },
@@ -190,7 +201,7 @@ async function exchangeCodeForTokens(code: string, verifier: string): Promise<OA
   });
 
   if (!tokenRes.ok) {
-    const { text: body } = await readErrorBody(tokenRes);
+    const { text: body } = await readErrorBody(tokenRes, [code, verifier]);
     throw new Error(`Token exchange failed (${tokenRes.status}): ${body}`);
   }
 
@@ -207,6 +218,7 @@ async function exchangeCodeForTokens(code: string, verifier: string): Promise<OA
     expiresAt: Date.now() + data.expires_in * 1000,
     ...(data.id_token ? { idToken: data.id_token } : {}),
   };
+  beforeStoring();
   saveTokens(tokens);
   forgetProviderUsage("codex"); // it may be another account
   return tokens;
@@ -215,10 +227,12 @@ async function exchangeCodeForTokens(code: string, verifier: string): Promise<OA
 /**
  * Initiate OAuth flow: generates PKCE, starts callback server, returns the auth URL.
  * Does NOT block — call this from an API endpoint and return the URL to the browser.
+ * `ready` settles once the callback listens; it rejects when its port is taken.
  */
-export function initiateOAuthLogin(): { authUrl: string; promise: Promise<OAuthTokens> } {
+export function initiateOAuthLogin(opts: SignInStartOptions & { timeoutMs?: number } = {}): StartedSignIn & { promise: Promise<OAuthTokens>; ready: Promise<unknown> } {
   // Replace any prior pending login: it holds the one port the redirect names.
-  activeCallback?.close();
+  takePlaceOf(active?.flow, "codex", opts);
+  active?.callback.close();
 
   const { verifier, challenge } = generatePkce();
   const state = randomBytes(16).toString("hex");
@@ -235,20 +249,31 @@ export function initiateOAuthLogin(): { authUrl: string; promise: Promise<OAuthT
 
   // A callback with no code or a wrong state (a stale tab, a forged request)
   // is answered 400 and the real redirect is still awaited.
-  activeCallback = startLoopbackCallback<OAuthTokens>({
+  const callback = startLoopbackCallback<OAuthTokens>({
     host: "127.0.0.1", port: CALLBACK_PORT, path: CALLBACK_PATH, redirectHost: "localhost", state,
     portFallback: false, onInvalid: "ignore", label: "OpenAI OAuth", successPage: SUCCESS_PAGE,
     invalidResponse: openaiInvalidCallbackPage, exchangeFailedResponse: () => EXCHANGE_FAILED,
-    exchange: (code) => exchangeCodeForTokens(code, verifier),
+    exchange: (code, _redirectUri, isWaiting) => exchangeSignIn("codex", () => exchangeCodeForTokens(code, verifier, () => assertMayStore(state, isWaiting(), opts.mayStore))),
+    ...(opts.timeoutMs ? { timeoutMs: opts.timeoutMs } : {}),
   });
 
-  return { authUrl: authUrl.toString(), promise: activeCallback.result };
+  const mine = { callback, flow: state };
+  active = mine;
+  const over = () => { if (active === mine) active = null; };
+  callback.result.then(over, over);
+  return { authUrl: authUrl.toString(), flow: state, promise: callback.result, ready: callback.redirectUri };
 }
 
-/** Finish the waiting sign-in with the address the browser ended on. */
-export async function pasteOAuthRedirect(address: string): Promise<void> {
-  if (!activeCallback) throw new Error("No sign-in is waiting. Press Sign in first.");
-  await activeCallback.paste(address);
+/** Give up the waiting sign-in, if there is one; with `flow`, only if it is that one. */
+export function cancelOAuthLogin(flow?: string): void {
+  if (flow === undefined || active?.flow === flow) active?.callback.close();
+}
+
+/** Finish the waiting sign-in with the address the browser ended on; with `flow`, only that one. */
+export async function pasteOAuthRedirect(address: string, flow?: string): Promise<void> {
+  if (flow !== undefined && active?.flow !== flow) throw new SignInEndedError();
+  if (!active) throw new Error("No sign-in is waiting. Press Sign in first.");
+  await active.callback.paste(address);
 }
 
 /**

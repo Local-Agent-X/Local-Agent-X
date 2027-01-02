@@ -14,6 +14,8 @@ vi.mock("./canonical-loop/index.js", async (original) => ({ ...(await original<o
 const { CronService } = await import("./cron/cron-service.js");
 const { registerCronRunner } = await import("./server/background-jobs/cron-runner.js");
 const gate = await import("./update-restart-gate.js");
+const { ProviderNotConnectedError } = await import("./agent-request/unattended-provider.js");
+const { isHeld, startHeldJobs } = await import("./cron/held-jobs.js");
 
 const MIN = 60_000;
 let dir = "";
@@ -93,6 +95,31 @@ it("does not wait for jobs that are only due, or owed a run from before", async 
   askToRestart();
   await pass(gate.RESTART_SETTLE_MS);
   expect(restart).toHaveBeenCalledOnce();
+});
+
+it("does not wait for jobs held for an AI that is not connected, which keep their run over the restart", async () => {
+  const held = [make("Hourly", "1h"), make("Once", "1m", { once: true })];
+  const run = cron.executeHandler!;
+  cron.onExecute(async () => { throw new ProviderNotConnectedError("anthropic"); });
+  for (const job of held) await cron.executeJob(job, { manual: false });
+  expect(held.map((job) => isHeld(cron, job))).toEqual([true, true]);
+  expect([cron.runsUnderWay(), gate.runningWork().tasks, gate.workStamp()]).toEqual([[], 0, ""]);
+  askToRestart();
+  await pass(gate.RESTART_SETTLE_MS);
+  expect(restart).toHaveBeenCalledOnce();
+  cron.stop();
+
+  cron = new CronService(dir);
+  registerCronRunner({ cronService: cron } as never);
+  cron.onExecute(run);
+  const again = cron.list();
+  expect(again.map((job) => isHeld(cron, job))).toEqual([true, true]);
+  cron.start();
+  await startHeldJobs(cron, async (job) => job.name === "Once");
+  expect(gate.runningWork().tasks, "its one run is work like any other").toBe(1);
+  end.Once();
+  await pass(0);
+  expect(again.find((job) => job.name === "Once")).toMatchObject({ lastStatus: "success", finished: true, enabled: false });
 });
 
 it("a wait for room that never comes ends, and holds nothing after", async () => {

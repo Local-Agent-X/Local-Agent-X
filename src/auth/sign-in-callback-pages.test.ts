@@ -1,7 +1,8 @@
 // The OpenAI and xAI sign-ins through their real callers: which listener
 // options each passes (port, fallback, what a bad callback does) and the exact
 // answers each tab gets on a bad callback or a failed exchange. The pages are
-// pinned byte for byte to what each sign-in showed before the shared listener.
+// pinned byte for byte to what each sign-in showed before the shared listener, except
+// for a wrong state: that says which sign-in to go on with, and ends none.
 // The listener is the real one, bound to a free port instead of 1455/56121.
 import { describe, it, expect, vi, afterEach, beforeEach } from "vitest";
 import type { LoopbackCallback, LoopbackCallbackOptions } from "./loopback-callback.js";
@@ -28,9 +29,11 @@ vi.mock("./xai.js", async (importOriginal) => ({
   }),
 }));
 
-const { initiateOAuthLogin } = await import("./index.js");
+const { initiateOAuthLogin, pasteOAuthRedirect } = await import("./index.js");
 const { exchangeXaiCodeManually, initiateXaiLogin } = await import("./xai-login.js");
 const { deleteXaiTokens, loadXaiTokens } = await import("./xai.js");
+
+const { REPLACED_SIGN_IN } = await import("./sign-in-flow.js");
 
 const TOKEN_ENDPOINTS = ["https://auth.openai.com/oauth/token", "https://auth.x.ai/oauth2/token"];
 const TOKEN_REPLY = '{"error":"invalid_grant","error_description":"code <expired>"}';
@@ -79,7 +82,23 @@ describe("OpenAI sign-in callback", () => {
     const { cb, state } = await begin();
     expect(await tab(cb, `state=${state}`)).toEqual({ status: 400, type: null, body: "Missing authorization code" });
     expect(await tab(cb, "error=access_denied")).toEqual({ status: 400, type: null, body: "Missing authorization code" });
-    expect(await tab(cb, "code=abc&state=wrong")).toEqual({ status: 400, type: null, body: "Invalid state parameter — possible CSRF attack" });
+    expect(await tab(cb, "code=abc&state=wrong")).toEqual({ status: 400, type: null, body: "This page isn't from the sign-in that is waiting. Go back to Local Agent X and sign in from there." });
+  });
+
+  it("says so when another sign-in took its place", async () => {
+    const earlier = await begin();
+    const { cb } = await begin();
+    expect(await tab(cb, `code=abc&state=${earlier.state}`)).toEqual({ status: 400, type: null, body: REPLACED_SIGN_IN });
+    await expect(pasteOAuthRedirect(`localhost:1455/auth/callback?code=abc&state=${earlier.state}`)).rejects.toThrow("another one was started after it");
+    await expect(pasteOAuthRedirect("localhost:1455/auth/callback?code=abc&state=other")).rejects.not.toThrow("another one");
+  });
+
+  it("does not call one that was over already replaced", async () => {
+    const earlier = await begin();
+    earlier.cb.close();
+    await earlier.login.promise.catch(() => undefined);
+    const { cb } = await begin();
+    expect((await tab(cb, `code=abc&state=${earlier.state}`)).body).toContain("isn't from the sign-in that is waiting");
   });
 
   it("answers a failed exchange without the token endpoint's reply", async () => {
@@ -97,29 +116,45 @@ describe("xAI sign-in callback", () => {
     return { login, opts, cb, state: stateOf(login.authUrl) };
   }
 
-  it("prefers its port with an OS-assigned fallback and ends the sign-in on a bad callback", async () => {
+  it("prefers its port with an OS-assigned fallback and ignores bad callbacks", async () => {
     const { opts, cb, login } = await begin();
-    expect(opts).toMatchObject({ host: "127.0.0.1", port: 56121, path: "/callback", portFallback: true, onInvalid: "reject" });
+    expect(opts).toMatchObject({ host: "127.0.0.1", port: 56121, path: "/callback", portFallback: true, onInvalid: "ignore" });
     expect(opts.redirectHost).toBeUndefined();
     expect(new URL(login.authUrl).searchParams.get("redirect_uri")).toBe(await cb.redirectUri);
   });
 
   it("shows the provider's error and ends the sign-in", async () => {
-    const { cb, login } = await begin();
-    expect(await tab(cb, "error=access_denied")).toEqual({
+    const { cb, state, login } = await begin();
+    expect(await tab(cb, `error=access_denied&state=${state}`)).toEqual({
       status: 200, type: "text/html",
       body: "<html><body><h2>Authentication failed</h2><p>access_denied</p><p>You can close this window.</p></body></html>",
     });
     await expect(login.promise).rejects.toThrow("xAI OAuth error: access_denied");
   });
 
-  it("answers a missing code or wrong state with the invalid-callback page and ends the sign-in", async () => {
-    const { cb, login } = await begin();
+  it("answers a missing code or wrong state with the invalid-callback page and keeps waiting", async () => {
+    const { cb, state, login } = await begin();
+    expect(await tab(cb, `state=${state}`)).toMatchObject({ status: 400 });
     expect(await tab(cb, "code=abc&state=wrong")).toEqual({
       status: 400, type: "text/html",
       body: "<html><body><h2>Invalid callback</h2><p>Missing code or state mismatch.</p></body></html>",
     });
-    await expect(login.promise).rejects.toThrow("xAI OAuth callback invalid (code missing or state mismatch)");
+    expect((await tab(cb, `code=abc&state=${state}`)).status).toBe(500); // it still asks the provider
+    await expect(login.promise).rejects.toThrow(/xAI token exchange failed/);
+  });
+
+  it("outlives the tab of the sign-in it replaced, which is told so", async () => {
+    vi.mocked(globalThis.fetch).mockImplementation(async () => Response.json({ access_token: "made-up-access", expires_in: 21_600 }));
+    const earlier = await begin();
+    const { cb, state, login } = await begin();
+    expect(await tab(cb, `code=old&state=${earlier.state}`)).toEqual({
+      status: 400, type: "text/html",
+      body: `<html><body><h2>Another sign-in replaced this one</h2><p>${REPLACED_SIGN_IN}</p></body></html>`,
+    });
+    expect((await tab(cb, `code=new&state=${state}`)).status).toBe(200);
+    await login.promise;
+    expect(loadXaiTokens()).toMatchObject({ accessToken: "made-up-access" });
+    deleteXaiTokens();
   });
 
   it("shows a failed exchange's message, escaped", async () => {
@@ -159,7 +194,7 @@ describe("xAI sign-in finished with a pasted redirect address", () => {
   it("refuses an address from an earlier sign-in, sending and storing nothing", async () => {
     const earlier = await begin();
     await begin();
-    await expect(exchangeXaiCodeManually(earlier("earlier-code"))).rejects.toThrow("isn't from this sign-in");
+    await expect(exchangeXaiCodeManually(earlier("earlier-code"))).rejects.toThrow("isn't from this sign-in: another one was started after it");
     expect(codesSent).toEqual([]);
     expect(loadXaiTokens()).toBeNull();
   });

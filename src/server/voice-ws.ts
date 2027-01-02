@@ -42,6 +42,7 @@ import { pinnedRequestOverrides } from "../session/model-pin.js";
 import { providerSearchIn, type SearchArgs } from "../providers/provider-search-history.js";
 import { forgetSessionContextReading } from "../canonical-loop/public/context-reading.js";
 import { runForSession } from "../session/private-session.js";
+import { asUsersTry } from "../auth/renewal-outcome.js";
 const logger = createLogger("server.lifecycle");
 
 /**
@@ -160,6 +161,7 @@ export async function setupVoiceWs(deps: {
     const { setupVoiceWebSocket, setVoiceSessionFactory } = await import("../voice/audio-ws.js");
     const { createVoiceSessionFactory } = await import("../voice/voice-session/index.js");
     const { prepareAgentRequest } = await import("../agent-request/index.js");
+    const { onChosenProvider } = await import("../agent-request/unattended-provider.js");
     setupVoiceWebSocket(server, config.authToken, config.maxUploadBytes);
 
     // Voice goes through the full agent pipeline so it knows the persona
@@ -191,7 +193,7 @@ export async function setupVoiceWs(deps: {
       const said = withAttachedFiles(attachments, text);
       const sentBy = sentByStarter(OWNER_TURN_HEARD, text, said);
 
-      const prepared = await prepareAgentRequest({
+      const prepared = await asUsersTry(async () => onChosenProvider(await prepareAgentRequest({
         // The chat's own model and think level, as a typed turn uses them.
         ...pinnedRequestOverrides(sessionId),
         channel: "voice",
@@ -217,11 +219,7 @@ export async function setupVoiceWs(deps: {
         // each was seconds of silence. Tools and prompt are a typed turn's.
         leanPrep: true,
         quietForMs: quietFor,
-      });
-
-      if (!prepared.apiKey) {
-        throw new Error(`No API key configured for ${prepared.provider}.`);
-      }
+      })));
 
       clock.mark("prepare");
       const { voiceModel, ability, voiceSplit, voicePromptTelemetry } = await planSpokenTurn(prepared, config, allAgentTools);

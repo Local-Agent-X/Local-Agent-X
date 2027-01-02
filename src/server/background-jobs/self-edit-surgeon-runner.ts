@@ -51,7 +51,8 @@ export function registerSelfEditSurgeonForServer(deps: SelfEditSurgeonRunnerDeps
   import("../../self-edit/generic-surgeon.js").then(({ registerGenericSurgeon }) => {
     registerGenericSurgeon(async (worktreePath, message) => {
       const { resolveProvider } = await import("../../agent-request/index.js");
-      const { provider, apiKey, model } = await resolveProvider(config, secretsStore, dataDir);
+      const { onChosenProvider } = await import("../../agent-request/unattended-provider.js");
+      const { provider, apiKey, model } = onChosenProvider(await resolveProvider(config, secretsStore, dataDir));
       // Writes are confined to the worktree — the surgeon edits LAX source there,
       // and the sandbox gates + merge pick it up. The worktree branch is the
       // only thing that ships, so a botched edit fails the gates, never merges.

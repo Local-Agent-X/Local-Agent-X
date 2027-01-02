@@ -1,16 +1,17 @@
 import type { RouteHandler } from "../../../server-context.js";
 import { jsonResponse, safeParseBody, safeErrorMessage } from "../../../server-utils.js";
 import { createLogger } from "../../../logger.js";
+import { aiConnectionsChanged, finishClaudeSignIn, signedIn, startClaudeSignIn } from "./sign-in-flows.js";
 import { cliVersionOutput, npmAugmentedEnv, resetNpmAugmentedEnvCache, resolveNpmGlobalBin } from "../../../anthropic-client/cli-path.js";
 import { forgetProviderUsage } from "../../../providers/usage-windows.js";
 
 const logger = createLogger("routes.bridges.auth");
 
-export const handleAnthropicAuthRoutes: RouteHandler = async (method, url, req, res, _ctx, _role) => {
+export const handleAnthropicAuthRoutes: RouteHandler = async (method, url, req, res, ctx, _role) => {
   const json = (status: number, data: unknown) => jsonResponse(res, status, data, req);
 
   if (method === "POST" && url.pathname === "/api/auth/anthropic/logout") {
-    try { const { deleteAnthropicTokens } = await import("../../../auth/anthropic.js"); deleteAnthropicTokens(); json(200, { ok: true }); }
+    try { const { deleteAnthropicTokens } = await import("../../../auth/anthropic.js"); deleteAnthropicTokens(); aiConnectionsChanged(ctx); json(200, { ok: true }); }
     catch (e) { json(500, { error: safeErrorMessage(e) }); }
     return true;
   }
@@ -24,6 +25,7 @@ export const handleAnthropicAuthRoutes: RouteHandler = async (method, url, req, 
         env: npmAugmentedEnv(),
       });
       forgetProviderUsage("anthropic"); // LAX reads that sign-in when it has none of its own
+      aiConnectionsChanged(ctx);
       json(200, { ok: true, output: (stdout + stderr).slice(-300) });
     } catch (e) { json(500, { error: `CLI logout failed: ${safeErrorMessage(e)}` }); }
     return true;
@@ -34,15 +36,15 @@ export const handleAnthropicAuthRoutes: RouteHandler = async (method, url, req, 
       const token = String((body as { token?: string }).token || "").trim();
       const { saveAnthropicSetupToken } = await import("../../../auth/anthropic.js");
       saveAnthropicSetupToken(token);
+      signedIn(ctx, "anthropic");
       json(200, { ok: true, method: "token" });
     } catch (e) { json(400, { error: safeErrorMessage(e) }); }
     return true;
   }
   if (method === "GET" && url.pathname === "/api/auth/anthropic/status") {
-    const { loadAnthropicTokens, isAnthropicTokenExpired } = await import("../../../auth/anthropic.js");
+    const { loadAnthropicTokens, isAnthropicTokenExpired, isAnthropicCliAuthenticated } = await import("../../../auth/anthropic.js");
     const tokens = loadAnthropicTokens();
     let cliInstalled = false;
-    let cliAuthenticated = false;
     let cliVersion: string | null = null;
     // Asked without holding the event loop: the UI polls this as it loads,
     // and the CLI takes about a second to answer (cli-path.ts).
@@ -52,22 +54,20 @@ export const handleAnthropicAuthRoutes: RouteHandler = async (method, url, req, 
       // Output looks like "2.1.116 (Claude Code)" — keep just the semver head.
       const m = out.match(/(\d+\.\d+\.\d+)/);
       cliVersion = m ? m[1] : out;
-      // The CLI is logged in when ~/.claude/.credentials.json (OAuth) or
-      // config.json (account/key) is present — shared with /api/providers via
-      // one helper so Settings and the chat picker never disagree.
-      try {
-        const { isAnthropicCliAuthenticated } = await import("../../../auth/anthropic.js");
-        cliAuthenticated = isAnthropicCliAuthenticated();
-      } catch {}
     }
-    // Treat as authenticated if we have valid tokens OR the CLI itself is logged in
-    const hasValidTokens = !!tokens && !isAnthropicTokenExpired(tokens);
+    // Whether a turn can run on the CLI's login, installed or not: shared with
+    // /api/providers via one helper so Settings and the chat picker never disagree.
+    const cliAuthenticated = isAnthropicCliAuthenticated();
+    // Treat as authenticated if we have valid tokens OR the CLI's login works
+    const { signInIsDead } = await import("../../../auth/refresh.js");
+    const isDead = signInIsDead("anthropic");
+    const hasValidTokens = !!tokens && !isAnthropicTokenExpired(tokens) && !isDead;
     const authenticated = hasValidTokens || cliAuthenticated;
     // Method reflects the path actually being used at runtime:
     // - If our tokens are still valid, the app uses them
     // - Otherwise we spawn the CLI which uses its own login
     const method = hasValidTokens ? (tokens?.method || "oauth") : cliAuthenticated ? "cli-session" : "none";
-    json(200, { authenticated, method, expired: isAnthropicTokenExpired(tokens), cliInstalled, cliAuthenticated, cliVersion }); return true;
+    json(200, { authenticated, method, signInAgain: isDead && !authenticated, expired: isAnthropicTokenExpired(tokens), cliInstalled, cliAuthenticated, cliVersion }); return true;
   }
   if (method === "POST" && url.pathname === "/api/auth/anthropic/update-cli") {
     // Reinstall at @latest. Same shell command as install-cli except pinned to
@@ -104,8 +104,7 @@ export const handleAnthropicAuthRoutes: RouteHandler = async (method, url, req, 
     // the browser a second time and can never receive the code, which is the
     // dead-end this replaces.
     try {
-      const { startAnthropicCliOAuth } = await import("../../../auth/anthropic-login.js");
-      const { authUrl } = startAnthropicCliOAuth();
+      const { authUrl } = await startClaudeSignIn();
       json(200, { ok: true, authUrl });
     } catch (e) { json(500, { error: safeErrorMessage(e) }); }
     return true;
@@ -114,8 +113,7 @@ export const handleAnthropicAuthRoutes: RouteHandler = async (method, url, req, 
     try {
       const body = await safeParseBody(req); if (body === null) { json(400, { error: "Invalid JSON" }); return true; }
       const code = String((body as { code?: string }).code || "").trim();
-      const { completeAnthropicCliOAuth } = await import("../../../auth/anthropic-login.js");
-      await completeAnthropicCliOAuth(code);
+      await finishClaudeSignIn(ctx, code);
       json(200, { ok: true, method: "cli-session" });
     } catch (e) { json(400, { error: safeErrorMessage(e) }); }
     return true;

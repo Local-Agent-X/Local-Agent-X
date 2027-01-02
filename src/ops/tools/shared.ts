@@ -11,7 +11,7 @@ import { getOrInitSecretsStore, normalizeSecretName } from "../../secrets.js";
 import { getRuntimeConfig } from "../../config.js";
 import { getLaxDir } from "../../lax-data-dir.js";
 import { resolveCredential } from "../../auth/resolve.js";
-import { resolveProvider } from "../../agent-request/resolve-provider.js";
+import { resolveWorkerProvider } from "../../agent-request/unattended-provider.js";
 import { pinnedRequestOverrides } from "../../session/model-pin.js";
 import {
   registerAdapterForOp,
@@ -79,14 +79,13 @@ export async function configureDelegatedRuntime(
 ): Promise<void> {
   const dataDir = getLaxDir();
   const { routing } = op.contextPack;
-  const resolved = await resolveProvider(
+  const resolved = await resolveWorkerProvider(
     getRuntimeConfig(),
     getOrInitSecretsStore(dataDir),
     dataDir,
     // The preference is a hint a model wrote, often a profile id: one that
     // names no provider is no preference. The pin is the user's own choice.
-    routing.targetPin?.provider ?? (unavailableProviderMessage(routing.preferredProvider) ? undefined : routing.preferredProvider),
-    routing.targetPin?.model,
+    { pin: routing.targetPin, hint: unavailableProviderMessage(routing.preferredProvider) ? undefined : routing.preferredProvider },
   );
   const runtime = await resolveProviderRuntime(resolved.provider as import("../../providers/provider-ids.js").ProviderId, resolved.model, {
     apiKey: resolved.apiKey,

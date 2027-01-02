@@ -25,6 +25,7 @@ export { handleAutopilotRoutes } from "./autopilot.js";
 export { handleConnectorProxyRoutes } from "./connector-proxy.js";
 export { handleHealthRoutes } from "./health.js";
 export { handleAccountRoutes } from "./account.js";
+export { handleAiConnectionRoutes } from "./ai-connections.js";
 export { handleArtifactRoutes } from "./artifacts.js";
 export { handleReplyPictureRoutes } from "./reply-pictures.js";
 export { handleSessionFolderRoute } from "./session-folder.js";

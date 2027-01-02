@@ -3,7 +3,7 @@
   "files": {
     "protocol.ts": {
       "upstream": "packages/protocol/src/index.ts",
-      "sha256": "b5d35d80526be845c4acf8cb58962c3dfd0b83b51b0041c0ea60fb89430c54b0"
+      "sha256": "22d038619efa2f0b1cbc6511ab57423ddb924ccf93bd4c29a15effd0106f149b"
     },
     "guards.ts": {
       "upstream": "packages/protocol/src/guards.ts",
@@ -136,6 +136,10 @@
     "message-ids.ts": {
       "upstream": "packages/protocol/src/message-ids.ts",
       "sha256": "3fa362237074843d57b006bcaaca7b040187f869470053da02499a91be31175f"
+    },
+    "ai-connections.ts": {
+      "upstream": "packages/protocol/src/ai-connections.ts",
+      "sha256": "bb1d7abdf07ab7c76fa64dce196e906c00697fd8dc6f1c32b215ff22568d8c4f"
     }
   }
 }

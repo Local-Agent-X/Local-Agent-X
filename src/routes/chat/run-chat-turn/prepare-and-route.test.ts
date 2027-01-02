@@ -1,6 +1,8 @@
 import { describe, expect, it, vi } from "vitest";
 import { filterToolsForSession, preparePerTurnRequest } from "./prepare-and-route.js";
 import { toolsWhere } from "../../../tool-registry.js";
+import { prepareAgentRequest } from "../../../agent-request/index.js";
+import { runsAsUsersTry } from "../../../auth/users-try.test-helper.js";
 
 const prepared = vi.hoisted(() => ({ provider: "anthropic", model: "claude-opus-5-5" }));
 const endChatModelResidency = vi.hoisted(() => vi.fn());
@@ -35,6 +37,13 @@ describe("preparePerTurnRequest and the local model's residency hold", () => {
     Object.assign(prepared, { provider: "anthropic", model: "claude-opus-5-5" });
     await preparePerTurnRequest(input());
     expect(endChatModelResidency).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([true, false])("the owner's own message waits for no renewal, another turn does (%s)", async (isOwnersTry) => {
+    let isTheirs: boolean | undefined;
+    vi.mocked(prepareAgentRequest).mockImplementationOnce((async () => { isTheirs = await runsAsUsersTry(); return { ...prepared }; }) as never);
+    await preparePerTurnRequest({ ...input(), isOwnersTry });
+    expect(isTheirs).toBe(isOwnersTry);
   });
 
   it("a local chat keeps it", async () => {

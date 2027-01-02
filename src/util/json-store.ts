@@ -64,17 +64,20 @@ export function isFileContentionError(error: unknown): boolean {
   return code === "EPERM" || code === "EBUSY" || code === "EACCES";
 }
 
-function renameAfterContention(source: string, destination: string, operations: AtomicWriteOperations): void {
+function afterContention<R>(run: () => R, wait: (ms: number) => void = waitSync): R {
   for (let attempt = 0; ; attempt += 1) {
     try {
-      operations.rename(source, destination);
-      return;
+      return run();
     } catch (error) {
       const delay = RENAME_CONTENTION_DELAYS_MS[attempt];
       if (!delay || !isFileContentionError(error)) throw error;
-      (operations.wait ?? waitSync)(delay);
+      wait(delay);
     }
   }
+}
+
+function renameAfterContention(source: string, destination: string, operations: AtomicWriteOperations): void {
+  afterContention(() => operations.rename(source, destination), operations.wait);
 }
 
 const defaultAtomicWriteOperations: AtomicWriteOperations = {
@@ -127,6 +130,13 @@ export interface JsonStoreOptions<T extends Record<string, unknown>> {
    * file that parses but is not one of this store's.
    */
   keepsLastGood?: boolean;
+  /** The file was read and is not JSON, so `load` answers with the defaults. */
+  onDamaged?: (raw: string) => void;
+  /** The file is there and could not be read, a lock for one, so `load` answers with the defaults:
+   *  what it holds is not known, and a save would write over it. */
+  onUnreadable?: (error: unknown) => void;
+  /** Try a locked file again for about an eighth of a second, holding the thread. */
+  waitsForLock?: boolean;
 }
 
 export interface JsonStore<T extends Record<string, unknown>> {
@@ -197,33 +207,45 @@ export function createJsonStore<T extends Record<string, unknown>>(
   file: string | (() => string),
   options: JsonStoreOptions<T>,
 ): JsonStore<T> {
-  const { defaults, caps, upgrade, keepsLastGood = false } = options;
+  const { defaults, caps, upgrade, keepsLastGood = false, onDamaged, onUnreadable, waitsForLock = false } = options;
   const pathNow = typeof file === "function" ? file : () => file;
 
-  /** Throws when it cannot be read, or is not what this store writes. */
-  function read(filePath: string): T {
-    let parsed: unknown = JSON.parse(readFileSync(filePath, "utf-8"));
+  function readText(filePath: string): string {
+    const read = (): string => readFileSync(filePath, "utf-8");
+    return waitsForLock ? afterContention(read) : read();
+  }
+
+  /** Throws when it is not what this store writes. */
+  function valueOf(raw: string): T {
+    let parsed: unknown = JSON.parse(raw);
     if (upgrade) parsed = upgrade(parsed);
     return mergeWithDefaults(defaults(), parsed);
   }
 
-  /** What is kept, and what was wrong with the file itself, if anything. */
-  function readKept(filePath: string): { value: T; isLastGood: boolean; error?: unknown } {
-    if (!existsSync(filePath)) return { value: defaults(), isLastGood: false };
+  /** What is kept, and what was wrong with the file itself, if anything: with `raw`, its text. */
+  function readKept(filePath: string): { value: T; isLastGood: boolean; error?: unknown; raw?: string } {
+    // existsSync also says no of a file it may not look at.
+    if (!onUnreadable && !existsSync(filePath)) return { value: defaults(), isLastGood: false };
+    let raw: string | undefined;
     try {
-      return { value: read(filePath), isLastGood: false };
+      raw = readText(filePath);
+      return { value: valueOf(raw), isLastGood: false };
     } catch (error) {
-      if (!keepsLastGood) return { value: defaults(), isLastGood: false, error };
+      if (onUnreadable && raw === undefined && (error as NodeJS.ErrnoException).code === "ENOENT") return { value: defaults(), isLastGood: false };
+      if (!keepsLastGood) return { value: defaults(), isLastGood: false, error, raw };
       try {
-        return { value: read(lastGoodOf(filePath)), isLastGood: true, error };
+        return { value: valueOf(readText(lastGoodOf(filePath))), isLastGood: true, error, raw };
       } catch {
-        return { value: defaults(), isLastGood: false, error };
+        return { value: defaults(), isLastGood: false, error, raw };
       }
     }
   }
 
   function load(): T {
-    return readKept(pathNow()).value;
+    const { value, error, raw } = readKept(pathNow());
+    if (raw !== undefined) onDamaged?.(raw);
+    else if (error !== undefined) onUnreadable?.(error);
+    return value;
   }
 
   function save(value: T): void {

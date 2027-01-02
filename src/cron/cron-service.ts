@@ -41,6 +41,7 @@ import { countIntervalFrom, settleIntervalCount } from "./interval-count.js";
 import { settleCutOffRuns } from "./cut-off-run.js";
 import { JobStarts, type StartOptions } from "./job-starts.js";
 import type { RunUnderWay } from "./runs-under-way.js";
+import { dropHold, isHeld } from "./held-jobs.js";
 import { MissionChangeNotice } from "./mission-changes.js";
 import type { ProfileName } from "../autonomy/profiles.js";
 import type { ImageEngine } from "../tools/image-tools/image-engine.js";
@@ -218,6 +219,7 @@ export class CronService {
     for (const job of this.jobs_internal.values()) {
       if (!job.enabled) continue;
       this.starts.arm(job.id);
+      if (isHeld(this, job)) continue; // its one catch-up is held-jobs.ts's
       const msSince = this.starts.msSinceMissed(job);
       // A time of day missed longer ago is past; an interval's run is owed until it is made.
       if (msSince === null || (msSince > 24 * 3600_000 && getIntervalMs(job.schedule) === null)) continue;
@@ -349,6 +351,7 @@ export class CronService {
       this.recordDropped(job, this.starts.cancelSchedule(id), "given another time before it could start");
     }
     if (enabled !== undefined) this.setEnabled(job, Boolean(enabled));
+    isHeld(this, job); // another time for it, or none, ends its hold
     this.saveJobs();
     this.starts.arm(id);
     return job;
@@ -372,6 +375,7 @@ export class CronService {
     const deleted = this.jobs_internal.delete(id);
     if (deleted) {
       inboxJobPauseOver(id);
+      dropHold(this, id);
       this.saveJobs();
       this.history.purge(id);
       // Its sign-ins go with it: nothing else would ever remove that profile.
@@ -387,6 +391,7 @@ export class CronService {
     const job = this.jobs_internal.get(id);
     if (!job) return null;
     this.setEnabled(job, !job.enabled);
+    dropHold(this, id); // on again, it starts at its next time
     this.starts.arm(id);
     this.saveJobs();
     this.tellAgent(job);

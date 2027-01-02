@@ -21,6 +21,8 @@ import type { ProfileName } from "../autonomy/profiles.js";
 import { getRuntimeConfig } from "../config.js";
 import { CronService, type CronJob } from "../cron/cron-service.js";
 import { agentJobMissions } from "../cron/agent-jobs.js";
+import { ProviderNotConnectedError } from "../agent-request/unattended-provider.js";
+import { isHeld, startHeldJobs } from "../cron/held-jobs.js";
 import { createCronTools } from "../cron/tools.js";
 import { SecurityLayer } from "../security/index.js";
 import { _setAgentBindingsForTest } from "../session/agent-binding.js";
@@ -214,6 +216,36 @@ describe("a call that starts one", () => {
     expect(about()).toBe(then);
     job.prompt = "email the press";
     expect(about()).not.toBe(then);
+  });
+
+  it("a held job is not got to run by a stricter chat: another AI for it is asked about, and a yes to it outlives the hold", async () => {
+    under("Power", "Normal");
+    const cron = new CronService(dir);
+    const ran: string[] = [];
+    cron.onExecute(async (id) => {
+      const provider = cron.get(id)!.provider || "anthropic";
+      if (provider === "anthropic") throw new ProviderNotConnectedError(provider);
+      ran.push(provider);
+      return "done";
+    });
+    try {
+      const update = createCronTools(cron).find((tool) => tool.name === "mission_schedule_update")!;
+      const job = cron.create("Nightly", "0 3 1 1 *", "email the list");
+      const about = () => laterWorkReason({ sessionId: chat, callContext: "local" }, laterWorkOf(update.name, { id: job.id }, update))!.about;
+      const before = about();
+      await cron.executeJob(job);
+      expect([isHeld(cron, job), about()]).toEqual([true, before]);
+      const pass = () => startHeldJobs(cron, async ({ provider }) => provider === "xai");
+      answer = false;
+      expect((await call(update, { id: job.id, provider: "xai", model: "grok-4" })).isError).toBe(true);
+      await pass();
+      expect([cards.length, job.provider, isHeld(cron, job), ran]).toEqual([1, undefined, true, []]);
+      expect(cards[0]).toContain(LATER);
+      cron.update(job.id, { provider: "xai" }); // the user's own, on the Missions page
+      await pass();
+      await new Promise((resolve) => setImmediate(resolve));
+      expect([ran, isHeld(cron, job)]).toEqual([["xai"], false]);
+    } finally { cron.stop(); }
   });
 
   it("a yes holds through the job's own runs, and not through a change to what runs, when or under what", async () => {

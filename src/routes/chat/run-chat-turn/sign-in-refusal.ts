@@ -1,14 +1,5 @@
 import type { ChannelKind, PreparedAgentRequest } from "../../../agent-request/types.js";
-import { PROVIDERS } from "../../../providers/registry.js";
-import { PROVIDER_IDS, type ProviderId } from "../../../providers/provider-ids.js";
-
-/** Display name for a provider id in user-facing turn errors. The registry is
- *  the single source of truth for provider metadata, so the name in the error
- *  is the name the Settings picker shows — no second copy to drift, and no raw
- *  ids ("gemini isn't authenticated") reaching a chat bubble. `prepared.provider`
- *  is a plain string on the wire, so an unrecognized id degrades to itself. */
-const providerLabel = (id: string): string =>
-  ((PROVIDER_IDS as readonly string[]).includes(id) ? PROVIDERS[id as ProviderId].label : id);
+import { providerLabel, renewalTrouble } from "../../../agent-request/unattended-provider.js";
 
 /** Where to go to fix a credential, phrased for where the user actually is.
  *  The web chat IS the app, so Settings → Account is one click away; this
@@ -40,8 +31,8 @@ export function signInRefusal(
   // re-asks resolveCredential about the requested provider first, so a
   // `credential-unavailable` switch means genuinely unusable, not merely
   // undetectable (see agent-request/resolve-provider.ts). Background/internal
-  // callers (cron, workers, classifiers) never come through here and keep
-  // rerouting with the resolver's warn line; the messaging bridges DO come
+  // callers (cron, workers) never come through here and refuse the same way
+  // (agent-request/unattended-provider.ts); the messaging bridges DO come
   // through here and get the same policy with a remedy they can reach
   // (reconnectHint). A `local-only` switch is NOT a failure — the user
   // configured strict local mode, so its reroute is the requested behavior
@@ -49,6 +40,8 @@ export function signInRefusal(
   const providerSwitch = prepared.providerSwitch;
   if (providerSwitch?.reason === "credential-unavailable") {
     const requested = providerLabel(providerSwitch.from);
+    const trouble = renewalTrouble(providerSwitch.from);
+    if (trouble !== null) return `${trouble} This turn was NOT rerouted to ${providerLabel(providerSwitch.to)}.`;
     return (
       `${requested} isn't authenticated — the sign-in has expired or been revoked. ` +
       `This turn was NOT rerouted to ${providerLabel(providerSwitch.to)}. ` +
@@ -58,7 +51,7 @@ export function signInRefusal(
 
   if (!prepared.apiKey) {
     const active = providerLabel(prepared.provider);
-    return `${active} isn't authenticated — the sign-in has expired or been revoked. ${reconnectHint(channel, active)}`;
+    return renewalTrouble(prepared.provider) ?? `${active} isn't authenticated — the sign-in has expired or been revoked. ${reconnectHint(channel, active)}`;
   }
   return null;
 }

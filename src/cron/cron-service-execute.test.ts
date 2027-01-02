@@ -22,6 +22,7 @@ function service(handler: ExecuteHandler): CronService {
     executeHandler: handler,
     get: () => null,
     running: new Map(),
+    getDataDir: () => dir,
     settings: { ...DEFAULT_SETTINGS, maxTransientRetries: 0, maxConsecutiveFailures: 0 },
     starts: new JobStarts({ job: () => undefined, isOn: () => true, isRunning: () => false, hasRoom: () => true, run: async () => {} }),
     transientRetryCount: new Map<string, number>(),

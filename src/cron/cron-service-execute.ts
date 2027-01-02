@@ -10,6 +10,7 @@
  * through public fields marked `@internal` in cron-service.ts.
  */
 
+import { asUsersTry } from "../auth/renewal-outcome.js";
 import { createLogger } from "../logger.js";
 import { newRunId, summarize } from "./run-history.js";
 import { blockedCallsOfRun } from "./run-blocks.js";
@@ -29,6 +30,7 @@ import { getIntervalMs } from "./cron-parser.js";
 import type { StartOptions } from "./job-starts.js";
 import { AgentTemplateStore } from "../agent-store/index.js";
 import { inboxJobPaused, inboxJobResult } from "../inbox/producers.js";
+import { holdUnlessRan, mayRunWhileHeld, noteRunByHand, wasScheduledRun } from "./held-jobs.js";
 
 const logger = createLogger("cron-service");
 
@@ -44,7 +46,7 @@ export async function runJob(
   const { schedule, tz } = toRun;
   // Given another time while it ran: this was not that run (finishOneTime).
   const isMoved = (): boolean => job.schedule !== schedule || (job.tz || "") !== (tz || "");
-  if (!svc.executeHandler) return;
+  if (!svc.executeHandler || !mayRunWhileHeld(svc, job, asked)) return;
   const scheduledAt = new Date().toISOString();
 
   if (!admitRun(svc, job, asked, scheduledAt)) return;
@@ -52,11 +54,13 @@ export async function runJob(
   const waiting = svc.starts.takeWaiting(job.id);
   const opts: StartOptions = { ...asked, manual: asked.manual && waiting?.manual !== false };
 
+  if (opts.manual) noteRunByHand(svc, job);
   const underWay: RunUnderWay = { key: waiting?.runKey ?? opts.runKey ?? newRunId() };
   svc.running.set(job.id, underWay);
   svc.changes.raise();
   const startedAt = new Date().toISOString();
   let retryPending = false;
+  let didRun = true;
   const startMs = Date.now();
   markRunning(svc, job, opts, startedAt);
   const ctx: ExecuteContext = { scheduledAt, manual: opts.manual, runsIn: (sessionId) => { underWay.sessionId = sessionId; } };
@@ -64,9 +68,11 @@ export async function runJob(
     logger.info(`[cron] Running job: ${job.name} (${job.id})${opts.manual ? " [manual]" : ""}`);
     // A job that belongs to an agent runs as that agent, through the agent
     // spawn door, never as a mission (agent-jobs.ts).
-    const raw = job.agent
-      ? await runAsAgent(svc, job as CronJob & { agent: AgentJobLink }, ctx)
-      : await svc.executeHandler(job.id, job.prompt, ctx);
+    const execute = svc.executeHandler;
+    const run = async () => job.agent
+      ? runAsAgent(svc, job as CronJob & { agent: AgentJobLink }, ctx)
+      : execute(job.id, job.prompt, ctx);
+    const raw = await (asked.manual ? asUsersTry(run) : run());
     job = asItIsNow(svc, job);
     const result: ExecuteResult = typeof raw === "string" ? { output: raw } : raw;
     const finishedAt = new Date().toISOString();
@@ -116,6 +122,8 @@ export async function runJob(
     maybeAutoPause(svc, job);
   } catch (e) {
     job = asItIsNow(svc, job);
+    didRun = !holdUnlessRan(svc, job, e, { manual: opts.manual, scheduledAt, isMoved: isMoved() });
+    if (!didRun) return;
     const finishedAt = new Date().toISOString();
     const durationMs = Date.now() - startMs;
     const errorMessage = (e as Error).message || String(e);
@@ -148,7 +156,10 @@ export async function runJob(
   } finally {
     svc.running.delete(job.id);
     unmarkRunning(svc, job);
-    if (!opts.manual && !isMoved()) finishOneTime(svc, job, retryPending);
+    if (didRun && wasScheduledRun(svc, job, opts.manual)) {
+      if (opts.manual) payByHand(svc, job, startedAt);
+      if (!isMoved()) finishOneTime(svc, job, retryPending);
+    }
   }
 }
 
@@ -157,7 +168,13 @@ export async function runJob(
 function markRunning(svc: CronService, job: CronJob, opts: StartOptions, startedAt: string): void {
   if (opts.manual || (!opts.isCatchUp && getIntervalMs(job.schedule) === null)) return;
   countIntervalFrom(job, startedAt);
-  job.runningSince = startedAt;
+  if (!opts.isHeldStart) job.runningSince = startedAt; // a held job's is on its hold (held-jobs.ts)
+  svc.saveJobs();
+}
+
+/** A run by hand was the one a held job was owed: its interval counts from it too. */
+function payByHand(svc: CronService, job: CronJob, startedAt: string): void {
+  countIntervalFrom(job, startedAt);
   svc.saveJobs();
 }
 

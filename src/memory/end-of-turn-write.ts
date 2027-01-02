@@ -37,7 +37,7 @@ import { settledRulesNote } from "./settled-rules.js";
 import { withProfileWrite } from "./profile-write-queue.js";
 import { PROMOTION_SOURCE, unattendedPromotionBlocker, mintCleanSelfPromotion } from "./end-of-turn-promotion.js";
 import type { MemoryIndex } from "./index-core.js";
-import { isPrivateSession, privateSessionInScope, runForSession } from "../session/private-session.js";
+import { runForSession } from "../session/private-session.js";
 
 const logger = createLogger("memory.end-of-turn-write");
 
@@ -101,10 +101,12 @@ export type EndOfTurnWriteOutcome = "completed" | "unavailable";
  */
 export async function runEndOfTurnMemoryWrite(ctx: EndOfTurnContext): Promise<EndOfTurnWriteOutcome> {
   if (!ctx.sessionId || !ctx.userMessage || !ctx.assistantReply) return "completed";
-  // Run as the chat's work, so a private chat's memory write uses its local
-  // model or waits (session/private-session.ts).
-  if (isPrivateSession(ctx.sessionId) && !privateSessionInScope()) return runForSession(ctx.sessionId, () => runEndOfTurnMemoryWrite(ctx));
+  // Run as the chat's work, so it uses the model that chat is on, and a private
+  // chat's its local one, or waits (session/private-session.ts).
+  return runForSession(ctx.sessionId, () => writeTurnMemory(ctx));
+}
 
+async function writeTurnMemory(ctx: EndOfTurnContext): Promise<EndOfTurnWriteOutcome> {
   // Availability gate BEFORE the curate signal is consumed. The signal
   // (curate-nudge session state) is the trigger for this whole pass; consuming
   // it and then discovering the classifier can't run would permanently destroy

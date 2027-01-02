@@ -28,6 +28,7 @@ function service(handler: ExecuteHandler, retries = 0) {
 		executeHandler: handler,
 		get: () => null,
 		running: new Map(),
+		getDataDir: () => dir,
 		settings: { ...DEFAULT_SETTINGS, maxTransientRetries: retries, maxConsecutiveFailures: 0 },
 		starts: new JobStarts({ job: () => undefined, isOn: () => true, isRunning: () => false, hasRoom: () => true, run: async () => {} }),
 		transientRetryCount: new Map<string, number>(),

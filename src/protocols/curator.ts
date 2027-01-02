@@ -26,5 +26,5 @@
  */
 export type { CuratorReport, RunCuratorOpts } from "./curator/types.js";
 export { loadCuratorState, shouldCurate } from "./curator/state.js";
-export { runCurator } from "./curator/run.js";
+export { runCurator, runCuratorWhenDue } from "./curator/run.js";
 export { createCuratorTools } from "./curator/tools.js";

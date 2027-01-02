@@ -57,6 +57,14 @@ describe("a provider's refusal body", () => {
     expect(read.fields).toEqual({ statusCode: 401, providerCode: "invalid_api_key" });
   });
 
+  it("comes back without what the request sent, however the reply writes it", async () => {
+    const code = 'one+time/co"de';
+    const body = JSON.stringify({ error: { message: `bad code ${code} (${encodeURIComponent(code)}, ${new URLSearchParams({ code })})` } });
+    const read = await readErrorBody(new Response(body, { status: 400 }), [code, ""]);
+    expect(read.message).toBe("bad code [removed] ([removed], code=[removed])");
+    expect(JSON.parse(read.text)).toEqual({ error: { message: read.message } });
+  });
+
   // Masking can take the backslash of an escaped quote, and the masked text is
   // then no longer JSON: the fields must have been read from the raw body.
   it.each(['sent "api_key=ab@cdefgh12" here', 'sent "token=ab@cdefgh1234\\" here'])("keeps the wait and the code when masking breaks the body's JSON: %s", async (message) => {

@@ -94,6 +94,7 @@ describe("a window told of a change made elsewhere", () => {
     [{ sidebarOrder: { chats: ["chat-a"] } }, ["sidebar"]],
     [{ sessionModel: { sessionId: "chat-a" } }, ["model", "plan usage"]],
     [{ provider: "xai" }, ["plan usage"]],
+    [{ aiConnections: true }, []], // losing an AI leaves each chat its permission and its pin
   ])("%j redraws %j and nothing else", (settings, parts) => {
     expect(followed(settings)).toEqual(parts);
   });

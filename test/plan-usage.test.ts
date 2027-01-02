@@ -239,8 +239,10 @@ describe("another account", () => {
   it("signing the Claude command line out does too", async () => {
     recordProviderUsage("anthropic", claudeSays("0.38"));
     const out = mockResponse();
-    await handleAnthropicAuthRoutes("POST", new URL("http://127.0.0.1/api/auth/anthropic/cli-logout"), mockJsonRequest({}), out.res, {} as never, "operator" as never);
+    const broadcastAll = vi.fn();
+    await handleAnthropicAuthRoutes("POST", new URL("http://127.0.0.1/api/auth/anthropic/cli-logout"), mockJsonRequest({}), out.res, { broadcastAll } as never, "operator" as never);
     expect([out.status, ran.includes("claude auth logout"), known()]).toEqual([200, true, []]);
+    expect(broadcastAll).toHaveBeenCalledWith({ type: "settings_changed", settings: { aiConnections: true } });
   });
 
   it("so does ChatGPT's, and renewing the same sign-in does not", async () => {
@@ -265,8 +267,10 @@ describe("another account", () => {
 
     reply();
     const out = mockResponse();
-    await handleCoreAuthRoutes("POST", new URL("http://127.0.0.1/api/auth/logout"), mockJsonRequest({}), out.res, {} as never, "operator" as never);
+    const broadcastAll = vi.fn();
+    await handleCoreAuthRoutes("POST", new URL("http://127.0.0.1/api/auth/logout"), mockJsonRequest({}), out.res, { broadcastAll } as never, "operator" as never);
     expect([out.status, known(), shown("codex")]).toEqual([200, [], "none"]);
+    expect(broadcastAll).toHaveBeenCalledWith({ type: "settings_changed", settings: { aiConnections: true } });
   });
 
   it("a reply to a request the last account sent is not the new one's", async () => {
@@ -504,14 +508,17 @@ describe("Grok's usage, asked of xAI", () => {
     const reply = async () => { later(10); await refreshXaiUsage({ ifOld: false }); expect(grok().state).toBe("reported"); };
     await reply();
     const byCode = await initiateXaiLogin();
+    const ended = expect(byCode.promise).rejects.toThrow(); // the code finished it: nothing listens for its browser
     await exchangeXaiCodeManually("pasted-code");
+    await ended;
     expect([latestProviderUsage(), grok().state]).toEqual([[], "waiting"]);
     await reply();
-    const query = new URL(byCode.authUrl).searchParams;
+    const byBrowser = await initiateXaiLogin();
+    const query = new URL(byBrowser.authUrl).searchParams;
     const back = new URL(query.get("redirect_uri")!);
     back.search = new URLSearchParams({ code: "c", state: query.get("state")! }).toString();
     await new Promise<void>((done, failed) => { get(back, (res) => { res.resume(); res.on("end", done); }).on("error", failed); });
-    await byCode.promise;
+    await byBrowser.promise;
     expect(latestProviderUsage()).toEqual([]);
   });
 
@@ -531,7 +538,8 @@ describe("Grok's usage, asked of xAI", () => {
     reached.mockClear();
     later(1);
     await refreshXaiUsage({ ifOld: false });
-    expect(reached).not.toHaveBeenCalled();
+    // Not run out yet, it is used as it is: only the plan was asked about, nothing was sent to renew it.
+    expect(reached.mock.calls.map(([url, init]) => [new URL(url).hostname, new Headers(init.headers).get("authorization")])).toEqual([["cli-chat-proxy.grok.com", "Bearer due"]]);
     vi.stubEnv("LAX_DATA_DIR", undefined);
   });
 });

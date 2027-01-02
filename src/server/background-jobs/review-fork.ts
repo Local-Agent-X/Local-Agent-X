@@ -88,11 +88,13 @@ export class LocalModelUnavailableError extends Error {
  */
 export async function runReviewFork(request: ReviewForkRequest, deps: ReviewForkDeps): Promise<AgentTurn> {
   const { resolveProvider } = await import("../../agent-request/index.js");
+  const { onChosenProvider } = await import("../../agent-request/unattended-provider.js");
   const pinned = request.localOnly;
-  const { provider, apiKey, model, customBaseURL } = await resolveProvider(
+  const resolved = await resolveProvider(
     deps.config, deps.secretsStore, deps.dataDir,
     pinned ? "local" : undefined, pinned?.localModel || undefined,
   );
+  const { provider, apiKey, model, customBaseURL } = resolved;
   if (pinned) {
     // Judged as strict local-only mode judges a provider, whatever the user's
     // own mode: resolveProvider falls back to a credentialed cloud provider
@@ -100,6 +102,7 @@ export async function runReviewFork(request: ReviewForkRequest, deps: ReviewFork
     const local = localProviderDecision(provider, { localOnlyMode: true, ollamaUrl: deps.config.ollamaUrl }, customBaseURL);
     if (!local.allowed) throw new LocalModelUnavailableError(`resolved to "${provider}"`);
   }
+  onChosenProvider(resolved);
 
   // The only real ceiling this job has — see DEFAULT_REVIEW_TIMEOUT_MS. Abort
   // fires opCancel through canonical so the op genuinely stops; the race

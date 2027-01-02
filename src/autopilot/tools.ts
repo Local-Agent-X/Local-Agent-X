@@ -60,7 +60,8 @@ export const autopilotStartTool: ToolDefinition = {
     required: ["topic", "scope"],
   },
   async execute(args) {
-    const ctx = await getCtx();
+    let ctx: AutopilotToolsContext | null;
+    try { ctx = await getCtx(); } catch (e) { return { content: `Autopilot did not start: ${(e as Error).message}`, isError: true }; }
     if (!ctx) return { content: "Autopilot tool context not initialized — server bootstrap incomplete.", isError: true };
     const result = await startAutopilot({
       topic: String(args.topic || ""),

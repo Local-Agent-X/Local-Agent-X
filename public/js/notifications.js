@@ -126,6 +126,7 @@ function renderInboxItem(n) {
   var answering = !!_inboxAnswering[n.id];
   var cls = 'notif-item' + (pinned ? ' needs-you' : '') + (unread ? ' unread' : '') + (n.resolvedAt ? ' resolved' : '');
   var actions = (Array.isArray(n.actions) ? n.actions : []).map(function (a) {
+    if (a.id === 'run-now') return n.resolvedAt ? '' : '<button type="button" class="notif-btn" data-inbox-answer="run-now">' + esc(a.label) + '</button>';
     if (!awaiting) return n.kind === 'approval' ? '' : '<button type="button" class="notif-btn" disabled title="Not available yet">' + esc(a.label) + '</button>';
     return '<button type="button" class="notif-btn" data-inbox-answer="' + esc(a.id) + '"' + (answering ? ' disabled' : '') + '>' + esc(a.label) + '</button>';
   }).join('');

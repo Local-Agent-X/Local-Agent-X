@@ -32,7 +32,7 @@ async function checkXaiAuth() {
       if (discBtn) discBtn.style.display = d.hasOAuth ? '' : 'none';
     } else {
       el.className = 'status-badge err';
-      el.innerHTML = '<span class="status-dot"></span> Not connected';
+      el.innerHTML = '<span class="status-dot"></span> ' + (d.signInAgain ? 'Sign in again to use it' : 'Not connected');
       if (loginBtn) { loginBtn.textContent = 'Sign in with xAI (SuperGrok / X Premium+)'; loginBtn.disabled = false; }
       if (discBtn) discBtn.style.display = 'none';
     }

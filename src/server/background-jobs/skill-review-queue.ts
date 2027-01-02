@@ -142,6 +142,16 @@ export function takeEligibleReviews(limit: number, now = Date.now()): SkillRevie
   return batch;
 }
 
+/** Put back reviews that were taken and did not run, in front, as they were. A newer one
+ *  for the same session covers the old one and stays. */
+export function returnReviews(batch: readonly SkillReviewRequest[]): void {
+  const newer = [...pending];
+  pending.clear();
+  for (const request of batch) pending.set(request.sessionId, request);
+  for (const [key, request] of newer) { pending.delete(key); pending.set(key, request); }
+  for (const key of pending.keys()) { if (pending.size <= MAX_PENDING) break; pending.delete(key); }
+}
+
 export function pendingReviewCount(): number {
   return pending.size;
 }

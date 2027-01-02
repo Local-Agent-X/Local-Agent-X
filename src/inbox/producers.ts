@@ -4,7 +4,7 @@
 // reads, how it dedupes and whether it needs them. A call parked for the
 // user's yes has its own builders in approvals.ts.
 
-import { postToInbox, resolveInboxWhere } from "./index.js";
+import { inboxStore, postToInbox, resolveInboxWhere } from "./index.js";
 import { boundAgentOf } from "../session/agent-binding.js";
 import { quotedName, shownName } from "../tool-execution/card-words.js";
 import type { InboxFrom, InboxLink } from "./types.js";
@@ -131,6 +131,37 @@ export function inboxJobPaused(p: { jobId: string; jobName: string; failures: nu
 /** The job is on again, or deleted: the item saying it was paused is answered. */
 export function inboxJobPauseOver(jobId: string): void {
   resolveInboxWhere((item) => item.key?.startsWith(jobPausedKey(jobId)) === true);
+}
+
+const MISSED_JOB = "cron-missed:";
+export const RUN_NOW = "run-now";
+
+/** A one-time scheduled job that will not run by itself any more (cron/held-jobs.ts): the user says whether it still should. */
+export function inboxJobMissed(j: { jobId: string; name: string; why: string }): void {
+  postToInbox({
+    kind: "job", needsYou: true, key: MISSED_JOB + j.jobId,
+    title: `Scheduled job "${j.name}" was missed`,
+    body: `${j.why} It won't run by itself. If you still want it, press Run now here or on the Missions page.`,
+    actions: [{ id: RUN_NOW, label: "Run now" }],
+  });
+}
+
+/** The record of which jobs wait for their provider was damaged (cron/held-jobs.ts), so none of them catches up. */
+export function inboxHeldJobsUnreadable(names: string[], at: string): void {
+  postToInbox({
+    kind: "notice", needsYou: true, key: `held-jobs-unreadable:${at}`,
+    title: "Scheduled jobs that were waiting may not catch up",
+    body: "The record of which scheduled jobs wait for their AI provider was damaged and could not be read. Those jobs still run at their next times, but not for the run they missed. " +
+      (names.length > 0
+        ? `These may be among them: ${names.map(quotedName).join(", ")}. If you still want a missed run, press Run now on the Missions page.`
+        : "Which ones they were is not known: the Missions page shows when each job last ran, and has Run now."),
+  });
+}
+
+/** The job an open missed-job item offers to run. */
+export function missedJobOf(itemId: string): string | null {
+  const item = inboxStore().get(itemId);
+  return item?.key?.startsWith(MISSED_JOB) && !item.resolvedAt ? item.key.slice(MISSED_JOB.length) : null;
 }
 
 export function inboxUpdateAvailable(u: { version: string; commit: string; notes: string }): void {
@@ -355,6 +386,21 @@ export function inboxSignInProblem(p: { provider: string; label: string; state: 
     ? `${p.detail}\n\nUntil you sign in again, nothing that runs on ${p.label} works. Settings → Account → sign in to ${p.label}.`
     : `${p.detail}\n\nSign in again soon, while you can, so it doesn't stop while you're away. Settings → Account → sign in to ${p.label}.`;
   return postToInbox({ kind: "notice", title, body, needsYou: true, key: `sign-in:${p.provider}:${p.state}:${p.day}` }) !== null;
+}
+
+/** Whether the user was told this sign-in is lost and it has not worked since. Kept over a restart. */
+export function signInLostNoticeIsOpen(provider: string): boolean {
+  return inboxStore().list().some((item) => !item.resolvedAt && item.key?.startsWith(`sign-in:${provider}:lost:`) === true);
+}
+
+/** The paired phone connected an AI (src/routes/ai-connections.ts): said on the
+ *  computer, for an owner who did not do it. The phone just did, so it isn't rung. */
+export function inboxAiConnectedFromPhone(label: string): void {
+  postToInbox({
+    kind: "notice", needsYou: false, quiet: true,
+    title: `${label} was connected from your phone`,
+    body: `Your paired phone signed this computer in to ${label}. If that wasn't you, disconnect it in Settings → Account.`,
+  });
 }
 
 /** The provider's sign-in works again: close its open sign-in notices. */

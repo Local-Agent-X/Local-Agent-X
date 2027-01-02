@@ -111,7 +111,7 @@ describe("startLoopbackCallback", () => {
     const cb = start({ exchange: async () => { exchanged = true; return "x"; } });
     const res = await hit(cb, "code=abc&state=wrong");
     expect(res).toEqual({ status: 400, body: "caller invalid page", type: null });
-    expect(invalidSeen).toEqual([{ error: null, missingCode: false, stateMismatch: true }]);
+    expect(invalidSeen).toEqual([{ error: null, missingCode: false, stateMismatch: true, replaced: false }]);
     await expect(cb.result).rejects.toThrow(/state mismatch/);
     expect(exchanged).toBe(false);
   });
@@ -129,9 +129,9 @@ describe("startLoopbackCallback", () => {
     expect((await hit(cb, `state=${STATE}`)).status).toBe(400);
     expect((await hit(cb, "error=access_denied")).status).toBe(400);
     expect(invalidSeen).toEqual([
-      { error: null, missingCode: false, stateMismatch: true },
-      { error: null, missingCode: true, stateMismatch: false },
-      { error: "access_denied", missingCode: true, stateMismatch: true },
+      { error: null, missingCode: false, stateMismatch: true, replaced: false },
+      { error: null, missingCode: true, stateMismatch: false, replaced: false },
+      { error: "access_denied", missingCode: true, stateMismatch: true, replaced: false },
     ]);
     expect((await hit(cb, `code=real&state=${STATE}`)).status).toBe(200);
     await expect(cb.result).resolves.toBe("tokens-for-real");
@@ -145,7 +145,7 @@ describe("startLoopbackCallback", () => {
     expect((await hit(cb, `error=access_denied&state=wrong`)).status).toBe(400);
     expect(await isListening(port)).toBe(true);
     expect((await hit(cb, `error=access_denied&state=${STATE}`)).status).toBe(400);
-    expect(invalidSeen.at(-1)).toEqual({ error: "access_denied", missingCode: true, stateMismatch: false });
+    expect(invalidSeen.at(-1)).toEqual({ error: "access_denied", missingCode: true, stateMismatch: false, replaced: false });
     const ended = await cb.result.then(() => null, (e: unknown) => e);
     expect(ended).toBeInstanceOf(LoopbackCallbackRefused);
     expect((ended as LoopbackCallbackRefused).error).toBe("access_denied");

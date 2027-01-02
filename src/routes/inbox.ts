@@ -9,7 +9,8 @@
 // POST /api/inbox/resolve       { id } → the user dealt with it
 // POST /api/inbox/act           { id, action: "approve" | "decline" } → answer
 //                               an approval (src/inbox/approvals.ts)
-//                               or "useful" / "not-useful" → rate an alert that offers it
+//                               or "useful" / "not-useful" → rate an alert that offers it,
+//                               or "run-now" → run the scheduled job the item says was missed
 // GET  /api/inbox/draft?id=     → a personal agent's open draft: its tool and arguments
 // POST /api/inbox/edit          { id, args } → change that draft before answering it
 // POST /api/inbox/reply         { id, text } → open (or continue) a chat about
@@ -39,6 +40,7 @@ import { replyToInboxItem, type InboxReplyResult } from "../inbox/reply.js";
 import { getChatHandler } from "../chat-ws/chat-handler.js";
 import type { InboxMutation } from "../chat-ws/inbox-frames.js";
 import { recordExternalIngestion } from "../data-lineage/external.js";
+import { missedJobOf, RUN_NOW } from "../inbox/producers.js";
 import { createLogger } from "../logger.js";
 import { EventBus } from "../event-bus.js";
 
@@ -168,6 +170,16 @@ export function rateFromInbox(ctx: ServerContext, id: string, rating: "useful" |
   return true;
 }
 
+/** Run the scheduled job the item says was missed, as its Run now does. False when it offers none. */
+function runMissedJob(ctx: ServerContext, id: string): boolean {
+  const jobId = missedJobOf(id);
+  const job = jobId === null ? null : ctx.cronService.get(jobId);
+  if (!job) return false;
+  mutateInbox(ctx, "resolve", id);
+  ctx.cronService.executeJob(job, { manual: true }).catch((e: Error) => logger.warn(`[inbox] missed job ${job.id}: ${e.message}`));
+  return true;
+}
+
 /** Reply to an item: open (or continue) the chat about it, and tell every tab
  *  the item now links there. One function for the bell and the phone. */
 export async function replyFromInbox(ctx: ServerContext, id: string, text: string): Promise<InboxReplyResult> {
@@ -230,6 +242,11 @@ export const handleInboxRoutes: RouteHandler = async (method, url, req, res, ctx
   }
   if (isAct && (body.action === "useful" || body.action === "not-useful")) {
     if (!rateFromInbox(ctx, id, body.action)) { json(404, { error: `No inbox item ${id} that can be rated` }); return true; }
+    json(200, { ok: true, ...inboxStore().counts() });
+    return true;
+  }
+  if (isAct && body.action === RUN_NOW) {
+    if (!runMissedJob(ctx, id)) { json(404, { error: "That scheduled job is gone, or was answered already." }); return true; }
     json(200, { ok: true, ...inboxStore().counts() });
     return true;
   }

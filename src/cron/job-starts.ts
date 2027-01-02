@@ -63,6 +63,8 @@ export interface StartOptions {
   /** Run now, not the schedule. */
   manual: boolean;
   isCatchUp?: boolean;
+  /** The one run of a job whose provider was not connected (held-jobs.ts). */
+  isHeldStart?: boolean;
   /** How many times this start has already waited for others to finish. */
   waited?: number;
   /** Which run this is, from when it first waited (runs-under-way.ts). */
@@ -104,7 +106,7 @@ export class JobStarts {
 
   /** A start by hand needs only the job; any other, the job on and scheduled jobs on,
    *  and a run caught up, that it is still missed. */
-  private mayStart(job: CronJob | undefined, opts: StartOptions): job is CronJob {
+  mayStart(job: CronJob | undefined, opts: StartOptions): job is CronJob {
     if (job === undefined || opts.manual) return job !== undefined;
     return job.enabled && this.host.isOn() && (!opts.isCatchUp || this.msSinceMissed(job) !== null);
   }

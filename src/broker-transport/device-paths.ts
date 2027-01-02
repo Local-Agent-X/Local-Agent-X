@@ -161,6 +161,13 @@ export const DEVICE_HTTP_ROUTES: ReadonlyArray<{ path: RegExp; methods: readonly
   // /api/cron, where jobs are made, changed and deleted, stays out.
   { path: /^\/api\/scheduled(?:\/[^/]+(?:\/runs\/[^/]+)?)?$/, methods: ["GET"] },
   { path: /^\/api\/scheduled\/[^/]+\/(?:run|paused)$/, methods: ["POST"] },
+  // Which AI providers this desktop is connected to, and a subscription sign-in for
+  // one that is not (routes/ai-connections.ts), by the owner's call (2027-01-01).
+  // The route starts none for a provider that is connected, and answers with no
+  // token. An API key, disconnecting and replacing stay on the desktop, and so do
+  // /api/auth, /api/secrets and /api/providers' writes.
+  { path: /^\/api\/ai-connections$/, methods: ["GET"] },
+  { path: /^\/api\/ai-connections\/[a-z-]+\/sign-in(?:\/(?:finish|cancel))?$/, methods: ["POST"] },
 ];
 
 /** The prefixes that name a file by its path, whose path is checked here too. */

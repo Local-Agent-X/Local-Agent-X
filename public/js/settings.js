@@ -215,8 +215,8 @@ async function checkSettingsAuth() {
       if (loginBtn) { loginBtn.textContent = 'Already Connected'; loginBtn.disabled = true; }
       if (discBtn) discBtn.style.display = '';
     } else {
-      el.className = 'status-badge err'; el.innerHTML = '<span class="status-dot"></span> Not connected';
-      if (loginBtn) loginBtn.disabled = false;
+      el.className = 'status-badge err'; el.innerHTML = '<span class="status-dot"></span> ' + (d.signInAgain ? 'Sign in again to use it' : 'Not connected');
+      if (loginBtn) { loginBtn.disabled = false; if (d.signInAgain) loginBtn.textContent = 'Sign in again'; }
       if (discBtn) discBtn.style.display = 'none';
     }
     // CLI installation and persistent CLI-native sign-in are separate from

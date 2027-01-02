@@ -28,7 +28,7 @@ import { registerMailWatchRunner, runMailWatchPass, MAIL_WATCH_INTERVAL_MS, type
 import { runPlanReminderPass, PLAN_REMINDER_INTERVAL_MS } from "./plan-reminders.js";
 import { registerTravelWatchRunner, runTravelWatchPass, TRAVEL_WATCH_INTERVAL_MS } from "./travel-watch.js";
 import { toolsTagged } from "../../tool-registry.js";
-import { attemptBackfill, BACKFILL_BOOT_SETTLE_MS } from "./backfill-gate.js";
+import { startMemoryBackfill } from "./memory-backfill-job.js";
 import { setLearningNoticesForSession } from "../../chat-ws/state.js";
 import { pendingLearningNotices } from "../../protocols/learned-review-drafting.js";
 import { isLocalOnlyMode, registerLocalOnlyTeardown } from "../../local-only-policy.js";
@@ -37,6 +37,7 @@ import { registerMachineFacts } from "./machine-facts-job.js";
 import { registerAuditRetention } from "./audit-retention-job.js";
 import { registerOpRetention } from "./op-retention-job.js";
 import { registerRunLeftovers } from "./run-leftovers-job.js";
+import { registerWaitingWork } from "./waiting-work-job.js";
 import { relaunchKeptProcesses } from "../../tools/kept-process-boot.js";
 import { reportCutOffCommands } from "../../tools/cut-off-commands.js";
 import { resolveNpmGlobalBin } from "../../anthropic-client/cli-path.js";
@@ -66,6 +67,7 @@ export type RegisteredJobName =
   | "audit-retention"
   | "run-leftovers"
   | "machine-facts"
+  | "waiting-work"
   | "job-triggers";
 
 /**
@@ -170,6 +172,11 @@ export type RegisteredJobName =
  *     and rewrites one JSON file. A second pass at once would run the same
  *     few version checks and write the same answer; a dropped tick costs a day.
  *
+ *   waiting-work (skip)
+ *     Starts what waited for a provider that is connected again. Two passes at
+ *     once would both extract the same import's facts. A dropped tick costs a
+ *     minute.
+ *
  *   mail-watch (skip)
  *     Two passes at once would both read past the same checkpoint and raise
  *     the same mail twice (the inbox key dedupes the item, not the model
@@ -198,6 +205,7 @@ export const JOB_OVERLAP: Record<RegisteredJobName, OverlapPolicy> = {
   "audit-retention": "skip",
   "run-leftovers": "skip",
   "machine-facts": "skip",
+  "waiting-work": "skip",
   "job-triggers": "skip",
 };
 
@@ -243,9 +251,9 @@ function registerLearningUpkeep(scheduler: JobScheduler, foregroundIdle: () => b
     shouldRun: foregroundIdle,
     run: async () => {
       try {
-        const { shouldCurate, runCurator } = await import("../../protocols/curator.js");
-        if (!shouldCurate()) return;
-        const r = await runCurator();
+        const { runCuratorWhenDue } = await import("../../protocols/curator.js");
+        const r = await runCuratorWhenDue();
+        if (r === null) return;
         logger.info(`[curator] pass: archived=${r.transitions.archived.length} purged=${r.transitions.purged.length} clusters=${r.clusters.length} report=${r.reportPath}`);
       } catch (e) { logger.warn("[curator]", (e as Error).message); }
     },
@@ -542,30 +550,10 @@ export function startBackgroundJobs(deps: {
   registerAuditRetention(scheduler, foregroundIdle, dataDir, withOverlapPolicy("audit-retention"));
   registerRunLeftovers(scheduler, foregroundIdle, withOverlapPolicy("run-leftovers"));
   registerMachineFacts(scheduler, withOverlapPolicy("machine-facts"));
+  registerWaitingWork(scheduler, { cronService, memoryIndex, sessionStore, secretsStore, config, dataDir }, withOverlapPolicy("waiting-work"));
   registerWatchers(scheduler, deps);
 
-  // Backfill scans every file and re-embeds — see decideBackfill in
-  // ./backfill-gate.ts for the two contention preconditions, and why embedder
-  // availability is deliberately not one of them.
-  // The walk itself is what keeps the loop turning during a run; these gates
-  // only decide when to start one.
-  const runBackfill = async () => {
-    try {
-      await attemptBackfill({
-        foregroundBusy: () => isForegroundBusy(sessionStore),
-        serverStarting: () => Date.now() - serverStartedAt < BACKFILL_BOOT_SETTLE_MS,
-        retry: (ms) => { const t = setTimeout(runBackfill, ms); t.unref?.(); },
-        scan: async () => {
-          const { getUniversalIndex } = await import("../../memory/universal-index.js");
-          const ui = getUniversalIndex();
-          if (!ui) return;
-          const report = await ui.backfillAll();
-          logger.info(`[memory-backfill] +${report.totalChunksAdded} chunks across ${report.totalFilesScanned} files (${report.durationMs}ms)`);
-        },
-      });
-    } catch (e) { logger.warn("[memory-backfill] failed:", (e as Error).message); }
-  };
-  { const t = setTimeout(runBackfill, 15_000); t.unref?.(); }
+  startMemoryBackfill(() => isForegroundBusy(sessionStore), serverStartedAt);
   const syncCfg = agentSync.getConfig();
   if (!isLocalOnlyMode() && syncCfg.enabled && syncCfg.autoDownload) agentSync.pull().then(r => { if (r.success) logger.info(`[sync] Startup pull: ${r.message}`); }).catch(() => {});
   if (!isLocalOnlyMode()) agentSync.startHeartbeat();

@@ -343,6 +343,7 @@ async function runAgentViaDriver(req: AgentRunDriverRequest, signal: AbortSignal
     success: outcome.success,
     tokens: outcome.tokens,
     opId: outcome.opId,
+    ...(outcome.notConnected ? { notConnected: outcome.notConnected } : {}),
     error: outcome.success ? undefined : outcome.result,
   });
 }
@@ -378,7 +379,8 @@ function capTools(allowed: string[], override: string[] | undefined): string[] {
  * Chain (first hit wins):
  *   1. opts.modelOverride        — per-run pick (delegation tools)
  *   2. roster.model              — per-project override (set via UI/PATCH)
- *   3. def.defaultModel          — template-level default
+ *   3. def.defaultModel          — the model the user gave that agent; no
+ *                                  built-in ships with one
  *   4. the parent chat's model   — what the user picked in the chat that
  *                                  started the run (session/model-pin.ts),
  *                                  so a build's workers, a skeptic or a

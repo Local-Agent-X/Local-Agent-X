@@ -33,8 +33,9 @@ export function registerWorkerRunnerForServer(deps: WorkerRunnerDeps): void {
   import("../../worker-session.js").then(({ registerWorkerRunner }) => {
     registerWorkerRunner(async (workerSession, message) => {
       const { resolveProvider } = await import("../../agent-request/index.js");
+      const { onChosenProvider } = await import("../../agent-request/unattended-provider.js");
       const sessionId = workerSession.id;
-      const { provider, apiKey, model } = await resolveProvider(config, secretsStore, dataDir);
+      const { provider, apiKey, model } = onChosenProvider(await resolveProvider(config, secretsStore, dataDir));
 
       const workerPrompt = WORKER_SYSTEM_PROMPT_TEMPLATE(workerSession.workingDir);
       const workerTools = allAgentTools.filter(t => BUILDER_KIT.includes(t.name));

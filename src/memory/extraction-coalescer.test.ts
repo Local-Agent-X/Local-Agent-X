@@ -27,6 +27,7 @@ vi.mock("./end-of-turn-write.js", () => ({
 let curateSignal = true;
 vi.mock("./curate-nudge.js", () => ({
   hasCurateSignal: () => curateSignal,
+  boostNudgePriority: () => { curateSignal = true; },
 }));
 
 let globalTick = 0;
@@ -36,7 +37,7 @@ vi.mock("./write-safely.js", () => ({
   getLastWriteTick: (source: string) => (source === "tool" ? toolTick : 0),
 }));
 
-const { requestEndOfTurnExtraction, drainPendingExtractions, _internals } =
+const { requestEndOfTurnExtraction, retryHeldExtractions, drainPendingExtractions, _internals } =
   await import("./extraction-coalescer.js");
 
 function makeCtx(over: Partial<EndOfTurnContext> = {}): EndOfTurnContext {
@@ -148,6 +149,22 @@ describe("cursor semantics", () => {
     await vi.waitFor(() => expect(runMock).toHaveBeenCalledTimes(3));
     await drainPendingExtractions(500);
     expect(_internals.states.get("sess-1")?.cursorTick).toBe(6);
+  });
+
+  it("writes a turn no provider could be asked about once one can, without another turn", async () => {
+    const turn = makeCtx({ userMessage: "remember this" });
+    runMock.mockImplementation(async () => "unavailable");
+    requestEndOfTurnExtraction(turn);
+    await drainPendingExtractions(500);
+    retryHeldExtractions({ load: () => null, memory: turn.memory });
+    await drainPendingExtractions(500);
+    runMock.mockClear();
+    runMock.mockImplementation(async () => "completed");
+    retryHeldExtractions({ load: () => null, memory: turn.memory });
+    await drainPendingExtractions(500);
+    retryHeldExtractions({ load: () => null, memory: turn.memory });
+    await drainPendingExtractions(500);
+    expect(runMock.mock.calls).toEqual([[turn]]);
   });
 
   it("an 'unavailable' in-flight run still processes its trailing stashed run", async () => {

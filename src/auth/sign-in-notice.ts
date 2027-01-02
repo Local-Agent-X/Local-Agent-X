@@ -40,6 +40,14 @@ export function signInLabel(provider: string): string | null {
 
 const today = (): string => new Date().toISOString().slice(0, 10);
 
+const lostListeners = new Set<() => void>();
+
+/** Hear when a sign-in is lost. Returns the unsubscribe. */
+export function onSignInLost(heard: () => void): () => void {
+	lostListeners.add(heard);
+	return () => { lostListeners.delete(heard); };
+}
+
 /** The provider rejected the refresh token: the user must sign in again. */
 export function noteSignInLost(provider: SignInProvider, reason: string): void {
 	logger.error(`[auth-sign-in] ${provider} sign-in lost: ${reason.slice(0, 200)}`);
@@ -47,6 +55,7 @@ export function noteSignInLost(provider: SignInProvider, reason: string): void {
 		provider, label: LABELS[provider], state: "lost", day: today(),
 		detail: `The app could not renew your sign-in; the provider answered: ${reason.slice(0, 200)}`,
 	});
+	for (const heard of lostListeners) heard();
 }
 
 /** A refresh worked but handed back a token that runs out within the hour. */

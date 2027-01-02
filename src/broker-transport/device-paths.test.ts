@@ -37,7 +37,7 @@ describe("device allowlist", () => {
       "GET ^\\/api\\/chat-tool-call$",
       "GET,POST ^\\/api\\/project-names$",
       "GET ^\\/api\\/ai-connections$",
-      "POST ^\\/api\\/ai-connections\\/[a-z-]+\\/sign-in(?:\\/finish)?$",
+      "POST ^\\/api\\/ai-connections\\/[a-z-]+\\/sign-in(?:\\/(?:finish|cancel))?$",
     ]);
     expect(isDeviceAllowedRequest("patch", "/api/personal-agents/tpl-1")).toBe(true);
     expect(isDeviceAllowedRequest("GET", "/api/apps")).toBe(true);
@@ -126,7 +126,7 @@ describe("device allowlist", () => {
   // 2027-01-01). Keys, disconnecting and the desktop's own sign-in routes stay out.
   it("lets the phone list the AIs and sign in to one, and nothing else about them", () => {
     expect(isDeviceAllowedRequest("GET", "/api/ai-connections")).toBe(true);
-    for (const p of ["/api/ai-connections/codex/sign-in", "/api/ai-connections/codex/sign-in/finish"]) {
+    for (const p of ["/api/ai-connections/codex/sign-in", "/api/ai-connections/codex/sign-in/finish", "/api/ai-connections/codex/sign-in/cancel"]) {
       expect(isDeviceAllowedRequest("POST", p), p).toBe(true);
       for (const method of ["GET", "PUT", "PATCH", "DELETE"]) expect(isDeviceAllowedRequest(method, p), `${method} ${p}`).toBe(false);
     }

@@ -3,9 +3,9 @@
 // providers are stand-ins: no request leaves, and the codes and tokens are made up.
 import { createServer } from "node:http";
 import { randomBytes } from "node:crypto";
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { homedir, tmpdir } from "node:os";
+import { dirname, join } from "node:path";
 import { Readable } from "node:stream";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { LoopbackCallback, LoopbackCallbackOptions } from "../auth/loopback-callback.js";
@@ -41,16 +41,21 @@ vi.mock("node:child_process", async (importOriginal) => ({
 }));
 
 import { _resetAbandonedRefreshTokens, tickAnthropic, tickCodex, tickXai } from "../auth/refresh.js";
-import { loadTokens, saveTokens } from "../auth/index.js";
-import { loadAnthropicTokens, saveAnthropicTokens } from "../auth/anthropic.js";
+import { loadTokens, pasteOAuthRedirect, saveTokens } from "../auth/index.js";
+import { getAnthropicApiKey, getAnthropicDirectToken, getClaudeCredentialsPath, loadAnthropicTokens, saveAnthropicTokens } from "../auth/anthropic.js";
+import { completeAnthropicCliOAuth } from "../auth/anthropic-login.js";
+import { exchangeXaiCodeManually } from "../auth/xai-login.js";
 import { loadXaiTokens, saveXaiTokens } from "../auth/xai.js";
 import { MAX_SIGN_IN_TRIES, SIGN_IN_TTL_MS } from "../auth/pending-sign-ins.js";
 import { _resetMasterKeyCacheForTests, _setMasterKeyCacheForTests } from "../auth/storage.js";
-import { aiSignInFinishPath, aiSignInPath, parseAiConnections, parseAiSignInStart, type AiConnection, type AiConnectStep } from "../broker-transport/vendor/index.js";
+import { aiSignInCancelPath, aiSignInFinishPath, aiSignInPath, parseAiConnections, parseAiSignInStart, type AiConnection, type AiConnectStep } from "../broker-transport/vendor/index.js";
 import { PHONE_TUNNEL_HEADER } from "../broker-transport/phone-tunnel-marker.js";
 import { listInbox } from "../inbox/index.js";
 import { PROVIDER_IDS, type ProviderId } from "../providers/provider-ids.js";
+import { watchAiConnections } from "../providers/ai-connections.js";
+import { SecretsStore } from "../secrets.js";
 import { handleAiConnectionRoutes } from "./ai-connections.js";
+import { startChatGptSignIn, startClaudeSignIn, startXaiSignIn, type SignInCtx } from "./bridges/auth/sign-in-flows.js";
 
 type Handler = typeof handleAiConnectionRoutes;
 
@@ -148,6 +153,40 @@ function copied(id: Subscription, authUrl: string, code = CODE): string {
 }
 
 const finish = (id: string, signInId: string, pasted: string, opts?: Parameters<typeof ask>[3]) => ask("POST", aiSignInFinishPath(id), { signInId, pasted }, opts);
+const cancel = (id: string, signInId: string) => ask("POST", aiSignInCancelPath(id), { signInId });
+
+/** The same sign-ins begun and finished in the computer's own Settings. */
+const onComputer: Record<Subscription, { begin(): Promise<{ authUrl: string }>; finish(pasted: string): Promise<void> }> = {
+  anthropic: { begin: () => startClaudeSignIn(), finish: (pasted) => completeAnthropicCliOAuth(pasted) },
+  codex: { begin: () => startChatGptSignIn(signInCtx), finish: (pasted) => pasteOAuthRedirect(pasted) },
+  xai: { begin: () => startXaiSignIn(signInCtx), finish: (pasted) => exchangeXaiCodeManually(pasted) },
+};
+const signInCtx = { security: { egress: { allow, snapshot: () => ({}) } }, broadcastAll } as unknown as SignInCtx;
+
+/** A sign-in already stored for `id`, as another way of connecting it leaves it. */
+function store(id: Subscription, accessToken: string): void {
+  const tokens = { accessToken, refreshToken: `${accessToken}-refresh`, expiresAt: Date.now() + 1e7 };
+  if (id === "codex") saveTokens(tokens);
+  else if (id === "anthropic") saveAnthropicTokens({ ...tokens, method: "oauth", provider: "anthropic" });
+  else saveXaiTokens({ ...tokens, tokenEndpoint: "https://auth.x.ai/oauth2/token", authorizationEndpoint: "https://accounts.x.ai/oauth2/auth", provider: "xai" });
+}
+
+/** Hold the provider's answer: resolves it with a grant. */
+function holdProvider(): () => void {
+  let answer = (_: Response): void => undefined;
+  provider = () => new Promise((resolve) => { answer = resolve; });
+  return () => answer(Response.json(GRANT));
+}
+
+async function isListening(listener: LoopbackCallback<unknown>): Promise<boolean> {
+  const { port } = new URL(await listener.redirectUri);
+  const probe = createServer();
+  return new Promise((done) => {
+    probe.once("error", () => done(true));
+    probe.listen(Number(port), "127.0.0.1", () => probe.close(() => done(false)));
+  });
+}
+
 const notices = () => listInbox().items.filter((item) => item.title.includes("from your phone"));
 const everythingLogged = () => held.logged.map((args) => args.map((a) => (a instanceof Error ? `${a.message} ${a.stack}` : typeof a === "string" ? a : JSON.stringify(a))).join(" ")).join("\n");
 
@@ -287,8 +326,80 @@ describe.each(SUBSCRIPTIONS)("signing in to %s from the phone", (id) => {
     expect(listInbox().items.filter((item) => item.title.includes("signed out") && !item.resolvedAt)).toEqual([]);
   });
 
+  it("starts no other while one is being checked, which then connects it whole", async () => {
+    const start = await begin(id);
+    const answer = holdProvider();
+    const first = finish(id, start.signInId, copied(id, start.authUrl));
+    await vi.waitFor(() => expect(sent).toHaveLength(1));
+    expect((await ask("POST", aiSignInPath(id))).status).toBe(409);
+    await cancel(id, start.signInId);
+    answer();
+    expect((await first).status).toBe(200);
+    expect(stored[id]()).toMatchObject({ accessToken: "made-up-access" });
+    expect(broadcastAll).toHaveBeenCalledWith({ type: "settings_changed", settings: { aiConnections: true } });
+    if (id === "codex") expect(allow).toHaveBeenCalledWith("chatgpt.com");
+  });
+
+  it("does not replace what was connected while the provider answered", async () => {
+    const start = await begin(id);
+    const answer = holdProvider();
+    const late = finish(id, start.signInId, copied(id, start.authUrl));
+    await vi.waitFor(() => expect(sent).toHaveLength(1));
+    store(id, "the-computers");
+    answer();
+    expect(await late).toMatchObject({ status: 409, json: { code: "already_connected" } });
+    expect(stored[id]()).toMatchObject({ accessToken: "the-computers" });
+    expect(notices()).toEqual([]);
+  });
+
+  it("is over once the computer starts its own, which nothing from the phone ends", async () => {
+    const start = await begin(id);
+    const own = await onComputer[id].begin();
+    for (let i = 0; i <= MAX_SIGN_IN_TRIES; i++) {
+      expect(await finish(id, start.signInId, copied(id, start.authUrl)), `try ${i}`).toMatchObject({ status: 410, json: { code: "expired" } });
+    }
+    await cancel(id, start.signInId);
+    expect(sent).toEqual([]);
+    await onComputer[id].finish(copied(id, own.authUrl));
+    expect(stored[id]()).toMatchObject({ accessToken: "made-up-access" });
+  });
+
+  it("stores nothing when the computer starts its own while the provider answers", async () => {
+    const start = await begin(id);
+    const answer = holdProvider();
+    const late = finish(id, start.signInId, copied(id, start.authUrl));
+    await vi.waitFor(() => expect(sent).toHaveLength(1));
+    const own = await onComputer[id].begin();
+    answer();
+    expect(await late).toMatchObject({ status: 410, json: { code: "expired" } });
+    expect(stored[id]()).toBeNull();
+    provider = () => Response.json(GRANT);
+    await onComputer[id].finish(copied(id, own.authUrl));
+    expect(stored[id]()).toMatchObject({ accessToken: "made-up-access" });
+  });
+
+  it("is over when it is cancelled, by its own id only, and lets its port go", async () => {
+    const start = await begin(id);
+    const listener = listeners.at(-1);
+    await cancel(id, "x");
+    if (listener) expect(await isListening(listener)).toBe(true);
+    expect(await cancel(id, start.signInId)).toMatchObject({ status: 200, json: { ok: true } });
+    if (listener) expect(await isListening(listener)).toBe(false);
+    expect(await finish(id, start.signInId, copied(id, start.authUrl))).toMatchObject({ status: 410, json: { code: "expired" } });
+    expect((await cancel(id, start.signInId)).status).toBe(200);
+    expect((await ask("POST", aiSignInCancelPath(id), {})).status).toBe(400);
+    expect(sent).toEqual([]);
+  });
+
+  it("lets its port go when it is done", async () => {
+    const start = await begin(id);
+    const listener = listeners.at(-1);
+    await finish(id, start.signInId, copied(id, start.authUrl));
+    if (listener) expect(await isListening(listener)).toBe(false);
+  });
+
   it("is not for the agent", async () => {
-    for (const [method, path] of [["GET", "/api/ai-connections"], ["POST", aiSignInPath(id)], ["POST", aiSignInFinishPath(id)]] as const) {
+    for (const [method, path] of [["GET", "/api/ai-connections"], ["POST", aiSignInPath(id)], ["POST", aiSignInFinishPath(id)], ["POST", aiSignInCancelPath(id)]] as const) {
       expect((await ask(method, path, undefined, { role: "agent" })).status, path).toBe(403);
     }
   });
@@ -326,4 +437,108 @@ it("takes the code Grok's page shows, too", async () => {
   const start = await begin("xai");
   expect((await finish("xai", start.signInId, "shown-code")).status).toBe(200);
   expect(new URLSearchParams(sent[0]!.split(" ")[1]).get("code")).toBe("shown-code");
+});
+
+it.each(["127.0.0.1:56121/callback", "localhost:56121/callback", "127.0.0.1/callback", "http://127.0.0.1:56121/callback"])("reads Grok's address as one when it was copied as %s", async (place) => {
+  const start = await begin("xai");
+  const state = new URL(start.authUrl).searchParams.get("state")!;
+  for (const wrong of [`${place}?code=c&state=${"b".repeat(32)}`, `${place}?code=c`, place, `?code=c&state=x`]) {
+    expect(await finish("xai", start.signInId, wrong), wrong).toMatchObject({ status: 400, json: { code: "wrong_paste" } });
+  }
+  expect(sent).toEqual([]);
+  expect((await finish("xai", start.signInId, `${place}?code=c9&state=${state}`)).status).toBe(200);
+  expect(new URLSearchParams(sent[0]!.split(" ")[1]).get("code")).toBe("c9");
+});
+
+it("sends no address as Claude's code", async () => {
+  const start = await begin("anthropic");
+  expect(await finish("anthropic", start.signInId, "platform.claude.com/oauth/code/callback?code=c&state=other")).toMatchObject({ status: 400, json: { code: "wrong_paste" } });
+  expect(sent).toEqual([]);
+});
+
+describe("Claude through the Claude CLI's login", () => {
+  const file = getClaudeCredentialsPath();
+  const config = join(dirname(file), "config.json");
+  const write = (path: string, content: object) => { mkdirSync(dirname(path), { recursive: true }); writeFileSync(path, JSON.stringify(content)); };
+  const login = (accessToken: string, expiresAt: number) => write(file, { claudeAiOauth: { accessToken, refreshToken: "r", expiresAt } });
+  const HOUR = 3_600_000;
+  const row = async () => (await rows()).anthropic!;
+
+  beforeEach(() => {
+    expect(homedir()).toContain(tmpdir()); // never the real one
+    vi.stubEnv("ANTHROPIC_OAUTH_TOKEN", undefined);
+    vi.stubEnv("LAX_ANTHROPIC_CLI_TRANSPORT", undefined);
+  });
+  afterEach(() => { for (const path of [file, config]) rmSync(path, { force: true }); });
+
+  it("is connected while a turn can run on it", async () => {
+    login("made-up-cli-1", Date.now() + HOUR);
+    expect(await getAnthropicApiKey()).toBe("oauth:made-up-cli-1");
+    expect(await row()).toMatchObject({ state: "connected", connect: [] });
+  });
+
+  it("is to be signed in to again once it ran out, and the phone can", async () => {
+    login("made-up-cli-2", Date.now() - 1);
+    await expect(getAnthropicApiKey()).rejects.toThrow(/Not signed in/);
+    expect(await row()).toMatchObject({ state: "sign_in_again", connect: ["paste_code"] });
+    const start = await begin("anthropic");
+    expect((await finish("anthropic", start.signInId, copied("anthropic", start.authUrl))).status).toBe(200);
+    expect(await row()).toMatchObject({ state: "connected" });
+  });
+
+  it("is to be signed in to again once the API refused it", async () => {
+    login("made-up-cli-3", Date.now() + HOUR);
+    await getAnthropicDirectToken({ rejected: "made-up-cli-3" });
+    expect(await row()).toMatchObject({ state: "sign_in_again" });
+  });
+
+  it("is none when only the CLI's settings name an account, unless the CLI itself runs the turns", async () => {
+    write(config, { oauthAccount: { id: "x" } });
+    expect(await row()).toMatchObject({ state: "not_connected" });
+    vi.stubEnv("LAX_ANTHROPIC_CLI_TRANSPORT", "1");
+    expect(await row()).toMatchObject({ state: "connected" });
+    login("made-up-cli-4", Date.now() - 1); // the CLI renews it
+    expect(await row()).toMatchObject({ state: "connected" });
+  });
+
+  it("carries on beside a sign-in that is lost", async () => {
+    saveAnthropicTokens({ accessToken: "old", refreshToken: "old-refresh", expiresAt: Date.now() - 1, method: "oauth", provider: "anthropic" });
+    provider = () => Response.json({ error: "invalid_grant" }, { status: 400 });
+    await tickAnthropic();
+    expect(await row()).toMatchObject({ state: "sign_in_again" });
+    login("made-up-cli-5", Date.now() + HOUR);
+    expect(await getAnthropicApiKey()).toBe("oauth:made-up-cli-5");
+    expect(await row()).toMatchObject({ state: "connected" });
+  });
+});
+
+describe("what changes them without a sign-in route", () => {
+  const changed = vi.fn();
+  let stop: () => void;
+  let vault: SecretsStore;
+  beforeEach(() => { changed.mockReset(); vault = new SecretsStore(dir); stop = watchAiConnections(vault, changed); });
+  afterEach(() => { stop(); vault.destroy(); });
+
+  it.each(["GEMINI_API_KEY", "XAI_API_KEY", "ANTHROPIC_API_KEY", "OPENAI_API_KEY", "OLLAMA_CLOUD_API_KEY", "CUSTOM_API_KEY"])("%s saved and removed is announced, another secret is not", (name) => {
+    vault.set("SOME_LOGIN", "made-up");
+    expect(changed).not.toHaveBeenCalled();
+    vault.set(name, "made-up");
+    vault.delete(name);
+    expect(changed).toHaveBeenCalledTimes(2);
+  });
+
+  it.each(SUBSCRIPTIONS)("a lost %s sign-in is announced, and read as lost by then", async (id) => {
+    store(id, "old");
+    vi.useFakeTimers({ toFake: ["Date"], now: Date.now() + 1e7 });
+    provider = () => Response.json({ error: "invalid_grant" }, { status: 400 });
+    const seen: Promise<Record<string, AiConnection>>[] = [];
+    changed.mockImplementation(() => { seen.push(rows()); });
+    await tick[id]();
+    expect(seen).toHaveLength(1);
+    expect((await seen[0]!)[id]).toMatchObject({ state: "sign_in_again" });
+  });
+
+  it("the running app listens", () => {
+    expect(readFileSync(join(import.meta.dirname, "../server/bootstrap-services.ts"), "utf8")).toMatch(/watchAiConnections\(secretsStore, \(\) => aiConnectionsChanged\(\{ broadcastAll \}\)\)/);
+  });
 });

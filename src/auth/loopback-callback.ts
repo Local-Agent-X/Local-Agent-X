@@ -18,6 +18,7 @@
 import { timingSafeEqual } from "node:crypto";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { createLogger } from "../logger.js";
+import { SignInEndedError } from "./sign-in-flow.js";
 
 const logger = createLogger("auth-loopback");
 
@@ -76,8 +77,10 @@ export interface LoopbackCallbackOptions<T> {
   /** The page the tab shows once `exchange` succeeds. */
   successPage: string;
   /** Trades the code for tokens (and stores them). `redirectUri` is the one
-   *  /authorize was given, with the port actually bound. */
-  exchange: (code: string, redirectUri: string) => Promise<T>;
+   *  /authorize was given, with the port actually bound. `isWaiting` turns false
+   *  when the sign-in ends meanwhile (cancelled, replaced, timed out): `result`
+   *  has been rejected then, so storing would sign in with nobody told. */
+  exchange: (code: string, redirectUri: string, isWaiting: () => boolean) => Promise<T>;
 }
 
 export interface LoopbackCallback<T> {
@@ -165,9 +168,16 @@ function listenOnExactPort(server: Server, port: number, host: string): Promise<
   });
 }
 
-/** The query of a pasted redirect address, or null when it is not an address. */
+/** A scheme or a host with a port, an IP address, a host with a path, or a redirect's own parameters. */
+const LOOKS_LIKE_ADDRESS = /^[a-z][a-z0-9+.-]*:|^\[|^\d{1,3}(?:\.\d{1,3}){3}|^[a-z0-9-]+(?:\.[a-z0-9-]+)+\/|(?:^|[?&#])(?:code|state|error)=/i;
+
+/** The query of a pasted redirect address, or null when it is no address and may be a code.
+ *  A browser can copy the address without its http://, so that is read as one too. */
 export function pastedRedirectParams(pasted: string): URLSearchParams | null {
-  try { return new URL(pasted.trim()).searchParams; } catch { return null; }
+  const address = pasted.trim();
+  if (!LOOKS_LIKE_ADDRESS.test(address)) return null;
+  const beforeHash = address.split("#", 1)[0] ?? "";
+  return new URLSearchParams(beforeHash.slice(beforeHash.indexOf("?") + 1));
 }
 
 /** Start listening for the redirect. Never throws: a bind failure rejects both promises. */
@@ -238,7 +248,7 @@ export function startLoopbackCallback<T>(opts: LoopbackCallbackOptions<T>): Loop
     }
     exchanging = true;
     try {
-      const value = await opts.exchange(code, redirectUri);
+      const value = await opts.exchange(code, redirectUri, () => !settled);
       send(res, { status: 200, contentType: "text/html", body: opts.successPage });
       finish({ value });
     } catch (e) {
@@ -249,7 +259,7 @@ export function startLoopbackCallback<T>(opts: LoopbackCallbackOptions<T>): Loop
   };
 
   const paste = async (address: string): Promise<void> => {
-    if (settled || exchanging) throw new Error("No sign-in is waiting. Press Sign in again.");
+    if (settled || exchanging) throw new SignInEndedError("No sign-in is waiting. Press Sign in again.");
     const params = pastedRedirectParams(address);
     const code = params?.get("code");
     if (!code || !stateMatches(params?.get("state") ?? null, state)) {
@@ -257,8 +267,9 @@ export function startLoopbackCallback<T>(opts: LoopbackCallbackOptions<T>): Loop
     }
     exchanging = true;
     try {
-      finish({ value: await opts.exchange(code, redirectUri) });
+      finish({ value: await opts.exchange(code, redirectUri, () => !settled) });
     } catch (e) {
+      if (e instanceof SignInEndedError) { finish(e); throw e; }
       // The reason can hold the token endpoint's reply: logged by the caller of `result`, not shown.
       finish(e instanceof Error ? e : new Error(String(e)));
       throw new Error("The sign-in was not accepted. Press Sign in again.");

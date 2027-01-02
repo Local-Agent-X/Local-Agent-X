@@ -360,6 +360,12 @@ export async function bootstrapServices(config: LAXConfig): Promise<Bootstrapped
     setInterval(() => warmProviderCatalogs(secretsStore), CATALOG_TTL_MS).unref();
   }).catch(() => {});
 
+  // Open pages and the phone re-read which AIs are connected when a key or a
+  // sign-in comes or goes other than through a sign-in route.
+  void Promise.all([import("../providers/ai-connections.js"), import("../routes/bridges/auth/sign-in-flows.js"), import("../chat-ws/broadcast.js")])
+    .then(([{ watchAiConnections }, { aiConnectionsChanged }, { broadcastAll }]) => watchAiConnections(secretsStore, () => aiConnectionsChanged({ broadcastAll })))
+    .catch((e) => logger.warn(`[boot] AI connection changes are not announced: ${(e as Error).message}`));
+
   // Warm the local-runtime sweep (Ollama + LM Studio/vLLM/llama.cpp on
   // their known loopback ports + manual adds) on the same cadence, so the
   // picker and per-turn context-window lookups read a warm cache. Cache

@@ -40,10 +40,9 @@ export const handleAnthropicAuthRoutes: RouteHandler = async (method, url, req, 
     return true;
   }
   if (method === "GET" && url.pathname === "/api/auth/anthropic/status") {
-    const { loadAnthropicTokens, isAnthropicTokenExpired } = await import("../../../auth/anthropic.js");
+    const { loadAnthropicTokens, isAnthropicTokenExpired, isAnthropicCliAuthenticated } = await import("../../../auth/anthropic.js");
     const tokens = loadAnthropicTokens();
     let cliInstalled = false;
-    let cliAuthenticated = false;
     let cliVersion: string | null = null;
     // Asked without holding the event loop: the UI polls this as it loads,
     // and the CLI takes about a second to answer (cli-path.ts).
@@ -53,15 +52,11 @@ export const handleAnthropicAuthRoutes: RouteHandler = async (method, url, req, 
       // Output looks like "2.1.116 (Claude Code)" — keep just the semver head.
       const m = out.match(/(\d+\.\d+\.\d+)/);
       cliVersion = m ? m[1] : out;
-      // The CLI is logged in when ~/.claude/.credentials.json (OAuth) or
-      // config.json (account/key) is present — shared with /api/providers via
-      // one helper so Settings and the chat picker never disagree.
-      try {
-        const { isAnthropicCliAuthenticated } = await import("../../../auth/anthropic.js");
-        cliAuthenticated = isAnthropicCliAuthenticated();
-      } catch {}
     }
-    // Treat as authenticated if we have valid tokens OR the CLI itself is logged in
+    // Whether a turn can run on the CLI's login, installed or not: shared with
+    // /api/providers via one helper so Settings and the chat picker never disagree.
+    const cliAuthenticated = isAnthropicCliAuthenticated();
+    // Treat as authenticated if we have valid tokens OR the CLI's login works
     const hasValidTokens = !!tokens && !isAnthropicTokenExpired(tokens);
     const authenticated = hasValidTokens || cliAuthenticated;
     // Method reflects the path actually being used at runtime:

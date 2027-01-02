@@ -83,7 +83,11 @@ the same flows as Settings → Account; what both do once signed in is in
 the tokens never leave this computer: the phone opens the provider's page and
 sends back the code, or the address, its browser ended on. A sign-in belongs to
 a random id for ten minutes and five tries (`src/auth/pending-sign-ins.ts`), one
-per provider, and a provider that is connected is refused. What was pasted is
+per provider, and that id reaches only the flow it began, never one begun on the
+computer since. A provider that is connected is refused, and asked about again
+right before the tokens are written. From any place, a sign-in that was
+replaced, cancelled or timed out stores nothing (`src/auth/sign-in-flow.ts`).
+Leaving one on the phone frees the port it listened on. What was pasted is
 never logged or answered. The computer's inbox says when a phone connected
 something. API keys, disconnecting and replacing stay on the computer, the
 agent is refused these routes, and strict local-only mode blocks them.

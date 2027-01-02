@@ -147,7 +147,7 @@ export const DEVICE_HTTP_ROUTES: ReadonlyArray<{ path: RegExp; methods: readonly
   // token. An API key, disconnecting and replacing stay on the desktop, and so do
   // /api/auth, /api/secrets and /api/providers' writes.
   { path: /^\/api\/ai-connections$/, methods: ["GET"] },
-  { path: /^\/api\/ai-connections\/[a-z-]+\/sign-in(?:\/finish)?$/, methods: ["POST"] },
+  { path: /^\/api\/ai-connections\/[a-z-]+\/sign-in(?:\/(?:finish|cancel))?$/, methods: ["POST"] },
 ];
 
 /** The prefixes that name a file by its path, whose path is checked here too. */

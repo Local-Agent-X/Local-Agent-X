@@ -5,19 +5,22 @@
  *
  * The phone opens the provider's page in its own browser and sends back what
  * the user copied there; the flow, its PKCE verifier and state stay in
- * src/auth/. Only the owner reaches this, never the agent (rbac-agent-denials.ts),
+ * src/auth/, and one begun on this computer is never finished or cancelled from
+ * here. Only the owner reaches this, never the agent (rbac-agent-denials.ts),
  * and the phone only the paths in device-paths.ts. A connected provider is
- * never replaced from here, and no API key is taken. What was pasted holds a
+ * never replaced from here, also when it was connected while a sign-in here was
+ * under way, and no API key is taken. What was pasted holds a
  * live code, and a flow's error can hold the provider's reply, so neither is
  * logged or answered: each refusal is one of the sentences below.
  */
 import type { IncomingMessage } from "node:http";
 import { cameThroughPhoneTunnel } from "../broker-transport/phone-tunnel-marker.js";
 import {
-  AI_CONNECTIONS_PATH, parseAiSignInFinish, type AiSignInRefusal, type AiSignInStart,
+  AI_CONNECTIONS_PATH, parseAiSignInCancel, parseAiSignInFinish, type AiSignInRefusal, type AiSignInStart,
 } from "../broker-transport/vendor/index.js";
 import { WrongPasteError } from "../auth/loopback-callback.js";
 import { PendingSignIns, SIGN_IN_TTL_MS } from "../auth/pending-sign-ins.js";
+import { SignInEndedError, type StartedSignIn } from "../auth/sign-in-flow.js";
 import type { SignInProvider } from "../auth/sign-in-notice.js";
 import { inboxAiConnectedFromPhone } from "../inbox/producers.js";
 import { createLogger } from "../logger.js";
@@ -30,37 +33,38 @@ import {
 
 const logger = createLogger("routes.ai-connections");
 
-const SIGN_IN = /^\/api\/ai-connections\/([a-z-]+)\/sign-in(\/finish)?$/;
+const SIGN_IN = /^\/api\/ai-connections\/([a-z-]+)\/sign-in(?:\/(finish|cancel))?$/;
 /** Longer than any code or redirect address. */
 const MAX_PASTED_CHARS = 8192;
 
 interface SignInFlow {
-  start(ctx: SignInCtx): Promise<string>;
-  finish(ctx: SignInCtx, pasted: string): Promise<void>;
-  /** Forget it, so that nothing pasted later can finish it. */
-  cancel(): Promise<void>;
+  /** `mayStore` is asked again right before its tokens are written. */
+  start(ctx: SignInCtx, mayStore: () => boolean): Promise<StartedSignIn>;
+  finish(ctx: SignInCtx, pasted: string, flow: string): Promise<void>;
+  /** Forget it and let its port go; any other that took its place stays. */
+  cancel(flow: string): Promise<void>;
 }
 
 const FLOWS: Record<SignInProvider, SignInFlow> = {
   anthropic: {
-    start: async () => (await startClaudeSignIn()).authUrl,
+    start: (_ctx, mayStore) => startClaudeSignIn({ mayStore }),
     finish: finishClaudeSignIn,
-    cancel: async () => (await import("../auth/anthropic-login.js")).cancelAnthropicCliOAuth(),
+    cancel: async (flow) => (await import("../auth/anthropic-login.js")).cancelAnthropicCliOAuth(flow),
   },
   codex: {
-    async start(ctx) {
-      const { authUrl, ready } = await startChatGptSignIn(ctx, { timeoutMs: SIGN_IN_TTL_MS });
+    async start(ctx, mayStore) {
+      const { authUrl, flow, ready } = await startChatGptSignIn(ctx, { timeoutMs: SIGN_IN_TTL_MS, mayStore });
       await ready;
-      return authUrl;
+      return { authUrl, flow };
     },
     // What follows a sign-in is done where it was started, as its result comes in.
-    finish: async (_ctx, pasted) => (await import("../auth/index.js")).pasteOAuthRedirect(pasted),
-    cancel: async () => (await import("../auth/index.js")).cancelOAuthLogin(),
+    finish: async (_ctx, pasted, flow) => (await import("../auth/index.js")).pasteOAuthRedirect(pasted, flow),
+    cancel: async (flow) => (await import("../auth/index.js")).cancelOAuthLogin(flow),
   },
   xai: {
-    start: async (ctx) => (await startXaiSignIn(ctx)).authUrl,
+    start: (ctx, mayStore) => startXaiSignIn(ctx, { mayStore }),
     finish: finishXaiSignIn,
-    cancel: async () => (await import("../auth/xai-login.js")).cancelXaiLogin(),
+    cancel: async (flow) => (await import("../auth/xai-login.js")).cancelXaiLogin(flow),
   },
 };
 
@@ -72,6 +76,7 @@ interface Answer { status: number; body: AiSignInStart | { ok: true } | { error:
 const refuse = (status: number, error: string, code?: AiSignInRefusal): Answer => ({ status, body: { error, ...(code ? { code } : {}) } });
 const alreadyConnected = (label: string): Answer =>
   refuse(409, `${label} is already connected. To change that, use Settings → Account on your computer.`, "already_connected");
+const BUSY = refuse(409, "Your computer is still checking the last try. Wait a moment.");
 const EXPIRED = refuse(410, "This sign-in has ended. Start again.", "expired");
 
 type PhoneSignIn = NonNullable<ReturnType<typeof phoneSignInOf>>;
@@ -79,12 +84,14 @@ const credentialCtx = (ctx: ServerContext) => ({ secretsStore: ctx.secretsStore,
 
 async function start({ provider, label, finish }: PhoneSignIn, ctx: ServerContext): Promise<Answer> {
   if (isAiConnected(provider, credentialCtx(ctx))) return alreadyConnected(label);
+  // That try may be about to connect it, and a new flow would end it.
+  if (pending.isTrying(provider)) return BUSY;
   // Two at once would leave the id of one with the flow of the other.
   if (starting.has(provider)) return refuse(409, "This sign-in is already starting. Try again in a moment.");
   starting.add(provider);
   try {
-    const authUrl = await FLOWS[provider].start(ctx);
-    return { status: 200, body: { ...pending.begin(provider), authUrl, finish } };
+    const { authUrl, flow } = await FLOWS[provider].start(ctx, () => !isAiConnected(provider, credentialCtx(ctx)));
+    return { status: 200, body: { ...pending.begin(provider, flow), authUrl, finish } };
   } catch (e) {
     // Before anything was pasted: no code is in it.
     logger.warn(`${provider} sign-in could not start: ${(e as Error).message}`);
@@ -94,25 +101,42 @@ async function start({ provider, label, finish }: PhoneSignIn, ctx: ServerContex
   }
 }
 
+/** The phone gives a sign-in up, if it is still waiting. */
+async function leave(provider: SignInProvider, signInId: string): Promise<void> {
+  const flow = pending.leave(provider, signInId);
+  if (flow) await FLOWS[provider].cancel(flow);
+}
+
+async function cancel({ provider }: PhoneSignIn, req: IncomingMessage): Promise<Answer> {
+  const body = parseAiSignInCancel(await safeParseBody(req));
+  if (body === null) return refuse(400, "signInId is required");
+  await leave(provider, body.signInId);
+  return { status: 200, body: { ok: true } };
+}
+
 async function finish({ provider, label }: PhoneSignIn, req: IncomingMessage, ctx: ServerContext): Promise<Answer> {
   const body = parseAiSignInFinish(await safeParseBody(req));
   if (body === null) return refuse(400, "signInId and pasted are required");
   const { signInId, pasted } = body;
-  if (isAiConnected(provider, credentialCtx(ctx))) return alreadyConnected(label);
+  if (isAiConnected(provider, credentialCtx(ctx))) {
+    await leave(provider, signInId);
+    return alreadyConnected(label);
+  }
   const turn = pending.takeTry(provider, signInId);
-  if (turn === "busy") return refuse(409, "Your computer is still checking the last try. Wait a moment.");
+  if (turn === "busy") return BUSY;
   if (turn === "gone") return EXPIRED;
   try {
     if (pasted.length > MAX_PASTED_CHARS) throw new WrongPasteError("too long");
-    await FLOWS[provider].finish(ctx, pasted);
+    await FLOWS[provider].finish(ctx, pasted, turn.flow);
   } catch (e) {
-    if (e instanceof WrongPasteError) {
-      if (pending.tryAgain(provider, signInId)) return refuse(400, "That isn't from this sign-in. Copy it again and paste all of it.", "wrong_paste");
-      await FLOWS[provider].cancel();
-      return EXPIRED;
+    if (e instanceof WrongPasteError && pending.tryAgain(provider, signInId)) {
+      return refuse(400, "That isn't from this sign-in. Copy it again and paste all of it.", "wrong_paste");
     }
-    // A code works once, so a refused one ends the sign-in. One started meanwhile goes on.
-    if (pending.end(provider, signInId)) await FLOWS[provider].cancel();
+    // Out of tries, or a code was refused, and one works once.
+    pending.end(provider, signInId);
+    await FLOWS[provider].cancel(turn.flow);
+    if (isAiConnected(provider, credentialCtx(ctx))) return alreadyConnected(label);
+    if (e instanceof WrongPasteError || e instanceof SignInEndedError) return EXPIRED;
     logger.warn(`${provider} sign-in from the phone was not accepted`);
     return refuse(502, `${label} did not accept this sign-in. Start again.`, "not_accepted");
   }
@@ -131,7 +155,7 @@ export const handleAiConnectionRoutes: RouteHandler = async (method, url, req, r
 
   const how = phoneSignInOf(signIn[1]!);
   if (!how) { json(404, { error: "This one is connected on your computer, in Settings → Account." }); return true; }
-  const answer = signIn[2] ? await finish(how, req, ctx) : await start(how, ctx);
+  const answer = signIn[2] === "finish" ? await finish(how, req, ctx) : signIn[2] === "cancel" ? await cancel(how, req) : await start(how, ctx);
   json(answer.status, answer.body);
   return true;
 };

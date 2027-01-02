@@ -6,10 +6,12 @@
  */
 import type { AiConnection, AiConnectStep } from "../broker-transport/vendor/index.js";
 import type { HasCredentialCtx } from "../auth/auth-provider.js";
+import { anthropicCliSignIn, loadAnthropicTokens } from "../auth/anthropic.js";
 import { signInIsDead } from "../auth/refresh.js";
-import type { SignInProvider } from "../auth/sign-in-notice.js";
+import { onSignInLost, type SignInProvider } from "../auth/sign-in-notice.js";
 import { loadXaiTokens } from "../auth/xai.js";
 import { signInLostNoticeIsOpen } from "../inbox/producers.js";
+import type { SecretsStore } from "../secrets.js";
 import { getLocalRuntimes } from "../local-runtimes/index.js";
 import type { ProviderId } from "./provider-ids.js";
 import { PROVIDERS } from "./registry.js";
@@ -52,11 +54,13 @@ function connectionOf(id: ProviderId, ctx: HasCredentialCtx): AiConnection {
 
   const { provider, label, finish } = kind;
   // Grok takes an API key too, which goes on working without a sign-in or beside a dead one.
-  const isDead = signInIsDead(provider);
+  // Beside a dead Claude sign-in a turn runs on the Claude CLI's login, while that works.
+  const cliLogin = id === "anthropic" ? anthropicCliSignIn() : "none";
+  const isDead = signInIsDead(provider) && !(cliLogin === "usable" && loadAnthropicTokens()?.method === "oauth");
   if (id === "xai" && ctx.secretsStore.get("XAI_API_KEY") && (isDead || !loadXaiTokens())) return { ...base, label, method: "key", state: "connected" };
   if (has && !isDead) return { ...base, label, method: "subscription", state: "connected" };
   // A lost Grok sign-in is deleted, so only the notice remembers it.
-  const isLost = has || signInLostNoticeIsOpen(provider);
+  const isLost = has || cliLogin === "ended" || signInLostNoticeIsOpen(provider);
   return { ...base, label, method: "subscription", state: isLost ? "sign_in_again" : "not_connected", connect: finish };
 }
 
@@ -67,4 +71,12 @@ export function aiConnections(ctx: HasCredentialCtx): AiConnection[] {
 /** Whether `id` is connected and works, as far as this computer knows. */
 export function isAiConnected(id: ProviderId, ctx: HasCredentialCtx): boolean {
   return connectionOf(id, ctx).state === "connected";
+}
+
+/** Call `changed` when a provider's API key is saved or removed, wherever that was done, and
+ *  when a sign-in is lost. Signing in and out say so themselves (sign-in-flows.ts). */
+export function watchAiConnections(secretsStore: Pick<SecretsStore, "onAvailabilityChange">, changed: () => void): () => void {
+  const keys = new Set(Object.values(PROVIDERS).map(({ envKey }) => envKey).filter(Boolean));
+  const stops = [secretsStore.onAvailabilityChange(({ name }) => { if (keys.has(name)) changed(); }), onSignInLost(changed)];
+  return () => { for (const stop of stops) stop(); };
 }

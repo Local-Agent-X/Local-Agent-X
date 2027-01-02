@@ -12,10 +12,15 @@ import { asNumber, asRecord, asString, type Rec } from "./guards.js";
 
 /** Which AI providers the desktop knows, and where each stands (GET). */
 export const AI_CONNECTIONS_PATH = "/api/ai-connections";
-/** Start a sign-in (POST, no body): answers AiSignInStart. A new one replaces the last. */
+/** Start a sign-in (POST, no body): answers AiSignInStart. A new one replaces the last, unless
+ *  what was pasted for that one is being checked. */
 export const aiSignInPath = (id: string): string => `${AI_CONNECTIONS_PATH}/${encodeURIComponent(id)}/sign-in`;
 /** Finish it (POST, AiSignInFinish): answers `{ ok: true }`. */
 export const aiSignInFinishPath = (id: string): string => `${aiSignInPath(id)}/finish`;
+
+/** Leave it (POST, AiSignInCancel): the desktop stops waiting. Answers `{ ok: true }`, also for
+ *  one that is over already. One whose paste is being checked goes on. */
+export const aiSignInCancelPath = (id: string): string => `${aiSignInPath(id)}/cancel`;
 
 export type AiConnectionState =
   | "connected"
@@ -56,6 +61,10 @@ export interface AiSignInFinish {
   signInId: string;
   /** The code or the address, as copied. */
   pasted: string;
+}
+
+export interface AiSignInCancel {
+  signInId: string;
 }
 
 /** Why the desktop said no, in `code` beside the `error` sentence. */
@@ -119,6 +128,12 @@ export function parseAiSignInFinish(raw: unknown): AiSignInFinish | null {
   const signInId = asString(msg?.signInId);
   const pasted = asString(msg?.pasted);
   return signInId && pasted !== null ? { signInId, pasted } : null;
+}
+
+/** Null for a body that names no sign-in. */
+export function parseAiSignInCancel(raw: unknown): AiSignInCancel | null {
+  const signInId = asString(asRecord(raw)?.signInId);
+  return signInId ? { signInId } : null;
 }
 
 /** Null for a reason this build does not know: show the sentence. */

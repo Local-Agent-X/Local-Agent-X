@@ -6,6 +6,7 @@
  */
 import { CODEX_BASE_URL } from "../../../codex-client/types.js";
 import { noteSignInHealthy, type SignInProvider } from "../../../auth/sign-in-notice.js";
+import type { SignInStartOptions, StartedSignIn } from "../../../auth/sign-in-flow.js";
 import { createLogger } from "../../../logger.js";
 import type { ServerContext } from "../../../server-context.js";
 
@@ -26,23 +27,23 @@ export function signedIn(ctx: Pick<SignInCtx, "broadcastAll">, provider: SignInP
 }
 
 /** Claude: ends on a code its page shows, given to finishClaudeSignIn. */
-export async function startClaudeSignIn(): Promise<{ authUrl: string }> {
+export async function startClaudeSignIn(opts?: SignInStartOptions): Promise<StartedSignIn> {
   const { startAnthropicCliOAuth } = await import("../../../auth/anthropic-login.js");
-  return startAnthropicCliOAuth();
+  return startAnthropicCliOAuth(opts);
 }
 
-export async function finishClaudeSignIn(ctx: SignInCtx, pasted: string): Promise<void> {
+export async function finishClaudeSignIn(ctx: SignInCtx, pasted: string, flow?: string): Promise<void> {
   const { completeAnthropicCliOAuth } = await import("../../../auth/anthropic-login.js");
-  await completeAnthropicCliOAuth(pasted);
+  await completeAnthropicCliOAuth(pasted, flow);
   signedIn(ctx, "anthropic");
 }
 
 /** ChatGPT: ends by itself when this computer's browser comes back, or with the
  *  address another one ended on (pasteOAuthRedirect); either way the rest is done
  *  here. `ready` rejects when the port the redirect names is taken. */
-export async function startChatGptSignIn(ctx: SignInCtx, opts: { timeoutMs?: number } = {}): Promise<{ authUrl: string; ready: Promise<unknown> }> {
+export async function startChatGptSignIn(ctx: SignInCtx, opts: SignInStartOptions & { timeoutMs?: number } = {}): Promise<StartedSignIn & { ready: Promise<unknown> }> {
   const { initiateOAuthLogin } = await import("../../../auth/index.js");
-  const { authUrl, promise, ready } = initiateOAuthLogin(opts);
+  const { authUrl, flow, promise, ready } = initiateOAuthLogin(opts);
   promise.then(() => {
     // Signing in with ChatGPT is the consent the web-access allowlist
     // records for the backend the subscription's tools call (images), as
@@ -54,20 +55,21 @@ export async function startChatGptSignIn(ctx: SignInCtx, opts: { timeoutMs?: num
     ctx.broadcastAll({ type: "settings_changed", settings: { egress: ctx.security.egress.snapshot() } });
     signedIn(ctx, "codex");
   }).catch((e) => logger.warn("OAuth login failed:", e.message));
-  return { authUrl, ready };
+  return { authUrl, flow, ready };
 }
 
 /** Grok: ends like ChatGPT's, or with what the user pasted (finishXaiSignIn).
  *  Opens no browser: whose browser it is, the caller knows. */
-export async function startXaiSignIn(ctx: SignInCtx): Promise<{ authUrl: string }> {
+export async function startXaiSignIn(ctx: SignInCtx, opts?: SignInStartOptions): Promise<StartedSignIn> {
   const { initiateXaiLogin } = await import("../../../auth/xai-login.js");
-  const { authUrl, promise } = await initiateXaiLogin();
-  promise.then(() => signedIn(ctx, "xai")).catch((e) => logger.warn("xAI login failed:", e.message));
-  return { authUrl };
+  const { authUrl, flow, promise } = await initiateXaiLogin(opts);
+  // It also ends here when a pasted code finished it: the listener is let go then.
+  promise.then(() => signedIn(ctx, "xai")).catch((e) => logger.warn("xAI login did not end in this computer's browser:", e.message));
+  return { authUrl, flow };
 }
 
-export async function finishXaiSignIn(ctx: SignInCtx, pasted: string): Promise<void> {
+export async function finishXaiSignIn(ctx: SignInCtx, pasted: string, flow?: string): Promise<void> {
   const { exchangeXaiCodeManually } = await import("../../../auth/xai-login.js");
-  await exchangeXaiCodeManually(pasted);
+  await exchangeXaiCodeManually(pasted, flow);
   signedIn(ctx, "xai");
 }

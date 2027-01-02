@@ -13,7 +13,7 @@ code lines (comments and blank lines are free; tiers, not raw counts, so trivial
 *Oversized*: non-test files over 350 code lines and functions (`file#function`) over 100 of
 their own — the source-hygiene caps; each is held at its size in `.code-size-ratchet`.
 
-**Totals:** 87 top-level dirs · 87 live · 0 with no live importer · 2998 non-test source files · 13 oversized · 366 nearing the size cap.
+**Totals:** 87 top-level dirs · 87 live · 0 with no live importer · 2999 non-test source files · 13 oversized · 366 nearing the size cap.
 
 ## Live directories (by how wired-in they are)
 
@@ -21,18 +21,18 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 |---|--:|--:|:--:|--:|
 | `src/ops/` | 273 | 41 | XL |  |
 | `src/security/` | 273 | 100 | XL | 2 |
-| `src/session/` | 242 | 34 | L |  |
+| `src/session/` | 243 | 35 | L |  |
 | `src/tools/` | 239 | 346 | XL | 3 |
 | `src/tool-execution/` | 181 | 145 | XL | 1 |
 | `src/canonical-loop/` | 138 | 382 | XL |  |
 | `src/providers/` | 128 | 34 | L |  |
 | `src/util/` | 127 | 8 | S |  |
-| `src/memory/` | 116 | 197 | XL | 1 |
+| `src/memory/` | 117 | 197 | XL | 1 |
 | `src/workspace/` | 113 | 4 | M |  |
 | `src/data-lineage/` | 84 | 18 | L |  |
 | `src/browser/` | 82 | 143 | XL | 1 |
 | `src/agency/` | 78 | 68 | XL |  |
-| `src/chat-ws/` | 76 | 30 | L |  |
+| `src/chat-ws/` | 77 | 30 | L |  |
 | `src/broker-transport/` | 64 | 60 | XL | 1 |
 | `src/local-runtimes/` | 62 | 40 | XL |  |
 | `src/tool-policy/` | 61 | 22 | L |  |
@@ -357,6 +357,7 @@ job. Comments are free: never cut them to fit.
 - `src/security/layer/security-audit.ts` — 310+ code lines (cap 350)
 - `src/tool-execution/require-approval.ts` — 310+ code lines (cap 350)
 - `src/tools/spreadsheet-tools.ts` — 310+ code lines (cap 350)
+- `src/approval-manager.ts` — 300+ code lines (cap 350)
 - `src/auth/storage.ts` — 300+ code lines (cap 350)
 - `src/autopilot/loop.ts` — 300+ code lines (cap 350)
 - `src/context/system-prompt-builder.ts` — 300+ code lines (cap 350)
@@ -373,7 +374,6 @@ job. Comments are free: never cut them to fit.
 - `src/tools/input-driver.ts` — 300+ code lines (cap 350)
 - `src/tools/process-session.ts` — 300+ code lines (cap 350)
 - `src/voice/voice-session/turn-runner.ts` — 300+ code lines (cap 350)
-- `src/approval-manager.ts` — 290+ code lines (cap 350)
 - `src/browser/downloads.ts` — 290+ code lines (cap 350)
 - `src/browser/in-app-backend.ts` — 290+ code lines (cap 350)
 - `src/browser/runtime.ts` — 290+ code lines (cap 350)

@@ -7,7 +7,7 @@
 
 import type { WebSocket } from "ws";
 import { browserClients, clients } from "./state.js";
-import { listActiveChatIds } from "./broadcast.js";
+import { activeChatsFrame } from "./broadcast.js";
 import { sendFrame } from "./frames.js";
 import { reconcilePendingProcessRelaysInBackground } from "../canonical-loop/public/process-relay.js";
 import { appTokenCount } from "../canonical-loop/public/app-tokens.js";
@@ -67,7 +67,7 @@ export function setupConnection(ws: WebSocket, opts: { browser: boolean } = { br
   // map, leaking headless (eval_/skill-review-/dream-) and cron- ids to
   // every fresh connection, and the browser mints a sidebar row for every
   // id it receives here (setActiveSidebarSet → ensure()).
-  sendFrame(ws, { type: "active_chats", sessionIds: listActiveChatIds() });
+  sendFrame(ws, activeChatsFrame());
   // The app-wide token count now: the base for a theme s.tokensTotal.
   sendFrame(ws, { type: "app_tokens", ...appTokenCount() });
 

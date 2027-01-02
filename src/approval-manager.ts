@@ -369,6 +369,8 @@ class ApprovalManager {
         ...(opts.offer ? { offer: opts.offer } : {}),
       });
 
+      notifyListeners(askedListeners, id);
+
       // Durable shadow for op-scoped asks: pendingApproval signal column +
       // approval_requested canonical event. Best-effort (warns, never throws)
       // — a durable-record failure must never take down the live card.
@@ -539,6 +541,9 @@ class ApprovalManager {
     }
   }
 
+  /** The chats a card is waiting in. */
+  waitingSessions(): string[] { return [...new Set([...this.pending.values()].map((p) => p.sessionId))]; }
+
   /** List pending approvals (for diagnostics / stale cleanup). */
   pendingCount(): number { return this.pending.size; }
 
@@ -561,11 +566,21 @@ export function onApprovalSettled(listener: (approvalId: string) => void): () =>
   return () => { settledListeners.delete(listener); };
 }
 
-function notifySettled(approvalId: string): void {
-  for (const listener of settledListeners) {
-    try { listener(approvalId); } catch (e) { logger.warn(`[approval] settle listener failed: ${(e as Error).message}`); }
+/** Who hears that a card went up. One that an earlier yes answered never did. */
+const askedListeners = new Set<(approvalId: string) => void>();
+
+export function onApprovalAsked(listener: (approvalId: string) => void): () => void {
+  askedListeners.add(listener);
+  return () => { askedListeners.delete(listener); };
+}
+
+function notifyListeners(listeners: ReadonlySet<(approvalId: string) => void>, approvalId: string): void {
+  for (const listener of listeners) {
+    try { listener(approvalId); } catch (e) { logger.warn(`[approval] listener failed: ${(e as Error).message}`); }
   }
 }
+
+const notifySettled = (approvalId: string): void => notifyListeners(settledListeners, approvalId);
 
 let instance: ApprovalManager | null = null;
 export function getApprovalManager(): ApprovalManager {

@@ -7,6 +7,7 @@
 
 import type { ServerEvent } from "../types.js";
 import { releaseTextBefore, serializeFrame, type GlobalFrame } from "./frames.js";
+import { getApprovalManager } from "../approval-manager.js";
 import { stopRecoveredTurn, stopTurn } from "../session/turn-lock.js";
 import { stopLine } from "../session/turn-order.js";
 import { isHiddenFromChatLists } from "../memory/synthetic-sessions.js";
@@ -149,8 +150,19 @@ export function listActiveChatIds(): string[] {
   );
 }
 
+/** The chats an approval card is waiting in, of those a chat list shows. */
+export function listWaitingChatIds(): string[] {
+  return getApprovalManager().waitingSessions().filter((id) => !isHiddenFromChatLists(id));
+}
+
+/** What each chat is doing now: sent on connect, and when a turn starts or ends or
+ *  a card goes up or settles. */
+export function activeChatsFrame(): Extract<GlobalFrame, { type: "active_chats" }> {
+  return { type: "active_chats", sessionIds: listActiveChatIds(), waitingIds: listWaitingChatIds() };
+}
+
 export function broadcastActiveChats(): void {
-  const payload = JSON.stringify({ type: "active_chats", sessionIds: listActiveChatIds() });
+  const payload = JSON.stringify(activeChatsFrame());
   for (const [ws] of clients) {
     if (ws.readyState === 1 /* OPEN */) {
       ws.send(payload);

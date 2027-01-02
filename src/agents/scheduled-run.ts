@@ -8,7 +8,10 @@
  */
 import { EventBus } from "../event-bus.js";
 import type { AgentJobLink, ExecuteResult } from "../cron/cron-service-types.js";
-import { invokeAgent } from "./invoke.js";
+import { AgentCatalog } from "./catalog.js";
+import { invokeAgent, resolveAgentModel } from "./invoke.js";
+import { agentBindings } from "../session/agent-binding.js";
+import type { AgentModelPin } from "./types.js";
 import { runSessionOf, startPersonalAgentRun } from "./personal-runs.js";
 import { ProviderNotConnectedError } from "../agent-request/unattended-provider.js";
 import { redactCredentials } from "../security/secrets/index.js";
@@ -29,6 +32,14 @@ function finished(runId: string): Promise<ExecuteResult> {
     };
     EventBus.on("handler:agent-result", onResult);
   });
+}
+
+/** The model that run would be given, undefined for the user's default, and the chat it works for. */
+export function scheduledAgentModel(link: AgentJobLink): { model: AgentModelPin | undefined; chat: string | undefined } {
+  const scope = link.projectId ? { projectId: link.projectId } : undefined;
+  const chat = link.jobId ? agentBindings().chatOf(link.agentId) ?? undefined : undefined;
+  const definition = AgentCatalog.getInstance().get(link.agentId, scope);
+  return { model: definition ? resolveAgentModel(definition, { scope, parentSessionId: chat }) : undefined, chat };
 }
 
 /** Run the job an agent link names. `task` is the mission's own text: a

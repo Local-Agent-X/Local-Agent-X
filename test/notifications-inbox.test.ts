@@ -259,6 +259,19 @@ describe("the bell renders the server inbox", () => {
 describe("the inbox is a tab of the side panel", () => {
   const shown = (id: string) => document.getElementById(id)!.style.display !== "none";
 
+  it("a missed scheduled job has a Run now that asks the server to run it, until it was answered", async () => {
+    const item = { id: "inb_missed", kind: "job", title: "Missed", body: "b", createdAt: NOW, needsYou: true, actions: [{ id: "run-now", label: "Run now" }] };
+    const button = () => document.querySelector<HTMLButtonElement>('[data-inbox-id="inb_missed"] [data-inbox-answer="run-now"]');
+    const bell = load();
+    bell.handleInboxFrame({ type: "inbox_item", item, created: true, unread: 1, needsYou: 1 });
+    bell.renderNotifications();
+    button()!.click();
+    expect(posted).toContainEqual({ path: "/api/inbox/act", body: { id: "inb_missed", action: "run-now" } });
+    bell.handleInboxFrame({ type: "inbox_item", item: { ...item, resolvedAt: NOW }, created: false, unread: 0, needsYou: 0 });
+    bell.renderNotifications();
+    expect(button()).toBeNull();
+  });
+
   it("the bell opens the closed panel on the INBOX tab and loads the list", async () => {
     const panel = loadPanel();
     panel.toggleInboxTab();

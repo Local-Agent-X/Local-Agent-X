@@ -22,7 +22,8 @@
  *      (classifier can't run at all — signal and cursor survive; the next
  *      curate turn retries).
  *
- * State is in-memory only — the cursor does not survive a process restart.
+ * State is in-memory only but for the last held turn's ids (held-turns.ts) —
+ * the cursor does not survive a process restart.
  * Worst case after restart is one benign extra or skipped run per session;
  * both self-correct on the next turn. Runs escape the turn lock by design
  * (fire-and-forget after persist), so each unit of work is self-contained:
@@ -33,10 +34,14 @@
  */
 
 import { createLogger } from "../logger.js";
-import { hasCurateSignal } from "./curate-nudge.js";
+import { noteTurnOwed, turnsOwed } from "../providers/waiting-work.js";
+import type { Session } from "../types.js";
+import { boostNudgePriority, hasCurateSignal } from "./curate-nudge.js";
 import { runEndOfTurnMemoryWrite } from "./end-of-turn-write.js";
 import { runAsSideWork } from "../local-runtimes/conversation-quiet.js";
 import type { EndOfTurnContext } from "./end-of-turn-write.js";
+import { heldTurnFrom, keepHeldTurn } from "./held-turns.js";
+import type { MemoryIndex } from "./index-core.js";
 import { getLastWriteTick, getMemoryWriteTick } from "./write-safely.js";
 
 const logger = createLogger("memory.extraction-coalescer");
@@ -109,12 +114,21 @@ export function requestEndOfTurnExtraction(ctx: EndOfTurnContext): void {
     });
 }
 
-/** Try again the turns no provider could be asked about. One that still cannot costs no model call. */
-export function retryHeldExtractions(): void {
+/** Try again the turns no provider could be asked about, those of before a restart read back
+ *  from their chats. One that still cannot costs no model call. */
+export function retryHeldExtractions(chats: { load(id: string): Session | null; memory: MemoryIndex }): void {
   for (const s of states.values()) {
     const { held } = s;
     s.held = null;
     if (held) requestEndOfTurnExtraction(held);
+  }
+  for (const [sessionId, messageId] of turnsOwed()) {
+    if (states.get(sessionId)?.inProgress) continue;
+    const session = chats.load(sessionId);
+    const turn = session && heldTurnFrom(session, messageId, chats.memory);
+    if (!turn) { noteTurnOwed(sessionId, null); continue; }
+    boostNudgePriority(sessionId, "explicit-remember"); // it had its signal: that died with the process
+    requestEndOfTurnExtraction(turn);
   }
 }
 
@@ -133,6 +147,7 @@ async function runOne(s: SessionExtractionState, ctx: EndOfTurnContext): Promise
   // agent already curated memory — don't fight it. Skip AND advance.
   if (getLastWriteTick("tool") > s.cursorTick) {
     s.cursorTick = tickAtStart;
+    noteTurnOwed(ctx.sessionId, null);
     logger.info(
       `[coalescer] skip sess=${ctx.sessionId} — main agent wrote memory since cursor`,
     );
@@ -150,10 +165,12 @@ async function runOne(s: SessionExtractionState, ctx: EndOfTurnContext): Promise
         `[coalescer] classifier unavailable sess=${ctx.sessionId} — cursor and curate signal held for retry`,
       );
       s.held = ctx;
+      keepHeldTurn(ctx);
       return;
     }
     s.cursorTick = tickAtStart;
     s.held = null;
+    noteTurnOwed(ctx.sessionId, null);
   } catch (e) {
     // Cursor deliberately NOT advanced — the next request retries the delta.
     logger.warn(

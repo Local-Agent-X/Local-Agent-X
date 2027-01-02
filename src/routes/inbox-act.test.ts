@@ -12,6 +12,7 @@ import type { Role } from "../rbac.js";
 import type { ToolDefinition } from "../types.js";
 import { inboxStore } from "../inbox/index.js";
 import { inboxApprovalRequest } from "../inbox/approvals.js";
+import { inboxJobMissed } from "../inbox/producers.js";
 import { handleInboxRoutes } from "./inbox.js";
 
 let dir: string;
@@ -77,6 +78,36 @@ describe("who may answer", () => {
     }
     expect(shellRuns).toEqual([]);
     expect(inboxStore().get(item.id)?.resolvedAt).toBeUndefined();
+  });
+});
+
+describe("Run now on a missed scheduled job", () => {
+  async function runNow(id: string, jobs: string[], role: Role = "user") {
+    const { ctx } = mkCtx();
+    const executeJob = vi.fn(async () => {});
+    Object.assign(ctx, { cronService: { get: (jobId: string) => (jobs.includes(jobId) ? { id: jobId } : null), executeJob } });
+    const r = mkRes();
+    await handleInboxRoutes("POST", new URL("http://localhost/api/inbox/act"), mkReq({ id, action: "run-now" }), r.res, ctx, role);
+    return { status: r.status(), executeJob };
+  }
+  const missed = () => { inboxJobMissed({ jobId: "cron_1", name: "Report", why: "It was due yesterday." }); return inboxStore().list()[0].id; };
+
+  it("runs that job once, as its own Run now does, and closes the item", async () => {
+    const id = missed();
+    const first = await runNow(id, ["cron_1"]);
+    expect(first.status).toBe(200);
+    expect(first.executeJob.mock.calls).toEqual([[{ id: "cron_1" }, { manual: true }]]);
+    expect(inboxStore().get(id)?.resolvedAt).toBeDefined();
+    const again = await runNow(id, ["cron_1"]);
+    expect(again.status).toBe(404);
+    expect(again.executeJob).not.toHaveBeenCalled();
+  });
+
+  it("runs nothing for the agent, for a deleted job, or from any other item", async () => {
+    const id = missed();
+    expect((await runNow(id, ["cron_1"], "agent")).executeJob).not.toHaveBeenCalled();
+    expect((await runNow(id, [])).status).toBe(404);
+    expect((await runNow(park().id, ["cron_1"])).status).toBe(404);
   });
 });
 

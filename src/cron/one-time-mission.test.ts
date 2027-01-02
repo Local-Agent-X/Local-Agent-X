@@ -25,6 +25,7 @@ function service(handler: ExecuteHandler, retries = 0) {
 	const toggled: string[] = [];
 	const svc = {
 		executeHandler: handler,
+		getDataDir: () => dir,
 		running: new Set<string>(),
 		settings: { ...DEFAULT_SETTINGS, maxTransientRetries: retries, maxConsecutiveFailures: 0 },
 		concurrencyDeferCount: new Map<string, number>(),

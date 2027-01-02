@@ -33,7 +33,7 @@ export async function runJob(
   job: CronJob,
   opts: { manual: boolean; isCatchUp?: boolean; isHeldStart?: boolean } = { manual: false },
 ): Promise<void> {
-  if (!svc.executeHandler || !mayRunWhileHeld(job, opts)) return;
+  if (!svc.executeHandler || !mayRunWhileHeld(svc, job, opts)) return;
   const scheduledAt = new Date().toISOString();
 
   if (!admitRun(svc, job, opts, scheduledAt)) return;

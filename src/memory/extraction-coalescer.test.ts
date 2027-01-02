@@ -27,6 +27,7 @@ vi.mock("./end-of-turn-write.js", () => ({
 let curateSignal = true;
 vi.mock("./curate-nudge.js", () => ({
   hasCurateSignal: () => curateSignal,
+  boostNudgePriority: () => { curateSignal = true; },
 }));
 
 let globalTick = 0;
@@ -155,13 +156,13 @@ describe("cursor semantics", () => {
     runMock.mockImplementation(async () => "unavailable");
     requestEndOfTurnExtraction(turn);
     await drainPendingExtractions(500);
-    retryHeldExtractions();
+    retryHeldExtractions({ load: () => null, memory: turn.memory });
     await drainPendingExtractions(500);
     runMock.mockClear();
     runMock.mockImplementation(async () => "completed");
-    retryHeldExtractions();
+    retryHeldExtractions({ load: () => null, memory: turn.memory });
     await drainPendingExtractions(500);
-    retryHeldExtractions();
+    retryHeldExtractions({ load: () => null, memory: turn.memory });
     await drainPendingExtractions(500);
     expect(runMock.mock.calls).toEqual([[turn]]);
   });

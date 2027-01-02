@@ -19,6 +19,7 @@ afterEach(() => { if (prev === undefined) delete process.env.LAX_DATA_DIR; else 
 function service(handler: ExecuteHandler): CronService {
   return {
     executeHandler: handler,
+    getDataDir: () => dir,
     running: new Set<string>(),
     settings: { ...DEFAULT_SETTINGS, maxTransientRetries: 0, maxConsecutiveFailures: 0 },
     concurrencyDeferCount: new Map<string, number>(),

@@ -36,6 +36,7 @@ import {
   type ExecuteHandler,
 } from "./cron-service-types.js";
 import { runJob } from "./cron-service-execute.js";
+import { dropHold, isHeld } from "./held-jobs.js";
 import { MissionChangeNotice } from "./mission-changes.js";
 import type { ProfileName } from "../autonomy/profiles.js";
 import type { ImageEngine } from "../tools/image-tools/image-engine.js";
@@ -83,6 +84,8 @@ export class CronService {
   agentJobHandler: AgentJobHandler | null = null;
   /** @internal accessed by cron-service-execute.ts */
   running = new Set<string>();
+  /** When each fixed interval's timer began: it fires a whole number of intervals later. */
+  private intervalsSince = new Map<string, number>();
   private runAborts = new Map<string, AbortController>();
   /** @internal accessed by cron-service-execute.ts */
   concurrencyDeferCount = new Map<string, number>();
@@ -182,7 +185,9 @@ export class CronService {
   /** Computed next-run time for a job, in ISO. Returns null if disabled / unscheduled. */
   getNextRunAt(job: CronJob): string | null {
     if (!job.enabled || !this.settings.enabled) return null;
-    const ms = msUntilNextRun(job.schedule, job.tz);
+    const every = getIntervalMs(job.schedule);
+    const since = this.intervalsSince.get(job.id);
+    const ms = every && since !== undefined ? every - ((Date.now() - since) % every) : msUntilNextRun(job.schedule, job.tz);
     if (ms == null) return null;
     return new Date(Date.now() + ms).toISOString();
   }
@@ -193,7 +198,7 @@ export class CronService {
     for (const job of this.jobs_internal.values()) {
       if (!job.enabled) continue;
       this.scheduleJob(job);
-      if (job.heldFor) continue; // its one catch-up is held-jobs.ts's
+      if (isHeld(this, job)) continue; // its one catch-up is held-jobs.ts's
 
       const msSince = msSinceLastCronOccurrence(job.schedule, job.lastRun, job.tz);
       if (msSince === null || msSince > 24 * 3600_000) continue;
@@ -223,6 +228,7 @@ export class CronService {
     if (fixedMs) {
       const timer = setInterval(() => this.executeJob(job, { manual: false }), fixedMs);
       this.timers_internal.set(job.id, timer);
+      this.intervalsSince.set(job.id, Date.now());
     } else {
       this.scheduleCronRun(job);
     }
@@ -315,9 +321,8 @@ export class CronService {
     if (typeof updates.tz === "string" && updates.tz !== "" && !isValidTimeZone(updates.tz)) {
       throw new Error(`Invalid timezone "${updates.tz}" — use an IANA name like "America/New_York" or leave blank for server local time`);
     }
-    // Another time for it is a new plan: no run is owed from the old one.
-    if (updates.schedule !== undefined && updates.schedule !== job.schedule) delete job.heldFor;
     Object.assign(job, updates, { id });
+    isHeld(this, job); // another time for it, or none, ends its hold
     this.saveJobs();
     if (job.enabled) this.scheduleJob(job);
     else {
@@ -345,6 +350,7 @@ export class CronService {
     this.concurrencyDeferCount.delete(id);
     const deleted = this.jobs_internal.delete(id);
     if (deleted) {
+      dropHold(this, id);
       this.saveJobs();
       this.history.purge(id);
       // Its sign-ins go with it: nothing else would ever remove that profile.
@@ -360,6 +366,7 @@ export class CronService {
     const job = this.jobs_internal.get(id);
     if (!job) return null;
     job.enabled = !job.enabled;
+    dropHold(this, id); // on again, it starts at its next time
     if (job.enabled) {
       job.consecutiveFailures = 0; // resume = clear failure streak
       this.scheduleJob(job);

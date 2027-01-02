@@ -105,6 +105,25 @@ export function inboxJobResult(j: {
   });
 }
 
+const MISSED_JOB = "cron-missed:";
+export const RUN_NOW = "run-now";
+
+/** A one-time scheduled job that will not run by itself any more (cron/held-jobs.ts): the user says whether it still should. */
+export function inboxJobMissed(j: { jobId: string; name: string; why: string }): void {
+  postToInbox({
+    kind: "job", needsYou: true, key: MISSED_JOB + j.jobId,
+    title: `Scheduled job "${j.name}" was missed`,
+    body: `${j.why} It won't run by itself. If you still want it, press Run now here or on the Missions page.`,
+    actions: [{ id: RUN_NOW, label: "Run now" }],
+  });
+}
+
+/** The job an open missed-job item offers to run. */
+export function missedJobOf(itemId: string): string | null {
+  const item = inboxStore().get(itemId);
+  return item?.key?.startsWith(MISSED_JOB) && !item.resolvedAt ? item.key.slice(MISSED_JOB.length) : null;
+}
+
 export function inboxUpdateAvailable(u: { version: string; commit: string; notes: string }): void {
   postToInbox({
     kind: "update",

@@ -550,7 +550,7 @@ export function startBackgroundJobs(deps: {
   registerAuditRetention(scheduler, foregroundIdle, dataDir, withOverlapPolicy("audit-retention"));
   registerRunLeftovers(scheduler, foregroundIdle, withOverlapPolicy("run-leftovers"));
   registerMachineFacts(scheduler, withOverlapPolicy("machine-facts"));
-  registerWaitingWork(scheduler, { cronService, memoryIndex, secretsStore, configOpenAIKey: config.openaiApiKey }, withOverlapPolicy("waiting-work"));
+  registerWaitingWork(scheduler, { cronService, memoryIndex, sessionStore, secretsStore, config, dataDir }, withOverlapPolicy("waiting-work"));
   registerWatchers(scheduler, deps);
 
   startMemoryBackfill(() => isForegroundBusy(sessionStore), serverStartedAt);

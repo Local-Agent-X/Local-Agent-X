@@ -1,72 +1,152 @@
 /**
  * A job whose provider is not connected. Nothing ran, so it is no failed run: it counts toward
- * no pause, uses up no one-time job and is not retried on a timer. The job is held
- * (`heldFor`, saved with it), its schedule starts nothing meanwhile, and it runs once when that
- * provider is connected, or when the user picked another one that is, however many runs it missed.
+ * no pause, uses up no one-time job and is not retried on a timer. The job is held, its schedule
+ * starts nothing meanwhile, and it runs once when the run itself could start again (the caller
+ * asks the run's own resolver), however many runs it missed. Not when its next run is less than
+ * an hour off, and not a one-time job over a day late: the inbox offers that one instead.
+ *
+ * Holds are this computer's own (held-jobs.json, outside the synced cron folder): another one may
+ * have the provider connected. Pausing the job, or another time for it, ends its hold.
  */
+import { join } from "node:path";
 import { ProviderNotConnectedError, providerLabel } from "../agent-request/unattended-provider.js";
+import { inboxJobMissed } from "../inbox/producers.js";
 import { createLogger } from "../logger.js";
 import { tellWorkWaits } from "../providers/waiting-work.js";
-import { getSetting } from "../settings.js";
+import { createJsonStore } from "../util/json-store.js";
 import type { CronJob } from "./cron-service-types.js";
 import type { CronService } from "./cron-service.js";
 import { newRunId } from "./run-history.js";
 
 const logger = createLogger("cron-held");
+const NEXT_RUN_IS_SOON_MS = 60 * 60_000;
+const TOO_LATE_MS = 24 * 60 * 60_000;
 
-/** What the user has chosen for the job: its own provider, else the app's. */
-const chosenFor = (job: CronJob): string => job.provider || getSetting<string>("provider") || "";
+interface Hold {
+  provider: string;
+  /** When the first run it is owed was due. */
+  since: string;
+  /** The time it was held for. */
+  schedule: string;
+  tz: string;
+  /** Its one run has begun. Still here at a later start of the app: that run was cut off. */
+  startedAt?: string;
+}
+type Holds = Record<string, Hold>;
+
+const store = (svc: CronService) => createJsonStore<{ holds: Holds }>(join(svc.getDataDir(), "held-jobs.json"), { defaults: () => ({ holds: {} }) });
+
+const setHold = (svc: CronService, jobId: string, hold: Hold): void => store(svc).mutate(({ holds }) => { holds[jobId] = hold; });
+
+export function dropHold(svc: CronService, jobId: string): void {
+  if (Object.hasOwn(store(svc).load().holds, jobId)) store(svc).mutate(({ holds }) => { delete holds[jobId]; });
+}
+
+/** The job's hold, if it still stands for the job as it is now; one that does not is dropped. */
+function holdOf(svc: CronService, job: CronJob): Hold | undefined {
+  const hold = store(svc).load().holds[job.id];
+  if (!hold) return undefined;
+  if (job.enabled && hold.schedule === job.schedule && hold.tz === (job.tz || "")) return hold;
+  dropHold(svc, job.id);
+  return undefined;
+}
+
+export const isHeld = (svc: CronService, job: CronJob): boolean => holdOf(svc, job) !== undefined;
+
+/** The providers jobs are held for. */
+export const providersHeldFor = (svc: CronService): Set<string> =>
+  new Set(svc.list().flatMap((job) => { const hold = holdOf(svc, job); return hold && !hold.startedAt ? [hold.provider] : []; }));
 
 /** Whether this start may go ahead: a held job waits for startHeldJobs, or for the user's Run now. */
-export const mayRunWhileHeld = (job: CronJob, opts: { manual: boolean; isHeldStart?: boolean }): boolean =>
-  !job.heldFor || opts.manual || opts.isHeldStart === true;
+export const mayRunWhileHeld = (svc: CronService, job: CronJob, opts: { manual: boolean; isHeldStart?: boolean }): boolean =>
+  opts.manual || opts.isHeldStart === true || !isHeld(svc, job);
 
 /**
  * A run that threw `failure` never ran for want of a sign-in: hold the job and return true. False for
- * any other failure, and for a sign-in that is fine but could not be renewed just now (the
- * network), which is a failed run like any other unless the job is held already. A "Run now"
- * is answered with why, and holds nothing.
+ * any other failure, and for a sign-in that could not be renewed for want of a network, which is a
+ * failed run like any other unless the job is held already. A "Run now" is answered with why, and
+ * holds nothing.
  */
 export function holdUnlessRan(svc: CronService, job: CronJob, failure: unknown, run: { manual: boolean; scheduledAt: string }): boolean {
-  if (!(failure instanceof ProviderNotConnectedError) || (failure.isInterrupted && !job.heldFor)) return false;
+  const before = holdOf(svc, job);
+  if (!(failure instanceof ProviderNotConnectedError) || (failure.isInterrupted && !before)) return false;
   const label = providerLabel(failure.provider);
-  const isHeldAlready = job.heldFor !== undefined;
   svc.transientRetryCount.delete(job.id);
-  if (!run.manual) job.heldFor = { provider: failure.provider, chosen: chosenFor(job) };
+  if (!run.manual) setHold(svc, job.id, { provider: failure.provider, since: before?.since ?? run.scheduledAt, schedule: job.schedule, tz: job.tz || "" });
   job.lastStatus = run.manual ? "error" : "skipped";
   job.lastErrorMessage = run.manual ? failure.message
-    : `Waiting for ${label}, which isn't connected. It runs once when you connect ${label} in Settings → Account, or pick another provider.`;
+    : `Waiting for ${label}, which isn't connected. Connect ${label} in Settings → Account, or pick another provider.`;
   svc.saveJobs();
-  if (!run.manual && isHeldAlready) return true;
+  if (!run.manual) tellWorkWaits(failure.provider, "job");
+  if (!run.manual && before) return true;
   const now = new Date().toISOString();
   svc.history.append({
     id: newRunId(), jobId: job.id, jobName: job.name, scheduledAt: run.scheduledAt, startedAt: now, finishedAt: now,
     durationMs: 0, status: job.lastStatus, manual: run.manual, errorMessage: job.lastErrorMessage,
   });
+  // The Run now of a missed job was its one offer: it is made again.
+  if (run.manual && job.once && !job.enabled) inboxJobMissed({ jobId: job.id, name: job.name, why: failure.message });
   logger.warn(`[cron] Job ${job.name} (${job.id}) did not run: ${failure.message}`);
-  if (!run.manual) tellWorkWaits(failure.provider);
   return true;
 }
 
 /** The job ran: nothing is owed any more. Returns whether the run was the one the schedule called for. */
 export function wasScheduledRun(svc: CronService, job: CronJob, manual: boolean): boolean {
-  if (!job.heldFor) return !manual;
+  if (!isHeld(svc, job)) return !manual;
   if (manual && job.lastStatus !== "success") return false; // the user's try failed: the job is still owed its run
-  delete job.heldFor;
-  svc.saveJobs();
+  dropHold(svc, job.id);
   return true;
 }
 
-/** Start each held job whose provider can run it now, as far as there is room; the next pass takes the rest. */
-export function startHeldJobs(svc: CronService, isConnected: (provider: string) => boolean): void {
-  if (!svc.settings.enabled) return;
-  for (const job of svc.list()) {
-    const { heldFor } = job;
-    if (!heldFor || !job.enabled || svc.isRunning(job.id)) continue;
-    const chosen = chosenFor(job);
-    if (!isConnected(heldFor.provider) && (chosen === heldFor.chosen || !isConnected(chosen))) continue;
-    if (svc.running.size >= svc.settings.maxConcurrent) return;
-    logger.info(`[cron] Running held job ${job.name} (${job.id}): its provider is connected`);
-    svc.executeJob(job, { manual: false, isHeldStart: true }).catch((e: Error) => logger.error(`[cron] Held job ${job.id}: ${e.message}`));
+/** The one-time job does not run by itself any more: switched off, and the user is asked. */
+function endOneTime(svc: CronService, job: CronJob, why: string): void {
+  job.lastErrorMessage = why;
+  if (job.enabled) svc.toggle(job.id);
+  inboxJobMissed({ jobId: job.id, name: job.name, why });
+}
+
+/** Its one run was cut off by the app ending. It may have done part of its work, so it is not repeated. */
+function endCutOff(svc: CronService, job: CronJob, startedAt: string): void {
+  dropHold(svc, job.id);
+  job.lastRun = startedAt;
+  job.lastStatus = "error";
+  job.lastErrorMessage = "Local Agent X stopped while this was running.";
+  if (job.once) endOneTime(svc, job, `${job.lastErrorMessage} It may have done part of its work.`);
+  else svc.saveJobs();
+}
+
+/** True when the held job is not to run by itself, with or without its provider. */
+function isSettledWithoutRunning(svc: CronService, job: CronJob, hold: Hold): boolean {
+  if (hold.startedAt) { endCutOff(svc, job, hold.startedAt); return true; }
+  // Another computer that shares the job ran it.
+  if (job.lastSuccessAt !== undefined && job.lastSuccessAt >= hold.since) { dropHold(svc, job.id); return true; }
+  if (!job.once || Date.now() - Date.parse(hold.since) <= TOO_LATE_MS) return false;
+  dropHold(svc, job.id);
+  endOneTime(svc, job, `It was due ${new Date(hold.since).toLocaleString("en-US", { dateStyle: "medium", timeStyle: "short" })}, while ${providerLabel(hold.provider)} wasn't connected.`);
+  return true;
+}
+
+/** Run each held job once, when `canStart` says its run could start now, as far as there is room;
+ *  the next pass takes the rest. */
+export async function startHeldJobs(svc: CronService, canStart: (job: CronJob) => Promise<boolean>): Promise<void> {
+  if (!svc.settings.enabled || !svc.executeHandler) return;
+  const isFull = (): boolean => svc.running.size >= svc.settings.maxConcurrent;
+  for (const { id } of svc.list()) {
+    const held = svc.get(id);
+    const hold = held && !svc.isRunning(id) ? holdOf(svc, held) : undefined;
+    if (!held || !hold || isSettledWithoutRunning(svc, held, hold)) continue;
+    if (isFull() || !(await canStart(held))) continue;
+    const job = svc.get(id); // paused, changed or run by hand while that was asked
+    if (!job || isFull() || svc.isRunning(id) || !isHeld(svc, job)) continue;
+    const next = svc.getNextRunAt(job);
+    if (!job.once && next !== null && Date.parse(next) - Date.now() <= NEXT_RUN_IS_SOON_MS) {
+      dropHold(svc, id);
+      job.lastErrorMessage = `Missed while ${providerLabel(hold.provider)} wasn't connected. It runs again at its next time.`;
+      svc.saveJobs();
+      continue;
+    }
+    logger.info(`[cron] Running held job ${job.name} (${id}): it can start again`);
+    setHold(svc, id, { ...hold, startedAt: new Date().toISOString() });
+    svc.executeJob(job, { manual: false, isHeldStart: true }).catch((e: Error) => logger.error(`[cron] Held job ${id}: ${e.message}`));
   }
 }

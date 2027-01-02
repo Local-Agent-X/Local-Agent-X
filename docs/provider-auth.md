@@ -64,7 +64,7 @@ stronger storage.
 A background timer (`src/auth/refresh.ts`, every two minutes) renews each
 subscription sign-in LAX owns (ChatGPT/Codex, Anthropic, xAI) before its access
 token runs out; each provider's renewals share one request per process. When a
-provider refuses the refresh token itself (`invalid_grant`), LAX re-reads the
+provider refuses the refresh token itself, LAX re-reads the
 store first: a newer refresh token there means the failed one was simply old.
 Otherwise the sign-in is lost, and the user gets an inbox notice, which rings a
 phone that takes notices (`src/auth/sign-in-notice.ts`). Anthropic and xAI
@@ -101,11 +101,20 @@ Work nobody watches runs on the provider chosen for it or fails naming it
 memory, classifiers, protocol upkeep) runs on the provider of the chat it is
 for, else the chosen one, and on no other
 (`src/providers/resolve-provider-context.ts`). A scheduled job that could not
-start is held, not failed (`src/cron/held-jobs.ts`). The inbox says once that
-work waits (`src/providers/waiting-work.ts`), and what can wait starts within a
-minute of the provider being connected
-(`src/server/background-jobs/waiting-work-job.ts`). A sign-in whose renewal the
-network stopped is not called expired (`src/auth/renewal-outcome.ts`).
+start is held, not failed (`src/cron/held-jobs.ts`), on this computer only
+(`held-jobs.json`, never synced). Every minute the resolver its run uses is asked
+whether it could start now (`src/server/background-jobs/job-can-start.ts`); then
+it runs once. It does not when its next run is within the hour, when it was
+paused or given another time, or when the app stopped during that run. A
+one-time job over a day late is offered in the inbox with Run now instead.
+The inbox says once that work waits (`src/providers/waiting-work.ts`), until the
+provider is connected or nothing is to run on it any more
+(`src/server/background-jobs/waiting-work-job.ts`).
+
+What a failed renewal means is read in one place (`src/auth/renewal-outcome.ts`):
+refused by the provider (sign in again; that token is not sent again), not
+reached (the network, or the sign-in server failing: no new sign-in needed), or
+unknown, which is said as such and ends no sign-in.
 
 Provider-auth writes fail closed. If LAX cannot obtain a valid master key or
 encrypt a credential, the normal login/setup-token routes refuse the write;

@@ -19,7 +19,9 @@ import { followInterruptedWorkers, interruptedAgentId, interruptedWorkerOf, type
 import { activeWorktrees, pendingRecoveredWorktrees } from "./worktree-core.js";
 import { reconcileWorktreeBase, registerWorktreeOwnership } from "./worktree-recovery.js";
 import { setAsideFoldersDeleted } from "./worktree-set-aside.js";
+import { writeOp } from "../ops/op-store.js";
 import type { Op } from "../ops/types.js";
+import { turnCameFromPhone } from "../session/turn-starter.js";
 
 const worker: InterruptedWorker = { opId: "op_1", sessionId: "agent-field-agent-9-mxlmcu0f", parentSessionId: "chat-1", task: "Fix the guard" };
 
@@ -60,6 +62,16 @@ describe("a worker the app was running when it stopped", () => {
     await vi.waitFor(() => expect(pushed).toHaveLength(1));
     expect(pushed[0].status).toBe("succeeded");
     expect(pushed[0].result).toContain("and finished");
+  });
+
+  it("the turn its end starts is the phone's when the work it belongs to came from there", () => {
+    for (const fromPhone of [true, false]) {
+      const opId = `op_worker_${fromPhone}`, parentSessionId = `chat-of-${opId}`;
+      writeOp({ id: `${opId}_turn`, type: "chat_turn", ...(fromPhone ? { fromPhone } : {}) } as Op);
+      writeOp({ id: opId, type: "agent_spawn", parentOpId: `${opId}_turn` } as Op);
+      followInterruptedWorkers([{ ...worker, opId, parentSessionId }], { onEnd: () => () => {} });
+      expect(turnCameFromPhone(parentSessionId)).toBe(fromPhone);
+    }
   });
 
   // Its report was lost: the chat heard only where the branch was.

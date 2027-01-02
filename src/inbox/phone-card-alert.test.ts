@@ -24,7 +24,7 @@ import { acquireTurn, releaseTurn } from "../session/turn-lock.js";
 import { APP_TURN, OWNER_TURN, notePhoneTookPart, recordTurnStarter, type TurnStarter } from "../session/turn-starter.js";
 import { inboxStore } from "./index.js";
 import { startLiveApprovalCopies } from "./live-approval.js";
-import { LEFT_GRACE_MS } from "./phone-card-alert.js";
+import { LEFT_GRACE_MS, UNSEEN_LIMIT_MS } from "./phone-card-alert.js";
 import type { InboxItem } from "./types.js";
 
 const CHAT = "chat-from-phone";
@@ -43,6 +43,8 @@ function connectPhone() {
   bridge.attach({ send: () => {}, onMessage: (h) => { message = h; }, onClose: (h) => { close = h; } });
   return {
     opens: (sessionId: string) => message(JSON.stringify({ type: "subscribe", sessionId })),
+    closes: (sessionId: string) => message(JSON.stringify({ type: "unsubscribe", sessionId })),
+    shows: (chatId: string | null) => message(JSON.stringify({ type: "chat_on_screen", chatId })),
     leaves: () => close(),
   };
 }
@@ -52,6 +54,9 @@ function turn(starter: TurnStarter, phone: boolean, sessionId = CHAT): void {
   acquireTurn(sessionId, new AbortController());
   recordTurnStarter(sessionId, starter, undefined, phone);
 }
+
+/** Nobody came back: the grace for a phone with no link is over. */
+const stayAway = (): void => { vi.advanceTimersByTime(LEFT_GRACE_MS); };
 
 /** Raise a card, and come back once it is up. */
 async function card(sessionId = CHAT, opId?: string): Promise<string> {
@@ -91,8 +96,11 @@ afterEach(() => {
 describe("a card of a turn that came from the phone", () => {
   beforeEach(() => turn(OWNER_TURN, true));
 
-  it("rings at once when no phone is connected", async () => {
+  it("rings when no phone is connected and none comes back within the grace", async () => {
     await card();
+    vi.advanceTimersByTime(LEFT_GRACE_MS - 1);
+    expect(rings).toHaveLength(0);
+    vi.advanceTimersByTime(1);
     expect(rings.map((r) => r.link)).toEqual([{ sessionId: CHAT }]);
   });
 
@@ -126,15 +134,126 @@ describe("a card of a turn that came from the phone", () => {
     expect(rings).toHaveLength(0);
   });
 
-  it("rings after the grace when the phone comes back and opens no chat", async () => {
+  it("does not ring a phone that was between two links when the card went up", async () => {
+    await card();
+    vi.advanceTimersByTime(LEFT_GRACE_MS / 2);
+    connectPhone().opens(CHAT);
+    vi.advanceTimersByTime(60_000);
+    expect(rings).toHaveLength(0);
+  });
+
+  it("waits past the grace for a phone that is back and still loading the chat", async () => {
+    const phone = connectPhone();
+    phone.opens(CHAT);
+    await card();
+    phone.leaves();
+    vi.advanceTimersByTime(LEFT_GRACE_MS / 2);
+    const back = connectPhone();
+    vi.advanceTimersByTime(LEFT_GRACE_MS * 2);
+    expect(rings).toHaveLength(0);
+    back.opens(CHAT);
+    vi.advanceTimersByTime(60_000);
+    expect(rings).toHaveLength(0);
+  });
+
+  it("rings at the limit when the phone is back and never says which chat it shows", async () => {
     const phone = connectPhone();
     phone.opens(CHAT);
     await card();
     phone.leaves();
     vi.advanceTimersByTime(LEFT_GRACE_MS / 2);
     connectPhone();
-    vi.advanceTimersByTime(LEFT_GRACE_MS / 2);
+    vi.advanceTimersByTime(UNSEEN_LIMIT_MS - LEFT_GRACE_MS / 2 - 1);
+    expect(rings).toHaveLength(0);
+    vi.advanceTimersByTime(1);
     expect(rings).toHaveLength(1);
+  });
+
+  it("rings at the limit though the link keeps coming and going", async () => {
+    await card();
+    for (let at = 0; at < UNSEEN_LIMIT_MS; at += 6_000) {
+      const phone = connectPhone();
+      vi.advanceTimersByTime(3_000);
+      phone.leaves();
+      vi.advanceTimersByTime(3_000);
+    }
+    expect(rings).toHaveLength(1);
+  });
+
+  it("rings after the grace when the chat leaves the screen with the link alive, and not when it comes straight back", async () => {
+    const phone = connectPhone();
+    phone.opens(CHAT);
+    await card();
+    phone.closes(CHAT);
+    vi.advanceTimersByTime(LEFT_GRACE_MS - 1);
+    phone.opens(CHAT);
+    vi.advanceTimersByTime(60_000);
+    expect(rings).toHaveLength(0);
+    phone.closes(CHAT);
+    vi.advanceTimersByTime(LEFT_GRACE_MS);
+    expect(rings).toHaveLength(1);
+  });
+
+  describe("from a phone that says what is on its screen", () => {
+    it("rings after the grace when the chat leaves the screen, though the phone still follows it, and not when it is back in time", async () => {
+      const phone = connectPhone();
+      phone.shows(CHAT);
+      phone.opens(CHAT);
+      await card();
+      phone.shows(null);
+      vi.advanceTimersByTime(LEFT_GRACE_MS - 1);
+      phone.shows(CHAT);
+      vi.advanceTimersByTime(60_000);
+      expect(rings).toHaveLength(0);
+      phone.shows(null);
+      phone.opens(CHAT);
+      vi.advanceTimersByTime(LEFT_GRACE_MS);
+      expect(rings).toHaveLength(1);
+    });
+
+    it("gives a card that goes up while a picker covers the chat the grace too", async () => {
+      const phone = connectPhone();
+      phone.shows(null);
+      await card();
+      expect(rings).toHaveLength(0);
+      phone.shows(CHAT);
+      vi.advanceTimersByTime(60_000);
+      expect(rings).toHaveLength(0);
+      phone.shows(null);
+      await card();
+      vi.advanceTimersByTime(LEFT_GRACE_MS);
+      expect(rings).toHaveLength(2);
+    });
+
+    it("is not moved by what it follows, writes in or stops following", async () => {
+      const phone = connectPhone();
+      phone.shows(CHAT);
+      phone.opens("another");
+      phone.closes(CHAT);
+      await card();
+      vi.advanceTimersByTime(60_000);
+      expect(rings).toHaveLength(0);
+    });
+
+    it("rings after the grace when it shows another chat", async () => {
+      const phone = connectPhone();
+      phone.opens(CHAT);
+      phone.shows("another");
+      await card();
+      expect(rings).toHaveLength(0);
+      stayAway();
+      expect(rings).toHaveLength(1);
+    });
+
+    it("says it anew on each link: a new one starts as not having said", async () => {
+      const phone = connectPhone();
+      phone.shows(null);
+      phone.leaves();
+      connectPhone().opens(CHAT);
+      await card();
+      vi.advanceTimersByTime(60_000);
+      expect(rings).toHaveLength(0);
+    });
   });
 
   it("gives a phone that has just connected the grace to open the chat", async () => {
@@ -145,10 +264,11 @@ describe("a card of a turn that came from the phone", () => {
     expect(rings).toHaveLength(0);
   });
 
-  it("rings at once when the phone is on another chat, and after the grace when it goes to one", async () => {
+  it("rings after the grace when the phone is on another chat, or goes to one", async () => {
     const phone = connectPhone();
     phone.opens("another");
     await card();
+    stayAway();
     expect(rings).toHaveLength(1);
     phone.opens(CHAT);
     await card();
@@ -166,6 +286,7 @@ describe("a card of a turn that came from the phone", () => {
     vi.advanceTimersByTime(60_000);
     expect(rings).toHaveLength(0);
     const second = await card();
+    stayAway();
     expect(rings).toHaveLength(1);
     getApprovalManager().resolveApproval(second, true);
     expect(inboxStore().get(rings[0].id)?.resolvedAt).toBeTypeOf("number");
@@ -186,9 +307,11 @@ describe("a card of a turn that came from the phone", () => {
   it("holds for the turn the app starts after it, and ends with the owner's next message at the desk", async () => {
     turn(APP_TURN, false);
     await card();
+    stayAway();
     expect(rings).toHaveLength(1);
     turn(OWNER_TURN, false);
     await card();
+    stayAway();
     expect(rings).toHaveLength(1);
   });
 });
@@ -211,6 +334,7 @@ describe("a card of a turn that came from the desk", () => {
   it("follows the phone once the owner wrote into the turn from it", async () => {
     notePhoneTookPart(CHAT);
     await card();
+    stayAway();
     expect(rings).toHaveLength(1);
   });
 });
@@ -221,6 +345,7 @@ describe("a card of a worker", () => {
     op("op_worker", { type: "agent_spawn", lane: "agent", sessionId: WORKER, parentOpId: "op_phone_turn" });
     turn(OWNER_TURN, false);
     await card(WORKER, "op_worker");
+    stayAway();
     expect(rings).toHaveLength(1);
   });
 
@@ -229,6 +354,7 @@ describe("a card of a worker", () => {
     op("op_worker", { type: "agent_spawn", lane: "agent", sessionId: WORKER, parentOpId: "op_desk_turn" });
     turn(OWNER_TURN, true);
     await card(WORKER, "op_worker");
+    stayAway();
     expect(rings).toHaveLength(0);
   });
 
@@ -237,6 +363,27 @@ describe("a card of a worker", () => {
     op("op_worker", { type: "agent_spawn", lane: "agent", sessionId: WORKER, parentOpId: "op_phone_turn" });
     connectPhone().opens(CHAT);
     await card(WORKER, "op_worker");
+    vi.advanceTimersByTime(60_000);
+    expect(rings).toHaveLength(0);
+  });
+});
+
+// The new process knows the work only by its op: no turn on record, no phone link yet.
+describe("a card asked again after a restart", () => {
+  beforeEach(() => op("op_cut_off", { sessionId: CHAT, fromPhone: true }));
+
+  it("rings the phone its turn came from when it does not come back", async () => {
+    await card(CHAT, "op_cut_off");
+    stayAway();
+    expect(rings).toHaveLength(1);
+  });
+
+  it("does not ring one that reconnects to the chat", async () => {
+    await card(CHAT, "op_cut_off");
+    vi.advanceTimersByTime(LEFT_GRACE_MS / 2);
+    const phone = connectPhone();
+    vi.advanceTimersByTime(LEFT_GRACE_MS);
+    phone.opens(CHAT);
     vi.advanceTimersByTime(60_000);
     expect(rings).toHaveLength(0);
   });

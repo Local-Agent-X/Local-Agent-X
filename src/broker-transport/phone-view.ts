@@ -7,19 +7,28 @@
 //     a dead one (a phone the system froze) within about 30 s. The loopback
 //     /ws/chat socket behind it is no such fact: the desktop holds both its ends,
 //     so it stays open and answers its own heartbeat whatever the phone does.
-//   - which chat did it last name? The phone subscribes each time it opens a chat
-//     and on every new link, and draws only that chat's frames.
-// Not known: the phone sends nothing when it goes from a chat to another screen,
-// or to the background with its link still up. Until the link drops it reads as
-// still showing that chat.
+//   - which chat is on its screen? It says so itself (`chat_on_screen`), on each
+//     change and on each new link: a chat's id, or null for none (Home, an app, a
+//     sheet over the chat, the lock screen, the background). A chat off the screen
+//     stays subscribed, for the reply being written and a call.
+//   - a phone on an older version never says that. It subscribes each time it opens
+//     a chat, and on every new link once that chat's history has loaded, so the chat
+//     it last named is the one it shows, until its link drops.
 
-/** `showing`: this chat is the one it opened last. `elsewhere`: it opened another.
- *  `connecting`: its link is up and it has not named a chat on it yet.
- *  `away`: no phone is connected. */
+/** `showing`: this chat is on its screen. `elsewhere`: another is, or none.
+ *  `connecting`: its link is up and it has said nothing yet. `away`: no phone is
+ *  connected. */
 export type PhoneView = "showing" | "elsewhere" | "connecting" | "away";
 
-/** A phone's open chat channel → the chat it last named on it. */
-const links = new Map<object, string | null>();
+interface PhoneLink {
+  /** The chat it shows: null for none, undefined while it has not said. */
+  chat?: string | null;
+  /** It says what is on its screen, so the other frames it sends don't decide it. */
+  tells?: true;
+}
+
+/** Each phone's open chat channel. */
+const links = new Map<object, PhoneLink>();
 const listeners = new Set<() => void>();
 
 function changed(): void {
@@ -28,7 +37,7 @@ function changed(): void {
 
 /** A phone's chat channel opened. */
 export function phoneLinkOpened(link: object): void {
-  links.set(link, null);
+  links.set(link, {});
   changed();
 }
 
@@ -37,28 +46,38 @@ export function phoneLinkClosed(link: object): void {
   if (links.delete(link)) changed();
 }
 
-/** A frame the phone sent on an open channel: opening a chat and writing in one
- *  both say which chat it shows. */
-export function notePhoneFrame(link: object, text: string): void {
-  if (!links.has(link)) return;
-  let frame: { type?: unknown; sessionId?: unknown } | null;
-  try { frame = JSON.parse(text) as typeof frame; } catch { return; }
-  if (typeof frame?.sessionId !== "string" || !frame.sessionId) return;
-  const shown = links.get(link);
-  let next = shown;
-  if (frame.type === "subscribe" || frame.type === "chat" || frame.type === "inject") next = frame.sessionId;
-  else if (frame.type === "unsubscribe" && shown === frame.sessionId) next = null;
-  if (next === shown) return;
-  links.set(link, next ?? null);
+/** A frame the phone sent on an open channel. True when it was for this module
+ *  alone, so there is nothing in it for the chat server. */
+export function notePhoneFrame(link: object, text: string): boolean {
+  const phone = links.get(link);
+  let frame: { type?: unknown; sessionId?: unknown; chatId?: unknown } | null;
+  try { frame = JSON.parse(text) as typeof frame; } catch { return false; }
+  if (frame?.type === "chat_on_screen") {
+    const { chatId } = frame;
+    if (phone && (chatId === null || (typeof chatId === "string" && chatId))) {
+      phone.tells = true;
+      show(phone, chatId);
+    }
+    return true;
+  }
+  if (!phone || phone.tells || typeof frame?.sessionId !== "string" || !frame.sessionId) return false;
+  if (frame.type === "subscribe" || frame.type === "chat" || frame.type === "inject") show(phone, frame.sessionId);
+  else if (frame.type === "unsubscribe" && phone.chat === frame.sessionId) show(phone, null);
+  return false;
+}
+
+function show(phone: PhoneLink, chat: string | null): void {
+  if (phone.chat === chat) return;
+  phone.chat = chat;
   changed();
 }
 
 /** Where the phone is, for chat `sessionId`. With several, the nearest counts. */
 export function phoneViewOf(sessionId: string): PhoneView {
-  const shown = [...links.values()];
+  const shown = [...links.values()].map((phone) => phone.chat);
   if (shown.length === 0) return "away";
   if (shown.includes(sessionId)) return "showing";
-  return shown.includes(null) ? "connecting" : "elsewhere";
+  return shown.includes(undefined) ? "connecting" : "elsewhere";
 }
 
 /** Hear that a phone connected, left or opened another chat. */

@@ -122,7 +122,7 @@ export class ChatBridge implements ChatChannel {
       const whole = chunks.incoming(text); // null: the phone's hello, or part of a frame
       if (whole === null) return;
       resume.fromPhone(whole);
-      notePhoneFrame(transport, whole);
+      if (notePhoneFrame(transport, whole)) return; // what is on its screen: no chat frame
       this.toServer(whole); // phone frame → server
     });
     // The chat data channel closed (the peer is rebuilding after a reconnect). Drop the

@@ -18,7 +18,9 @@
 import { readOpMessages } from "../canonical-loop/index.js";
 import { createLogger } from "../logger.js";
 import { OP_TYPE } from "../ops/op-types.js";
+import { opCameFromPhone } from "../ops/op-starter.js";
 import type { Op } from "../ops/types.js";
+import { notePhoneTookPart } from "../session/turn-starter.js";
 import { pushCompletionToParent } from "./handler-completion.js";
 import { pendingRecoveredWorktrees } from "./worktree-core.js";
 import { claimRecoveredWorktree } from "./worktree-recovery.js";
@@ -62,6 +64,9 @@ export function interruptedAgentId(sessionId: string): string | null {
 /** Wait for each resumed worker to end, then keep its work and tell its chat. */
 export function followInterruptedWorkers(workers: readonly InterruptedWorker[], deps: InterruptedWorkerDeps): void {
   for (const worker of workers) {
+    // Whose message a chat last answered died with the process too. The turn its
+    // worker's end starts is for the person who sent the worker off from the phone.
+    if (opCameFromPhone(worker.opId)) notePhoneTookPart(worker.parentSessionId);
     const agentId = interruptedAgentId(worker.sessionId);
     if (!agentId) continue;
     logger.info(`[interrupted] ${agentId} was running when the app stopped; it resumed, and its work is kept when it ends`);

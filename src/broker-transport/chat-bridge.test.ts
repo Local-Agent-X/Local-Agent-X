@@ -4,6 +4,7 @@
 
 import { describe, it, expect } from "vitest";
 import { ChatBridge, stampMobileOrigin, type LoopbackChatSocket } from "./chat-bridge.js";
+import { phoneViewOf } from "./phone-view.js";
 import type { ControlTransport } from "../screen-stream/peer.js";
 import { MAX_CHUNK_CHARS } from "./vendor/protocol.js";
 
@@ -251,6 +252,22 @@ describe("ChatBridge", () => {
         { type: "subscribe", sessionId: "s1" },
         { type: "chat", sessionId: "s1", message: "still there?", origin: "mobile" },
       ]);
+    });
+
+    it("keeps what the phone says is on its screen, and passes by one it cannot read: neither goes to the server or is answered", () => {
+      const { transport, sockets } = reopening();
+      const sentBefore = transport.sent.length;
+      transport.emit({ type: "chat_on_screen", chatId: "in-sight" });
+      expect(phoneViewOf("in-sight")).toBe("showing");
+      for (const chatId of [undefined, 7, "", {}, ["other"]]) transport.emit({ type: "chat_on_screen", chatId });
+      transport.emit({ type: "chat_on_screen", sessionId: "other" });
+      expect([phoneViewOf("in-sight"), phoneViewOf("other")]).toEqual(["showing", expect.not.stringMatching("showing")]);
+      transport.emit({ type: "chat_on_screen", chatId: null });
+      expect(phoneViewOf("in-sight")).not.toBe("showing");
+      sockets[0]!.open();
+      expect(sockets[0]!.sentFrames).toEqual([]);
+      expect(transport.sent).toHaveLength(sentBefore);
+      transport.drop();
     });
 
     it("forgets an unsubscribed chat, and does not reopen after the channel or the bridge closed", () => {

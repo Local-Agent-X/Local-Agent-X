@@ -141,8 +141,10 @@ describe("Manager template", () => {
     expect(mgr).toBeDefined();
     expect(mgr!.role).toBe("manager");
     expect(mgr!.allowedTools).toContain("agent_escalate");
-    expect(mgr!.defaultModel?.provider).toBe("anthropic");
-    expect(mgr!.defaultModel?.model).toBe("claude-opus-4-8");
+  });
+
+  it("like every built-in, names no provider: it runs on the user's", () => {
+    expect(AgentCatalog.getInstance().list().filter((d) => d.id.startsWith("builtin-") && d.defaultModel).map((d) => d.id)).toEqual([]);
   });
 });
 

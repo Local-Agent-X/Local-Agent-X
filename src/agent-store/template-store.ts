@@ -49,6 +49,9 @@ export interface AgentTemplate {
    *  through. Chunk 4 owns the per-template seed values; this chunk
    *  only adds the field. */
   defaultModel?: AgentModelPin;
+  /** On the built-in Manager: the pin it used to ship with was taken off once,
+   *  so one here now is the user's. Written only by the store. */
+  shippedPinDropped?: true;
   providerStrategy?: AgentProviderStrategy;
   /** Present on a personal agent (agents/personal.ts). Written only by that
    *  module: the generic template routes never set or change it. */
@@ -66,7 +69,7 @@ export class AgentTemplateStore {
   private static instance: AgentTemplateStore | undefined;
   private templates: AgentTemplate[] = [];
 
-  private constructor() { this.load(); this.migrateStripDeprecatedOrgFields(); this.migrateAppBuilderCodexStrategy(); this.migrateAppBuilderAnthropicStrategy(); this.migrateManagerModel(); this.migrateAppBuilderPersona(); this.migrateDeepResearcherMethod(); this.seedDefaults(); this.refreshBuiltInTools(); }
+  private constructor() { this.load(); this.migrateStripDeprecatedOrgFields(); this.migrateAppBuilderCodexStrategy(); this.migrateAppBuilderAnthropicStrategy(); this.migrateAppBuilderPersona(); this.migrateDeepResearcherMethod(); this.seedDefaults(); this.dropShippedManagerPin(); this.refreshBuiltInTools(); }
 
   /**
    * Strip deprecated org-membership fields from persisted templates.
@@ -132,19 +135,21 @@ export class AgentTemplateStore {
   }
 
   /**
-   * Bump the manager template's default model when the prior flagship
-   * (Opus 4.7) ships a successor (Opus 4.8). Only rewrites templates still
-   * pinned to the OLD default — a user who picked a different model keeps it.
-   * Idempotent: already on 4.8 (or anything else) → left alone.
+   * The Manager shipped pinned to a Claude model, which nobody had chosen: a
+   * user without Claude had a Manager that could not run. Built-ins follow the
+   * user's provider, so a stored copy still on a pin it shipped with loses it,
+   * once. Any other pin is the user's, and so is the same one set after this.
    */
-  private migrateManagerModel(): void {
+  private dropShippedManagerPin(): void {
     const t = this.templates.find(x => x.id === "builtin-manager");
-    if (!t?.defaultModel) return;
-    if (t.defaultModel.provider !== "anthropic" || t.defaultModel.model !== "claude-opus-4-7") return;
-    t.defaultModel = { provider: "anthropic", model: "claude-opus-4-8" };
-    t.updatedAt = Date.now();
+    if (!t || t.shippedPinDropped) return;
+    const pin = t.defaultModel;
+    if (pin?.provider === "anthropic" && (pin.model === "claude-opus-4-7" || pin.model === "claude-opus-4-8")) {
+      delete t.defaultModel;
+      logger.info("[agents] builtin-manager follows the user's provider: dropped the Claude model it shipped with");
+    }
+    t.shippedPinDropped = true;
     this.persist();
-    logger.info("[agents] migrated builtin-manager default model: claude-opus-4-7 → claude-opus-4-8");
   }
 
   /**

@@ -1,10 +1,11 @@
 // `updatedAt` is a personal agent's version (agents/personal.ts), so every
 // update must move it, whatever the clock says.
-import { rmSync } from "node:fs";
+import { rmSync, writeFileSync } from "node:fs";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { AgentTemplateStore } from "./template-store.js";
 import { templatesFile } from "./paths.js";
+import { builtInTemplateDefaults } from "./template-defaults.js";
 
 const fresh = () => { rmSync(templatesFile(), { force: true }); AgentTemplateStore._resetForTest(); };
 beforeEach(fresh);
@@ -31,5 +32,36 @@ describe("the stamp an update leaves", () => {
     expect(store.update(id, { icon: "c" })!.updatedAt).toBe(1_003);
     AgentTemplateStore._resetForTest();
     expect(AgentTemplateStore.getInstance().get(id)!.updatedAt).toBe(1_003);
+  });
+});
+
+describe("the model a built-in agent runs on", () => {
+  const manager = () => AgentTemplateStore.getInstance().get("builtin-manager")!;
+  const stored = (model: object) => {
+    const template = builtInTemplateDefaults().find((t) => t.id === "builtin-manager")!;
+    writeFileSync(templatesFile(), JSON.stringify([{ ...template, ...model, createdAt: 1, updatedAt: 1 }]));
+    AgentTemplateStore._resetForTest();
+  };
+
+  it("is the user's: no built-in ships naming a provider", () => {
+    expect(builtInTemplateDefaults().filter((t) => t.defaultModel)).toEqual([]);
+  });
+
+  it.each(["claude-opus-4-7", "claude-opus-4-8"])("a stored Manager loses the %s it shipped with", (model) => {
+    stored({ defaultModel: { provider: "anthropic", model } });
+    expect(manager().defaultModel).toBeUndefined();
+  });
+
+  it("a Manager the user put on another model keeps it", () => {
+    const defaultModel = { provider: "anthropic", model: "claude-sonnet-5-5" };
+    stored({ defaultModel });
+    expect(manager().defaultModel).toEqual(defaultModel);
+  });
+
+  it("the same model chosen by the user afterwards stays, over a restart", () => {
+    const defaultModel = { provider: "anthropic" as const, model: "claude-opus-4-8" };
+    AgentTemplateStore.getInstance().update("builtin-manager", { defaultModel });
+    AgentTemplateStore._resetForTest();
+    expect(manager().defaultModel).toEqual(defaultModel);
   });
 });

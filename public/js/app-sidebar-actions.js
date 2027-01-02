@@ -20,10 +20,7 @@ function onlyOnThisPage(r, chat) {
 // ── Pin actions ──
 function togglePinChat(id, e) {
   e.stopPropagation();
-  const idx = pinnedChatIds.indexOf(id);
-  if (idx >= 0) pinnedChatIds.splice(idx, 1);
-  else pinnedChatIds.push(id);
-  savePinnedChats(); renderSidebar();
+  return setChatPinned(id, !isChatPinned(id)); // sidebar-pins.js
 }
 
 // ── Project CRUD ──

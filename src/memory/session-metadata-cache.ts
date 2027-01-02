@@ -11,6 +11,7 @@
 import { appendFileSync, existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Session } from "../types.js";
+import { lastReplyOf, type LastReply } from "../session/last-reply.js";
 import { sessionModeOf } from "../session/mode.js";
 import { atomicWriteFileSync } from "./utils.js";
 import { readSessionLog, listSessionIds } from "./session-message-log.js";
@@ -18,8 +19,9 @@ import { createLogger } from "../logger.js";
 
 const logger = createLogger("memory.session-store");
 
-/** One session's row in the sessions-list projection. */
-export interface SessionMetadata {
+/** One session's row in the sessions-list projection. A row saved before its last reply
+ *  was noted here says nothing of it until the chat is saved again. */
+export interface SessionMetadata extends LastReply {
   id: string;
   title: string;
   updatedAt: number;
@@ -75,6 +77,7 @@ export function metadataOf(session: Session): SessionMetadata {
     ...(session.removedAt ? { removedAt: session.removedAt } : {}),
     ...(session.restoredAt ? { restoredAt: session.restoredAt } : {}),
     ...(session.filedAt ? { filedAt: session.filedAt } : {}),
+    ...lastReplyOf(session.messages),
   };
 }
 

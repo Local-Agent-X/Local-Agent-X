@@ -9,6 +9,9 @@
 // used last. The order is kept on the desktop (/api/sidebar/order,
 // src/session/sidebar-order.ts), with a copy here for the first paint.
 //
+// A drag sends the move itself beside the list as it then looks here, so one made
+// on the phone or in another window meanwhile is kept too.
+//
 // The lists: projects, code-folders, chats, pinned-chats, no-folder, apps, and
 // in:<project id> for the chats of one project or folder.
 //
@@ -56,16 +59,18 @@ function applySidebarOrder(lists) {
   renderSidebar();
 }
 
-async function saveSidebarOrder(list, ids) {
+/** Save a list's order; `move`, the one row that was moved and the row it now follows. */
+async function saveSidebarOrder(list, ids, move) {
   const before = sidebarOrderLists;
   const next = { ...before };
   if (ids.length) next[list] = ids; else delete next[list];
   applySidebarOrder(next);
   try {
-    const r = await apiFetch('/api/sidebar/order', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ list, ids }) });
+    const r = await apiFetch('/api/sidebar/order', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(move ? { list, ids, move } : { list, ids }) });
     if (!r.ok) throw new Error(`HTTP ${r.status}`);
   } catch (e) {
-    applySidebarOrder(before);
+    // Put back, unless the desktop has said since how the lists are.
+    if (sidebarOrderLists === next) applySidebarOrder(before);
     alert('Couldn\'t save the new order: ' + (e?.message || e));
   }
 }
@@ -90,7 +95,8 @@ function sidebarRowMoved(rows, row, listEl, changed) {
   if (!changed) { renderSidebar(); return; }
   const shown = rows.map(el => el.dataset.orderId);
   const focused = row.contains(document.activeElement);
-  saveSidebarOrder(list, [...shown, ...(sidebarOrderDrawn[list] || []).filter(id => !shown.includes(id))]);
+  const id = row.dataset.orderId;
+  saveSidebarOrder(list, [...shown, ...(sidebarOrderDrawn[list] || []).filter(x => !shown.includes(x))], { id, after: shown[shown.indexOf(id) - 1] || null });
   // Redrawn: the focus goes back to the row, so the next Alt+arrow moves it on.
   if (!focused) return;
   const now = [...document.querySelectorAll('[data-order-list]')].find(el => el.dataset.orderList === list);
@@ -99,8 +105,8 @@ function sidebarRowMoved(rows, row, listEl, changed) {
   if (button) button.focus();
 }
 
-/** Once, when the app starts: the lists become movable and the saved order is read. */
+/** Once, when the app starts: the lists become movable, and the saved order and pins are read. */
 function startSidebarOrder() {
   for (const id of ['project-list', 'chat-list']) laxDragOrder.wire(document.getElementById(id), '.order-row', false, sidebarRowMoved);
-  return apiJson('/api/sidebar/order').then(d => { if (d && d.order) applySidebarOrder(d.order); }).catch(() => { /* the copy here stands */ });
+  return apiJson('/api/sidebar/order').then(d => { if (d && d.order) applySidebarOrder(d.order); return d && takeSavedPins(d.pins); }).catch(() => { /* the copy here stands */ });
 }

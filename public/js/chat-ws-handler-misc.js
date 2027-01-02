@@ -74,8 +74,8 @@ function handleSettingsChanged(msg) {
     _providersCacheTime = 0;
     if (typeof loadProviders === 'function') loadProviders().then(() => updateStatusBar()).catch(() => {});
   }
-  // A sidebar list was put in a new order, here or in another window (sidebar-order.js).
-  if (msg.settings.sidebarOrder && typeof applySidebarOrder === 'function') applySidebarOrder(msg.settings.sidebarOrder);
+  // A sidebar list was put in a new order or a chat pinned, here, in another window or on the phone (sidebar-pins.js).
+  if (typeof applySidebarSettings === 'function') applySidebarSettings(msg.settings.sidebarOrder, msg.settings.pinnedChats);
   refreshChangedPanels(msg);
   // A local-runtime sweep found a different set (bootstrap-services.ts): the
   // picker re-reads the list, so "Local Models" appears without the user

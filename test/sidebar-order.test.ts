@@ -7,7 +7,7 @@ import { join } from "node:path";
 import { Window } from "happy-dom";
 
 const scripts = [
-  "shared-escape.js", "drag-order.js", "sidebar-order.js", "sidebar-mode.js", "sidebar-menus.js",
+  "shared-escape.js", "drag-order.js", "sidebar-order.js", "sidebar-mode.js", "sidebar-pins.js", "sidebar-menus.js",
   "app-sidebar-actions.js", "app-sidebar-render.js",
 ].map((name) => readFileSync(join(process.cwd(), "public", "js", name), "utf-8"));
 
@@ -95,7 +95,7 @@ describe("the Chat side", () => {
     expect(s.ids("chats")).toEqual(["a", "b", "c"]);
     expect(s.labels()).toEqual(["Today", "Older"]);
     s.drag("c", "a", "above");
-    expect(s.saved).toEqual([{ list: "chats", ids: ["c", "a", "b"] }]);
+    expect(s.saved).toEqual([{ list: "chats", ids: ["c", "a", "b"], move: { id: "c", after: null } }]);
     expect(s.ids("chats")).toEqual(["c", "a", "b"]);
     expect(s.labels()).toEqual(["Your order"]);
   });
@@ -122,7 +122,7 @@ describe("the Chat side", () => {
     expect(s.saved).toEqual([]);
     expect(s.ids("in:p")).toEqual(["p1", "p2"]);
     s.drag("p2", "p1", "above");
-    expect(s.saved).toEqual([{ list: "in:p", ids: ["p2", "p1"] }]);
+    expect(s.saved).toEqual([{ list: "in:p", ids: ["p2", "p1"], move: { id: "p2", after: null } }]);
   });
 
   it("moves a project, keeping the ones behind More in the saved order, and then shows them all", async () => {
@@ -131,7 +131,7 @@ describe("the Chat side", () => {
     await s.start();
     expect(s.ids("projects")).toEqual(["p1", "p2", "p3", "p4"]);
     s.drag("p4", "p1", "above");
-    expect(s.saved).toEqual([{ list: "projects", ids: ["p4", "p1", "p2", "p3", "p5"] }]);
+    expect(s.saved).toEqual([{ list: "projects", ids: ["p4", "p1", "p2", "p3", "p5"], move: { id: "p4", after: null } }]);
     expect(s.ids("projects")).toEqual(["p4", "p1", "p2", "p3", "p5"]);
   });
 });
@@ -148,7 +148,7 @@ describe("the Code side", () => {
     web.getBoundingClientRect = () => ({ top: 0, height: 100, left: 0, width: 100 });
     s.fire(s.row("s2"), "dragover", 90);
     s.fire(s.row("f1"), "dragend");
-    expect(s.saved).toEqual([{ list: "code-folders", ids: ["f2", "f1"] }]);
+    expect(s.saved).toEqual([{ list: "code-folders", ids: ["f2", "f1"], move: { id: "f1", after: "f2" } }]);
     expect(s.ids("code-folders")).toEqual(["f2", "f1"]);
     expect(s.row("f1").textContent).toContain("s1");
   });
@@ -159,7 +159,7 @@ describe("the Code side", () => {
     expect(s.drag("s1", "other", "below")).toBe(false);
     expect(s.drag("s1", "loose", "below")).toBe(false);
     s.drag("s1", "s2", "below");
-    expect(s.saved).toEqual([{ list: "in:f1", ids: ["s2", "s1"] }]);
+    expect(s.saved).toEqual([{ list: "in:f1", ids: ["s2", "s1"], move: { id: "s1", after: "s2" } }]);
     expect(s.row("s1").textContent).toContain("lead");
   });
 

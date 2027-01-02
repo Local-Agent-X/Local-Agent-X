@@ -31,10 +31,14 @@ import type { MemoryIndex, SessionStore } from "../memory/index.js";
 import { repointFile } from "../memory/index-sync.js";
 import type { SessionMetadata } from "../memory/session-metadata-cache.js";
 import { isHiddenFromChatLists } from "../memory/synthetic-sessions.js";
+import { createLogger } from "../logger.js";
 import { tombstoneErasedSession } from "../sync/session-tombstones.js";
 import { forgetRestriction } from "../threat/chat-restriction.js";
 import type { Session } from "../types.js";
 import { parseMessagingSessionTarget } from "./channel-registry.js";
+import { forgetSidebarChat } from "./sidebar-order.js";
+
+const logger = createLogger("session.remove");
 
 /**
  * Whether a chat belongs in the user's chat lists: the sidebar, the phone's
@@ -66,6 +70,7 @@ export async function removeChatFromLists(deps: ChatRemovalDeps, id: string, now
   // A later updatedAt is what makes sync carry the mark to another machine (sync/session-log-ahead.ts).
   session.updatedAt = now;
   await deps.saveSession(session);
+  forgetBeside(id, [forgetSidebarChat]);
   return true;
 }
 
@@ -145,10 +150,6 @@ async function eraseLocalCopies(deps: ChatRemovalDeps, id: string): Promise<bool
   // Wait out a pending write, then forget the cached copy so nothing saves it back.
   await deps.flushSession(id);
   deps.dropSession(id);
-  forgetRestriction(id);
-  forgetSessionContextReading(id);
-  forgetAnswered(id);
-  forgetSessionPromptPins(id);
   const transcripts = deps.sessionStore.erase(id);
   for (const p of transcripts) deps.memoryIndex.forgetChunksAtPath(p);
   const summary = join(deps.dataDir, "memory", "session-summaries", `${id}.md`);
@@ -157,7 +158,20 @@ async function eraseLocalCopies(deps: ChatRemovalDeps, id: string): Promise<bool
     unlinkSync(summary);
     deps.memoryIndex.forgetChunksAtPath(summary);
   }
+  forgetBeside(id, [forgetRestriction, forgetSessionContextReading, forgetAnswered, forgetSessionPromptPins, forgetSidebarChat]);
   return transcripts.length > 0 || hadSummary;
+}
+
+/** What is kept about a chat beside its transcript. The chat is gone by now, and
+ *  one of these that cannot be saved stops neither the rest nor the next chat. */
+function forgetBeside(id: string, forgets: ReadonlyArray<(id: string) => void>): void {
+  for (const forget of forgets) {
+    try {
+      forget(id);
+    } catch (e) {
+      logger.warn(`[session] ${forget.name} failed for ${id}: ${(e as Error).message}`);
+    }
+  }
 }
 
 let bound: ChatRemovalDeps | null = null;

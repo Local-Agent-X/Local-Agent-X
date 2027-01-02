@@ -18,7 +18,8 @@ import { newestOwnWords } from "./newest-own-words.js";
 import { currentHumanText } from "./unnamed-delete-gate.js";
 import { splitShellSegments, tokenizeCommand } from "../security/layer/shell-lex.js";
 import { isAppWritten, isHarnessRow } from "../harness-rows.js";
-import { askedQuestionOf, closesTurn, type AskedQuestion } from "../tool-registry.js";
+import { questionsAsked } from "../session/last-reply.js";
+import { closesTurn } from "../tool-registry.js";
 
 /** What was said around this call: the user's latest message and the
  *  agent's words it answered, absent when the rows do not say which those
@@ -50,17 +51,6 @@ const CONDITION =
  *  A target's own name is no exception: the model writes the command, so it
  *  could make the refusal's words its targets. */
 const UNJUDGED_LETTER = /[^\P{L}a-zA-Z]|[a-zA-Z]\p{M}/u;
-
-/** The questions an assistant row's tool calls put to the user. */
-function questionsAsked(calls: readonly ChatCompletionMessageToolCall[]): AskedQuestion[] {
-  return calls.flatMap((call) => {
-    if (call.type !== "function") return [];
-    let args: unknown;
-    try { args = JSON.parse(call.function.arguments); } catch { return []; } // no readable question in it
-    const asked = args && typeof args === "object" ? askedQuestionOf(call.function.name, args as Record<string, unknown>) : undefined;
-    return asked ? [asked] : [];
-  });
-}
 
 /**
  * The words the turn before row `end` closed on, or null when its rows do not

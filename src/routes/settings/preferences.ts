@@ -11,7 +11,7 @@ import { getRuntimeConfig, patchConfigFile, readConfigFile } from "../../config.
 import { canonicalProviderId } from "../../providers/provider-ids.js";
 import { unsafeWorkspaceReason } from "../../workspace/workspace-location.js";
 import { levenshtein } from "../../edit-distance.js";
-import { saveSidebarOrder, sidebarOrder } from "../../session/sidebar-order.js";
+import { adoptChatPins, pinnedChats, saveSidebarOrder, setChatPinned, sidebarOrder } from "../../session/sidebar-order.js";
 import { hasOperatorBearer } from "../../server/ws-operator-auth.js";
 
 /**
@@ -162,16 +162,23 @@ const handleSidebarPinRoutes: RouteHandler = async (method, url, req, res, ctx, 
   return false;
 };
 
-/** The order the user dragged the sidebar's lists into (session/sidebar-order.ts). */
+/** The order the user dragged the sidebar's lists into, and their pinned chats
+ *  (session/sidebar-order.ts). One POST makes one change: `{list, ids, move?}`,
+ *  `{pin, pinned}`, or `{adoptPins}`, a window's own pins from before they were
+ *  kept here. The answer is always the whole of both. */
 const handleSidebarOrderRoutes: RouteHandler = async (method, url, req, res, ctx, _role) => {
   if (url.pathname !== "/api/sidebar/order" || (method !== "GET" && method !== "POST")) return false;
   if (method === "POST") {
     const body = await safeParseBody(req);
-    const refused = saveSidebarOrder(body?.list, body?.ids);
+    const ofPins = body?.pin !== undefined || body?.adoptPins !== undefined;
+    const refused = body?.pin !== undefined ? setChatPinned(body.pin, body.pinned)
+      : ofPins ? adoptChatPins(body?.adoptPins)
+      : saveSidebarOrder(body?.list, body?.ids, body?.move);
     if (refused) { jsonResponse(res, 400, { error: refused }, req); return true; }
-    ctx.broadcastAll({ type: "settings_changed", settings: { sidebarOrder: sidebarOrder() } });
+    if (ofPins) ctx.broadcastAll({ type: "settings_changed", settings: { pinnedChats: pinnedChats() } });
+    else ctx.broadcastAll({ type: "settings_changed", settings: { sidebarOrder: sidebarOrder() } });
   }
-  jsonResponse(res, 200, { order: sidebarOrder() }, req);
+  jsonResponse(res, 200, { order: sidebarOrder(), pins: pinnedChats() }, req);
   return true;
 };
 

@@ -148,6 +148,10 @@ export const DEVICE_HTTP_ROUTES: ReadonlyArray<{ path: RegExp; methods: readonly
   // desktop's own does. The desktop's /api/updates routes stay out.
   { path: /^\/api\/updates\/phone$/, methods: ["GET"] },
   { path: /^\/api\/updates\/phone\/(?:start|restart-now|cancel-restart)$/, methods: ["POST"] },
+  // The sidebar's order and pinned chats (session/sidebar-order.ts): the phone
+  // shows its lists as the desktop does, moves a row, pins a chat. Ids only, both
+  // ways. Exactly this path: /api/sidebar/pins, the desktop's pinned pages, stays out.
+  { path: /^\/api\/sidebar\/order$/, methods: ["GET", "POST"] },
 ];
 
 /** The prefixes that name a file by its path, whose path is checked here too. */

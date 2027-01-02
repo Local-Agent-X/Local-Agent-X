@@ -26,7 +26,8 @@ export type SessionEventFrame = { type: "event"; sessionId: string; event: Serve
 
 export type GlobalFrame =
   | SessionEventFrame
-  | { type: "active_chats"; sessionIds: string[] }
+  /** The chats a turn is running in, and those an approval card waits in. */
+  | { type: "active_chats"; sessionIds: string[]; waitingIds: string[] }
   | { type: "session_snapshot"; sessionId: string; liveOpIds: string[]; messageCount: number; planMode: boolean; learningNotices: unknown[] }
   | { type: "pong"; ts: number }
   /** A reply to a control frame the server could not act on (an agent control

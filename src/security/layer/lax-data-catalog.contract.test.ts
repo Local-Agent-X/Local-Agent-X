@@ -104,7 +104,12 @@ function scan(): { names: Map<string, Set<string>>; dynamic: Set<string> } {
       const arg = m[1]!.trim();
       const quoted = /^["'`]([^"'`$]+)["'`]$/.exec(arg)?.[1];
       const name = quoted ?? (/^\w+$/.test(arg) ? literals.get(arg) : undefined);
-      if (name !== undefined) { add(name, where); continue; }
+      if (name !== undefined) {
+        add(name, where);
+        // The copies util/json-store.ts keeps beside such a file.
+        if (/\bkeepsLastGood:\s*true/.test(source)) for (const copy of ["last-good", "unreadable"]) add(`${name}.${copy}`, where);
+        continue;
+      }
       const key = `${where}: ${arg}`;
       dynamic.add(key);
       for (const n of dynamicNames[key] ?? []) add(n, where);

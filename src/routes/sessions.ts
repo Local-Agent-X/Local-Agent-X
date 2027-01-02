@@ -1,5 +1,6 @@
 import type { SessionSummary } from "../broker-transport/vendor/index.js";
 import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { listActiveChatIds, listWaitingChatIds } from "../chat-ws/broadcast.js";
 import { isHarnessRow } from "../harness-rows.js";
 import { join } from "node:path";
 import type { RouteHandler } from "../server-context.js";
@@ -16,6 +17,12 @@ import { handleSessionRemovalRoutes } from "./session-remove.js";
 import { agentBindings, isStandingChat } from "../session/agent-binding.js";
 import { roomStore } from "../rooms/room-store.js";
 import { fileChat } from "../session/file-chat.js";
+import type { LastReply } from "../session/last-reply.js";
+
+/** A chat in the list. `activity`: what it is doing as the list is read, which the
+ *  `active_chats` frame then keeps current: an approval card waits in it, a turn runs
+ *  in it, or neither. */
+export type ListedChat = SessionSummary & LastReply & { activity: "approval" | "working" | "idle" };
 
 /** A hit of the cross-session search: where in which chat the text was found. */
 export interface SessionSearchHit {
@@ -102,11 +109,14 @@ export const handleSessionRoutes: RouteHandler = async (method, url, req, res, c
     // a room says which room it is (rooms/room-store.ts), so the phone lists it with the agents.
     const bindings = agentBindings();
     const rooms = new Map(roomStore().list().map((room) => [room.chatId, room.id]));
-    const visible: SessionSummary[] = all.filter(isListedChat).map((row) => {
+    const waiting = new Set(listWaitingChatIds());
+    const working = new Set(listActiveChatIds());
+    const visible: ListedChat[] = all.filter(isListedChat).map((row) => {
       const binding = bindings.get(row.id);
       const roomId = rooms.get(row.id);
-      if (roomId) return { ...row, roomId };
-      return binding && isStandingChat(binding) ? { ...row, agentId: binding.agentId } : row;
+      const listed: ListedChat = { ...row, activity: waiting.has(row.id) ? "approval" : working.has(row.id) ? "working" : "idle" };
+      if (roomId) return { ...listed, roomId };
+      return binding && isStandingChat(binding) ? { ...listed, agentId: binding.agentId } : listed;
     });
     json(200, visible);
     return true;

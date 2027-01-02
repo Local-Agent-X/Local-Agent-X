@@ -28,9 +28,29 @@ export function securitySettingsLine(): string {
  * off that LAX "doesn't have a single sandbox mode switch" (2026-10-03).
  */
 export function userOnlyControlsLine(): string {
-  const places = [...new Set(AGENT_DENIED_ROUTES.flatMap((r) => (r.place ? [r.place] : [])))];
-  const named = places.join("; ");
+  const named = placesByTab(AGENT_DENIED_ROUTES.flatMap((r) => (r.place ? [r.place] : []))).join("; ");
   return `- **The user's alone through the UI** (no API route of yours changes these): ${named}. Where a dedicated tool exists, it may act on the user's explicit request — \`setting\` for a security field the user asks you to change (widening asks them to confirm), \`request_secret\` for a secret, \`mcp_add_server\` for an MCP server. Without one, say it is theirs to change and where, and do not look for another way.`;
+}
+
+/** Each place once, those under one Settings tab said together: the tab's name
+ *  was repeated for every control in it, on every turn. A tab named on its own
+ *  as well as through its parts says so ("Security itself, and its …"). */
+function placesByTab(places: readonly string[]): string[] {
+  const tabs = new Map<string, { whole: boolean; parts: string[] }>();
+  const elsewhere: string[] = [];
+  for (const place of new Set(places)) {
+    const [root, tab, ...part] = place.split(" → ");
+    if (root !== "Settings" || !tab) { elsewhere.push(place); continue; }
+    const entry = tabs.get(tab) ?? { whole: false, parts: [] };
+    if (part.length > 0) entry.parts.push(part.join(" → "));
+    else entry.whole = true;
+    tabs.set(tab, entry);
+  }
+  const named = [...tabs].map(([tab, { whole, parts }]) => {
+    if (parts.length === 0) return `Settings → ${tab}`;
+    return whole ? `Settings → ${tab} itself, and its ${parts.join(", ")}` : `Settings → ${tab} → ${parts.join(", ")}`;
+  });
+  return [...named, ...elsewhere];
 }
 
 const require = createRequire(import.meta.url);
@@ -85,7 +105,7 @@ export function summarizeManifest(manifest: AppManifest): string {
     "The ones not already loaded are found with tool_search.",
     "",
     `### API Routes: ${manifest.apiRoutes.length} endpoints — call via http_request when no dedicated tool fits`,
-    ...summarizeRoutesByResource(manifest.apiRoutes),
+    ...routeLines(manifest.apiRoutes),
     "",
     "NEVER drive your own app ({{APP_URL}}) with the `browser` tool — use `setting`, the dedicated tools and your API routes instead. The three lanes (setting tool / self_edit / browser) are in your Invariants.",
     "",
@@ -94,12 +114,10 @@ export function summarizeManifest(manifest: AppManifest): string {
     securitySettingsLine(),
     userOnlyControlsLine(),
     "- **Create a project**: use `project_create` tool (name + optional agent_ids); list with `project_list`; add members with `project_add_agent`",
-    "- **Spawn agents**: use `agent_spawn` tool (calls API internally)",
+    "- **Spawn agents**: `agent_spawn`",
     "- **Schedule recurring tasks**: the `mission_schedule_create` tool (list/update/toggle/delete siblings)",
     "- **Build a standalone app**: `build_app` sets up `workspace/apps/{name}/` and returns the brief; write the app yourself, then `app_check`",
-    "- **Pin/unpin sidebar**: use `sidebar_pin` / `sidebar_unpin` tools",
-    "- **Clear sidebar Conversations list**: use `sidebar_clear` (removes them from the lists on every device; every chat stays on disk and in memory)",
-    "- **Turn a tool family on or off**: the `setting` tool (`enableShell`, `enableHttp`, `enableBrowser`, `enableComputerControl`)",
+    "- **Sidebar**: `sidebar_pin` / `sidebar_unpin`; `sidebar_clear` empties its Conversations list on every device (every chat stays on disk and in memory)",
     "",
     "**IMPORTANT**: Before creating anything new, check this map. If it already exists, USE the existing feature via its API route.",
   ];
@@ -125,34 +143,52 @@ export function builtAppLines(apps: AppManifest["apps"]): string[] {
     : `- ${names}`];
 }
 
-/** Group API routes by their first /api/<resource> segment and emit one
- *  line per resource so the agent can discover endpoints without dumping
- *  all 200+ rows. Each line lists distinct methods + path tails; long
- *  tails are truncated so a chatty resource doesn't blow the budget. */
-function summarizeRoutesByResource(routes: AppManifest["apiRoutes"]): string[] {
+/** The most characters the API route lines take. The App Map rides every turn
+ *  and the routes only ever grow, so past this each resource names fewer of
+ *  its paths; every resource is still named. */
+export const APP_MAP_ROUTE_CHARS = 2_450;
+const MOST_PATHS_PER_RESOURCE = 6;
+
+/** Group API routes by their first /api/<resource> segment so the agent can
+ *  discover endpoints without reading all 200+ rows: one line per resource,
+ *  its paths said once per method, and the resources that are a plain GET
+ *  together on one line. */
+export function routeLines(routes: AppManifest["apiRoutes"]): string[] {
   const byResource = new Map<string, { method: string; tail: string }[]>();
   for (const r of routes) {
-    const match = r.path.match(/^\/api\/([^/]+)(\/.*)?$/);
+    const match = r.path.match(/^\/api\/([^/]+)(?:\/(.*))?$/);
     if (!match) continue;
-    const resource = match[1];
-    const tail = match[2] || "";
-    const list = byResource.get(resource) || [];
-    list.push({ method: r.method, tail });
-    byResource.set(resource, list);
+    const list = byResource.get(match[1]) ?? [];
+    const tail = match[2] ?? "";
+    if (!list.some((e) => e.method === r.method && e.tail === tail)) list.push({ method: r.method, tail });
+    byResource.set(match[1], list);
   }
-  const resources = Array.from(byResource.keys()).sort();
-  const lines = resources.map((resource) => {
-    const entries = byResource.get(resource)!;
-    const seen = new Set<string>();
-    const compact: string[] = [];
-    for (const e of entries) {
-      const key = `${e.method} ${e.tail}`;
-      if (seen.has(key)) continue;
-      seen.add(key);
-      compact.push(e.tail ? `${e.method}${e.tail}` : e.method);
-      if (compact.length >= 6) { compact.push("…"); break; }
+  if (byResource.size === 0) return [];
+  const resources = [...byResource].sort(([a], [b]) => (a < b ? -1 : 1));
+  for (let paths = MOST_PATHS_PER_RESOURCE; ; paths--) {
+    const lines = routeLinesNaming(resources, paths);
+    if (paths === 1 || lines.join("\n").length <= APP_MAP_ROUTE_CHARS) return lines;
+  }
+}
+
+function routeLinesNaming(resources: ReadonlyArray<readonly [string, ReadonlyArray<{ method: string; tail: string }>]>, paths: number): string[] {
+  const plainGets: string[] = [];
+  const lines: string[] = [];
+  for (const [resource, entries] of resources) {
+    if (entries.length === 1 && entries[0].method === "GET" && !entries[0].tail) { plainGets.push(resource); continue; }
+    const bare: string[] = [];
+    const tailsByMethod = new Map<string, string[]>();
+    for (const { method, tail } of entries.slice(0, paths)) {
+      if (!tail) bare.push(method);
+      else tailsByMethod.set(method, [...(tailsByMethod.get(method) ?? []), tail]);
     }
-    return `- \`/api/${resource}\` — ${compact.join(", ")}`;
-  });
-  return lines;
+    const said = [...bare, ...[...tailsByMethod].map(([method, tails]) => `${method} ${tails.join(", ")}`)];
+    if (entries.length > paths) said.push("…");
+    lines.push(`- ${resource}: ${said.join("; ")}`);
+  }
+  return [
+    "`cron: POST; DELETE :id` is POST /api/cron and DELETE /api/cron/:id. `…` means it has more.",
+    ...lines,
+    ...(plainGets.length > 0 ? [`- Only GET /api/<resource>: ${plainGets.join(", ")}`] : []),
+  ];
 }

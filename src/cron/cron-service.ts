@@ -40,6 +40,7 @@ import { recordSkip, runJob } from "./cron-service-execute.js";
 import { countIntervalFrom, settleIntervalCount } from "./interval-count.js";
 import { settleCutOffRuns } from "./cut-off-run.js";
 import { JobStarts, type StartOptions } from "./job-starts.js";
+import type { RunUnderWay } from "./runs-under-way.js";
 import { MissionChangeNotice } from "./mission-changes.js";
 import type { ProfileName } from "../autonomy/profiles.js";
 import type { ImageEngine } from "../tools/image-tools/image-engine.js";
@@ -94,7 +95,7 @@ export class CronService {
   agentJobHandler: AgentJobHandler | null = null;
   private agentJobPausedHandler: ((job: AgentJobPause) => void) | null = null;
   /** @internal accessed by cron-service-execute.ts */
-  running = new Set<string>();
+  running = new Map<string, RunUnderWay>();
   /** Loading settled an interval's count (interval-count.ts): kept from the start on. */
   private hasUnsavedCounts = false;
   private runAborts = new Map<string, AbortController>();
@@ -405,6 +406,8 @@ export class CronService {
   isRunning(id: string): boolean { return this.running.has(id); }
   /** It was to start and waits for other jobs to finish. */
   isWaiting(id: string): boolean { return this.starts.isWaiting(id); }
+  /** Every run going or waiting for others (runs-under-way.ts). */
+  runsUnderWay(): RunUnderWay[] { return [...this.running.values(), ...this.starts.waitingRuns()]; }
 
   /**
    * Lets the executeHandler register the AbortController that owns the

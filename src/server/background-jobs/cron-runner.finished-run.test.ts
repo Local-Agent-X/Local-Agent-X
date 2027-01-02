@@ -66,7 +66,7 @@ async function runJob(report: string, stopReason = "end_turn"): Promise<{ status
     integrations: { getAgentContext: () => "" } as never, allAgentTools: tools, bridgeTools: [], cronReportsDir: join(workspace, "reports"),
     getOrCreateSession: vi.fn(() => ({ id: "s", title: "", messages: [], createdAt: 0, updatedAt: 0 }) as never), saveSession: vi.fn(async () => {}),
   });
-  return await execute!("job-1", PROMPT, {}) as { status?: string; output: string; errorMessage?: string; reportPath?: string };
+  return await execute!("job-1", PROMPT, { runsIn: () => {} }) as { status?: string; output: string; errorMessage?: string; reportPath?: string };
 }
 
 describe("a scheduled job's finished run", () => {

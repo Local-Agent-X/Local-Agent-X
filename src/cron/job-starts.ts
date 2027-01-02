@@ -14,6 +14,8 @@ import { CatchUpQueue } from "./catch-up-queue.js";
 import { getIntervalMs, msSinceLastCronOccurrence, msUntilNextCron } from "./cron-parser.js";
 import type { CronJob } from "./cron-service-types.js";
 import { msUntilIntervalDue } from "./interval-count.js";
+import { newRunId } from "./run-history.js";
+import type { RunUnderWay } from "./runs-under-way.js";
 
 const logger = createLogger("cron-service");
 
@@ -63,6 +65,8 @@ export interface StartOptions {
   isCatchUp?: boolean;
   /** How many times this start has already waited for others to finish. */
   waited?: number;
+  /** Which run this is, from when it first waited (runs-under-way.ts). */
+  runKey?: string;
 }
 
 /** What the starts are for: the service that holds the jobs. */
@@ -251,9 +255,10 @@ export class JobStarts {
   wait(id: string, opts: StartOptions): void {
     const waiting = this.delayed.wait.get(id);
     if (waiting) waiting.opts = { ...waiting.opts, manual: waiting.opts.manual && opts.manual };
-    else this.later("wait", id, { ...opts, waited: (opts.waited ?? 0) + 1 }, WAIT_MS);
+    else this.later("wait", id, { ...opts, waited: (opts.waited ?? 0) + 1, runKey: opts.runKey ?? newRunId() }, WAIT_MS);
   }
   isWaiting(id: string): boolean { return this.delayed.wait.has(id); }
+  waitingRuns(): RunUnderWay[] { return [...this.delayed.wait.values()].map(({ opts }) => ({ key: opts.runKey! })); }
 
   /** The start that waits for others, which no longer does: it starts now, or never. */
   takeWaiting(id: string): StartOptions | undefined {

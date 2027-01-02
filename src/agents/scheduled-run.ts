@@ -7,7 +7,7 @@
  * main chat's tools and the teammate's prompt pasted into the task.
  */
 import { EventBus } from "../event-bus.js";
-import type { AgentJobLink, ExecuteResult } from "../cron/cron-service-types.js";
+import type { AgentJobLink, ExecuteContext, ExecuteResult } from "../cron/cron-service-types.js";
 import { invokeAgent } from "./invoke.js";
 import { runSessionOf, startPersonalAgentRun } from "./personal-runs.js";
 import { redactCredentials } from "../security/secrets/index.js";
@@ -30,9 +30,10 @@ function finished(runId: string): Promise<ExecuteResult> {
 
 /** Run the job an agent link names. `task` is the mission's own text: a
  *  heartbeat's check-in procedure; a personal agent's job reads its own. */
-export function runScheduledAgentJob(link: AgentJobLink, task: string): Promise<ExecuteResult> {
+export function runScheduledAgentJob(link: AgentJobLink, task: string, ctx?: Pick<ExecuteContext, "runsIn">): Promise<ExecuteResult> {
   const ref = link.jobId
     ? startPersonalAgentRun({ agentId: link.agentId, jobId: link.jobId, appAuthored: true })
     : invokeAgent(link.agentId, task, { ...(link.projectId ? { scope: { projectId: link.projectId } } : {}), harnessAuthoredTask: true });
+  ctx?.runsIn(runSessionOf(ref.runId));
   return finished(ref.runId);
 }

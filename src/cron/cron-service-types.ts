@@ -121,6 +121,8 @@ export interface ExecuteResult {
 export interface ExecuteContext {
   scheduledAt: string;
   manual: boolean;
+  /** Says which session the run's op is in, so the two count as one (runs-under-way.ts). */
+  runsIn: (sessionId: string) => void;
 }
 
 export type ExecuteHandler = (

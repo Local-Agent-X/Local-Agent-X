@@ -122,14 +122,16 @@ describe("scheduled mission prompt telemetry", () => {
       saveSession: vi.fn(async () => {}),
     });
 
-    await execute!("job-1", "research the market", {});
+    const runsIn = vi.fn();
+    await execute!("job-1", "research the market", { runsIn });
 
     const calls = runAgentViaCanonical.mock.calls as unknown as Array<[
       string,
       unknown[],
-      { systemPrompt: string; tools: ToolDefinition[]; promptTelemetry: PromptTelemetry; renderedPromptSections: RenderedPromptSection[] },
+      { systemPrompt: string; tools: ToolDefinition[]; promptTelemetry: PromptTelemetry; renderedPromptSections: RenderedPromptSection[]; sessionId: string },
     ]>;
     const options = calls[0][2];
+    expect(runsIn).toHaveBeenCalledWith(options.sessionId);
     const missionDir = join(workspace, "missions", "daily-research");
     expect(options.systemPrompt.startsWith(CRON_SYSTEM_PROMPT)).toBe(true);
     // The job's folder is where its work goes, not a limit on what it opens:
@@ -186,7 +188,7 @@ describe("a scheduled run's instructions name its key plan", () => {
       integrations: { getAgentContext: () => "" } as never, allAgentTools: tools, bridgeTools: [], cronReportsDir: join(workspace, "reports"),
       getOrCreateSession: vi.fn(() => ({ id: "s", title: "", messages: [], createdAt: 0, updatedAt: 0 }) as never), saveSession: vi.fn(async () => {}),
     });
-    await execute!(String(job.id), "check the projects", {});
+    await execute!(String(job.id), "check the projects", { runsIn: () => {} });
     const options = (runAgentViaCanonical.mock.calls[0] as unknown as [string, unknown[], { systemPrompt: string; renderedPromptSections: RenderedPromptSection[] }])[2];
     return { systemPrompt: options.systemPrompt, ids: options.renderedPromptSections.map((s) => s.id) };
   }
@@ -281,7 +283,7 @@ describe("a scheduled run with a tool limit", () => {
       integrations: { getAgentContext: () => "" } as never, allAgentTools: tools, bridgeTools: [], cronReportsDir: join(workspace, "reports"),
       getOrCreateSession: vi.fn(() => ({ id: "s", title: "", messages: [], createdAt: 0, updatedAt: 0 }) as never), saveSession: vi.fn(async () => {}),
     });
-    await execute!(String(job.id), "file the mail", {});
+    await execute!(String(job.id), "file the mail", { runsIn: () => {} });
     const options = (runAgentViaCanonical.mock.calls[0] as unknown as [string, unknown[], { tools: ToolDefinition[]; sessionId: string }])[2];
     return { offered: options.tools.map((t) => t.name), during, after: checkSessionPolicy(options.sessionId, "write") };
   }

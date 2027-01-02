@@ -12,6 +12,7 @@ import type { SecretsStore } from "../../secrets.js";
 import type { ToolPolicy } from "../../tool-policy/index.js";
 import type { CronService } from "../../cron/cron-service.js";
 import { cronSessionId } from "../../cron/cron-session.js";
+import { setRunsUnderWaySource } from "../../cron/runs-under-way.js";
 import type { IntegrationRegistry } from "../../integrations/index.js";
 import { fileMissionReport } from "../../cron/mission-report.js";
 import { programsStillRunning } from "../../tools/process-session.js";
@@ -176,11 +177,13 @@ export function registerCronRunner(deps: CronRunnerDeps): void {
   // The vault's ladder reads a job's key plan live, so a deleted job's plan,
   // or a pair the user removed, stops the next send.
   broadcastMissionChanges(cronService, broadcastAll);
+  // A restart waits for the runs going, and those waiting for room.
+  setRunsUnderWaySource(() => cronService.runsUnderWay());
   setJobExistsCheck((jobId) => cronService.get(jobId) !== null);
   setJobSecretPlanSource((jobId) => cronService.get(jobId)?.secretPlan);
   // A job that belongs to an agent (a personal agent's scheduled job, a
   // teammate's heartbeat) runs as that agent, not through the runner below.
-  cronService.onAgentJob((job) => runScheduledAgentJob(job.agent, job.prompt));
+  cronService.onAgentJob((job, ctx) => runScheduledAgentJob(job.agent, job.prompt, ctx));
   cronService.onAgentJobPaused((job) => {
     try { setAgentJobPaused(job, broadcastAll); } catch (e) { logger.warn(`[cron] Job ${job.jobId} of ${job.agentId} is ${job.paused ? "paused" : "on"}, and its agent does not say so: ${(e as Error).message}`); }
   });
@@ -189,7 +192,7 @@ export function registerCronRunner(deps: CronRunnerDeps): void {
     try { agreeOnPausedJobs(cronService, agent.id, broadcastAll); } catch (e) { logger.warn(`[cron] Which of ${agent.name}'s jobs are paused was not settled: ${(e as Error).message}`); }
   }
 
-  cronService.onExecute(async (jobId, prompt, _ctx) => {
+  cronService.onExecute(async (jobId, prompt, ctx) => {
     const missionStartMs = Date.now();
     // Confine scheduled jobs to the SAME workspace the rest of the app uses
     // (config.workspace — the single source of truth, which tracks a Settings
@@ -205,6 +208,7 @@ export function registerCronRunner(deps: CronRunnerDeps): void {
     // in the cron detail view is the only remaining path back to the full
     // transcript (tool calls and all).
     const sessionId = cronSessionId(jobId);
+    ctx.runsIn(sessionId);
     const cleanedPrompt = stripSaveInstructions(stripCronPreamble(prompt));
     const jobMeta = cronService.get(jobId);
     const { prepareAgentRequest } = await import("../../agent-request/index.js");

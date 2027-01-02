@@ -51,7 +51,7 @@ async function outputFiledFor(calledTool: string, text: string): Promise<unknown
     integrations: { getAgentContext: () => "" } as never, allAgentTools: [], bridgeTools: [], cronReportsDir: join(workspace, "reports"),
     getOrCreateSession: vi.fn(() => ({ id: "s", title: "", messages: [], createdAt: 0, updatedAt: 0 }) as never), saveSession: vi.fn(async () => {}),
   });
-  await execute!("job-1", "research the market", {});
+  await execute!("job-1", "research the market", { runsIn: () => {} });
   return (fileMissionReport.mock.calls as unknown as Array<[{ output: string }]>)[0][0].output;
 }
 

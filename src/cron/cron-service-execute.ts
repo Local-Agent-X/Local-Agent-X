@@ -23,6 +23,7 @@ import {
   type ExecuteResult,
 } from "./cron-service-types.js";
 import type { CronService } from "./cron-service.js";
+import type { RunUnderWay } from "./runs-under-way.js";
 import { countIntervalFrom } from "./interval-count.js";
 import { getIntervalMs } from "./cron-parser.js";
 import type { StartOptions } from "./job-starts.js";
@@ -51,19 +52,21 @@ export async function runJob(
   const waiting = svc.starts.takeWaiting(job.id);
   const opts: StartOptions = { ...asked, manual: asked.manual && waiting?.manual !== false };
 
-  svc.running.add(job.id);
+  const underWay: RunUnderWay = { key: waiting?.runKey ?? opts.runKey ?? newRunId() };
+  svc.running.set(job.id, underWay);
   svc.changes.raise();
   const startedAt = new Date().toISOString();
   let retryPending = false;
   const startMs = Date.now();
   markRunning(svc, job, opts, startedAt);
+  const ctx: ExecuteContext = { scheduledAt, manual: opts.manual, runsIn: (sessionId) => { underWay.sessionId = sessionId; } };
   try {
     logger.info(`[cron] Running job: ${job.name} (${job.id})${opts.manual ? " [manual]" : ""}`);
     // A job that belongs to an agent runs as that agent, through the agent
     // spawn door, never as a mission (agent-jobs.ts).
     const raw = job.agent
-      ? await runAsAgent(svc, job as CronJob & { agent: AgentJobLink }, { scheduledAt, manual: opts.manual })
-      : await svc.executeHandler(job.id, job.prompt, { scheduledAt, manual: opts.manual });
+      ? await runAsAgent(svc, job as CronJob & { agent: AgentJobLink }, ctx)
+      : await svc.executeHandler(job.id, job.prompt, ctx);
     job = asItIsNow(svc, job);
     const result: ExecuteResult = typeof raw === "string" ? { output: raw } : raw;
     const finishedAt = new Date().toISOString();

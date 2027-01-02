@@ -34,13 +34,15 @@ afterEach(() => {
 describe("runScheduledAgentJob", () => {
   it("runs a personal agent's job as that agent and resolves with its report", async () => {
     const agent = personal.createPersonalAgent({ name: "Steve", job: "Manage my email.", chatId: "chat-steve-sched" });
-    const result = await runScheduledAgentJob({ agentId: agent.id, jobId: agent.jobs[0].id }, "ignored: the agent's run reads its own job");
+    const sessions: string[] = [];
+    const result = await runScheduledAgentJob({ agentId: agent.id, jobId: agent.jobs[0].id }, "ignored: the agent's run reads its own job", { runsIn: (sessionId) => sessions.push(sessionId) });
     expect(result).toMatchObject({ output: "3 mails read; 1 reply waits for approval.", status: "success" });
     expect(started).toHaveLength(1);
     expect(started[0].templateId).toBe(agent.id);
     expect(started[0].parentSessionId).toBe("chat-steve-sched");
     expect(started[0].task).toContain("Manage my email.");
     expect(result.sessionId).toBe(`agent-${started[0].agentId}`);
+    expect(sessions).toEqual([result.sessionId]); // a restart counts the job and its op once
     expect(boundAgentOf(result.sessionId!)).toBe(agent.id);
   });
 

@@ -8,7 +8,7 @@ import { commandsStillRunning, SESSIONS, type ProcessSession } from "./tools/pro
 
 let ops: Array<{ opId: string; state: string }> = [];
 let commands = 0;
-const sources: RunningWorkSources = { ops: () => ops, commands: () => commands };
+const sources: RunningWorkSources = { ops: () => ops, commands: () => commands, scheduled: () => [] };
 
 beforeEach(() => {
   vi.useFakeTimers();

@@ -16,21 +16,23 @@
  * "Restart now" is refused over one: cut off, it is undone.
  *
  * Running work is an op still queued or running (an op paused on an approval
- * holds nothing that a restart loses) and a command that ends by itself
- * (process-session.ts `endsBy`). A dev server runs until stopped, so it does
- * not hold a restart up.
+ * holds nothing that a restart loses), a command that ends by itself
+ * (process-session.ts `endsBy`), and a scheduled job's run that is going or waits
+ * for room (cron/runs-under-way.ts). A dev server runs until stopped, and a job
+ * is always due some day, so neither holds a restart up.
  */
 import { createHash } from "node:crypto";
 
 import { listActiveCanonicalOps, type ActiveCanonicalOp } from "./canonical-loop/index.js";
 import { commandsStillRunning, runningCommandIds } from "./tools/process-session.js";
+import { scheduledRunsUnderWay, type RunUnderWay } from "./cron/runs-under-way.js";
 import { isInstallingUpdate } from "./update-progress.js";
 import { createLogger } from "./logger.js";
 
 const logger = createLogger("update-restart-gate");
 
 export interface RunningWork {
-  /** Chat turns, builds and agents still queued or running. */
+  /** Chat turns, builds, agents and scheduled jobs still queued or running. */
   tasks: number;
   /** Commands moved to the background that have not ended. */
   commands: number;
@@ -39,17 +41,26 @@ export interface RunningWork {
 }
 
 export interface RunningWorkSources {
-  ops: () => Array<Pick<ActiveCanonicalOp, "opId" | "state">>;
+  ops: () => Array<Pick<ActiveCanonicalOp, "opId" | "state"> & { sessionId?: string | null }>;
   commands: () => number;
+  scheduled: () => RunUnderWay[];
 }
 
-const LIVE_SOURCES: RunningWorkSources = { ops: listActiveCanonicalOps, commands: commandsStillRunning };
+const LIVE_SOURCES: RunningWorkSources = { ops: listActiveCanonicalOps, commands: commandsStillRunning, scheduled: scheduledRunsUnderWay };
 const WORKING = new Set(["queued", "running"]);
+
+/** The scheduled runs no op stands for: one that waits, prepares or files its report.
+ *  Of any other, its op says whether it is running. */
+function runsWithNoOp(runs: RunUnderWay[], ops: ReturnType<RunningWorkSources["ops"]>): RunUnderWay[] {
+  const sessions = new Set(ops.map((op) => op.sessionId));
+  return runs.filter((run) => run.sessionId === undefined || !sessions.has(run.sessionId));
+}
 
 /** What a restart now would cut off. `exceptOpId` leaves out the asking op,
  *  for a count that tells the user about the OTHER work. */
 export function runningWork(exceptOpId?: string, sources: RunningWorkSources = LIVE_SOURCES): RunningWork {
-  const tasks = sources.ops().filter((op) => WORKING.has(op.state) && op.opId !== exceptOpId).length;
+  const ops = sources.ops();
+  const tasks = ops.filter((op) => WORKING.has(op.state) && op.opId !== exceptOpId).length + runsWithNoOp(sources.scheduled(), ops).length;
   return { tasks, commands: sources.commands(), ...(isInstallingUpdate() ? { installing: true as const } : {}) };
 }
 
@@ -71,8 +82,16 @@ const markOf = (kind: string, id: string): string => createHash("sha256").update
 /** Which work is running, as a stamp to hand out with the count and get back
  *  with "Restart now": it says what the user was shown, and names nothing. */
 export function workStamp(): string {
-  const ops = listActiveCanonicalOps().filter((op) => WORKING.has(op.state)).map((op) => markOf("op", op.opId));
-  return [...ops, ...runningCommandIds().map((id) => markOf("command", id))].join(",");
+  const ops = listActiveCanonicalOps();
+  const runs = scheduledRunsUnderWay();
+  // A scheduled run is the same work before its op exists and after.
+  const runOf = new Map(runs.map((run) => [run.sessionId, run]));
+  const markOfOp = ({ opId, sessionId }: ActiveCanonicalOp): string => {
+    const run = sessionId ? runOf.get(sessionId) : undefined;
+    return run ? markOf("scheduled", run.key) : markOf("op", opId);
+  };
+  const tasks = [...ops.filter((op) => WORKING.has(op.state)).map(markOfOp), ...runsWithNoOp(runs, ops).map((run) => markOf("scheduled", run.key))];
+  return [...tasks, ...runningCommandIds().map((id) => markOf("command", id))].join(",");
 }
 
 /** Whether work runs that the stamp does not have. */

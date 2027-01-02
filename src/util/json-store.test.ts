@@ -181,6 +181,41 @@ describe("atomicity", () => {
   });
 });
 
+describe("a store that keeps its last good copy", () => {
+  const shaped = (parsed: unknown): unknown => {
+    if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) throw new Error("not this store's");
+    return parsed;
+  };
+  const storeAt = (file: string) => createJsonStore(file, { defaults: demoDefaults, upgrade: shaped, keepsLastGood: true });
+  const aside = () => readdirSync(dir).filter((name) => name.includes(".unreadable-"));
+
+  it.each([["cut short", '{"records":[1,'], ["empty", ""], ["another thing's", "[]"]])("reads it when the file is %s, and keeps that file when it saves", (_what, text) => {
+    const file = join(dir, "demo.json");
+    const store = storeAt(file);
+    store.mutate((draft) => { draft.records.push(1); });
+    writeFileSync(file, text);
+    expect(store.load().records).toEqual([1]);
+    store.mutate((draft) => { draft.records.push(2); });
+    expect(storeAt(file).load().records).toEqual([1, 2]);
+    expect(aside().map((name) => readFileSync(join(dir, name), "utf-8"))).toEqual([text]);
+  });
+
+  it("keeps an unreadable file with no copy to read in its place", () => {
+    const file = join(dir, "demo.json");
+    writeFileSync(file, "{broken");
+    storeAt(file).mutate((draft) => { draft.count = 1; });
+    expect(storeAt(file).load().count).toBe(1);
+    expect(aside().map((name) => readFileSync(join(dir, name), "utf-8"))).toEqual(["{broken"]);
+  });
+
+  it("saves nothing over what it cannot open", () => {
+    const file = join(dir, "demo.json");
+    mkdirSync(file); // stands for a file that cannot be opened: the read fails with a code
+    expect(() => storeAt(file).mutate((draft) => { draft.count = 1; })).toThrow(/EISDIR|EPERM|EACCES/);
+    expect([existsSync(file), aside()]).toEqual([true, []]);
+  });
+});
+
 describe("a store given a path function", () => {
   it("asks for the path on every load and save, so it follows a folder chosen later", () => {
     let folder = join(dir, "first");

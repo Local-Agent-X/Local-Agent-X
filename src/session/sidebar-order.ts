@@ -14,6 +14,9 @@
  * A list with no entry keeps the order it always had, the latest first. Ids
  * are never checked against what exists: one of nothing draws nothing. A
  * deleted chat is taken out as it is deleted (session/remove.ts).
+ *
+ * Nobody but the user can give these back, so a damaged file never costs them:
+ * the last good copy is read instead (util/json-store.ts keepsLastGood).
  */
 import { join } from "node:path";
 import { getLaxDir } from "../lax-data-dir.js";
@@ -36,7 +39,21 @@ type Kept = { lists: SidebarOrder; pins: string[]; unpinned: string[] };
 const store = createJsonStore<Kept>(() => join(getLaxDir(), "sidebar-order.json"), {
   defaults: () => ({ lists: {}, pins: [], unpinned: [] }),
   caps: { unpinned: MAX_IDS },
+  upgrade: keptIn,
+  keepsLastGood: true,
 });
+
+/** What of a file can be used: one list or id that is not one is left out, and the rest kept. */
+function keptIn(parsed: unknown): unknown {
+  const { lists = {}, pins = [], unpinned = [] } = (parsed ?? []) as Partial<Record<keyof Kept, unknown>>;
+  const isRecord = (v: unknown): v is object => typeof v === "object" && v !== null && !Array.isArray(v);
+  if (!isRecord(parsed) || !isRecord(lists) || !Array.isArray(pins) || !Array.isArray(unpinned)) throw new Error("not the sidebar's order and pins");
+  return {
+    lists: Object.fromEntries(Object.entries(lists).filter(([list, ids]) => LIST_NAME.test(list) && isIdList(ids))),
+    pins: pins.filter(isId),
+    unpinned: unpinned.filter(isId),
+  };
+}
 
 export function sidebarOrder(): SidebarOrder {
   return store.load().lists;

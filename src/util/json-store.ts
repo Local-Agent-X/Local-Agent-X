@@ -118,6 +118,14 @@ export interface JsonStoreOptions<T extends Record<string, unknown>> {
    * value reshaped to the current schema; shape validation still applies.
    */
   upgrade?: (parsed: unknown) => unknown;
+  /**
+   * For what only the user can give again (their pins). Each save leaves a copy
+   * beside the file (`.last-good`), which is read where the file cannot be; an
+   * unreadable file is moved aside, never written over; and nothing is saved
+   * while a file that may be whole cannot be opened. `upgrade` may throw for a
+   * file that parses but is not one of this store's.
+   */
+  keepsLastGood?: boolean;
 }
 
 export interface JsonStore<T extends Record<string, unknown>> {
@@ -176,6 +184,8 @@ function applyCaps<T extends Record<string, unknown>>(
   }
 }
 
+const lastGoodOf = (filePath: string): string => `${filePath}.last-good`;
+
 /**
  * `file` is the store's path, or a function giving it. Pass a function when
  * the path hangs off the data dir and the store is built at module level: it
@@ -186,27 +196,55 @@ export function createJsonStore<T extends Record<string, unknown>>(
   file: string | (() => string),
   options: JsonStoreOptions<T>,
 ): JsonStore<T> {
-  const { defaults, caps, upgrade } = options;
+  const { defaults, caps, upgrade, keepsLastGood = false } = options;
   const pathNow = typeof file === "function" ? file : () => file;
 
-  function load(): T {
-    const filePath = pathNow();
-    if (!existsSync(filePath)) return defaults();
+  /** Throws when it cannot be read, or is not what this store writes. */
+  function read(filePath: string): T {
+    let parsed: unknown = JSON.parse(readFileSync(filePath, "utf-8"));
+    if (upgrade) parsed = upgrade(parsed);
+    return mergeWithDefaults(defaults(), parsed);
+  }
+
+  /** What is kept, and what was wrong with the file itself, if anything. */
+  function readKept(filePath: string): { value: T; isLastGood: boolean; error?: unknown } {
+    if (!existsSync(filePath)) return { value: defaults(), isLastGood: false };
     try {
-      const raw = readFileSync(filePath, "utf-8");
-      let parsed: unknown = JSON.parse(raw);
-      if (upgrade) parsed = upgrade(parsed);
-      return mergeWithDefaults(defaults(), parsed);
-    } catch {
-      return defaults();
+      return { value: read(filePath), isLastGood: false };
+    } catch (error) {
+      if (!keepsLastGood) return { value: defaults(), isLastGood: false, error };
+      try {
+        return { value: read(lastGoodOf(filePath)), isLastGood: true, error };
+      } catch {
+        return { value: defaults(), isLastGood: false, error };
+      }
     }
+  }
+
+  function load(): T {
+    return readKept(pathNow()).value;
   }
 
   function save(value: T): void {
     const filePath = pathNow();
     ensureDirFor(filePath);
     applyCaps(value, caps);
-    atomicWriteFileSync(filePath, JSON.stringify(value, null, 2));
+    const text = JSON.stringify(value, null, 2);
+    if (keepsLastGood) keepUnreadable(filePath);
+    atomicWriteFileSync(filePath, text);
+    if (!keepsLastGood) return;
+    try { atomicWriteFileSync(lastGoodOf(filePath), text); } catch { /* the file itself is saved */ }
+  }
+
+  function keepUnreadable(filePath: string): void {
+    const { error, isLastGood } = readKept(filePath);
+    if (error === undefined) return;
+    // It could not be opened, which says nothing of what is in it.
+    if ((error as NodeJS.ErrnoException).code !== undefined) {
+      if (!isLastGood) throw error;
+      return;
+    }
+    renameSync(filePath, `${filePath}.unreadable-${Date.now()}`);
   }
 
   function mutate<R>(fn: (draft: T) => R): R {

@@ -26,12 +26,12 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 | `src/tool-execution/` | 181 | 145 | XL | 1 |
 | `src/canonical-loop/` | 138 | 382 | XL |  |
 | `src/providers/` | 128 | 34 | L |  |
-| `src/util/` | 127 | 8 | S |  |
+| `src/util/` | 127 | 8 | M |  |
 | `src/memory/` | 117 | 197 | XL | 1 |
 | `src/workspace/` | 113 | 4 | M |  |
 | `src/data-lineage/` | 84 | 18 | L |  |
 | `src/browser/` | 82 | 143 | XL | 1 |
-| `src/agency/` | 78 | 68 | XL |  |
+| `src/agency/` | 79 | 68 | XL |  |
 | `src/chat-ws/` | 77 | 30 | L |  |
 | `src/broker-transport/` | 64 | 60 | XL | 1 |
 | `src/local-runtimes/` | 62 | 40 | XL |  |
@@ -311,6 +311,7 @@ job. Comments are free: never cut them to fit.
 
 - `src/browser/manager.ts` — 350+ code lines (cap 350)
 - `src/canonical-loop/checkpoint.ts` — 350+ code lines (cap 350)
+- `src/agency/handler.ts` — 340+ code lines (cap 350)
 - `src/agents/personal.ts` — 340+ code lines (cap 350)
 - `src/browser/observation.ts` — 340+ code lines (cap 350)
 - `src/canonical-loop/container-execution-backend.ts` — 340+ code lines (cap 350)
@@ -323,7 +324,6 @@ job. Comments are free: never cut them to fit.
 - `src/tools/input-tools.ts` — 340+ code lines (cap 350)
 - `src/tools/presentation-tools.ts` — 340+ code lines (cap 350)
 - `src/update-rollback.ts` — 340+ code lines (cap 350)
-- `src/agency/handler.ts` — 330+ code lines (cap 350)
 - `src/auto-build/loop/parallel-waves.ts` — 330+ code lines (cap 350)
 - `src/auto-build/orchestrator/manager.ts` — 330+ code lines (cap 350)
 - `src/browser/in-app-actions.ts` — 330+ code lines (cap 350)

@@ -1,13 +1,13 @@
 // The order the user gave the sidebar's lists: what the route saves, refuses
 // and tells the open windows.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { mkdtempSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { mockJsonRequest, mockResponse } from "./helpers/http-mocks.js";
 import { handlePreferencesRoutes } from "../src/routes/settings/preferences.js";
 import type { ServerContext } from "../src/server-context.js";
-import { removeChatFromLists, type ChatRemovalDeps } from "../src/session/remove.js";
+import { eraseChat, eraseChatsErasedElsewhere, removeChatFromLists, type ChatRemovalDeps } from "../src/session/remove.js";
 import type { Session } from "../src/types.js";
 
 let dataDir = "";
@@ -129,5 +129,52 @@ describe("pinned chats", () => {
     // An old window that still has it pinned does not bring it back.
     await call("POST", { adoptPins: ["a"] });
     expect(await pins()).toEqual([]);
+  });
+});
+
+describe("a damaged file", () => {
+  const file = () => join(dataDir, "sidebar-order.json");
+
+  it("cut short costs no pin, and the next pin joins them", async () => {
+    await call("POST", { pin: "a", pinned: true });
+    await call("POST", { list: "chats", ids: ["b", "a"] });
+    writeFileSync(file(), '{"lists":{"cha');
+    expect((await call("GET")).body).toEqual({ order: { chats: ["b", "a"] }, pins: ["a"] });
+    expect((await call("POST", { pin: "c", pinned: true })).body.pins).toEqual(["a", "c"]);
+  });
+
+  it("gives what of it can be used", async () => {
+    writeFileSync(file(), JSON.stringify({ lists: { chats: null, projects: ["p"], apps: [1], elsewhere: ["x"] }, pins: ["a", 7] }));
+    expect((await call("GET")).body).toEqual({ order: { projects: ["p"] }, pins: ["a"] });
+  });
+});
+
+describe("erasing a chat", () => {
+  /** The transcripts on this computer, and the chats erased from it. */
+  function desktop(...ids: string[]) {
+    const kept = new Set(ids);
+    const deps = {
+      dataDir, flushSession: async () => {}, dropSession: () => {}, memoryIndex: { forgetChunksAtPath: () => {} },
+      sessionStore: { erase: (id: string) => (kept.delete(id) ? [`${id}.jsonl`] : []) },
+    } as unknown as ChatRemovalDeps;
+    return { kept, deps };
+  }
+
+  it("erases what was said though its pin cannot be taken off, here and for chats erased elsewhere", async () => {
+    await call("POST", { pin: "a", pinned: true });
+    rmSync(join(dataDir, "sidebar-order.json"));
+    mkdirSync(join(dataDir, "sidebar-order.json")); // nothing can be saved there; the last good copy has the pin
+    const { kept, deps } = desktop("a", "b", "c");
+    expect(await eraseChat(deps, "a")).toBe(true);
+    await eraseChatsErasedElsewhere(deps, ["a", "b", "c"]);
+    expect([...kept]).toEqual([]);
+    expect(existsSync(join(dataDir, "sync-repo"))).toBe(true);
+  });
+
+  it("erases it though the file's lists are not lists, and takes its pin off", async () => {
+    writeFileSync(join(dataDir, "sidebar-order.json"), JSON.stringify({ lists: { chats: null }, pins: ["a", "b"] }));
+    const { kept, deps } = desktop("a");
+    expect(await eraseChat(deps, "a")).toBe(true);
+    expect([[...kept], (await call("GET")).body.pins]).toEqual([[], ["b"]]);
   });
 });

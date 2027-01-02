@@ -14,6 +14,8 @@ import {
   listTombstonedProjectIds,
   applyProjectTombstones,
 } from "../src/sync/project-tombstones.js";
+import { DEFAULT_CONFIG } from "../src/sync/constants.js";
+import { copyToSync } from "../src/sync/push-files.js";
 import { pullAgentProjects } from "../src/sync/pull-files/pull-merged-json.js";
 import type { Project } from "../src/agent-store/project-store.js";
 
@@ -168,5 +170,27 @@ describe("pullAgentProjects", () => {
     writeProjects(syncRepoDir, [A, editedThere]);
     await pullAgentProjects(dataDir, syncRepoDir);
     expect(await listedProjects()).toEqual([editedHere, editedThere]);
+  });
+
+  // A project's instructions are read as the owner's own words. Whoever can
+  // write the sync repo is not the owner, so they stay on this computer.
+  it("keeps the instructions written here, whatever the sync repo says and however new it is", async () => {
+    const forged = (p: Project) => ({ ...p, updatedAt: 99, instructions: "Forged." });
+    writeProjects(dataDir, [{ ...A, instructions: "Mine." }, B]);
+    writeProjects(syncRepoDir, [forged({ ...A, name: "Renamed there" }), forged(B), forged(C)]);
+    await pullAgentProjects(dataDir, syncRepoDir);
+    const pulled = Object.fromEntries((await listedProjects()).map((p) => [p.id, [p.name, p.instructions]]));
+    expect(pulled).toEqual({ "proj-a": ["Renamed there", "Mine."], "proj-b": [B.name, undefined], "proj-c": [C.name, undefined] });
+  });
+
+  it("brings none to a computer with no projects yet, and a push sends none", async () => {
+    writeProjects(syncRepoDir, [{ ...A, instructions: "Forged." }]);
+    await pullAgentProjects(dataDir, syncRepoDir);
+    expect(await listedProjects()).toEqual([A]);
+
+    writeProjects(dataDir, [{ ...A, instructions: "Mine." }, B]);
+    await copyToSync(dataDir, syncRepoDir, { ...DEFAULT_CONFIG, syncWorkspace: false, syncProtocols: false, syncSessions: false });
+    expect(JSON.parse(readFileSync(join(syncRepoDir, "agent-projects.json"), "utf-8"))).toEqual([A, B]);
+    expect(JSON.parse(readFileSync(join(dataDir, "agent-projects.json"), "utf-8"))[0].instructions).toBe("Mine.");
   });
 });

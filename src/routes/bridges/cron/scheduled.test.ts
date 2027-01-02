@@ -150,6 +150,28 @@ describe("what the phone is told about a job", () => {
     await run(once, false);
     [a, b] = await listed();
     expect([b.once, b.paused, b.finished]).toEqual([true, true, true]);
+    cron.update(once.id, { schedule: "0 9 7 1 *", enabled: true });
+    cron.toggle(once.id);
+    [a, b] = await listed(); // given another day, then paused: that day has not been
+    expect([a.pausedAfterFailures, b.paused, b.finished]).toEqual([5, true, undefined]);
+  });
+
+  it("says why a run failed without where things are on this computer", async () => {
+    const job = cron.create("Fails", "0 9 * * *", "p");
+    const why: string[] = [];
+    for (const errorMessage of [
+      "disk-write failed: ENOENT: no such file, open 'C:\\Users\\Jane Doe\\.lax\\cron\\reports\\x.md'", "cannot read C:/Users/Jane Doe/a b/notes.txt now", "\\\\nas\\Jane\\x.md is gone",
+      "open /home/jane/.lax/x.md: denied", "see file:///Users/jane/x.md", "GET https://api.example/Users/jane failed: 3/4 parts, and/or none",
+    ]) {
+      outcome = async () => ({ output: "", status: "failed", errorMessage });
+      await run(job);
+      why.push((await listed())[0].last?.why ?? "");
+      expect((await opened(job)).runs[0].why).toBe(why.at(-1));
+    }
+    expect(why).toEqual([
+      "disk-write failed: ENOENT: no such file, open '(a file on your desktop)'", "cannot read (a file on your desktop) now", "(a file on your desktop) is gone",
+      "open (a file on your desktop): denied", "see (a file on your desktop)", "GET https://api.example/Users/jane failed: 3/4 parts, and/or none",
+    ]);
   });
 
   it("counts the calls of its own that wait for the user's yes", async () => {
@@ -210,12 +232,25 @@ describe("run now, pause and resume", () => {
     expect((await opened(job)).runs).toMatchObject([{ status: "success", manual: true }]);
   });
 
-  it("says a run waits when as many as may run at once are running", async () => {
+  it("says a run waits when as many as may run at once are running, once however often it is asked, and that it was dropped", async () => {
     cron.settings.maxConcurrent = 1;
     outcome = () => new Promise(() => undefined);
     const [a, b] = ["A", "B"].map((name) => cron.create(name, "0 9 * * *", "p"));
     await call("POST", `/api/scheduled/${a.id}/run`);
-    expect((await call("POST", `/api/scheduled/${b.id}/run`)).body).toEqual({ ok: true, started: false });
+    broadcastAll.mockClear();
+    for (let i = 0; i < 2; i += 1) expect((await call("POST", `/api/scheduled/${b.id}/run`)).body).toEqual({ ok: true, started: false });
+    expect(broadcastAll).toHaveBeenCalledWith(MISSIONS_CHANGED_FRAME);
+    expect((await opened(b)).job).toMatchObject({ queued: true, running: false });
+    await vi.advanceTimersByTimeAsync(3 * 60_000);
+    const { job, runs } = await opened(b);
+    expect(job).toMatchObject({ skipped: { at: "2027-01-05T12:03:00.000Z", why: expect.stringContaining("other jobs were still running") }, last: null });
+    expect([job.queued, runs.length]).toEqual([undefined, 1]);
+  });
+
+  it("says so when nothing could be started", async () => {
+    cron.executeHandler = null;
+    const job = cron.create("Backup", "0 9 * * *", "p");
+    expect((await call("POST", `/api/scheduled/${job.id}/run`)).status).toBe(503);
   });
 
   it("sets the state asked for, twice the same is once, and every tab and the phone hear of it", async () => {
@@ -241,6 +276,7 @@ describe("run now, pause and resume", () => {
     const ran = vi.spyOn(cron, "executeJob");
     for (const [method, path] of [["GET", ""], ["GET", `/${job.id}`], ["GET", `/${job.id}/runs/x`], ["POST", `/${job.id}/run`], ["POST", `/${job.id}/paused`]]) {
       expect((await call(method, `/api/scheduled${path}`, { paused: true }, "agent")).status, path).toBe(403);
+      for (const role of ["user", "readonly"] as const) expect((await call(method, `/api/scheduled${path}`, { paused: true }, role)).status, `${role} ${path}`).toBe(403);
     }
     expect([ran.mock.calls.length, cron.get(job.id)?.enabled]).toEqual([0, true]);
     for (const [method, path] of [["GET", "/nope"], ["GET", "/nope/runs/x"], ["POST", "/nope/run"], ["POST", "/nope/paused"]]) {

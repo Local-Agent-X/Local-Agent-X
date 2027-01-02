@@ -32,6 +32,10 @@ export interface ScheduledJobView {
   /** Paused by the app after this many failures in a row. */
   pausedAfterFailures?: number;
   running: boolean;
+  /** It was to start and waits for other jobs to finish (cron/job-starts.ts). */
+  queued?: true;
+  /** Its latest start, when that was skipped and no run has begun since. */
+  skipped?: { at: string; why?: string };
   nextRunAt: string | null;
   /** The last run that ran. No status: the user has dismissed how it went. */
   last: { at: string; status?: CronRunStatus; why?: string } | null;
@@ -53,6 +57,10 @@ export interface ScheduledRunView {
 }
 
 type Sources = Pick<ServerContext, "cronService" | "agentTemplateStore">;
+
+/** What an error names on this computer's disk, left out: the phone needs why, not where. */
+const LOCAL_PATH = /\bfile:\/\/[^\s"'<>]+|(?:\b[A-Za-z]:[\\/]|\\\\[^\s\\/]+[\\/]|(?<![\w/:.~-])(?:~|\/(?:Users|home|root|tmp|var|private|opt|etc|mnt|media|srv|usr|Volumes|Library|Applications))[\\/])(?:[^\\/:*?"'<>|\r\n]+[\\/]+)*[^\\/:*?"'<>|\s]*/g;
+const withoutPaths = (why: string): string => why.replace(LOCAL_PATH, "(a file on your desktop)");
 
 /** Enough history to find the run behind a string of skipped ones. */
 const LOOK_BACK = 50;
@@ -79,11 +87,11 @@ function nameAndOwner(job: CronJob, agent: AgentTemplate | null): Pick<Scheduled
 function lastRunOf(job: CronJob, sources: Sources): ScheduledJobView["last"] {
   if (job.lastStatus !== "skipped") {
     if (!job.lastRun) return null;
-    return { at: job.lastRun, ...(job.lastStatus ? { status: job.lastStatus } : {}), ...(job.lastErrorMessage ? { why: job.lastErrorMessage } : {}) };
+    return { at: job.lastRun, ...(job.lastStatus ? { status: job.lastStatus } : {}), ...(job.lastErrorMessage ? { why: withoutPaths(job.lastErrorMessage) } : {}) };
   }
   // A skip overwrites how the run before it went, and is not a run.
   const ran = sources.cronService.listHistory(job.id, LOOK_BACK).find((run) => run.status !== "skipped");
-  return ran ? { at: ran.finishedAt ?? ran.startedAt, status: ran.status, ...(ran.errorMessage ? { why: ran.errorMessage } : {}) } : null;
+  return ran ? { at: ran.finishedAt ?? ran.startedAt, status: ran.status, ...(ran.errorMessage ? { why: withoutPaths(ran.errorMessage) } : {}) } : null;
 }
 
 /** Calls waiting for the user's yes, by the job whose run asked. */
@@ -93,30 +101,31 @@ function waitingByJob(): (job: CronJob) => number {
     || (job.agent?.jobId !== undefined && call.agentJob === `${job.agent.agentId}:${job.agent.jobId}`)).length;
 }
 
-/** Off because its one scheduled run has been, not because it was paused: that run is in its history. */
-function isFinished(job: CronJob, sources: Sources): boolean {
-  return job.once === true && !job.enabled
-    && sources.cronService.listHistory(job.id, LOOK_BACK).some((run) => !run.manual && run.status !== "skipped");
+function skippedOf(job: CronJob, sources: Sources): ScheduledJobView["skipped"] {
+  if (job.lastStatus !== "skipped" || sources.cronService.isRunning(job.id)) return undefined;
+  const [latest] = sources.cronService.listHistory(job.id, 1);
+  return latest?.status === "skipped" ? { at: latest.startedAt, ...(latest.errorMessage ? { why: withoutPaths(latest.errorMessage) } : {}) } : undefined;
 }
 
 /** How each of these jobs is shown. */
 export function scheduledJobViews(jobs: readonly CronJob[], sources: Sources): ScheduledJobView[] {
   const waiting = waitingByJob();
-  const failuresAllowed = sources.cronService.getSettings().maxConsecutiveFailures;
   return jobs.map((job) => {
     const agentId = agentIdOf(job);
     const nextRunAt = sources.cronService.getNextRunAt(job);
-    const failures = job.consecutiveFailures ?? 0;
+    const skipped = skippedOf(job, sources);
     return {
       id: job.id,
       ...nameAndOwner(job, agentId === undefined ? null : sources.agentTemplateStore.get(agentId)),
       schedule: job.schedule,
       utcOffsetMin: utcOffsetMinutes(nextRunAt ? new Date(nextRunAt) : new Date(), job.tz),
       ...(job.once ? { once: true as const } : {}),
-      ...(isFinished(job, sources) ? { finished: true as const } : {}),
+      ...(job.finished && !job.enabled ? { finished: true as const } : {}),
       paused: !job.enabled,
-      ...(!job.enabled && failuresAllowed > 0 && failures >= failuresAllowed ? { pausedAfterFailures: failures } : {}),
+      ...(!job.enabled && job.pausedAfterFailures ? { pausedAfterFailures: job.pausedAfterFailures } : {}),
       running: sources.cronService.isRunning(job.id),
+      ...(sources.cronService.isWaiting(job.id) ? { queued: true as const } : {}),
+      ...(skipped ? { skipped } : {}),
       nextRunAt,
       last: lastRunOf(job, sources),
       waiting: waiting(job),
@@ -132,7 +141,7 @@ export function scheduledRunView(run: CronRunRecord): ScheduledRunView {
     status: run.status,
     manual: run.manual === true,
     ...(run.durationMs === undefined ? {} : { durationMs: run.durationMs }),
-    ...(run.errorMessage ? { why: run.errorMessage } : {}),
+    ...(run.errorMessage ? { why: withoutPaths(run.errorMessage) } : {}),
     ...(run.status === "success" && run.outputSummary ? { summary: run.outputSummary } : {}),
     hasReport: run.reportPath !== undefined || agentRunIdOf(run) !== undefined,
     ...(run.blocked?.length ? { refused: run.blocked.length } : {}),

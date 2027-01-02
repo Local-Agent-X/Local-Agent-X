@@ -5,7 +5,7 @@
  * answer holds is scheduled-view.ts's; making, changing and deleting a job stay
  * on /api/cron, which the phone may not reach.
  *
- * Not for the agent: its own tools list and change jobs, and a job's authority is
+ * The operator's only (the app and its paired phone), and so not for the agent: its own tools list and change jobs, and a job's authority is
  * never its to change (cron/job-authority.ts).
  */
 import { existsSync, readFileSync } from "node:fs";
@@ -53,7 +53,7 @@ export const handleScheduledRoutes: RouteHandler = async (method, url, req, res,
   const [, id, part, runId] = path;
   const action = `${method} ${part ?? ""}${runId === undefined ? "" : "/"}`;
   if (!["GET ", "GET runs/", "POST run", "POST paused"].includes(action) || (method === "POST" && id === undefined)) return false;
-  if (role === "agent") { json(403, { error: "These routes are the user's. Use the mission_schedule tools." }); return true; }
+  if (role !== "operator") { json(403, { error: "Only the operator sees and changes what is scheduled here. An agent has the mission_schedule tools." }); return true; }
 
   const { cronService } = ctx;
   if (id === undefined) {
@@ -74,8 +74,10 @@ export const handleScheduledRoutes: RouteHandler = async (method, url, req, res,
   } else if (action === "POST run") {
     if (cronService.isRunning(id)) { json(409, { error: "It is already running", code: "running" }); return true; }
     cronService.executeJob(job, { manual: true }).catch(() => {});
-    // False while as many jobs as may run at once are running: the service starts it after them.
-    json(200, { ok: true, started: cronService.isRunning(id) });
+    const started = cronService.isRunning(id);
+    // Not started while as many jobs as may run at once are running: it waits for one to finish.
+    if (!started && !cronService.isWaiting(id)) json(503, { error: "It did not start. Your desktop may still be starting up." });
+    else json(200, { ok: true, started });
   } else {
     const body = await safeParseBody(req) as { paused?: unknown } | null;
     const refused = setPaused(job, body?.paused, ctx);

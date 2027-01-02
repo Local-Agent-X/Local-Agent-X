@@ -1,8 +1,11 @@
 // Where no chat has a permission setting of its own, a call that starts work that
 // runs later or by itself does what it did before chats could have one: EXPECTED was
 // recorded at 7c05f336f, the last commit without that feature, by this file, which
-// therefore uses nothing the feature added. Real pipeline, every app setting.
-import { afterEach, beforeEach, expect, it } from "vitest";
+// therefore uses nothing the feature added. Real pipeline, every app setting, on a
+// computer with a shell sandbox and on one without: a call nobody is watching may
+// start a program only where one confines it (unattended-shell-gate.ts). That is a
+// fact of the computer (bubblewrap on Linux, the cage on Windows), so both are set here.
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -29,6 +32,16 @@ import { processRestartTool, processStartTool } from "../tools/process-tools-def
 import type { ServerEvent, ToolDefinition } from "../types.js";
 import type { CallContext } from "./context.js";
 import { dispatchOne } from "./dispatch-one.test-helper.js";
+
+const computer = vi.hoisted(() => ({ confined: false }));
+vi.mock("../sandbox/index.js", async (original) => {
+  const real = await original<typeof import("../sandbox/index.js")>();
+  const getSandboxStatus = (): ReturnType<typeof real.getSandboxStatus> => ({
+    selectedMode: "guarded", effectiveMode: computer.confined ? "guarded" : "host", confined: computer.confined, proofPending: false,
+    unconfinedHostAcknowledged: false, delegatedShellAllowed: true, apiShellAllowed: computer.confined,
+  });
+  return { ...real, getSandboxStatus, getSandboxMode: () => getSandboxStatus().effectiveMode };
+});
 
 const SETTINGS: SettingsProfileName[] = [...PROFILE_NAMES, AGENT_IN_COMMAND];
 const JOB = { id: "free", name: "Free", schedule: "1h", prompt: "send it", profile: "Autonomous", enabled: false };
@@ -65,7 +78,8 @@ const CALLERS: Record<string, { sessionId: string; callContext: CallContext }> =
   "a job on Normal": { sessionId: RUN, callContext: "cron" },
 };
 
-/** By call and caller, one letter for each of SETTINGS: it ran, ran after a card, or was held. */
+/** By call and caller, one letter for each of SETTINGS: it ran, ran after a card, or was held.
+ *  Where nothing confines the shell. */
 const EXPECTED: Record<string, Record<string, string>> = {
   "mission_schedule_create": { "the chat": "crrrrr", "the chat, nobody there": "hrrrrr", "its worker": "hrrrrr", "a job on Normal": "hhhhhh" },
   "mission_schedule_create, a name in use": { "the chat": "crrrrr", "the chat, nobody there": "hrrrrr", "its worker": "hrrrrr", "a job on Normal": "hhhhhh" },
@@ -84,6 +98,13 @@ const EXPECTED: Record<string, Record<string, string>> = {
   "run_build_plan": { "the chat": "crrrrr", "the chat, nobody there": "hrrrrr", "its worker": "hrrrrr", "a job on Normal": "rrrrrr" },
   "build_plan_resume": { "the chat": "crrrrr", "the chat, nobody there": "hrrrrr", "its worker": "hrrrrr", "a job on Normal": "rrrrrr" },
   "a change sent to the app's server": { "the chat": "cccccr", "the chat, nobody there": "hhhhhh", "its worker": "hhhhhh", "a job on Normal": "hhhhhh" },
+};
+
+/** What differs where a sandbox confines the shell. */
+const EXPECTED_CONFINED: typeof EXPECTED = {
+  ...EXPECTED,
+  "process_start": { ...EXPECTED["process_start"], "the chat, nobody there": "hrrrrr" },
+  "process_restart": { ...EXPECTED["process_restart"], "the chat, nobody there": "hhrrrr" },
 };
 
 let dir: string;
@@ -106,7 +127,11 @@ afterEach(() => {
   rmSync(dir, { recursive: true, force: true });
 });
 
-it("every such call, by every caller, under every app setting", async () => {
+it.each([
+  { where: "where nothing confines the shell", confined: false, expected: EXPECTED },
+  { where: "where a sandbox confines the shell", confined: true, expected: EXPECTED_CONFINED },
+])("every such call, by every caller, under every app setting, $where", async ({ confined, expected }) => {
+  computer.confined = confined;
   const agent = createPersonalAgent({ name: "Invo", job: "sends invoices", chatId: "chat-invo" });
   updatePersonalAgent(agent.id, { inCommand: true });
   const was: typeof EXPECTED = {};
@@ -127,5 +152,5 @@ it("every such call, by every caller, under every app setting", async () => {
       (was[what] ??= {})[caller] = (was[what][caller] ?? "") + (!ran ? "h" : asked ? "c" : "r");
     }
   }
-  expect(was).toEqual(EXPECTED);
+  expect(was).toEqual(expected);
 }, 120_000);

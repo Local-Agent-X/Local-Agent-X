@@ -234,7 +234,7 @@ Loose files at the root of `src/` (entry + cross-cutting surfaces).
 | `src/security-types.ts` | S |
 | `src/sent-by.ts` | S |
 | `src/server-context.ts` | S |
-| `src/server-utils.ts` | S |
+| `src/server-utils.ts` | M |
 | `src/settings-apply.ts` | S |
 | `src/settings-change-direction.ts` | S |
 | `src/settings-schema.controls.ts` | M |
@@ -591,7 +591,6 @@ job. Comments are free: never cut them to fit.
 - `src/security/layer/layer-core.ts#SecurityLayer.evaluate` — 70+ own code lines (cap 100)
 - `src/security/layer/network-dns.ts#resolveAndPinHost` — 70+ own code lines (cap 100)
 - `src/security/layer/shell-nested-commands.ts#splitNestedCommands` — 70+ own code lines (cap 100)
-- `src/server/api-request-router.ts#routeApiRequest` — 70+ own code lines (cap 100)
 - `src/server/background-jobs/dream-check.ts#registerDreamRunner:callback` — 70+ own code lines (cap 100)
 - `src/server/background-jobs/memory-bg.ts#makeRunMemBg:returned` — 70+ own code lines (cap 100)
 - `src/server/bootstrap-tools.ts#bootstrapTools` — 70+ own code lines (cap 100)
@@ -660,6 +659,7 @@ job. Comments are free: never cut them to fit.
 - `src/routes/settings/preferences.ts#handleSidebarPinRoutes` — 60+ own code lines (cap 100)
 - `src/sandbox/docker-execution-runtime.ts#DockerCliExecutionRuntime.create` — 60+ own code lines (cap 100)
 - `src/security/secrets/secret-scanner.ts#scanForSecrets` — 60+ own code lines (cap 100)
+- `src/server/api-request-router.ts#routeApiRequest` — 60+ own code lines (cap 100)
 - `src/server/bridge-media-forward.ts#forwardBridgeMedia` — 60+ own code lines (cap 100)
 - `src/sync/pull-files/pull-memory.ts#pullMemoryDir` — 60+ own code lines (cap 100)
 - `src/tool-execution/arg-repair.ts#coerceArgs` — 60+ own code lines (cap 100)

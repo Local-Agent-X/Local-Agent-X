@@ -200,7 +200,7 @@
       }
 
       if (!token) {
-        bodyEl.innerHTML = "<h1>Missing token</h1><p>Open this page from the Local Agent X menu.</p>";
+        bodyEl.innerHTML = "<h1>Missing token</h1><p>Open this page from Settings → Mobile App in Local Agent X.</p>";
       } else {
         (async () => { render(await safeStatus()); setInterval(async () => render(await safeStatus()), 2000); })();
       }

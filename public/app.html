@@ -369,7 +369,7 @@
         <button class="tab-pill" data-tab="secrets" data-about="Stored credentials and where each may go" onclick="switchTab('secrets')">Secrets</button>
         <button class="tab-pill" data-tab="protocols" data-about="Saved and learned workflows" onclick="switchTab('protocols')">Protocols</button>
         <button class="tab-pill" data-tab="whatsapp" data-about="Chat from WhatsApp, Telegram, Discord and Slack" onclick="switchTab('whatsapp')">Communication</button>
-        <button id="tab-pill-mobile" class="tab-pill" data-tab="mobile" data-about="Phone pairing for remote screen, voice and control" onclick="switchTab('mobile')" style="display:none">Mobile</button>
+        <button class="tab-pill" data-tab="mobile" data-about="Phone pairing for remote screen, voice and control" onclick="switchTab('mobile')">Mobile App</button>
         <button class="tab-pill" data-tab="integrations" data-about="Connected services, email, MCP servers, plugins, custom integrations" onclick="switchTab('integrations')">Tools &amp; Integrations</button>
         <button class="tab-pill" data-tab="sync" data-about="GitHub memory sync, frequency, workspace sync" onclick="switchTab('sync')">Sync</button>
         <button class="tab-pill" data-tab="hq" data-about="App updates, and removing LAX from this machine" onclick="switchTab('hq')">HQ</button>
@@ -1121,7 +1121,7 @@
       <div id="stab-mobile" class="tab-pane">
         <div class="section-card">
           <div class="section-title">Mobile App</div>
-          <div class="section-desc">Pair the AgentXOS phone app with this desktop. Sign in to your agentxos account, then scan the QR code with your phone — it connects over the internet, no same-network requirement.</div>
+          <div class="section-desc">Pair the AgentXOS phone app with this desktop. Sign in to your agentxos account, choose Show pairing QR, then scan it with your phone — it connects over the internet, no same-network requirement.</div>
           <div id="mobile-pair-wrap" style="margin:16px 0;border:1px solid var(--border);border-radius:8px;overflow:hidden;min-height:420px">
             <!-- account.html (device-code login + pairing QR) is embedded lazily on
                  first open of this tab — see switchTab('mobile') in settings.js.
@@ -1133,8 +1133,8 @@
           <div class="section-title" style="margin-top:16px">How It Works</div>
           <div style="font-size:.78rem;color:var(--muted);line-height:1.9">
             <div>1. Install the <strong style="color:var(--text)">AgentXOS</strong> app on your phone</div>
-            <div>2. Above, <strong style="color:var(--text)">sign in</strong> to your agentxos account</div>
-            <div>3. A <strong style="color:var(--text)">QR code</strong> appears — open the phone app and scan it</div>
+            <div>2. Above, <strong style="color:var(--text)">sign in</strong> to the same agentxos account as on your phone</div>
+            <div>3. Choose <strong style="color:var(--text)">Show pairing QR</strong>, then scan it with the phone app</div>
             <div>4. The phone pairs to this desktop and can reach your agent, apps, and voice</div>
             <div style="margin-top:6px;color:var(--accent)">Pairing persists across restarts — no re-scan needed.</div>
           </div>

@@ -34,6 +34,8 @@ const { applyGitUpdate, applyRollingUpdate, landPreparedUpdate } = await import(
 const { acquireGlobalSelfEditLock, releaseGlobalSelfEditLock } = await import("./self-edit/global-lock.js");
 const { getLaxDir } = await import("./lax-data-dir.js");
 const { recordUpdateSuccess } = await import("./update-recovery.js");
+const progress = await import("./update-progress.js");
+const { restartWhenIdle, runningWork, _cancelPendingRestartForTest, RESTART_SETTLE_MS } = await import("./update-restart-gate.js");
 
 const BASE = "a".repeat(40);
 const TARGET = "b".repeat(40);
@@ -128,6 +130,47 @@ afterEach(async () => {
 });
 
 afterAll(() => { rmSync(installDir, { recursive: true, force: true }); });
+
+// A click that joins a background preparation takes its bar over, and the
+// preparation no longer ends it. Refused for the lock, the click left it
+// "installing" for good, and every restart waited for it.
+describe("a click refused for the lock after it joined a preparation", () => {
+  const installs = [
+    { name: "landPreparedUpdate", ready: true, apply: () => landPreparedUpdate(installDir) },
+    { name: "applyGitUpdate", ready: false, apply: () => applyGitUpdate(installDir, "token") },
+    { name: "applyRollingUpdate", ready: false, apply: () => applyRollingUpdate(installDir, "token") },
+  ];
+  afterEach(() => { progress.endUpdateProgress(); _cancelPendingRestartForTest(); vi.useRealTimers(); });
+
+  it.each(installs)("$name ends the bar and holds no restart", async ({ ready, apply }) => {
+    if (ready) slot.ready = gitStaged;
+    await holdAsSelfEdit();
+    progress.beginUpdateProgress("preparing");
+    progress.promoteToInstalling();
+
+    expectBusy(await progress.whileInstalling(apply));
+
+    expect(progress.updateProgress(false).mode).toBe("idle");
+    const restart = vi.fn();
+    vi.useFakeTimers();
+    restartWhenIdle({ kind: "app", restart });
+    vi.advanceTimersByTime(RESTART_SETTLE_MS);
+    expect(restart).toHaveBeenCalledOnce();
+  });
+
+  it.each(installs)("$name leaves the bar of a preparation nobody joined", async ({ ready, apply }) => {
+    if (ready) slot.ready = gitStaged;
+    await holdAsSelfEdit();
+    progress.beginUpdateProgress("preparing");
+    expectBusy(await apply());
+    expect(progress.updateProgress(false).mode).toBe("preparing");
+  });
+
+  it("a bar left behind holds no restart by itself", () => {
+    progress.beginUpdateProgress("installing");
+    expect(runningWork().installing).toBeUndefined();
+  });
+});
 
 describe("landPreparedUpdate", () => {
   it.each(routes)("refuses while a self-edit holds the lock, and keeps the $route update ready", async ({ staged }) => {

@@ -148,9 +148,10 @@ export async function whileInstalling<T>(install: () => Promise<T>): Promise<T> 
   try { return await install(); } finally { installs--; }
 }
 
-/** Whether an install is under way, whoever started it: no restart may happen now. */
+/** Whether an install is under way, whoever started it: no restart may happen now.
+ *  The installs themselves say so, never the bar, which only draws one. */
 export function isInstallingUpdate(): boolean {
-  return installs > 0 || run?.mode === "installing";
+  return installs > 0;
 }
 
 /** The run ended (prepared, installed, or failed): the bar goes away or shows ready. */

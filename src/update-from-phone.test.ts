@@ -137,12 +137,14 @@ describe("starting it", () => {
   });
 
   it("starts nothing beside an install the computer started", async () => {
+    void progress.whileInstalling(() => new Promise((resolve) => { setTimeout(resolve, 1000); }));
     progress.beginUpdateProgress("installing");
     phone.startUpdateFromPhone();
     expect(box.apply).not.toHaveBeenCalled();
     const status = await phone.phoneUpdateStatus();
     expect(status).toMatchObject({ state: "installing", progress: { stepNumber: 1 } });
     expect(status.runId).toBeUndefined();
+    await vi.advanceTimersByTimeAsync(1000);
   });
 
   it("is refused where nothing can open the app again, and the page says so", async () => {

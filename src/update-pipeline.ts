@@ -32,7 +32,7 @@ import { discardGitStaged, prepareGitUpdate } from "./update-git-prepare.js";
 import { landGitUpdate } from "./update-git-land.js";
 
 import { readyUpdate, takeReady, type StagedGitUpdate, type StagedRollingUpdate } from "./update-staging.js";
-import { beginUpdateProgress, endUpdateProgress, updateProgressActive } from "./update-progress.js";
+import { beginUpdateProgress, endUpdateProgress, updateProgress, updateProgressActive } from "./update-progress.js";
 import { discardStaged, newestPublishedCommit } from "./update-background.js";
 
 export { validateExtractedUpdate } from "./update-extracted-validation.js";
@@ -57,13 +57,20 @@ export interface GitUpdateResult {
   gates?: UpdateGates;
 }
 
+/** Another mutation holds the lock. The click may have joined a background
+ *  preparation, whose bar is the click's to end (update-background.ts). */
+function refusedBusy(): GitUpdateResult {
+  if (updateProgress(false).mode === "installing") endUpdateProgress();
+  return { ok: false, held: true, fromCommit: "", toCommit: "", detail: UPDATE_BUSY };
+}
+
 export async function applyGitUpdate(repoRoot: string, authToken: string): Promise<GitUpdateResult> {
   // Same machine-wide lock as the self_edit sandbox: landing mutates main and
   // the shared node_modules, so it must never run beside another mutation.
   const lock = await acquireGlobalSelfEditLock({ task: "platform update" });
   if (!lock.acquired) {
     logger.info(`[update] refused — lock held by ${JSON.stringify(lock.holder ?? "unknown")}`);
-    return { ok: false, held: true, fromCommit: "", toCommit: "", detail: UPDATE_BUSY };
+    return refusedBusy();
   }
   try {
     beginUpdateProgress("installing");
@@ -101,7 +108,7 @@ export async function applyRollingUpdate(installDir: string, authToken: string):
   const lock = await acquireGlobalSelfEditLock({ task: "platform update (rolling)" });
   if (!lock.acquired) {
     logger.info(`[update] rolling refused — lock held by ${JSON.stringify(lock.holder ?? "unknown")}`);
-    return { ok: false, held: true, fromCommit: "", toCommit: "", detail: UPDATE_BUSY };
+    return refusedBusy();
   }
   const ota = new OTAManager();
   let staged: StagedRollingUpdate | undefined;
@@ -154,7 +161,7 @@ export async function applyRollingUpdate(installDir: string, authToken: string):
 export async function landPreparedUpdate(installDir: string): Promise<(GitUpdateResult & { rolling?: boolean }) | null> {
   if (!readyUpdate()) return null;
   const lock = await acquireGlobalSelfEditLock({ task: "platform update" });
-  if (!lock.acquired) return { ok: false, held: true, fromCommit: "", toCommit: "", detail: UPDATE_BUSY };
+  if (!lock.acquired) return refusedBusy();
   const staged = takeReady();
   try {
     if (!staged) return null;

@@ -15,6 +15,8 @@
  * the failure is visible only in CI, where it belongs.
  */
 
+import { readWhileItArrives } from "./update-download.js";
+
 export const ROLLING_POINTER_ASSET = "rolling-source-latest.json";
 export const ROLLING_POINTER_SCHEMA = 1;
 
@@ -71,7 +73,7 @@ export async function fetchRollingPointer(
   fetchImpl: typeof fetch = fetch,
 ): Promise<RollingPointer> {
   const url = rollingPointerUrl(repoOwner, repoName);
-  const res = await fetchImpl(url, { redirect: "follow" });
+  const res = await readWhileItArrives(fetchImpl, url);
   if (res.status === 404) {
     throw new Error(
       "No verified rolling build has been published yet. Updates resume once CI publishes a build that passes.",
@@ -80,5 +82,5 @@ export async function fetchRollingPointer(
   if (!res.ok) {
     throw new Error(`Update check failed: could not read the rolling pointer (HTTP ${res.status}).`);
   }
-  return parseRollingPointer(await res.text());
+  return parseRollingPointer(res.bytes.toString("utf-8"));
 }

@@ -9,7 +9,8 @@
  * is running, the asking chat's own reply included, and never ends work on a
  * timer: it notes in the log every 30 minutes that it is still waiting. The
  * Restart button in the app asks the same question (GET /api/updates/running-work)
- * and offers to restart now instead.
+ * and offers to restart now instead. An update started from the phone waits here
+ * too (update-from-phone.ts), with the same two ways out: restartNow, cancelRestart.
  *
  * Running work is an op still queued or running (an op paused on an approval
  * holds nothing that a restart loses) and a command that ends by itself
@@ -73,8 +74,18 @@ export const RESTART_SETTLE_MS = 4_000;
 export const RESTART_POLL_MS = 5_000;
 export const STILL_WAITING_LOG_MS = 30 * 60_000;
 
-interface Pending { kind: RestartKind; restart: () => void; since: number; lastLog: number; timer: NodeJS.Timeout }
+interface Pending { kind: RestartKind; restart: () => void; since: number; lastLog: number; timer: NodeJS.Timeout; joined: boolean }
 let pending: Pending | null = null;
+/** When the last restart was handed to the desktop app, and which kind. */
+let handedOver: { kind: RestartKind; at: number } | null = null;
+
+/** The waiting restart happens now. */
+function carryOut(p: Pending): void {
+  clearTimeout(p.timer);
+  pending = null;
+  handedOver = { kind: p.kind, at: Date.now() };
+  p.restart();
+}
 
 /**
  * Restart at the first moment no work is running. One restart waits at a
@@ -86,6 +97,7 @@ export function restartWhenIdle(opts: RestartWhenIdleOptions): { joined: boolean
   const sources = opts.sources ?? LIVE_SOURCES;
   const pollMs = opts.pollMs ?? RESTART_POLL_MS;
   if (pending) {
+    pending.joined = true;
     if (opts.kind === "app" && pending.kind === "server") {
       pending.kind = "app";
       pending.restart = opts.restart;
@@ -98,9 +110,8 @@ export function restartWhenIdle(opts: RestartWhenIdleOptions): { joined: boolean
     if (!p) return;
     const work = runningWork(undefined, sources);
     if (isIdle(work)) {
-      pending = null;
       logger.info(`nothing is running: restarting (${p.kind})`);
-      p.restart();
+      carryOut(p);
       return;
     }
     if (Date.now() - p.lastLog >= STILL_WAITING_LOG_MS) {
@@ -110,7 +121,7 @@ export function restartWhenIdle(opts: RestartWhenIdleOptions): { joined: boolean
     p.timer = setTimeout(check, pollMs);
     p.timer.unref?.();
   };
-  pending = { kind: opts.kind, restart: opts.restart, since: now, lastLog: now, timer: setTimeout(check, opts.settleMs ?? RESTART_SETTLE_MS) };
+  pending = { kind: opts.kind, restart: opts.restart, since: now, lastLog: now, timer: setTimeout(check, opts.settleMs ?? RESTART_SETTLE_MS), joined: false };
   pending.timer.unref?.();
   return { joined: false };
 }
@@ -120,8 +131,37 @@ export function pendingRestart(): RestartKind | null {
   return pending?.kind ?? null;
 }
 
+/** Restart over running work: the owner's "Restart now". False when none waits. */
+export function restartNow(): boolean {
+  if (!pending) return false;
+  logger.info(`restarting now (${pending.kind}), asked for over ${describeRunningWork(runningWork()) || "no running work"}`);
+  carryOut(pending);
+  return true;
+}
+
+/** Whether cancelRestart would take the waiting restart back: not one that
+ *  was asked for twice, since the other asker still waits for it. */
+export function canCancelRestart(): boolean {
+  return pending !== null && !pending.joined;
+}
+
+/** Take the waiting restart back. Whether it was. */
+export function cancelRestart(): boolean {
+  if (!pending || pending.joined) return false;
+  clearTimeout(pending.timer);
+  pending = null;
+  return true;
+}
+
+/** Whether an app relaunch was handed to the desktop app less than `withinMs`
+ *  ago: this server is about to be stopped. */
+export function relaunchUnderWay(withinMs: number): boolean {
+  return handedOver?.kind === "app" && Date.now() - handedOver.at < withinMs;
+}
+
 /** Test seam: drop a waiting restart without running it. */
 export function _cancelPendingRestartForTest(): void {
   if (pending) clearTimeout(pending.timer);
   pending = null;
+  handedOver = null;
 }

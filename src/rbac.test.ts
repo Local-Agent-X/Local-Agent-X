@@ -155,6 +155,15 @@ describe("RBAC agent role is fenced out of the cage, autonomy, undo and voice-se
     expect(gate(method, path, rbac.getCommandedAgentToken()).handled).toBe(false);
   });
 
+  // Its apply_update asks the owner first and waits for running work.
+  it("refuses the agent the phone's update buttons, in a turn the owner commands too", () => {
+    for (const path of ["/api/updates/phone", "/api/updates/phone/start", "/api/updates/phone/restart-now"]) {
+      expect(rbac.checkEndpoint("agent", "POST", path).allowed, path).toBe(false);
+      expect(gate("POST", path, rbac.getCommandedAgentToken()).status, path).toBe(403);
+      expect(rbac.checkEndpoint("operator", "POST", path).allowed, path).toBe(true);
+    }
+  });
+
   it("names the Settings place the user changes each one in", () => {
     expect(rbac.checkEndpoint("agent", "POST", "/api/sandbox").reason).toContain("Settings → Security → Bash Sandbox");
     expect(rbac.checkEndpoint("agent", "POST", "/api/mcp/servers").reason).toContain("Settings → Tools & Integrations → MCP Servers");

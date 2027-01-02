@@ -13,6 +13,21 @@ describe("device allowlist", () => {
     );
   });
 
+  // Updating this app from the phone (owner's call, 2027-01-01): the phone's own
+  // status and presses, and none of the desktop page's update routes.
+  it("lets the phone press the app's update, and reach no other update route", () => {
+    expect(isDeviceAllowedRequest("GET", "/api/updates/phone")).toBe(true);
+    for (const press of ["start", "restart-now", "cancel-restart"]) {
+      expect(isDeviceAllowedRequest("POST", `/api/updates/phone/${press}`), press).toBe(true);
+      for (const verb of ["GET", "PUT", "DELETE"]) expect(isDeviceAllowedRequest(verb, `/api/updates/phone/${press}`), verb).toBe(false);
+    }
+    expect(isDeviceAllowedRequest("POST", "/api/updates/phone")).toBe(false);
+    for (const p of ["/api/updates", "/api/updates/", "/api/updates/apply", "/api/updates/check", "/api/updates/progress", "/api/updates/running-work", "/api/updates/phone/", "/api/updates/phone/x", "/api/updates/phone/start/x", "/api/updates/phoneX"]) {
+      for (const verb of ["GET", "POST"]) expect(isDeviceAllowedRequest(verb, p), `${verb} ${p}`).toBe(false);
+    }
+    expect(deviceRequestTarget("http://127.0.0.1:7007", "POST", "/api/updates/phone/start/../../apply")).toBeNull();
+  });
+
   // Personal agents and their drafts (owner's call, 2026-11-30): pinned by
   // path and method, so a new route or a new method fails here first.
   it("lets the phone reach personal agents by method, never making or deleting one", () => {
@@ -36,6 +51,8 @@ describe("device allowlist", () => {
       "POST ^\\/api\\/compact$",
       "GET ^\\/api\\/chat-tool-call$",
       "GET,POST ^\\/api\\/project-names$",
+      "GET ^\\/api\\/updates\\/phone$",
+      "POST ^\\/api\\/updates\\/phone\\/(?:start|restart-now|cancel-restart)$",
     ]);
     expect(isDeviceAllowedRequest("patch", "/api/personal-agents/tpl-1")).toBe(true);
     expect(isDeviceAllowedRequest("GET", "/api/apps")).toBe(true);

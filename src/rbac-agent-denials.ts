@@ -120,6 +120,11 @@ export const AGENT_DENIED_ROUTES: readonly AgentDeniedRoute[] = [
   // sessions to. Only the user starts a pull or changes where sync goes.
   { prefix: "/api/sync", place: "Settings → Sync" },
 
+  // The paired phone's update buttons (update-from-phone.ts): they update and
+  // restart the app on a press, and one restarts over running work. The agent's
+  // own path is apply_update, which only the owner asks for and which waits.
+  { prefix: "/api/updates/phone", place: "Settings → HQ → Updates" },
+
   // A message sent as the user goes out through whatsapp_send / telegram_send,
   // whose policy rows declare who it goes to, so the send rules see the
   // recipient. These routes send to any number or chat the body names with no

@@ -98,14 +98,21 @@ these routes, and strict local-only mode blocks them.
 
 Every Disconnect, on the computer and on the phone, runs `signOut` in
 `src/auth/sign-out.ts`. It removes the sign-in stored here, ends one that waits,
-closes its notices, and what the provider still answers a sign-in, a renewal or a
-build's Codex CLI from before is not stored. Claude also runs on Claude Code's
+closes its notices, and what the provider still answers a sign-in or a renewal
+from before is not stored. The copy of it in the Codex CLI's file (a build's, or
+`LAX_MIRROR_CODEX_AUTH=1`) is removed when it holds this very sign-in, and the
+Claude processes kept ready end, so nothing new starts on it. Work already
+running on it may finish: a build cut off half-way would be left broken. Claude also runs on Claude Code's
 own sign-in, so `claude auth logout` is run when there is one. Chats, agents and
 jobs keep the provider they were set to. What can still answer afterwards:
 
 - Claude through `ANTHROPIC_OAUTH_TOKEN`, or through Claude Code's sign-in when
   Claude Code is not installed to end it. The phone is then offered no
   Disconnect; one that fails part-way says what still connects it.
+- Claude Code's sign-in when it ran out and could not be signed out: Claude Code
+  may renew it. That is refused too, never called disconnected.
+- App builds and self-edits through a sign-in the user made in the Codex or Grok
+  CLI itself. It is theirs and stays; the answer says so.
 - Grok through a saved `XAI_API_KEY`. The list then shows it connected by key.
 - A probe or an eval server on another app's sign-in never signs that one out.
 

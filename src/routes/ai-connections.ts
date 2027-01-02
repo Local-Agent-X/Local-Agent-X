@@ -25,7 +25,7 @@ import { WrongPasteError } from "../auth/loopback-callback.js";
 import { PendingSignIns, SIGN_IN_TTL_MS } from "../auth/pending-sign-ins.js";
 import { SignInBusyError, SignInEndedError, type SignInStartOptions, type StartedSignIn } from "../auth/sign-in-flow.js";
 import type { SignInProvider } from "../auth/sign-in-notice.js";
-import { endSignIns, signOutObstacle, StillConnectedError } from "../auth/sign-out.js";
+import { endSignIns, mayComeBack, signOutObstacle, StillConnectedError } from "../auth/sign-out.js";
 import { inboxAiConnectedFromPhone, inboxAiDisconnectedFromPhone } from "../inbox/producers.js";
 import { createLogger } from "../logger.js";
 import { aiConnection, aiConnections, isAiConnected, phoneSignInOf } from "../providers/ai-connections.js";
@@ -156,20 +156,25 @@ async function finish({ provider, label }: PhoneSignIn, req: IncomingMessage, ct
 /** Sign out of the subscription. Nothing else is switched to another AI for it. */
 async function disconnect({ provider, label }: PhoneSignIn, req: IncomingMessage, ctx: ServerContext): Promise<Answer> {
   const { state, method } = aiConnection(provider, credentialCtx(ctx));
-  if (state === "not_connected" || method !== "subscription") {
+  if (method !== "subscription" || (state === "not_connected" && !mayComeBack(provider))) {
     endSignIns(provider);
     return { status: 200, body: { ok: true } };
   }
   const obstacle = signOutObstacle(provider);
   if (obstacle) return refuse(409, obstacle);
+  const isConnected = () => isAiConnected(provider, credentialCtx(ctx));
+  const tellComputer = () => { if (cameThroughPhoneTunnel(req)) inboxAiDisconnectedFromPhone(label, isConnected()); };
   try {
     await signOutOf(ctx, provider);
   } catch (e) {
-    if (e instanceof StillConnectedError) return refuse(409, e.message);
+    if (e instanceof StillConnectedError) {
+      if (!isConnected()) tellComputer();
+      return refuse(409, e.message);
+    }
     logger.error(`${provider} could not be signed out: ${(e as Error).message}`);
     return refuse(500, `Your computer couldn't disconnect ${label}. Try again, or disconnect it in Settings → AI & Models on your computer.`);
   }
-  if (cameThroughPhoneTunnel(req)) inboxAiDisconnectedFromPhone(label, isAiConnected(provider, credentialCtx(ctx)));
+  tellComputer();
   return { status: 200, body: { ok: true } };
 }
 

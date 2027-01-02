@@ -34,7 +34,6 @@ import { join, dirname } from "node:path";
 import { homedir } from "node:os";
 import { createLogger } from "../logger.js";
 import { forgetProviderUsage } from "../providers/usage-windows.js";
-import { watchSignOut } from "./sign-in-flow.js";
 import { writeSecretFileAtomic } from "./secret-file.js";
 import type { OAuthTokens } from "../types.js";
 
@@ -220,7 +219,7 @@ export async function prepareCodexAuthForBuild(): Promise<() => void> {
   // A second build while the first's temporary file is up shares it: that
   // file is LAX's sign-in, not one the user made with `codex login`, and the
   // first build to finish must not delete it from under the other.
-  if (activeBuildMirrors === 0 && existsSync(codexPath)) {
+  if (!buildMirror && existsSync(codexPath)) {
     logger.info(`[auth] using existing Codex CLI credentials at ${codexPath}; temporary LAX mirror skipped`);
     return noop;
   }
@@ -229,38 +228,58 @@ export async function prepareCodexAuthForBuild(): Promise<() => void> {
   const tokens = store.loadTokens();
   if (!tokens?.idToken) return noop; // nothing to mirror; Codex falls back to its own login
 
-  if (activeBuildMirrors === 0) mirrorImpl.fn(tokens);
-  activeBuildMirrors++;
-  mirrorSignedOut ??= watchSignOut("codex");
+  if (!buildMirror) mirrorImpl.fn(tokens);
+  const mine = (buildMirror ??= { builds: 0 });
+  mine.builds++;
   let released = false;
   return (): void => {
     if (released) return;
     released = true;
-    activeBuildMirrors--;
-    if (activeBuildMirrors > 0) return;
-    // A sign-in the user gave up during the build, or changed for another, does not come back.
-    if (!mirrorSignedOut?.()) handBackCodexCliTokens(store, codexPath);
-    mirrorSignedOut = null;
+    mine.builds--;
+    // Signed out meanwhile (dropCodexCopy): that file is gone, and one there now is another
+    // account's or the user's own. Nothing of the old sign-in comes back.
+    if (mine.builds > 0 || buildMirror !== mine) return;
+    handBackCodexCliTokens(store, codexPath);
+    buildMirror = null;
     try { if (existsSync(codexPath)) unlinkSync(codexPath); } catch { /* best-effort */ }
   };
 }
 
-// Builds currently using the temporary mirror. While it is up, the file and
+// The temporary mirror and how many builds use it; null when none is up. While it is up, the file and
 // LAX's own store are one sign-in held in two places, and both sides renew
 // it: saveTokens rewrites the file on each LAX renewal (codexBuildMirrorActive),
 // and the build's end takes back a renewal the Codex CLI made. Before
 // 2026-12-03 neither happened: a CLI renewal during a build spent the refresh
 // token LAX still held, and LAX's next renewal was refused as invalid_grant,
 // signing the user out of ChatGPT.
-let activeBuildMirrors = 0;
-// Whether the user has signed out of ChatGPT since that file was written.
-let mirrorSignedOut: (() => boolean) | null = null;
+let buildMirror: { builds: number } | null = null;
 
 /** True while a build's temporary Codex CLI file is up (saveTokens keeps it
  *  current). */
 export function codexBuildMirrorActive(): boolean {
-  return activeBuildMirrors > 0;
+  return buildMirror !== null;
 }
+
+/**
+ * The user signs out of ChatGPT, whose sign-in here was `tokens`: remove the copy of it in
+ * the Codex CLI's file, a build's or the persistent one, so that nothing new starts on it. A
+ * CLI already running holds the sign-in itself and finishes. Only the file that holds this
+ * very sign-in is LAX's: any other may be one the user made with `codex login`, and stays.
+ */
+export function dropCodexCopy(tokens: OAuthTokens | null): void {
+  const codexPath = codexAuthPath();
+  buildMirror = null;
+  if (!existsSync(codexPath)) return;
+  try {
+    const file = JSON.parse(readFileSync(codexPath, "utf8")) as { tokens?: { refresh_token?: string } } | null;
+    if (tokens && file?.tokens?.refresh_token === tokens.refreshToken) unlinkSync(codexPath);
+  } catch (e) {
+    logger.warn(`[auth] could not remove the Codex CLI's copy of the sign-in: ${(e as Error).message}`);
+  }
+}
+
+/** Whether the Codex CLI has a sign-in to run on. */
+export const codexCliHasSignIn = (): boolean => existsSync(codexAuthPath());
 
 function codexAuthPath(): string {
   return join(homedir(), ".codex", "auth.json");

@@ -21,11 +21,12 @@ import {
   isCodexMirrorDisabled,
   isCodexAutoInstallEnabled,
   prepareCodexAuthForBuild,
+  codexCliHasSignIn,
+  dropCodexCopy,
   mirrorImpl,
   jwtExpiryMs,
 } from "./codex-mirror.js";
 import { saveTokens, loadTokens } from "./index.js";
-import { noteSignedOut } from "./sign-in-flow.js";
 import { _resetMasterKeyCacheForTests, ENVELOPE_FORMAT } from "./storage.js";
 import type { OAuthTokens } from "../types.js";
 
@@ -279,16 +280,48 @@ describe("a build's temporary file and LAX's store stay one sign-in", () => {
     expect(existsSync(codexPath)).toBe(false);
   });
 
-  it.each(["signed out", "signed out and in to another account"])("takes nothing back once the user %s", async (what) => {
-    saveTokens(makeTokens());
-    const cleanup = await prepareCodexAuthForBuild();
-    noteSignedOut("codex");
-    rmSync(join(tempHome, ".lax", "auth.json"));
-    if (what !== "signed out") saveTokens(makeTokens({ refreshToken: "refresh-other" }));
-    cliRenews("refresh-renewed-by-cli", "access-renewed");
-    cleanup();
-    expect(loadTokens()?.refreshToken).toBe(what === "signed out" ? undefined : "refresh-other");
-    expect(existsSync(codexPath)).toBe(false);
+  describe("once the user signs out of ChatGPT during it", () => {
+    const signOut = (): void => {
+      const tokens = loadTokens();
+      rmSync(join(tempHome, ".lax", "auth.json"));
+      dropCodexCopy(tokens);
+    };
+
+    it("the file is gone at once, a second build gets none, and nothing comes back", async () => {
+      saveTokens(makeTokens());
+      const first = await prepareCodexAuthForBuild();
+      signOut();
+      expect(existsSync(codexPath)).toBe(false);
+      const second = await prepareCodexAuthForBuild();
+      expect([existsSync(codexPath), codexCliHasSignIn()]).toEqual([false, false]);
+      second();
+      first();
+      expect([loadTokens(), existsSync(codexPath)]).toEqual([null, false]);
+    });
+
+    it("a build on another account has its own file, which the first one's end leaves", async () => {
+      saveTokens(makeTokens());
+      const first = await prepareCodexAuthForBuild();
+      signOut();
+      saveTokens(makeTokens({ refreshToken: "refresh-other" }));
+      expect(existsSync(codexPath)).toBe(false);
+      const second = await prepareCodexAuthForBuild();
+      first();
+      expect(readFileSync(codexPath, "utf-8")).toContain("refresh-other");
+      second();
+      expect([loadTokens()?.refreshToken, existsSync(codexPath)]).toEqual(["refresh-other", false]);
+    });
+
+    it("a sign-in the user made in Codex itself stays, and is not taken for LAX's", async () => {
+      saveTokens(makeTokens());
+      const cleanup = await prepareCodexAuthForBuild();
+      cliRenews("refresh-of-the-users", "access-of-the-users");
+      signOut();
+      expect(codexCliHasSignIn()).toBe(true);
+      cleanup();
+      expect(readFileSync(codexPath, "utf-8")).toContain("refresh-of-the-users");
+      expect(loadTokens()).toBeNull();
+    });
   });
 
   it("leaves LAX's store alone when the CLI renewed nothing", async () => {

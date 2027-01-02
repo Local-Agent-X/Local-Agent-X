@@ -412,7 +412,7 @@ export function inboxAiDisconnectedFromPhone(label: string, hasKey: boolean): vo
   postToInbox({
     kind: "notice", needsYou: false, quiet: true,
     title: `${label} was disconnected from your phone`,
-    body: `Your paired phone signed this computer out of ${label}. ${now}, in Settings → AI & Models on your computer.`,
+    body: `Your paired phone signed this computer out of ${label}. ${now}, in Settings → AI & Models on your computer. Work that was already running on it, such as an app build, may finish first.`,
   });
 }
 

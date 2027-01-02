@@ -4,16 +4,22 @@
  * for the provider stores afterwards: a waiting sign-in ends, and a code or a renewal the
  * provider is still answering is dropped (sign-in-flow.ts watchSignOut).
  *
- * ChatGPT and Grok are signed out when their own stored sign-in is gone. A Codex or Grok
- * command line signed in by itself is left alone: no chat runs on it. An xAI API key is no
- * sign-in and stays. Claude also runs on Claude Code's own sign-in when it has none here
- * (anthropicCliSignIn), so that one is signed out with it.
+ * No copy of it starts anything new either: the one a build gives the Codex command line is
+ * removed (dropCodexCopy), and Claude processes kept ready are ended. What already runs on
+ * it may finish: cutting a build or a change to the app off half-way would leave it broken.
+ *
+ * Claude also runs on Claude Code's own sign-in when it has none here (anthropicCliSignIn),
+ * so that one is signed out with it. A Codex or Grok command line the user signed in by
+ * itself is left alone, and said to be: app builds (app-build CLI) and changes to the app
+ * (self-edit) use those. An xAI API key is no sign-in and stays.
  */
 import { exec } from "node:child_process";
 import { existsSync, unlinkSync } from "node:fs";
-import { delimiter } from "node:path";
+import { homedir } from "node:os";
+import { delimiter, join } from "node:path";
 import { promisify } from "node:util";
 import { knownNpmGlobalBin, npmAugmentedEnv, resolveNpmGlobalBin } from "../anthropic-client/cli-path.js";
+import { retireWarmPool } from "../anthropic-client/warm-pool/pool.js";
 import { getAuthPath } from "../config.js";
 import { resolveSignInNotices } from "../inbox/producers.js";
 import { createLogger } from "../logger.js";
@@ -21,7 +27,8 @@ import { forgetProviderUsage } from "../providers/usage-windows.js";
 import { programOnPath } from "../tools/shell-path.js";
 import { cancelAnthropicCliOAuth } from "./anthropic-login.js";
 import { anthropicCliSignIn, deleteAnthropicTokens } from "./anthropic.js";
-import { cancelOAuthLogin } from "./index.js";
+import { codexCliHasSignIn, dropCodexCopy } from "./codex-mirror.js";
+import { cancelOAuthLogin, loadTokens } from "./index.js";
 import { noteSignedOut } from "./sign-in-flow.js";
 import type { SignInProvider } from "./sign-in-notice.js";
 import { borrowsASignIn } from "./storage.js";
@@ -30,28 +37,47 @@ import { deleteXaiTokens } from "./xai.js";
 
 const logger = createLogger("auth-sign-out");
 
-/** What was stored here is gone, and the provider still answers through something else: `message` says what. */
+/** What was stored here is gone, and something else still holds a sign-in of the provider: `message` says what. */
 export class StillConnectedError extends Error {}
 
 interface SignOut {
   /** Give up the sign-in that waits. */
   cancel(): void;
-  /** Remove the sign-in stored here. */
+  /** Remove the sign-in stored here, and its copies. */
   forget(): void;
+  /** End what else holds one; what still does then, as a sentence for the user. */
+  endOthers(): Promise<string | null> | string | null;
 }
 
 const SIGN_OUTS: Record<SignInProvider, SignOut> = {
-  anthropic: { cancel: cancelAnthropicCliOAuth, forget: deleteAnthropicTokens },
+  anthropic: {
+    cancel: cancelAnthropicCliOAuth,
+    forget() {
+      deleteAnthropicTokens();
+      retireWarmPool();
+    },
+    endOthers: endClaudeCode,
+  },
   codex: {
     cancel: cancelOAuthLogin,
     forget() {
       const path = getAuthPath();
+      const tokens = loadTokens();
       if (existsSync(path)) unlinkSync(path);
+      dropCodexCopy(tokens);
       forgetProviderUsage("codex");
     },
+    endOthers: () => codexCliHasSignIn() ? ownSignIn("ChatGPT", "Codex", "app builds and changes to Local Agent X") : null,
   },
-  xai: { cancel: cancelXaiLogin, forget: deleteXaiTokens },
+  xai: {
+    cancel: cancelXaiLogin,
+    forget: deleteXaiTokens,
+    endOthers: () => existsSync(join(homedir(), ".grok", "auth.json")) ? ownSignIn("Grok", "Grok", "changes to Local Agent X") : null,
+  },
 };
+
+const ownSignIn = (label: string, cli: string, uses: string): string =>
+  `${label} is disconnected from your chats, but the ${cli} command line on your computer has its own sign-in, which ${uses} can still use. Sign out of it there to end that too.`;
 
 /** Yes too while it is not known yet where npm puts programs: looking takes a second or two. */
 function mayRunClaudeCode(): boolean {
@@ -87,21 +113,30 @@ export function endSignIns(provider: SignInProvider): void {
   SIGN_OUTS[provider].cancel();
 }
 
-/** Sign out. Throws StillConnectedError when the provider goes on answering through something else. */
+/** Claude Code's sign-in, also one that ran out: Claude Code renews it, and Claude would be connected again. */
+async function endClaudeCode(): Promise<string | null> {
+  if (anthropicCliSignIn() !== "none") {
+    await signOutOfClaudeCode().catch((e: Error) => logger.warn(`Claude Code could not be signed out: ${e.message}`));
+  }
+  const obstacle = signOutObstacle("anthropic");
+  if (obstacle) return obstacle;
+  const left = anthropicCliSignIn();
+  if (left === "none") return null;
+  return left === "usable"
+    ? "Claude Code on your computer could not be signed out, and Claude is still connected through it. Sign out of Claude Code there."
+    : "Claude Code on your computer could not be signed out. Its sign-in has run out, but once Claude Code renews it, Claude is connected again. Sign out of Claude Code there.";
+}
+
+/** Whether a sign-in that connects nothing now would connect the provider again by itself. */
+export const mayComeBack = (provider: SignInProvider): boolean => provider === "anthropic" && anthropicCliSignIn() === "ended";
+
+/** Sign out. Throws StillConnectedError when something else still holds a sign-in of the provider. */
 export async function signOut(provider: SignInProvider): Promise<void> {
   if (borrowsASignIn()) throw new StillConnectedError(signOutObstacle(provider)!);
   endSignIns(provider);
   SIGN_OUTS[provider].forget();
   resolveSignInNotices(provider); // it is not lost, it was given up
   logger.info(`${provider} signed out`);
-  if (provider !== "anthropic") return;
-  // One that ran out too: Claude Code renews it, and Claude would be connected again.
-  if (anthropicCliSignIn() !== "none") {
-    await signOutOfClaudeCode().catch((e: Error) => logger.warn(`Claude Code could not be signed out: ${e.message}`));
-  }
-  const obstacle = signOutObstacle(provider);
-  if (obstacle) throw new StillConnectedError(obstacle);
-  if (anthropicCliSignIn() === "usable") {
-    throw new StillConnectedError("Claude Code on your computer could not be signed out, and Claude is still connected through it. Sign out of Claude Code there.");
-  }
+  const left = await SIGN_OUTS[provider].endOthers();
+  if (left) throw new StillConnectedError(left);
 }

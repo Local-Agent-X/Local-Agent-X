@@ -10,7 +10,8 @@ import { Readable } from "node:stream";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { LoopbackCallback, LoopbackCallbackOptions } from "../auth/loopback-callback.js";
 
-const held = vi.hoisted(() => ({ logged: [] as unknown[][], port: 0, runtimes: [] as unknown[], opened: [] as unknown[], ran: [] as string[], hasClaudeCode: true, claudeLogout: () => {}, discovery: async () => {} }));
+const held = vi.hoisted(() => ({ logged: [] as unknown[][], port: 0, runtimes: [] as unknown[], opened: [] as unknown[], ran: [] as string[], hasClaudeCode: true, claudeLogout: () => {}, discovery: async () => {}, retired: vi.fn() }));
+vi.mock("../anthropic-client/warm-pool/pool.js", async (importOriginal) => ({ ...(await importOriginal<object>()), retireWarmPool: held.retired }));
 const listeners: LoopbackCallback<unknown>[] = [];
 
 vi.mock("../logger.js", async (importOriginal) => {
@@ -116,6 +117,7 @@ beforeEach(() => {
   held.runtimes = [];
   held.port = 0;
   held.ran.length = 0;
+  held.retired.mockClear();
   held.hasClaudeCode = true;
   held.claudeLogout = () => undefined;
   held.discovery = async () => undefined;
@@ -528,7 +530,7 @@ describe.each(SUBSCRIPTIONS)("disconnecting %s", (id) => {
     expect((await rows())[id]).toMatchObject({ state: "not_connected", connect: EXPECTED[id].connect, disconnect: false });
     expect(await onDesktop(id)).toMatchObject({ authenticated: false, signInAgain: false });
     expect(broadcastAll).toHaveBeenCalledWith({ type: "settings_changed", settings: { aiConnections: true } });
-    expect(goneNotices().map(({ title, body }) => [title, body?.includes("Chats, agents and scheduled jobs that use it don't run")])).toEqual([[`${LABEL[id]} was disconnected from your phone`, true]]);
+    expect(goneNotices().map(({ title, body }) => [title, body?.includes("Chats, agents and scheduled jobs that use it don't run") && body.includes("already running on it")])).toEqual([[`${LABEL[id]} was disconnected from your phone`, true]]);
     expect(sent).toEqual([]);
     const start = await begin(id);
     expect((await finish(id, start.signInId, copied(id, start.authUrl))).status).toBe(200);
@@ -625,6 +627,33 @@ describe("disconnecting where something else still answers", () => {
     expect(stored.xai()).toBeNull();
     expect((await rows()).xai).toMatchObject({ state: "connected", method: "key", disconnect: false });
     expect(goneNotices()[0]!.body).toContain("still connected with the API key");
+  });
+
+  const cliFile = (cli: ".codex" | ".grok") => {
+    expect(homedir()).toContain(tmpdir()); // never the real one
+    const path = join(homedir(), cli, "auth.json");
+    mkdirSync(dirname(path), { recursive: true });
+    return path;
+  };
+  afterEach(() => { for (const cli of [".codex", ".grok"] as const) rmSync(cliFile(cli), { force: true }); });
+
+  it("the Codex command line's copy of ChatGPT's sign-in goes with it", async () => {
+    store("codex", "old");
+    writeFileSync(cliFile(".codex"), JSON.stringify({ tokens: { access_token: "old", refresh_token: loadTokens()!.refreshToken } }));
+    expect((await disconnect("codex")).status).toBe(200);
+    expect(existsSync(cliFile(".codex"))).toBe(false);
+  });
+
+  it.each([["codex", ".codex"], ["xai", ".grok"]] as const)("%s: a sign-in the user made in the command line stays, and that is said", async (id, cli) => {
+    store(id, "old");
+    const theirs = JSON.stringify({ tokens: { access_token: "theirs", refresh_token: "theirs" } });
+    writeFileSync(cliFile(cli), theirs);
+    expect(await disconnect(id)).toMatchObject({ status: 409, json: { error: expect.stringContaining("has its own sign-in") } });
+    expect(readFileSync(cliFile(cli), "utf8")).toBe(theirs);
+    expect(stored[id]()).toBeNull();
+    expect((await rows())[id]).toMatchObject({ state: "not_connected" });
+    expect(goneNotices()).toHaveLength(1);
+    expect((await disconnect(id)).status).toBe(200); // disconnected already
   });
 
   it("a Grok sign-in that was only being prepared never begins", async () => {
@@ -768,6 +797,22 @@ describe("Claude through the Claude CLI's login", () => {
     expect(await disconnect("anthropic")).toMatchObject({ status: 409, json: { error: expect.stringContaining("still connected through it") } });
     expect(await row()).toMatchObject({ state: "connected" });
     expect(goneNotices()).toEqual([]);
+  });
+
+  it("is not called disconnected while one that ran out is left for Claude Code to renew, until it is gone", async () => {
+    store("anthropic", "old");
+    login("made-up-cli-9", Date.now() - 1);
+    held.claudeLogout = () => { throw new Error("no"); };
+    for (let i = 0; i < 2; i++) expect(await disconnect("anthropic")).toMatchObject({ status: 409, json: { error: expect.stringContaining("once Claude Code renews it") } });
+    held.claudeLogout = () => rmSync(file);
+    expect((await disconnect("anthropic")).status).toBe(200);
+    expect(ranLogout()).toBe(3);
+  });
+
+  it("leaves no Claude process ready that started on it", async () => {
+    store("anthropic", "old");
+    expect((await disconnect("anthropic")).status).toBe(200);
+    expect(held.retired).toHaveBeenCalledOnce();
   });
 
   it("cannot be disconnected where Claude Code is not there to do it, and nothing is touched", async () => {

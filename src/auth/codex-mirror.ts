@@ -34,6 +34,7 @@ import { join, dirname } from "node:path";
 import { homedir } from "node:os";
 import { createLogger } from "../logger.js";
 import { forgetProviderUsage } from "../providers/usage-windows.js";
+import { watchSignOut } from "./sign-in-flow.js";
 import { writeSecretFileAtomic } from "./secret-file.js";
 import type { OAuthTokens } from "../types.js";
 
@@ -230,13 +231,16 @@ export async function prepareCodexAuthForBuild(): Promise<() => void> {
 
   if (activeBuildMirrors === 0) mirrorImpl.fn(tokens);
   activeBuildMirrors++;
+  mirrorSignedOut ??= watchSignOut("codex");
   let released = false;
   return (): void => {
     if (released) return;
     released = true;
     activeBuildMirrors--;
     if (activeBuildMirrors > 0) return;
-    handBackCodexCliTokens(store, codexPath);
+    // A sign-in the user gave up during the build, or changed for another, does not come back.
+    if (!mirrorSignedOut?.()) handBackCodexCliTokens(store, codexPath);
+    mirrorSignedOut = null;
     try { if (existsSync(codexPath)) unlinkSync(codexPath); } catch { /* best-effort */ }
   };
 }
@@ -249,6 +253,8 @@ export async function prepareCodexAuthForBuild(): Promise<() => void> {
 // token LAX still held, and LAX's next renewal was refused as invalid_grant,
 // signing the user out of ChatGPT.
 let activeBuildMirrors = 0;
+// Whether the user has signed out of ChatGPT since that file was written.
+let mirrorSignedOut: (() => boolean) | null = null;
 
 /** True while a build's temporary Codex CLI file is up (saveTokens keeps it
  *  current). */

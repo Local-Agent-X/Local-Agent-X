@@ -30,6 +30,9 @@ export function getNpmGlobalBin(): string {
   return _npmGlobalBin;
 }
 
+/** The npm global bin as far as it is known, without looking: null before the first lookup. */
+export const knownNpmGlobalBin = (): string | null => _npmGlobalBin;
+
 export function npmAugmentedEnv(): NodeJS.ProcessEnv {
   const bin = getNpmGlobalBin();
   if (!bin) return process.env;

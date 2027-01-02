@@ -2,7 +2,7 @@ import { randomBytes } from "node:crypto";
 import { createLogger } from "../logger.js";
 import { generatePkce } from "./pkce.js";
 import { pastedRedirectParams, REPLACED_ADDRESS, startLoopbackCallback, stateMatches, WrongPasteError, type CallbackResponse, type InvalidCallback } from "./loopback-callback.js";
-import { assertMayStore, exchangeSignIn, REPLACED_SIGN_IN, SignInEndedError, takePlaceOf, wasReplaced, type SignInStartOptions, type StartedSignIn } from "./sign-in-flow.js";
+import { assertMayStore, exchangeSignIn, REPLACED_SIGN_IN, SIGNED_OUT_MEANWHILE, SignInEndedError, takePlaceOf, wasReplaced, watchSignOut, type SignInStartOptions, type StartedSignIn } from "./sign-in-flow.js";
 import { escapeHtml } from "../app-renderer/sanitize.js";
 import {
   XAI_CLIENT_ID,
@@ -176,6 +176,7 @@ export async function initiateXaiLogin(opts: SignInStartOptions = {}): Promise<S
   // not the auth.x.ai issuer host, so we can't guess it locally. If
   // discovery fails (offline, DNS/VPN blocked), surface the failure to the
   // caller before they ever see a "browser opening..." flash.
+  const isSignedOut = watchSignOut("xai");
   const endpoints = await fetchOidcDiscovery();
   takePlaceOf(pendingXaiLogin?.state, "xai", opts);
   cancelXaiLogin(); // it holds the port this one asks for
@@ -200,6 +201,11 @@ export async function initiateXaiLogin(opts: SignInStartOptions = {}): Promise<S
     },
   });
   const redirectUri = await callback.redirectUri;
+  if (isSignedOut()) {
+    callback.close();
+    callback.result.catch(() => {});
+    throw new SignInEndedError(SIGNED_OUT_MEANWHILE);
+  }
 
   const authUrl = endpoints.authorizationEndpoint + "?" + new URLSearchParams({
     response_type: "code",

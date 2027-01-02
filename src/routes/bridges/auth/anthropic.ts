@@ -1,9 +1,8 @@
 import type { RouteHandler } from "../../../server-context.js";
 import { jsonResponse, safeParseBody, safeErrorMessage } from "../../../server-utils.js";
 import { createLogger } from "../../../logger.js";
-import { aiConnectionsChanged, finishClaudeSignIn, signedIn, startClaudeSignIn } from "./sign-in-flows.js";
+import { aiConnectionsChanged, finishClaudeSignIn, signedIn, signOutOf, startClaudeSignIn } from "./sign-in-flows.js";
 import { cliVersionOutput, npmAugmentedEnv, resetNpmAugmentedEnvCache, resolveNpmGlobalBin } from "../../../anthropic-client/cli-path.js";
-import { forgetProviderUsage } from "../../../providers/usage-windows.js";
 
 const logger = createLogger("routes.bridges.auth");
 
@@ -11,22 +10,16 @@ export const handleAnthropicAuthRoutes: RouteHandler = async (method, url, req, 
   const json = (status: number, data: unknown) => jsonResponse(res, status, data, req);
 
   if (method === "POST" && url.pathname === "/api/auth/anthropic/logout") {
-    try { const { deleteAnthropicTokens } = await import("../../../auth/anthropic.js"); deleteAnthropicTokens(); aiConnectionsChanged(ctx); json(200, { ok: true }); }
+    try { await signOutOf(ctx, "anthropic"); json(200, { ok: true }); }
     catch (e) { json(500, { error: safeErrorMessage(e) }); }
     return true;
   }
   if (method === "POST" && url.pathname === "/api/auth/anthropic/cli-logout") {
     try {
-      const { exec } = await import("node:child_process");
-      const { promisify } = await import("node:util");
-      await resolveNpmGlobalBin();
-      const { stdout, stderr } = await promisify(exec)("claude auth logout", {
-        timeout: 15_000,
-        env: npmAugmentedEnv(),
-      });
-      forgetProviderUsage("anthropic"); // LAX reads that sign-in when it has none of its own
+      const { signOutOfClaudeCode } = await import("../../../auth/sign-out.js");
+      const said = await signOutOfClaudeCode();
       aiConnectionsChanged(ctx);
-      json(200, { ok: true, output: (stdout + stderr).slice(-300) });
+      json(200, { ok: true, output: said.slice(-300) });
     } catch (e) { json(500, { error: `CLI logout failed: ${safeErrorMessage(e)}` }); }
     return true;
   }

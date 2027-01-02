@@ -67,6 +67,21 @@ export async function exchangeSignIn<T>(provider: SignInProvider, trade: () => P
   }
 }
 
+const signOuts = new Map<SignInProvider, number>();
+
+/** The user signed out of `provider`: what was under way for it until now stores nothing. */
+export function noteSignedOut(provider: SignInProvider): void {
+  signOuts.set(provider, (signOuts.get(provider) ?? 0) + 1);
+}
+
+/** Call before asking the provider; the answer says whether the user has signed out since. */
+export function watchSignOut(provider: SignInProvider): () => boolean {
+  const before = signOuts.get(provider);
+  return () => signOuts.get(provider) !== before;
+}
+
+export const SIGNED_OUT_MEANWHILE = "You signed out while this was under way, so nothing was stored.";
+
 export function assertMayStore(flow: string, isCurrent: boolean, mayStore?: () => boolean): void {
   if (!isCurrent || mayStore?.() === false) throw new SignInEndedError(wasReplaced(flow) ? REPLACED_SIGN_IN : undefined);
 }

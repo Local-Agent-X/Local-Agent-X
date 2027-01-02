@@ -403,6 +403,19 @@ export function inboxAiConnectedFromPhone(label: string): void {
   });
 }
 
+/** The paired phone disconnected one: said on the computer, as connecting is.
+ *  `hasKey`: it still answers, through an API key. */
+export function inboxAiDisconnectedFromPhone(label: string, hasKey: boolean): void {
+  const now = hasKey
+    ? "It is still connected with the API key saved on your computer"
+    : "Chats, agents and scheduled jobs that use it don't run until you connect it again or choose another AI";
+  postToInbox({
+    kind: "notice", needsYou: false, quiet: true,
+    title: `${label} was disconnected from your phone`,
+    body: `Your paired phone signed this computer out of ${label}. ${now}, in Settings → AI & Models on your computer.`,
+  });
+}
+
 /** The provider's sign-in works again: close its open sign-in notices. */
 export function resolveSignInNotices(provider: string): number {
   return resolveInboxWhere((item) => typeof item.key === "string" && item.key.startsWith(`sign-in:${provider}:`));

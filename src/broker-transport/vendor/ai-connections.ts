@@ -1,12 +1,12 @@
 // The AI providers the desktop is connected to, as the phone sees them, over the device
 // http tunnel.
 //
-// The phone can list them and do a subscription sign-in (Claude, ChatGPT, Grok) for one that
-// is not connected or whose sign-in was lost. The desktop owns the sign-in: it builds the
+// The phone can list them, do a subscription sign-in (Claude, ChatGPT, Grok) for one that is
+// not connected or whose sign-in was lost, and disconnect one. The desktop owns the sign-in: it builds the
 // provider's address, keeps the PKCE verifier and the state, checks what comes back and
 // stores the tokens. The phone opens the address in its own browser and sends back what the
 // user copied there. No answer here ever carries a token or a key, and a phone can neither
-// send an API key nor disconnect or replace a provider that is connected.
+// send nor remove an API key. To change the account of a connected one, it is disconnected first.
 
 import { asNumber, asRecord, asString, type Rec } from "./guards.js";
 
@@ -21,6 +21,10 @@ export const aiSignInFinishPath = (id: string): string => `${aiSignInPath(id)}/f
 /** Leave it (POST, AiSignInCancel): the desktop stops waiting. Answers `{ ok: true }`, also for
  *  one that is over already. One whose paste is being checked goes on. */
 export const aiSignInCancelPath = (id: string): string => `${aiSignInPath(id)}/cancel`;
+
+/** Disconnect it (POST, no body): the desktop signs out of the subscription. Answers `{ ok: true }`,
+ *  also when it was disconnected already; an `error` sentence when it is still connected. */
+export const aiDisconnectPath = (id: string): string => `${AI_CONNECTIONS_PATH}/${encodeURIComponent(id)}/disconnect`;
 
 export type AiConnectionState =
   | "connected"
@@ -44,6 +48,9 @@ export interface AiConnection {
   /** How the phone may connect it now: what it can end on, the likeliest first. Empty: on the
    *  computer only, or it is connected already. */
   connect: AiConnectStep[];
+  /** Whether the phone may disconnect it now: a subscription, connected or signed out, that the
+   *  desktop can really sign out of. A desktop from before this says nothing, which reads as no. */
+  disconnect: boolean;
 }
 
 export interface AiSignInStart {
@@ -75,7 +82,7 @@ export type AiSignInRefusal =
   | "expired"
   /** The provider did not accept it. Start again. */
   | "not_accepted"
-  /** The provider is connected; the phone does not replace it. */
+  /** The provider is connected: a sign-in does not replace it, disconnect it first. */
   | "already_connected"
   /** The sign-in could not be started on the desktop. */
   | "unavailable";
@@ -101,6 +108,7 @@ function parseAiConnection(raw: unknown): AiConnection | null {
     state: state as AiConnectionState,
     method: method !== null && METHODS.has(method) ? (method as AiConnection["method"]) : null,
     connect: stepsIn(row.connect),
+    disconnect: row.disconnect === true,
   };
 }
 

@@ -1,6 +1,7 @@
 import { existsSync, unlinkSync } from "node:fs";
 import { join } from "node:path";
 import { getLaxDir } from "../lax-data-dir.js";
+import { SIGNED_OUT_MEANWHILE, SignInEndedError, watchSignOut } from "./sign-in-flow.js";
 import { noteSignInLost } from "./sign-in-notice.js";
 import { NoRefreshTokenError, renewalFailed, renewalStarts, renewalWasRefused, renewing } from "./renewal-outcome.js";
 import { BORROWED_SIGN_IN_MESSAGE, borrowsSignIn, readProviderCredentials, writeProviderCredentials } from "./storage.js";
@@ -138,6 +139,7 @@ export async function refreshXaiTokens(tokens: XaiTokens): Promise<XaiTokens> {
   if (!tokens.refreshToken) throw new NoRefreshTokenError("xAI refresh token missing — re-login required");
   if (inflightRefresh) return inflightRefresh;
   inflightRefresh = renewing("xai", tokens.refreshToken, async () => {
+    const isSignedOut = watchSignOut("xai");
     const tokenEndpoint = tokens.tokenEndpoint || (await fetchOidcDiscovery()).tokenEndpoint;
     const res = await fetch(tokenEndpoint, {
       method: "POST",
@@ -170,6 +172,7 @@ export async function refreshXaiTokens(tokens: XaiTokens): Promise<XaiTokens> {
       tokenEndpoint,
       provider: "xai",
     };
+    if (isSignedOut()) throw new SignInEndedError(SIGNED_OUT_MEANWHILE);
     saveXaiTokens(newTokens);
     return newTokens;
   }).finally(() => { inflightRefresh = null; });
@@ -185,7 +188,7 @@ export async function getXaiApiKey(): Promise<string | null> {
     catch (e) {
       const msg = (e as Error).message;
       // Renewed early: until it runs out it still works.
-      if (!renewalWasRefused(e) && !isXaiTokenExpired(tokens)) return tokens.accessToken;
+      if (!(e instanceof SignInEndedError) && !renewalWasRefused(e) && !isXaiTokenExpired(tokens)) return tokens.accessToken;
       renewalFailed("xai", e);
       if (renewalWasRefused(e)) {
         // Quarantine the dead token so status reads "not connected" honestly and

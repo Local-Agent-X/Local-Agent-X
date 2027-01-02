@@ -140,6 +140,7 @@ describe("strict local-only policy matrix", () => {
     ["POST", "/api/ai-connections/codex/sign-in"],
     ["POST", "/api/ai-connections/codex/sign-in/finish"],
     ["POST", "/api/ai-connections/codex/sign-in/cancel"],
+    ["POST", "/api/ai-connections/codex/disconnect"],
     ["POST", "/api/account/login/start"],
     ["GET", "/api/updates/check"],
     ["POST", "/api/ollama/test-cloud"],

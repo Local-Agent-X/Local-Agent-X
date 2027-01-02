@@ -25,6 +25,7 @@ import {
   jwtExpiryMs,
 } from "./codex-mirror.js";
 import { saveTokens, loadTokens } from "./index.js";
+import { noteSignedOut } from "./sign-in-flow.js";
 import { _resetMasterKeyCacheForTests, ENVELOPE_FORMAT } from "./storage.js";
 import type { OAuthTokens } from "../types.js";
 
@@ -275,6 +276,18 @@ describe("a build's temporary file and LAX's store stay one sign-in", () => {
     expect(stored?.accessToken).toBe(jwt);
     expect(stored?.expiresAt).toBe(exp * 1000);
     expect(stored?.idToken).toBe(makeTokens().idToken); // kept from LAX when the CLI's file lacks it
+    expect(existsSync(codexPath)).toBe(false);
+  });
+
+  it.each(["signed out", "signed out and in to another account"])("takes nothing back once the user %s", async (what) => {
+    saveTokens(makeTokens());
+    const cleanup = await prepareCodexAuthForBuild();
+    noteSignedOut("codex");
+    rmSync(join(tempHome, ".lax", "auth.json"));
+    if (what !== "signed out") saveTokens(makeTokens({ refreshToken: "refresh-other" }));
+    cliRenews("refresh-renewed-by-cli", "access-renewed");
+    cleanup();
+    expect(loadTokens()?.refreshToken).toBe(what === "signed out" ? undefined : "refresh-other");
     expect(existsSync(codexPath)).toBe(false);
   });
 

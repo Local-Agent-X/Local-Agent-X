@@ -7,6 +7,7 @@ import { describe, it, expect, afterEach } from "vitest";
 import { createServer, type Server } from "node:http";
 import { listenOnFreePort } from "../src/auth/loopback-callback";
 import { renewalWasRefused } from "../src/auth/renewal-outcome";
+import { RefreshRefusedError } from "../src/provider-error";
 
 const open: Server[] = [];
 const mk = (): Server => { const s = createServer(); open.push(s); return s; };
@@ -33,16 +34,15 @@ describe("listenOnFreePort (xAI OAuth callback)", () => {
 
 describe("renewalWasRefused (clear a dead token, keep through transient fails)", () => {
   it("treats revoked/expired refresh tokens as terminal", () => {
-    expect(renewalWasRefused('xAI token refresh failed (400): {"error":"invalid_grant"}')).toBe(true);
-    expect(renewalWasRefused("Refresh token has been revoked")).toBe(true);
-    expect(renewalWasRefused("token has expired")).toBe(true);
-    expect(renewalWasRefused("unauthorized_client")).toBe(true);
+    for (const code of ["invalid_grant", "unauthorized_client"]) {
+      expect(renewalWasRefused(new RefreshRefusedError("Refresh token has been revoked", { fields: { statusCode: 400 }, oauthCode: code })), code).toBe(true);
+    }
   });
 
   it("treats network/timeout/5xx as transient (keep the token, retry)", () => {
-    expect(renewalWasRefused("The operation was aborted due to timeout")).toBe(false);
-    expect(renewalWasRefused("fetch failed")).toBe(false);
-    expect(renewalWasRefused("ECONNRESET")).toBe(false);
-    expect(renewalWasRefused("xAI token refresh failed (503): Service Unavailable")).toBe(false);
+    expect(renewalWasRefused(new Error("The operation was aborted due to timeout"))).toBe(false);
+    expect(renewalWasRefused(new Error("fetch failed"))).toBe(false);
+    expect(renewalWasRefused(new Error("ECONNRESET"))).toBe(false);
+    expect(renewalWasRefused(new Error("xAI token refresh failed (503): Service Unavailable"))).toBe(false);
   });
 });

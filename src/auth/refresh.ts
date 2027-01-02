@@ -21,7 +21,7 @@ import { isLocalOnlyMode, registerLocalOnlyTeardown } from "../local-only-policy
 import { borrowsASignIn } from "./storage.js";
 
 import { createLogger } from "../logger.js";
-import { _resetRefusedTokensForTests, renewalWasRefused } from "./renewal-outcome.js";
+import { _resetFailedRenewalsForTests, renewalWasRefused } from "./renewal-outcome.js";
 const logger = createLogger("auth-refresh");
 
 const CHECK_INTERVAL_MS = 2 * 60 * 1000;     // Every 2 minutes
@@ -38,7 +38,7 @@ const abandonedRefreshTokens = new Set<string>();
 const lostProviders = new Set<SignInProvider>();
 
 /** Test-only: clear the give-up memory so a suite can re-exercise the path. */
-export function _resetAbandonedRefreshTokens(): void { abandonedRefreshTokens.clear(); lostProviders.clear(); _resetRefusedTokensForTests(); }
+export function _resetAbandonedRefreshTokens(): void { abandonedRefreshTokens.clear(); lostProviders.clear(); _resetFailedRenewalsForTests(); }
 
 /** One provider's sign-in, as the timer sees it. */
 interface RefreshTarget<T> {

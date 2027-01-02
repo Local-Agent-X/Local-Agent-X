@@ -29,6 +29,7 @@ vi.mock("./sign-in-notice.js", () => ({ ENDING_LIFETIME_MS: 60 * 60 * 1000, note
 const { tickAnthropic, tickCodex, tickXai, startAuthRefreshTimer, stopAuthRefreshTimer, _resetAbandonedRefreshTokens } =
   await import("./refresh.js");
 const { renewalWasRefused } = await import("./renewal-outcome.js");
+const { readErrorBody, RefreshRefusedError } = await import("../provider-error.js");
 
 const EXPIRED = { accessToken: "a", refreshToken: "dead-token", expiresAt: 1, method: "oauth" as const, provider: "anthropic" as const };
 
@@ -39,14 +40,17 @@ beforeEach(() => {
   _resetAbandonedRefreshTokens();
 });
 
+/** What a renewal throws for an answer with this status and body. */
+async function refusal(status: number, body: string): Promise<Error> {
+  const read = await readErrorBody(new Response(body, { status }));
+  return new RefreshRefusedError(`refresh failed (${status}): ${read.text}`, read);
+}
+
 describe("renewalWasRefused", () => {
-  it("flags OAuth 'credential is dead' codes", () => {
-    for (const body of [
-      "Anthropic token refresh failed (400): {\"error\": \"invalid_grant\"}",
-      "refresh failed (401): {\"error\":\"invalid_client\"}",
-      "refresh failed (400): {\"error\":\"unauthorized_client\"}",
-      "refresh failed (400): invalid_token",
-    ]) expect(renewalWasRefused(body)).toBe(true);
+  it("flags OAuth 'credential is dead' codes", async () => {
+    for (const code of ["invalid_grant", "unauthorized_client", "invalid_token"]) {
+      expect(renewalWasRefused(await refusal(400, JSON.stringify({ error: code }))), code).toBe(true);
+    }
   });
 
   it("does NOT flag transient failures — those should keep retrying", () => {
@@ -55,17 +59,17 @@ describe("renewalWasRefused", () => {
       "fetch failed: ECONNRESET",
       "The operation was aborted due to timeout",
       "Token refresh failed (429): rate limited",
-    ]) expect(renewalWasRefused(body)).toBe(false);
+    ]) expect(renewalWasRefused(new Error(body))).toBe(false);
   });
 });
 
 describe("a dead credential whose body is worded so that masking takes the code", () => {
   it("is still given up on: the code is read from what the provider said", async () => {
-    const { readErrorBody, RefreshRefusedError } = await import("../provider-error.js");
-    const { text, says } = await readErrorBody(new Response("refused password=invalid_grant", { status: 400 }));
-    expect(text).not.toContain("invalid_grant");
+    const failure = await refusal(400, '{"a":"\\"password\\":","error":"invalid_grant"}');
+    const shown = failure.message.slice(failure.message.indexOf("{"));
+    expect(() => JSON.parse(shown) as unknown).toThrow(); // what is shown can no longer be read for a code
     loadAnthropicTokens.mockReturnValue(EXPIRED);
-    refreshAnthropicTokens.mockRejectedValue(new RefreshRefusedError(`Anthropic token refresh failed (400): ${text}`, says));
+    refreshAnthropicTokens.mockRejectedValue(failure);
     await tickAnthropic();
     await tickAnthropic();
     expect(refreshAnthropicTokens).toHaveBeenCalledTimes(1);
@@ -75,7 +79,7 @@ describe("a dead credential whose body is worded so that masking takes the code"
 describe("tickAnthropic give-up behavior", () => {
   it("stops retrying after an invalid_grant — second tick does not call refresh", async () => {
     loadAnthropicTokens.mockReturnValue(EXPIRED);
-    refreshAnthropicTokens.mockRejectedValue(new Error('Anthropic token refresh failed (400): {"error": "invalid_grant"}'));
+    refreshAnthropicTokens.mockRejectedValue(await refusal(400, '{"error": "invalid_grant"}'));
 
     await tickAnthropic();
     await tickAnthropic();
@@ -96,7 +100,7 @@ describe("tickAnthropic give-up behavior", () => {
 
   it("re-arms when a fresh login supplies a new refresh token", async () => {
     loadAnthropicTokens.mockReturnValue(EXPIRED);
-    refreshAnthropicTokens.mockRejectedValue(new Error('refresh failed (400): {"error":"invalid_grant"}'));
+    refreshAnthropicTokens.mockRejectedValue(await refusal(400, '{"error":"invalid_grant"}'));
     await tickAnthropic(); // abandons "dead-token"
 
     // User re-logs-in: new file, new refresh token, still near expiry.
@@ -185,7 +189,7 @@ describe("every subscription provider renews in the background", () => {
 describe("a refused renewal", () => {
   it("tells the user the sign-in is lost, once, and clears a dead xAI sign-in", async () => {
     loadXaiTokens.mockReturnValue({ accessToken: "x", refreshToken: "x-dead", expiresAt: 1, provider: "xai" } as never);
-    refreshXaiTokens.mockRejectedValue(new Error(DEAD));
+    refreshXaiTokens.mockRejectedValue(await refusal(400, '{"error":"invalid_grant"}'));
     await tickXai();
     await tickXai();
     expect(noteSignInLost).toHaveBeenCalledTimes(1);
@@ -197,7 +201,7 @@ describe("a refused renewal", () => {
     loadTokens
       .mockReturnValueOnce({ accessToken: "c", refreshToken: "c-old", expiresAt: 1 } as never)
       .mockReturnValue({ accessToken: "c2", refreshToken: "c-new", expiresAt: Date.now() + HOUR } as never);
-    refreshTokens.mockRejectedValue(new Error(DEAD));
+    refreshTokens.mockRejectedValue(await refusal(400, '{"error":"invalid_grant"}'));
     await tickCodex();
     expect(noteSignInLost).not.toHaveBeenCalled();
     loadTokens.mockReturnValue({ accessToken: "c3", refreshToken: "c-old", expiresAt: 1 } as never);
@@ -207,7 +211,7 @@ describe("a refused renewal", () => {
 
   it("closes the lost notice when the user signs in again", async () => {
     loadAnthropicTokens.mockReturnValue(EXPIRED);
-    refreshAnthropicTokens.mockRejectedValue(new Error(DEAD));
+    refreshAnthropicTokens.mockRejectedValue(await refusal(400, '{"error":"invalid_grant"}'));
     await tickAnthropic();
     expect(noteSignInLost).toHaveBeenCalledWith("anthropic", DEAD);
     loadAnthropicTokens.mockReturnValue({ ...EXPIRED, refreshToken: "signed-in-again", expiresAt: Date.now() + 5 * HOUR });

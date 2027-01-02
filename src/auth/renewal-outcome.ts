@@ -4,22 +4,28 @@
  * the sign-in server failing), or neither can be told. The background timer (refresh.ts), the
  * credential readers and what the user is told (agent-request/unattended-provider.ts) all ask here.
  */
-import { refreshFailureSays, RefreshRefusedError } from "../provider-error.js";
+import { RefreshRefusedError } from "../provider-error.js";
 
 export type RenewalFailure = "refused" | "unreachable" | "unknown";
 
-const REFUSED = /\b(?:invalid_grant|invalid_client|invalid_token|unauthorized_client|revoked)\b|token has expired|re-login required/i;
-// The sign-in server's own answer, whatever its code. A page put in front of it (a firewall's, a hotel's) has none.
-const OAUTH_ANSWER = /"error"\s*:/;
+/** The codes that say the grant itself is dead: RFC 6749 and 6750's, and the three the ChatGPT
+ *  sign-in server answers with. Every other answer, invalid_client among them, leaves the sign-in be. */
+const GRANT_IS_DEAD: ReadonlySet<string> = new Set([
+  "invalid_grant", "invalid_token", "unauthorized_client",
+  "refresh_token_expired", "refresh_token_reused", "refresh_token_invalidated",
+]);
+const REFUSING: ReadonlySet<number> = new Set([400, 401, 403]);
 const NO_ANSWER_YET: ReadonlySet<number> = new Set([408, 425, 429]);
 const NETWORK_WORDS = /fetch failed|network|timed? ?out|\b(?:ECONN\w+|ENOTFOUND|EAI_AGAIN|ETIMEDOUT|ENETUNREACH|EHOSTUNREACH)\b/i;
+/** A sign-in that came without a refresh token: there is nothing to renew it with. */
+export class NoRefreshTokenError extends Error {}
 
 export function renewalFailureKind(failure: unknown): RenewalFailure {
-  const status = failure instanceof RefreshRefusedError ? failure.status : undefined;
-  if (status !== undefined && (status >= 500 || NO_ANSWER_YET.has(status))) return "unreachable";
-  if (status === 401 || refreshFailureSays(failure, REFUSED)) return "refused";
-  if ((status === 400 || status === 403) && refreshFailureSays(failure, OAUTH_ANSWER)) return "refused";
-  if (failure instanceof RefreshRefusedError) return "unknown";
+  if (failure instanceof NoRefreshTokenError) return "refused";
+  if (failure instanceof RefreshRefusedError) {
+    if (failure.status >= 500 || NO_ANSWER_YET.has(failure.status)) return "unreachable";
+    return REFUSING.has(failure.status) && failure.code !== undefined && GRANT_IS_DEAD.has(failure.code) ? "refused" : "unknown";
+  }
   const { name = "", message = "" } = failure instanceof Error ? failure : {};
   return name === "TimeoutError" || name === "AbortError" || NETWORK_WORDS.test(message) ? "unreachable" : "unknown";
 }
@@ -27,22 +33,36 @@ export function renewalFailureKind(failure: unknown): RenewalFailure {
 /** Renewing again cannot work: only a new sign-in can. */
 export const renewalWasRefused = (failure: unknown): boolean => renewalFailureKind(failure) === "refused";
 
-// The refresh token each provider refused last. A new sign-in writes another one.
-const refusedTokens = new Map<string, { token: string; failure: Error }>();
+const FIRST_WAIT_MS = 60_000;
+const LONGEST_WAIT_MS = 30 * 60_000;
 
-/** Throws what `provider` said when it refused this refresh token before: it is not asked again. */
-export function failIfRefusedBefore(provider: string, token: string | undefined): void {
-  const refused = refusedTokens.get(provider);
-  if (refused && refused.token === token) throw refused.failure;
+interface Failed { token: string | undefined; failure: unknown; waitMs: number; until: number }
+// How each provider's last renewal failed. A new sign-in has another token, and waits for nothing.
+const failed = new Map<string, Failed>();
+
+/**
+ * Run a renewal. A token the provider refused is not sent again, and after an answer that cannot
+ * be read it is not sent for a minute, then two, up to half an hour: until then this throws what
+ * was said last. `attempt` must not follow redirects, so that only the provider's own host is heard.
+ */
+export async function renewing<T>(provider: string, token: string | undefined, attempt: () => Promise<T>): Promise<T> {
+  const last = failed.get(provider);
+  const before = last?.token === token ? last : undefined;
+  if (before && performance.now() < before.until) throw before.failure;
+  try {
+    const renewed = await attempt();
+    failed.delete(provider);
+    return renewed;
+  } catch (failure) {
+    const kind = renewalFailureKind(failure);
+    const waitMs = Math.min(before ? before.waitMs * 2 : FIRST_WAIT_MS, LONGEST_WAIT_MS);
+    if (kind === "unreachable") failed.delete(provider);
+    else failed.set(provider, { token, failure, waitMs, until: kind === "refused" ? Infinity : performance.now() + waitMs });
+    throw failure;
+  }
 }
 
-/** `failure`, remembered when it refuses the token for good. */
-export function rememberRefusal(provider: string, token: string | undefined, failure: Error): Error {
-  if (token && renewalWasRefused(failure)) refusedTokens.set(provider, { token, failure });
-  return failure;
-}
-
-export function _resetRefusedTokensForTests(): void { refusedTokens.clear(); }
+export function _resetFailedRenewalsForTests(): void { failed.clear(); }
 
 const lastFailure = new Map<string, RenewalFailure>();
 

@@ -15,7 +15,7 @@ import { signInRefusal } from "../routes/chat/run-chat-turn/sign-in-refusal.js";
 import { saveAnthropicTokens } from "./anthropic.js";
 import { AUTH_PROVIDERS } from "./auth-provider.js";
 import { saveTokens } from "./index.js";
-import { _resetRefusedTokensForTests, renewalFailureKind, renewalFailureOf } from "./renewal-outcome.js";
+import { _resetFailedRenewalsForTests, renewalFailureKind, renewalFailureOf } from "./renewal-outcome.js";
 import { _resetMasterKeyCacheForTests, _setMasterKeyCacheForTests } from "./storage.js";
 import { saveXaiTokens } from "./xai.js";
 
@@ -28,10 +28,11 @@ beforeEach(() => {
   _setMasterKeyCacheForTests(randomBytes(32));
 });
 afterEach(() => {
+  vi.restoreAllMocks();
   vi.unstubAllGlobals();
   vi.unstubAllEnvs();
   _resetMasterKeyCacheForTests();
-  _resetRefusedTokensForTests();
+  _resetFailedRenewalsForTests();
   rmSync(dir, { recursive: true, force: true });
 });
 
@@ -74,14 +75,15 @@ describe.each(Object.keys(SIGNED_IN) as Subscription[])("%s", (id) => {
   });
 
   it.each([
-    ["an unlisted 401", async () => new Response("no", { status: 401 })],
-    ["invalid_token", async () => Response.json({ error: "invalid_token" }, { status: 400 })],
-    ["a code nobody listed", async () => Response.json({ error: "account_disabled" }, { status: 403 })],
+    ["invalid_token", async () => Response.json({ error: "invalid_token" }, { status: 401 })],
+    ["unauthorized_client", async () => Response.json({ error: "unauthorized_client" }, { status: 400 })],
+    ["a code in an error object", async () => Response.json({ error: { code: "refresh_token_reused", message: "m", type: "invalid_request_error" } }, { status: 401 })],
   ])("says to sign in again after %s, and asks that token only once", async (_why, answer) => {
     const asked = vi.fn(answer);
     vi.stubGlobal("fetch", asked);
     SIGNED_IN[id]();
-    for (let i = 0; i < 3; i++) expect(await read(id)).toBeNull();
+    const clock = vi.spyOn(performance, "now");
+    for (const day of [0, 1, 2]) { clock.mockReturnValue(day * 24 * 60 * 60_000); expect(await read(id)).toBeNull(); }
     for (const said of refusals(id)) {
       expect(said).toMatch(/expired or been revoked/);
       expect(said).not.toContain("don't need to sign in again");
@@ -90,25 +92,37 @@ describe.each(Object.keys(SIGNED_IN) as Subscription[])("%s", (id) => {
   });
 
   it.each([
-    ["a page that is not the sign-in server's", async () => new Response("<html>blocked</html>", { status: 403 })],
+    ["a firewall's page", async () => new Response("<html>blocked</html>", { status: 403 })],
+    ["a firewall's JSON page", async () => Response.json({ error: "blocked_by_policy", message: "invalid_grant" }, { status: 403 })],
+    ["a page that only mentions a refusal", async () => new Response('proxy: {"error":"invalid_grant"}', { status: 400 })],
+    ["temporarily_unavailable", async () => Response.json({ error: "temporarily_unavailable" }, { status: 400 })],
+    ["a 401 with no code", async () => new Response("no", { status: 401 })],
+    ["a refusal of the app, not of the sign-in", async () => Response.json({ error: "invalid_client" }, { status: 401 })],
     ["an answer that is no JSON", async () => new Response("<html>welcome</html>")],
-  ])("says it could not tell after %s, and keeps the sign-in", async (_why, answer) => {
-    vi.stubGlobal("fetch", answer);
+    ["a refusal from where it was redirected to", async (_url: unknown, init?: RequestInit) => init?.redirect === "manual"
+      ? new Response(null, { status: 307, headers: { location: "https://login.hotel.example/" } })
+      : Response.json({ error: "invalid_grant" }, { status: 400 })],
+  ])("says it could not tell after %s, keeps the sign-in, and tries it again later", async (_why, answer) => {
+    const asked = vi.fn(answer);
+    vi.stubGlobal("fetch", asked);
     SIGNED_IN[id]();
-    expect(await read(id)).toBeNull();
+    const clock = vi.spyOn(performance, "now").mockReturnValue(0);
+    const readAt = async (minute: number) => { clock.mockReturnValue(minute * 60_000); return read(id); };
+    for (const minute of [0, 0.9, 1, 2.9, 3, 6.9]) expect(await readAt(minute)).toBeNull();
+    expect(asked).toHaveBeenCalledTimes(3); // at 0, 1 and 3 minutes
     for (const said of refusals(id)) {
       expect(said).toMatch(/couldn't tell why/);
       expect(said).not.toMatch(/don't need to sign in again|expired/);
     }
     expect(new ProviderNotConnectedError(id).isInterrupted).toBe(false);
     vi.stubGlobal("fetch", async () => Response.json({ access_token: "new", refresh_token: "r2", expires_in: 3600 }));
-    expect(await read(id)).toMatchObject({ credential: expect.stringMatching(/new$/) });
+    expect(await readAt(7)).toMatchObject({ credential: expect.stringMatching(/new$/) });
   });
 });
 
 it("a sign-in server that is busy refused nothing", () => {
   for (const status of [408, 425, 429, 500, 503]) {
-    expect(renewalFailureKind(new RefreshRefusedError("m", (p) => p.test('{"error":"x"}'), status)), String(status)).toBe("unreachable");
+    expect(renewalFailureKind(new RefreshRefusedError("m", { fields: { statusCode: status }, oauthCode: "invalid_grant" })), String(status)).toBe("unreachable");
   }
   expect(renewalFailureKind(new DOMException("The operation was aborted due to timeout", "TimeoutError"))).toBe("unreachable");
 });

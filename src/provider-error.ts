@@ -343,24 +343,23 @@ export interface RefusalBody {
   message?: string;
   /** What the reply said about the refusal, read from the raw body. */
   fields: ProviderErrorFields & { statusCode: number };
+  /** The code of a sign-in server's refusal (RFC 6749's `error`, or the object form's code), read from the raw body. */
+  oauthCode?: string;
   /** Whether the raw body says something, for code that acts on its words. */
   says(pattern: RegExp): boolean;
 }
 
-/** A sign-in provider refused to renew a token. The message is masked; what the
- *  refusal means is asked of what the provider really said. */
+/** A sign-in provider did not renew a token. The message is masked; what the answer
+ *  means is read from its status and code (auth/renewal-outcome.ts). */
 export class RefreshRefusedError extends Error {
-  constructor(message: string, readonly says: RefusalBody["says"], readonly status?: number) {
+  readonly status: number;
+  readonly code: string | undefined;
+  constructor(message: string, body: Pick<RefusalBody, "fields" | "oauthCode">) {
     super(message);
     this.name = "RefreshRefusedError";
+    this.status = body.fields.statusCode;
+    this.code = body.oauthCode;
   }
-}
-
-/** Whether a failed renewal says `pattern`: its raw words when the provider
- *  refused it, else the error's own. */
-export function refreshFailureSays(failure: unknown, pattern: RegExp): boolean {
-  if (failure instanceof RefreshRefusedError) return failure.says(pattern);
-  return pattern.test(typeof failure === "string" ? failure : (failure as Error)?.message ?? "");
 }
 
 /**
@@ -375,7 +374,9 @@ export async function readErrorBody(res: { status: number; headers: HeaderSource
   const raw = await res.text().catch(() => "");
   const message = refusalMessage(raw);
   const mask = (text: string): string => maskErrorText(withoutSent(text, sent));
+  const oauthCode = oauthErrorCode(raw);
   return {
+    ...(oauthCode ? { oauthCode } : {}),
     text: mask(raw),
     ...(message ? { message: mask(message) } : {}),
     fields: providerErrorFields(res.status, res.headers, raw),
@@ -387,6 +388,12 @@ export async function readErrorBody(res: { status: number; headers: HeaderSource
 function withoutSent(text: string, sent: readonly string[]): string {
   const forms = sent.flatMap((value) => [value, encodeURIComponent(value), new URLSearchParams({ v: value }).toString().slice(2), JSON.stringify(value).slice(1, -1)]);
   return forms.filter(Boolean).reduce((out, form) => out.replaceAll(form, "[removed]"), text);
+}
+
+function oauthErrorCode(raw: string): string | undefined {
+  let error: unknown;
+  try { error = (JSON.parse(raw) as { error?: unknown } | null)?.error; } catch { return undefined; }
+  return typeof error === "string" && CODE_SHAPE.test(error) ? error : providerErrorCode(raw);
 }
 
 function refusalMessage(raw: string): string | undefined {

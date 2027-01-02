@@ -112,9 +112,13 @@ provider is connected or nothing is to run on it any more
 (`src/server/background-jobs/waiting-work-job.ts`).
 
 What a failed renewal means is read in one place (`src/auth/renewal-outcome.ts`):
-refused by the provider (sign in again; that token is not sent again), not
-reached (the network, or the sign-in server failing: no new sign-in needed), or
-unknown, which is said as such and ends no sign-in.
+refused by the provider, which only an OAuth code for a dead grant says
+(`invalid_grant`, `invalid_token`, `unauthorized_client`, ChatGPT's
+`refresh_token_*`): sign in again, and that token is not sent again; not reached
+(the network, or the sign-in server failing): no new sign-in needed; or unknown
+(any other answer, a firewall's page or a redirect among them), which is said as
+such, keeps the sign-in, and is tried again after a minute, then two, up to half
+an hour.
 
 Provider-auth writes fail closed. If LAX cannot obtain a valid master key or
 encrypt a credential, the normal login/setup-token routes refuse the write;

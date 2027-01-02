@@ -2,7 +2,7 @@ import { readFileSync, existsSync, unlinkSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { getLaxDir } from "../lax-data-dir.js";
-import { failIfRefusedBefore, rememberRefusal, renewalFailed, renewalStarts } from "./renewal-outcome.js";
+import { renewalFailed, renewalStarts, renewing } from "./renewal-outcome.js";
 import { BORROWED_SIGN_IN_MESSAGE, borrowsSignIn, readProviderCredentials, writeProviderCredentials } from "./storage.js";
 
 import { isAnthropicCliTransportEnabled } from "../anthropic-client/cli-transport.js";
@@ -94,12 +94,11 @@ export function refreshAnthropicTokens(tokens: AnthropicTokens): Promise<Anthrop
   if (isLocalOnlyMode()) return Promise.reject(new Error(LOCAL_ONLY_BLOCK_MESSAGE));
   if (borrowsSignIn(getAuthPath())) return Promise.reject(new Error(BORROWED_SIGN_IN_MESSAGE));
   if (inflightRefresh) return inflightRefresh;
-  inflightRefresh = requestAnthropicRefresh(tokens).finally(() => { inflightRefresh = null; });
+  inflightRefresh = renewing("anthropic", tokens.refreshToken, () => requestAnthropicRefresh(tokens)).finally(() => { inflightRefresh = null; });
   return inflightRefresh;
 }
 
 async function requestAnthropicRefresh(tokens: AnthropicTokens): Promise<AnthropicTokens> {
-  failIfRefusedBefore("anthropic", tokens.refreshToken);
   const res = await fetch(TOKEN_URL, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -108,12 +107,13 @@ async function requestAnthropicRefresh(tokens: AnthropicTokens): Promise<Anthrop
       client_id: CLIENT_ID,
       refresh_token: tokens.refreshToken,
     }),
+    redirect: "manual",
     signal: AbortSignal.timeout(15_000),
   });
 
   if (!res.ok) {
-    const { text: body, says } = await readErrorBody(res);
-    throw rememberRefusal("anthropic", tokens.refreshToken, new RefreshRefusedError(`Anthropic token refresh failed (${res.status}): ${body}`, says, res.status));
+    const body = await readErrorBody(res);
+    throw new RefreshRefusedError(`Anthropic token refresh failed (${res.status}): ${body.text}`, body);
   }
 
   const data = (await res.json()) as {

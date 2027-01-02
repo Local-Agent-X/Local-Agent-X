@@ -2,7 +2,7 @@ import { existsSync, unlinkSync } from "node:fs";
 import { join } from "node:path";
 import { getLaxDir } from "../lax-data-dir.js";
 import { noteSignInLost } from "./sign-in-notice.js";
-import { failIfRefusedBefore, rememberRefusal, renewalFailed, renewalStarts, renewalWasRefused } from "./renewal-outcome.js";
+import { NoRefreshTokenError, renewalFailed, renewalStarts, renewalWasRefused, renewing } from "./renewal-outcome.js";
 import { BORROWED_SIGN_IN_MESSAGE, borrowsSignIn, readProviderCredentials, writeProviderCredentials } from "./storage.js";
 
 import { createLogger } from "../logger.js";
@@ -133,10 +133,9 @@ let inflightRefresh: Promise<XaiTokens> | null = null;
 export async function refreshXaiTokens(tokens: XaiTokens): Promise<XaiTokens> {
   if (isLocalOnlyMode()) throw new Error(LOCAL_ONLY_BLOCK_MESSAGE);
   if (borrowsSignIn(getAuthPath())) throw new Error(BORROWED_SIGN_IN_MESSAGE);
-  if (!tokens.refreshToken) throw new Error("xAI refresh token missing — re-login required");
+  if (!tokens.refreshToken) throw new NoRefreshTokenError("xAI refresh token missing — re-login required");
   if (inflightRefresh) return inflightRefresh;
-  failIfRefusedBefore("xai", tokens.refreshToken);
-  inflightRefresh = (async () => {
+  inflightRefresh = renewing("xai", tokens.refreshToken, async () => {
     const tokenEndpoint = tokens.tokenEndpoint || (await fetchOidcDiscovery()).tokenEndpoint;
     const res = await fetch(tokenEndpoint, {
       method: "POST",
@@ -149,11 +148,12 @@ export async function refreshXaiTokens(tokens: XaiTokens): Promise<XaiTokens> {
         client_id: XAI_CLIENT_ID,
         refresh_token: tokens.refreshToken!,
       }),
+      redirect: "manual",
       signal: AbortSignal.timeout(15_000),
     });
     if (!res.ok) {
-      const { text: body, says } = await readErrorBody(res);
-      throw rememberRefusal("xai", tokens.refreshToken, new RefreshRefusedError(`xAI token refresh failed (${res.status}): ${body}`, says, res.status));
+      const body = await readErrorBody(res);
+      throw new RefreshRefusedError(`xAI token refresh failed (${res.status}): ${body.text}`, body);
     }
     const data = await res.json() as {
       access_token: string;
@@ -170,7 +170,7 @@ export async function refreshXaiTokens(tokens: XaiTokens): Promise<XaiTokens> {
     };
     saveXaiTokens(newTokens);
     return newTokens;
-  })().finally(() => { inflightRefresh = null; });
+  }).finally(() => { inflightRefresh = null; });
   return inflightRefresh;
 }
 

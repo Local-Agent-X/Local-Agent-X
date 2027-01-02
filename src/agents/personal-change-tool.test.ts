@@ -152,6 +152,16 @@ describe("agent_change resumes a paused job", () => {
     expect(isOn()).toEqual([false, true]);
   });
 
+  it.each([["resuming another", { agent: "Invo", resume_jobs: ["Mail"] }], ["any other change", { agent: "Invo", add_capabilities: ["office"] }]])("and %s does not turn on one the card did not name", async (_what, args) => {
+    await save({ jobs: [mail(), { name: "Trips", purpose: "Watch trips.", schedule: "1h" }] });
+    const trips = () => agentJobMissions(cron, invoId).find((mission) => mission.name.includes("Trips"))!;
+    cron.toggle(trips().id); // nobody told the record
+    await tool.execute({ ...args, ...inChat });
+    expect(asked[0].context).not.toContain("Trips");
+    expect(trips().enabled).toBe(false);
+    expect(store.get(invoId)!.personal!.jobs.find((job) => job.name === "Trips")!.paused).toBe(true);
+  });
+
   it("and a yes that comes after the agent was changed changes nothing", async () => {
     whileAsked = async () => { await new Promise((resolve) => setTimeout(resolve, 5)); await save({ jobs: [{ ...mail(), purpose: "Sort mail and file it." }] }); };
     const r = await tool.execute({ ...resume, ...inChat });

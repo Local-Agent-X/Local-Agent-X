@@ -320,7 +320,7 @@ describe("a fixed interval counts on across restarts", () => {
     const at = 3 * DAY;
     expect([next(a), next(b), cron.getNextRunAt(cron.get(paused.id)!)]).toEqual([at + 1, at + 1.5, null]);
     await pass(14);
-    expect(started).toEqual([`a@${at + 1}`, `b@${at + 3.5}`]);
+    expect(started).toEqual([`a@${at + 1}`, `b@${at + 3}`]);
     expect(next(a)).toBe(at + 16);
     await pass(3);
     expect(started.slice(2)).toEqual([`a@${at + 16}`]);
@@ -372,10 +372,95 @@ describe("a fixed interval counts on across restarts", () => {
   it("owed a run while one by hand is going, it has it after that", async () => {
     const job = make("month", "30d");
     await restart(31 * DAY);
-    takes = { month: 4.5 };
+    takes = { month: 4.2 };
     void cron.executeJob(cron.get(job.id)!, { manual: true });
     await pass(20);
-    expect(started).toEqual([`month@${31 * DAY}`, `month@${31 * DAY + 5}`]);
+    expect(started).toEqual([`month@${31 * DAY}`, `month@${31 * DAY + 4.5}`]);
+  });
+});
+
+describe("runs missed while the app was off", () => {
+  const HOUR = 60;
+  const DAY = 24 * HOUR;
+  /** Started again so long after the start, with one job that may run at once. */
+  const back = async (minutes: number, maxConcurrent = 1): Promise<void> => { cron.updateSettings({ maxConcurrent }); await restart(minutes); started = []; };
+
+  it("go to reports and one-time jobs before intervals, and of each to the longest overdue first", async () => {
+    const names = Array.from({ length: 20 }, (_, i) => `every${i}`);
+    for (const name of names) make(name, "1h");
+    make("day", "1d");
+    make("late", "0 20 * * *");
+    make("once", "0 18 5 1 *", { once: true });
+    for (const name of [...names, "late", "once"]) takes[name] = 15;
+    await back(12 * HOUR);
+    await pass(7 * HOUR);
+    expect(started.slice(0, 2)).toEqual([`once@${12 * HOUR + 1}`, `late@${12 * HOUR + 16}`]);
+    // Held until there was room, none skipped, and none run twice for what it missed.
+    expect(new Set(started.slice(2, 22)).size).toBe(20);
+    expect(started.slice(2, 22).map((s) => s.split("@")[0]).sort()).toEqual([...names].sort());
+    expect(cron.list().flatMap(skips)).toEqual([]);
+  });
+
+  it("the longest overdue interval first, whatever the order they are listed in", async () => {
+    make("a", "3h");
+    make("b", "1h");
+    make("c", "2h");
+    await back(5 * HOUR);
+    await pass(3);
+    expect(started.map((s) => s.split("@")[0])).toEqual(["b", "c", "a"]);
+  });
+
+  it("keep their place, one run each, when the next run of the job finds no room either", async () => {
+    takes = { long: 20 };
+    const long = make("long", "0 0 1 1 *");
+    make("hourly", "0 * * * *");
+    make("quarter", "15m");
+    await back(3 * HOUR + 50);
+    void cron.executeJob(cron.get(long.id)!, { manual: true });
+    await pass(25);
+    const at = 3 * HOUR + 50;
+    expect(started).toEqual([`long@${at}`, `hourly@${at + 20}`, `quarter@${at + 20.5}`]);
+    expect(cron.list().flatMap(skips)).toEqual([]);
+  });
+
+  it("are not made besides the next run of the job, when that comes first", async () => {
+    for (const name of ["a", "b", "c", "d"]) make(name, "0 * * * *");
+    make("soon", "49,52 * * * *");
+    await back(3 * HOUR + 50, 9);
+    await pass(8);
+    expect(started.filter((s) => s.startsWith("soon"))).toEqual([`soon@${3 * HOUR + 52}`]);
+  });
+
+  it("an interval's next run is when its turn comes", async () => {
+    const [a, b] = [make("a", "1h"), make("b", "1h")];
+    await back(3 * HOUR, 3);
+    const due = [a, b].map(({ id }) => (Date.parse(cron.getNextRunAt(cron.get(id)!)!) - START) / MIN);
+    await pass(5);
+    expect(started).toEqual(due.map((at, i) => `${"ab"[i]}@${at}`));
+  });
+
+  it.each([["an interval", "1d", 0], ["a report", "0 13 * * *", 1]])("%s that takes the app down with it is not started at every start", async (_what, schedule, caughtUp) => {
+    const job = make(schedule, schedule);
+    takes = { [schedule]: 9999 };
+    await pass(DAY + 1);
+    const before = started.length;
+    for (let i = 0; i < 6; i += 1) { await restart(); await pass(3); }
+    expect(started.length - before).toBe(caughtUp);
+    expect(cron.get(job.id)).toMatchObject({ enabled: true, lastStatus: "error", consecutiveFailures: 0 });
+    expect(cron.listHistory(job.id).map((r) => [r.status, r.errorMessage])).toEqual([["error", expect.stringContaining("stopped while it ran")]]);
+    expect(listInbox().items.filter((item) => item.title === `Scheduled job "${schedule}" failed`)).toHaveLength(1);
+    takes = {};
+    await pass(DAY);
+    expect(started.length - before).toBe(caughtUp + 1); // its next time, as ever
+  });
+
+  it("a one-time job cut off twice has had its run", async () => {
+    const job = make("once", "1 12 5 1 *", { once: true });
+    takes = { once: 9999 };
+    await pass(2);
+    for (let i = 0; i < 4; i += 1) { await restart(); await pass(3); }
+    expect(started).toHaveLength(2);
+    expect(cron.get(job.id)).toMatchObject({ enabled: false, finished: true, lastStatus: "error" });
   });
 });
 

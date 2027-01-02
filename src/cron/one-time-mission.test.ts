@@ -29,7 +29,7 @@ function service(handler: ExecuteHandler, retries = 0) {
 		get: () => null,
 		running: new Set<string>(),
 		settings: { ...DEFAULT_SETTINGS, maxTransientRetries: retries, maxConsecutiveFailures: 0 },
-		starts: new JobStarts({ job: () => undefined, isOn: () => true, isRunning: () => false, run: async () => {} }),
+		starts: new JobStarts({ job: () => undefined, isOn: () => true, isRunning: () => false, hasRoom: () => true, run: async () => {} }),
 		transientRetryCount: new Map<string, number>(),
 		history: { append: () => {} },
 		saveJobs: () => {},

@@ -84,6 +84,16 @@ describe("a mission from the sync repo runs with this computer's own grant", () 
     expect(pulled(dataDir)[0].profile).toBeUndefined();
   });
 
+  it("does not take a run going on another computer for one cut off here, and keeps this one's own", () => {
+    const { dataDir, syncDir } = dirs();
+    write(syncDir, [job({ runningSince: "2027-01-01T00:00:00.000Z" })]);
+    pullCronJobs(dataDir, syncDir, config({ syncCronJobs: true }));
+    expect(pulled(dataDir)[0].runningSince).toBeUndefined();
+    write(dataDir, [job({ runningSince: "2027-01-02T00:00:00.000Z" })]);
+    pullCronJobs(dataDir, syncDir, config({ syncCronJobs: true }));
+    expect(pulled(dataDir)[0].runningSince).toBe("2027-01-02T00:00:00.000Z");
+  });
+
   it("drops this computer's grant once the repo changed what the mission does", () => {
     const { dataDir, syncDir } = dirs();
     write(dataDir, [job({ profile: "Autonomous" })]);

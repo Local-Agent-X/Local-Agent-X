@@ -24,6 +24,7 @@ import {
 } from "./cron-service-types.js";
 import type { CronService } from "./cron-service.js";
 import { countIntervalFrom } from "./interval-count.js";
+import { getIntervalMs } from "./cron-parser.js";
 import type { StartOptions } from "./job-starts.js";
 import { AgentTemplateStore } from "../agent-store/index.js";
 import { inboxJobPaused, inboxJobResult } from "../inbox/producers.js";
@@ -55,6 +56,7 @@ export async function runJob(
   const startedAt = new Date().toISOString();
   let retryPending = false;
   const startMs = Date.now();
+  markRunning(svc, job, opts, startedAt);
   try {
     logger.info(`[cron] Running job: ${job.name} (${job.id})${opts.manual ? " [manual]" : ""}`);
     // A job that belongs to an agent runs as that agent, through the agent
@@ -142,8 +144,25 @@ export async function runJob(
     maybeAutoPause(svc, job);
   } finally {
     svc.running.delete(job.id);
+    unmarkRunning(svc, job);
     if (!opts.manual && !isMoved()) finishOneTime(svc, job, retryPending);
   }
+}
+
+/** Mark a run that begins, on disk before it does anything. A time of day's own run
+ *  is not: cut off, it is caught up, once. */
+function markRunning(svc: CronService, job: CronJob, opts: StartOptions, startedAt: string): void {
+  if (opts.manual || (!opts.isCatchUp && getIntervalMs(job.schedule) === null)) return;
+  countIntervalFrom(job, startedAt);
+  job.runningSince = startedAt;
+  svc.saveJobs();
+}
+
+/** The run ended, however it did. */
+function unmarkRunning(svc: CronService, job: CronJob): void {
+  if (job.runningSince === undefined) return;
+  delete job.runningSince;
+  svc.saveJobs();
 }
 
 /** The job a run that began as `ran` ends on: a sync that replaced jobs.json
@@ -196,7 +215,7 @@ function admitRun(svc: CronService, job: CronJob, opts: StartOptions, scheduledA
  * deals with it. Posted here, not from the op observer, because only this
  * executor knows the run's verdict after the report quality gate.
  */
-function postCronOutcome(job: CronJob, summary: string, succeeded: boolean, sessionId?: string): void {
+export function postCronOutcome(job: CronJob, summary: string, succeeded: boolean, sessionId?: string): void {
   inboxJobResult({
     label: `Scheduled job "${job.name}"`,
     outcome: succeeded ? "completed" : "failed",
@@ -237,7 +256,7 @@ export function recordSkip(svc: CronService, job: CronJob, scheduledAt: string, 
  * the run history and report with the mission. A failed run waits for its
  * retry first. One given another time while it ran has that one to come. A manual "Run now" ends nothing: the date has not come yet.
  */
-function finishOneTime(svc: CronService, job: CronJob, retryPending: boolean): void {
+export function finishOneTime(svc: CronService, job: CronJob, retryPending: boolean): void {
   if (!job.once || job.systemJob) return;
   if (job.lastStatus !== "success" && retryPending) return;
   logger.info(`[cron] One-time mission "${job.name}" ran (${job.lastStatus}); switched off, kept with its history and report`);

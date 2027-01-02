@@ -38,7 +38,8 @@ import { inboxJobPauseOver } from "../inbox/producers.js";
 import { hasHadItsRun } from "./one-time-run.js";
 import { recordSkip, runJob } from "./cron-service-execute.js";
 import { countIntervalFrom, settleIntervalCount } from "./interval-count.js";
-import { CATCH_UP_MS, JobStarts, type StartOptions } from "./job-starts.js";
+import { settleCutOffRuns } from "./cut-off-run.js";
+import { JobStarts, type StartOptions } from "./job-starts.js";
 import { MissionChangeNotice } from "./mission-changes.js";
 import type { ProfileName } from "../autonomy/profiles.js";
 import type { ImageEngine } from "../tools/image-tools/image-engine.js";
@@ -79,6 +80,7 @@ export class CronService {
     job: (id) => this.jobs_internal.get(id),
     isOn: () => this.settings.enabled,
     isRunning: (id) => this.running.has(id),
+    hasRoom: () => this.running.size < this.settings.maxConcurrent,
     run: (job, opts) => this.executeJob(job, opts),
   });
   private dataDir: string;
@@ -210,19 +212,17 @@ export class CronService {
 
   start(): void {
     if (!this.settings.enabled) return;
-    let catchUpIndex = 0;
+    settleCutOffRuns(this, [...this.jobs_internal.values()]);
     for (const job of this.jobs_internal.values()) {
       if (!job.enabled) continue;
+      this.starts.arm(job.id);
       const msSince = this.starts.msSinceMissed(job);
       // A time of day missed longer ago is past; an interval's run is owed until it is made.
-      if (msSince === null || (msSince > 24 * 3600_000 && getIntervalMs(job.schedule) === null)) { this.starts.arm(job.id); continue; }
+      if (msSince === null || (msSince > 24 * 3600_000 && getIntervalMs(job.schedule) === null)) continue;
 
       const missedTime = new Date(Date.now() - msSince).toISOString();
-      const delay = CATCH_UP_MS + catchUpIndex * 30_000;
-      catchUpIndex++;
       logger.info(`[cron] Catching up missed run for ${job.name} (last run: ${job.lastRun || "never"}, missed scheduled time: ${missedTime})`);
-      this.starts.arm(job.id, delay);
-      this.starts.catchUp(job.id, delay);
+      this.starts.catchUp(job.id);
     }
     if (this.hasUnsavedCounts) this.saveJobs();
     logger.info(`[cron] Started with ${this.jobs_internal.size} jobs`);

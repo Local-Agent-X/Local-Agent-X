@@ -8,7 +8,7 @@
  */
 import { AgentTemplateStore } from "../agent-store/index.js";
 import { isValidSchedule } from "../cron/cron-parser.js";
-import { syncAgentJobSchedules } from "../cron/agent-jobs.js";
+import { agentJobMissions, syncAgentJobSchedules } from "../cron/agent-jobs.js";
 import type { CronService } from "../cron/cron-service.js";
 import { closeAgentBrowser } from "./personal-browser-admin.js";
 import { closeFreedDrafts } from "./freed-drafts.js";
@@ -124,4 +124,25 @@ export function setAgentJobPaused(
   updatePersonalAgent(agentId, { jobs: agent.personal.jobs.map((job) => (job.id === jobId ? { ...job, paused } : job)) }, store);
   announceHooks();
   broadcast(PERSONAL_AGENTS_CHANGED_FRAME);
+}
+
+/**
+ * Make an agent's record and its jobs' schedules agree on what is paused, where
+ * only one of them says so: paused. Failures, and the Missions page, used to pause
+ * the schedule alone, and the next change saved to the agent turned it on again.
+ */
+export function agreeOnPausedJobs(
+  cron: CronService,
+  agentId: string,
+  broadcast: (frame: typeof PERSONAL_AGENTS_CHANGED_FRAME) => unknown,
+  store = AgentTemplateStore.getInstance(),
+): void {
+  const agent = store.get(agentId);
+  if (!isPersonalAgent(agent)) return;
+  const paused = new Set(agent.personal.jobs.filter((job) => job.paused).map((job) => job.id));
+  for (const mission of agentJobMissions(cron, agentId)) {
+    const jobId = mission.agent!.jobId!;
+    if (!mission.enabled) setAgentJobPaused({ agentId, jobId, paused: true }, broadcast, store);
+    else if (paused.has(jobId)) cron.update(mission.id, { enabled: false });
+  }
 }

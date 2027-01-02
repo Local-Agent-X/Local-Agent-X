@@ -80,6 +80,9 @@ export interface CronJob {
   lastSuccessAt?: string;
   /** On a fixed interval: from when its next run is counted (interval-count.ts). */
   intervalSince?: string;
+  /** Its run began then and has not ended: still here at a start of the app, the
+   *  run was cut off (cut-off-run.ts). This computer's own: sync never carries it in. */
+  runningSince?: string;
   createdAt: string;
 }
 

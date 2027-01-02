@@ -5,7 +5,7 @@
 // tabs that need the network, and one function decides that, so what the page
 // shows does not depend on which of its start-up steps ran last.
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -25,6 +25,7 @@ function load(): { start: () => void; applyLocalOnlyUi: (enabled: boolean) => vo
     has: (_, name) => typeof name === "string" && !(name in globalThis),
     get: (_, name) => (name === Symbol.unscopables ? undefined : () => undefined),
   });
+  if (!standIns.length || !bodies.has("init_settings")) throw new Error("settings.js is no longer read as it is written");
   const start = new Function("elsewhere", `with (elsewhere) {\n${[...bodies.values()].join("\n")}\n${standIns.join("\n")}\nreturn init_settings;\n}`)(elsewhere) as () => void;
   const applyLocalOnlyUi = new Function(`${read("js/settings-tool-policy.js")}\nreturn applyLocalOnlyUi;`)() as (enabled: boolean) => void;
   return { start, applyLocalOnlyUi };
@@ -54,6 +55,12 @@ describe("the Mobile App tab in Settings", () => {
     expect(isShown()).toBe(true);
     start();
     expect(isShown()).toBe(true);
+  });
+
+  it("has one owner for whether it is shown: no script but the local-only painting names it, and no flag is left", () => {
+    const naming = readdirSync(join(publicDir, "js")).filter((name) => name.endsWith(".js") && /tab-pill-mobile|lax_mobile_ui|mobileui/i.test(read(`js/${name}`)));
+    expect(naming).toEqual([]);
+    expect(appHtml).not.toMatch(/data-tab="mobile"[^>]*display:\s*none/);
   });
 
   it("is hidden in strict local-only mode with the other network tabs, in either order, and back when it is turned off", () => {

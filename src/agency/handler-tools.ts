@@ -4,6 +4,7 @@ import type { ToolDefinition, ToolResult } from "../types.js";
 import { Handler } from "./handler.js";
 import { describeAgentModel } from "./handler-status.js";
 import type { FieldAgentStatus } from "./handler-types.js";
+import { looserThereRefusal } from "../autonomy/chat-profile.js";
 import { delegatingStarter, delegationFrom } from "../ops/delegation.js";
 import { operationIdOf, sessionIdOf } from "../tool-execution/internal-args.js";
 
@@ -29,6 +30,15 @@ function listedTask(task: string): string {
  *  someone else's words make that run theirs (Handler.takeWordsFrom). */
 function wordsFrom(args: Record<string, unknown>) {
   return delegatingStarter(sessionIdOf(args) ?? "", operationIdOf(args));
+}
+
+/** Why a run of another chat's takes no words from this call: it may do more there
+ *  without asking than here. A finished one would go on for the chat it reported to. */
+function looserRun(runId: string, args: Record<string, unknown>): string | undefined {
+  const run = Handler.getInstance().getAgentStatus(runId);
+  if (Array.isArray(run)) return undefined;
+  const ended = run.status === "succeeded" || run.status === "failed";
+  return looserThereRefusal(sessionIdOf(args), ended && run.parentSessionId ? run.parentSessionId : Handler.getInstance().sessionOfRun(runId));
 }
 
 /** A message to a worker that has finished: it goes on in the same
@@ -101,6 +111,8 @@ export function createHandlerTools(): ToolDefinition[] {
       async execute(args) {
         try {
           const handler = Handler.getInstance();
+          const looser = looserRun(String(args.agent_id), args);
+          if (looser) return err(`Agent ${args.agent_id} was not redirected: ${looser}`);
           handler.redirectAgent(String(args.agent_id), String(args.instruction), wordsFrom(args));
           return ok(`Agent ${args.agent_id} redirected to: ${args.instruction}`);
         } catch (e) {
@@ -244,6 +256,8 @@ export function createHandlerTools(): ToolDefinition[] {
       async execute(args) {
         try {
           const handler = Handler.getInstance();
+          const looser = looserRun(String(args.agent_id), args);
+          if (looser) return err(`Message not sent: ${looser}`);
           const resumed = await followUpIfFinished(String(args.agent_id), String(args.message), args);
           if (resumed) return resumed;
           handler.messageAgent(String(args.agent_id), String(args.message), wordsFrom(args));

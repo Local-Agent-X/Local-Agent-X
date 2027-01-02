@@ -35,6 +35,8 @@ export const ASK_KINDS = {
   "tool-confirm": "action",
   /** Nobody on record started the work this call belongs to. */
   "unrecorded-starter": "action",
+  /** It starts work that runs looser than the chat does (later-work-gate.ts). */
+  "runs-looser-later": "action",
   /** Handler mode's question before a step that sends, buys or deletes. */
   "handler-step": "action",
   /** Text going out that the scan only guesses is a key. */

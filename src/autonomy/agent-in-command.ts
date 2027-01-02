@@ -26,7 +26,8 @@
  * It covers the owner's own work only: a turn they or the app started in
  * their chat, and a job or worker whose lineage no one else started
  * (tool-execution/who-asked.ts). Work someone else started and a job pinned
- * to its own profile keep their cards. A personal agent's session follows its
+ * to its own profile keep their cards, and so does a chat the user gave a
+ * setting of its own (chat-profile.ts). A personal agent's session follows its
  * own switch instead of the owner's mode (agents/types.ts inCommand, owner
  * decision 2026-12-19): on, its chat and runs are commanded as above, except
  * that a card about a planted-looking instruction it read (`exposed`) still
@@ -38,6 +39,7 @@ import { whoAsked } from "../tool-execution/who-asked.js";
 import { turnStarterOf } from "../session/turn-starter.js";
 import { boundAgentFreedoms } from "../session/agent-binding.js";
 import { readOp } from "../ops/op-store.js";
+import { chatProfileFor } from "./chat-profile.js";
 import { AGENT_IN_COMMAND, getSessionProfile, loadProfileName } from "./profile-store.js";
 
 /** What a card asks the owner for. `vault-secret` is a vault secret used
@@ -70,7 +72,7 @@ export function inCommand(ref: WorkRef): boolean {
   const agent = boundAgentFreedoms(sessionId);
   if (agent) {
     if (!agent.inCommand) return false;
-  } else if (loadProfileName() !== AGENT_IN_COMMAND || (sessionId && getSessionProfile(sessionId))) return false;
+  } else if (loadProfileName() !== AGENT_IN_COMMAND || (sessionId && getSessionProfile(sessionId)) || chatProfileFor(ref)) return false;
   if (operationId && !ownersOp(operationId)) return false;
   const callContext = ref.callContext ?? (turnStarterOf(sessionId) ? "local" : operationId ? "delegated" : undefined);
   if (!callContext || (callContext !== "local" && !operationId)) return false;

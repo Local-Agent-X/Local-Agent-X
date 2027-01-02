@@ -13,9 +13,11 @@ import { dirname, join } from "node:path";
 const here = dirname(fileURLToPath(import.meta.url));
 // The status bar reads the chat on screen's model through chat-model-pin.js,
 // which app.html loads just before it.
-// The status bar renders the row's scope chips from chat-scope-chips.js.
+// The status bar renders the row's scope chips from chat-scope-chips.js, and its
+// permission chip from chat-permission.js.
 const statusBarJs = readFileSync(join(here, "../public/js/chat-model-pin.js"), "utf8")
   + "\n" + readFileSync(join(here, "../public/js/chat-scope-chips.js"), "utf8")
+  + "\n" + readFileSync(join(here, "../public/js/chat-permission.js"), "utf8")
   + "\n" + readFileSync(join(here, "../public/js/chat-status-bar.js"), "utf8");
 const miscJs = readFileSync(join(here, "../public/js/chat-ws-handler-misc.js"), "utf8");
 const toolPolicyJs = readFileSync(join(here, "../public/js/settings-tool-policy.js"), "utf8");

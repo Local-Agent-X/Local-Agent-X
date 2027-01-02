@@ -10,6 +10,7 @@ import { handleProvidersRoutes } from "./providers.js";
 import { handleExportRoutes } from "./security.js";
 import { handleMoodRoutes } from "./mood.js";
 import { handleAndroidRoutes } from "./android.js";
+import { handleChatProfileRoute } from "./chat-profile.js";
 
 const handlers: RouteHandler[] = [
   handleSystemRoutes,
@@ -23,6 +24,7 @@ const handlers: RouteHandler[] = [
   handleExportRoutes,
   handleMoodRoutes,
   handleAndroidRoutes,
+  handleChatProfileRoute,
 ];
 
 export const handleSettingsRoutes: RouteHandler = async (method, url, req, res, ctx, role) => {

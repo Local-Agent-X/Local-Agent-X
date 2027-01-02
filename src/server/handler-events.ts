@@ -29,6 +29,7 @@ import type { IntegrationRegistry } from "../integrations/index.js";
 import { createLogger } from "../logger.js";
 import { getRuntimeConfig } from "../config.js";
 import { clearSessionProfile } from "../autonomy/profile-store.js";
+import { unlinkChatWorker } from "../autonomy/chat-profile.js";
 import { setSessionProject } from "../session/project.js";
 import { registerChildSessionOwner, registerSessionOwner, clearSessionOwner } from "../browser/session-owner-registry.js";
 import { endWorkerRunBrowser, workerRunBrowserProfile } from "../browser/worker-run-browser.js";
@@ -282,7 +283,7 @@ function heldInSession<T extends { name: string }>(sessionId: string, tools: T[]
 function endRunSession(runSessionId: string, agentId: string, req: { sessionId?: string; jobRun?: boolean }, endLimits: () => void): void {
   endLimits();
   forgetFolderLanding(agentId);
-  if (!req.sessionId) { clearSessionProfile(runSessionId); clearSessionOwner(runSessionId); setSessionProject(runSessionId, null); }
+  if (!req.sessionId) { clearSessionProfile(runSessionId); unlinkChatWorker(runSessionId); clearSessionOwner(runSessionId); setSessionProject(runSessionId, null); }
   if (req.jobRun && !req.sessionId) endWorkerRunBrowser(runSessionId);
   // Servers the run started go with it, as the build's do; one it was told
   // to keep running (keep_running) stays (worker parity audit, gap 32).

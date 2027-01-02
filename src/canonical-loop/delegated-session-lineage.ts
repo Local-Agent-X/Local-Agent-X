@@ -15,6 +15,7 @@
  *            (agency/handler-completion.ts pushCompletionToParent) — and the
  *            owner record is dropped.
  */
+import { unlinkChatWorker } from "../autonomy/chat-profile.js";
 import { propagateTaint } from "../data-lineage/index.js";
 import { propagateExternalIngestion } from "../data-lineage/external.js";
 import { propagateTaskArtifacts } from "../data-lineage/task-artifacts.js";
@@ -150,6 +151,7 @@ export function releaseContainerSessionLineage(op: Op): void {
   if (executionSessionId !== op.canonical?.sessionId) {
     clearSessionOwner(executionSessionId);
     setSessionProject(executionSessionId, null);
+    unlinkChatWorker(executionSessionId);
     if (op.canonical?.sessionId) endWorkerToolLimit(op.canonical.sessionId, executionSessionId);
   }
 }
@@ -190,5 +192,6 @@ export function releaseDelegatedSessionLineage(op: Op): void {
   }
   clearSessionOwner(sessionId);
   setSessionProject(sessionId, null);
+  unlinkChatWorker(sessionId);
   endWorkerToolLimit(parentSessionId, sessionId);
 }

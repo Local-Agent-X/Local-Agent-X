@@ -36,8 +36,8 @@ import type { RawAttachment } from "../agent-request/attachments.js";
 import { hasActiveTurn, isStopping } from "../session/turn-lock.js";
 import { isLineBusy, joinLine, ownerWrites, type PlaceInLine } from "../session/turn-order.js";
 import { parseFrameOrigin } from "../channel-context.js";
-import { setEnforcedPlanMode, isEnforcedPlanMode } from "../canonical-loop/public/plan-ledger.js";
-import { clearSoftPlanMode } from "../tools/plan-tools.js";
+import { isEnforcedPlanMode } from "../canonical-loop/public/plan-ledger.js";
+import { userSetPlanMode } from "./plan-mode.js";
 import { handleAgentRedirect, handleAgentControl } from "./agent-controls.js";
 import { sendWorkersSnapshot } from "./workers-snapshot.js";
 import { handleInboxFrame } from "./inbox-frames.js";
@@ -168,10 +168,7 @@ export function attachMessageRouter(ctx: RouterContext): void {
     // soft plan mode) in one step. Pre-dispatch reads the flag dynamically,
     // so a mid-op approval unblocks the very next tool call.
     if (type === "plan_mode" && sessionId && typeof msg.enabled === "boolean") {
-      const changed = setEnforcedPlanMode(sessionId, msg.enabled);
-      if (!msg.enabled) clearSoftPlanMode(sessionId);
-      if (changed) logger.info(`[ws-chat] enforced plan mode ${msg.enabled ? "ON" : "OFF (user approval)"} sess=${sessionId}`);
-      broadcastToSession(sessionId, { type: "plan_mode_changed", enforced: msg.enabled });
+      userSetPlanMode(sessionId, msg.enabled);
       return;
     }
 

@@ -54,6 +54,7 @@ function dispatchChatWsEvent(msg, checked) {
     if (msg.event.type === 'plan_mode_changed') {
       window._laxPlanMode = window._laxPlanMode || {};
       window._laxPlanMode[msg.sessionId] = !!msg.event.enforced;
+      if (typeof laxOnPermissionChanged === 'function') laxOnPermissionChanged({ sessionId: msg.sessionId });
       try { if (typeof updateStatusBar === 'function') updateStatusBar(true); } catch {}
       return true;
     }
@@ -294,6 +295,8 @@ function reconcileSessionSnapshot(msg) {
     if (typeof msg.planMode === 'boolean') {
       window._laxPlanMode = window._laxPlanMode || {};
       window._laxPlanMode[sessionId] = msg.planMode;
+      // What changed while this page was not connected.
+      if (typeof laxOnPermissionChanged === 'function') laxOnPermissionChanged({ sessionId });
       try { if (typeof updateStatusBar === 'function') updateStatusBar(true); } catch {}
     }
 

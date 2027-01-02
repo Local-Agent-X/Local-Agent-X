@@ -24,6 +24,7 @@
 import { existsSync, unlinkSync } from "node:fs";
 import { join } from "node:path";
 
+import { forgetChatChoice, startWithoutLooserChoice } from "../autonomy/chat-profile.js";
 import { forgetAnswered } from "../chat-ws/answered-messages.js";
 import { forgetSessionPromptPins } from "../context/session-prompt-pins.js";
 import { forgetSessionContextReading } from "../canonical-loop/public/context-reading.js";
@@ -127,6 +128,7 @@ export async function removeAllChatsFromLists(deps: ChatRemovalDeps, keep?: stri
 export async function startChatFresh(deps: ChatRemovalDeps, id: string): Promise<boolean> {
   await deps.flushSession(id);
   deps.dropSession(id);
+  startWithoutLooserChoice(id);
   forgetSessionContextReading(id);
   forgetSessionPromptPins(id);
   return deps.sessionStore.archive(id, (oldPath, newPath) => {
@@ -158,7 +160,7 @@ async function eraseLocalCopies(deps: ChatRemovalDeps, id: string): Promise<bool
     unlinkSync(summary);
     deps.memoryIndex.forgetChunksAtPath(summary);
   }
-  forgetBeside(id, [forgetRestriction, forgetSessionContextReading, forgetAnswered, forgetSessionPromptPins, forgetSidebarChat]);
+  forgetBeside(id, [forgetRestriction, forgetChatChoice, forgetSessionContextReading, forgetAnswered, forgetSessionPromptPins, forgetSidebarChat]);
   return transcripts.length > 0 || hadSummary;
 }
 

@@ -29,6 +29,7 @@ import { buildContextPack } from "../context-pack-builder.js";
 import { getRetryPolicy } from "../heartbeat.js";
 import { newOpId } from "../op-store.js";
 import { delegationFrom } from "../delegation.js";
+import { linkChatWorker } from "../../autonomy/chat-profile.js";
 import { broadcastToSession, readRecentSessionMessages } from "../session-bridge.js";
 import { delegatedToolsetForOp, delegatedWorkerMayMutate, isDeniedForDelegatedWorker, type DelegatedBelt, type DelegatedOpLane } from "./delegated-toolset.js";
 import { namedToolsNote } from "../../agents/spawn-guard.js";
@@ -278,8 +279,11 @@ export async function buildOpFromArgs(rawArgs: Record<string, unknown>): Promise
   if (delegatedWorkerMayMutate({ lane: lane as DelegatedOpLane, workRoot })) contextPack.routing.editsFiles = true;
   if (reasoningEffort) contextPack.routing.reasoningEffort = reasoningEffort;
 
+  const id = newOpId(`op_${opType}`);
+  // Here, while the turn that submits it runs: it may start after that turn ended.
+  linkChatWorker(id, sessionId);
   return {
-    id: newOpId(`op_${opType}`),
+    id,
     ...(sessionId ? { sessionId } : {}),
     type: opType,
     task,

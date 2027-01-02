@@ -1,4 +1,5 @@
 import type { ChatCompletionMessageParam } from "openai/resources/chat/completions.js";
+import type { LaterWork } from "./autonomy/later-work.js";
 import type { ChatMode } from "./session/mode.js";
 
 // ── Agent Types ──
@@ -77,6 +78,10 @@ export interface ToolDefinition {
    */
   available?: () => boolean;
   confirmWithUser?: (args: Record<string, unknown>, ctx: ConfirmContext) => string | null | Promise<string | null>; // why THIS call needs the user's OK (ask-user-gates.ts)
+  /** What the work this call leaves to run goes by, when not the app's setting: a job's
+   *  own, an agent's permissions. Empty: this call leaves none. Read only where the
+   *  policy row says the tool starts such work (tool-execution/later-work-gate.ts). */
+  runsUnder?: (args: Record<string, unknown>) => readonly LaterWork[];
   /** How this call reads on the approval card and the tool_start event
    *  (tool-execution/approval-context.ts), when `name: {args}` would not say
    *  what it does. Absent: that generic line. Never cut here: a spoken

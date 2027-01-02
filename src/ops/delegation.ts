@@ -9,15 +9,16 @@
 import { getOpLedger, isEnforcedPlanMode, PLAN_MODE_PROHIBITIONS } from "../canonical-loop/public/plan-ledger.js";
 import { readOp, isInteractiveHostOpType } from "./op-store.js";
 import { listOpsForSession } from "./session-bridge.js";
-import { LINEAGE_UNREADABLE, MAX_HOPS, opStarterStamp, rootStarterOf, type RootStarter } from "./op-starter.js";
+import { LINEAGE_UNREADABLE, MAX_HOPS, opsRunningAs, opStarterStamp, rootStarterOf, type RootStarter } from "./op-starter.js";
 import { turnStarterOf } from "../session/turn-starter.js";
 import type { TaskDelegation } from "./types.js";
 
 /**
  * The op delegating from `sessionId`: the trusted calling op the executor
  * stamps (`_operationId`) when there is one, else the session's live
- * interactive turn (chat_turn / voice_turn). Never a guess among other live
- * ops — a peer worker's bans are not the caller's.
+ * interactive turn (chat_turn / voice_turn), or the op a worker's session runs
+ * in. Never a guess among other live ops — a peer worker's bans are not the
+ * caller's.
  */
 export function delegatingOpId(sessionId: string, callerOpId?: string): string | undefined {
   if (callerOpId) return callerOpId;
@@ -28,7 +29,7 @@ export function delegatingOpId(sessionId: string, callerOpId?: string): string |
       return op.id;
     }
   }
-  return undefined;
+  return opsRunningAs(sessionId)[0];
 }
 
 /** Who started the work a call from `sessionId` belongs to, when it was

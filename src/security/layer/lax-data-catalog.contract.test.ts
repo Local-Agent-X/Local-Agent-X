@@ -195,7 +195,7 @@ describe("the security switches", () => {
   // egress gate. A card is one click from either. plugin-grants.json decides
   // which unsigned code the app imports, and only the operator's grant route
   // writes it.
-  const SWITCHES = ["settings.json", "config.json", "tool-policy.json", "security.json", "egress-allowlist.json", "autonomy-profile.json",
+  const SWITCHES = ["settings.json", "config.json", "tool-policy.json", "security.json", "egress-allowlist.json", "autonomy-profile.json", "session-permission-choices.json",
     "sandbox-host-acknowledgement.json", "server-sandbox-boot.json", "tokens.json", "threat-trust-ledger.json", "cron/jobs.json", "sync-config.json",
     "plugin-grants.json"];
 

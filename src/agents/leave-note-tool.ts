@@ -29,8 +29,11 @@ import { isPrivateSession } from "../session/private-session.js";
 import { isUserChat } from "../chat-ws/app-message.js";
 import { agentInbox, notesBlock, NOTE_MAX, type NoteFrom } from "./agent-inbox.js";
 import { carryRequestLineage } from "./personal-ask-lineage.js";
-import { listPersonalAgents, PersonalAgentError } from "./personal.js";
+import { listPersonalAgents, PersonalAgentError, type PersonalAgentView } from "./personal.js";
 import { announceHandOff } from "./personal-asks.js";
+import { laterWorkReason } from "../autonomy/later-work.js";
+import { looserAnywhere } from "../autonomy/profiles.js";
+import { workOfAgents } from "./agent-later-work.js";
 
 /** Run sessions an urgent note started: they leave notes, but wake no one. */
 const wokenByNote = new Set<string>();
@@ -73,13 +76,21 @@ function senderOf(sessionId: string | undefined): NoteFrom {
 
 /** Why this session may not leave `to` a note, or undefined. A private chat's
  *  words would go to whatever model the agent runs on, urgent or not. A chat
- *  under another limit may have the agent act now, in a run under it too. */
-function noteRefusal(sessionId: string | undefined, to: string, startsNow: boolean): string | undefined {
+ *  under another limit may have the agent act now, in a run under it too. What
+ *  the agent may do unasked where this chat asks was on the call's card
+ *  (`runsUnder` below): `urgent` says that showed a run started now only, not one
+ *  of its jobs', which may read a note that ends up waiting. */
+function noteRefusal(sessionId: string | undefined, agent: PersonalAgentView, startsNow: boolean, urgent: boolean): string | undefined {
   if (!sessionId) return undefined;
+  const to = agent.name;
   if (isPrivateSession(sessionId)) {
     return `This chat is private, and ${to} reads its notes with its own AI model, so nothing was left. Tell the user: they can write the note themselves on ${to}'s page, under Agents.`;
   }
   const limits = startsNow ? [] : limitsWorkersTake(sessionId);
+  if (urgent && !startsNow) {
+    const [now, ...jobs] = workOfAgents([agent.id], true);
+    if (now && laterWorkReason({ sessionId }, jobs.filter((job) => looserAnywhere(job.profile, now.profile)))) limits.push("asks you before things one of its jobs runs without asking");
+  }
   if (limits.length === 0) return undefined;
   return `This chat ${limits.join(" and ")}, and ${to} would read a waiting note in a run that is not under the same limits, so nothing was left. `
     + `Tell the user: they can lift the limit here, or write the note themselves on ${to}'s page, under Agents.`;
@@ -105,6 +116,7 @@ export function createLeaveNoteTool(start: (agentId: string, task: string, deleg
       },
       required: ["agent", "note"],
     },
+    runsUnder: (args) => workOfAgents([args.agent], args.urgent !== true),
     async execute(args) {
       const sessionId = sessionIdOf(args);
       const from = senderOf(sessionId);
@@ -118,7 +130,7 @@ export function createLeaveNoteTool(start: (agentId: string, task: string, deleg
       if (text.length > NOTE_MAX) return err(`Keep the note under ${NOTE_MAX} characters.`);
       // A run an urgent note started leaves notes but wakes no one: no two agents wake each other in a loop.
       const urgent = args.urgent === true && !(sessionId && wokenByNote.has(sessionId));
-      const refused = noteRefusal(sessionId, to.name, urgent);
+      const refused = noteRefusal(sessionId, to, urgent, args.urgent === true);
       if (refused) return err(refused);
       const note = agentInbox().leave({ to: to.id, from, text, urgent });
       if (!urgent) {
@@ -130,7 +142,7 @@ export function createLeaveNoteTool(start: (agentId: string, task: string, deleg
         noteWokenRun(runSession);
         announceHandOff(from.kind === "agent" ? from.agentId : null, to.id);
       } catch (e) {
-        const mayNotWait = noteRefusal(sessionId, to.name, false);
+        const mayNotWait = noteRefusal(sessionId, to, false, true);
         if (mayNotWait) agentInbox().remove(note.id);
         if (mayNotWait && e instanceof PersonalAgentError) return err(`${to.name} could not be started now (${e.message}). ${mayNotWait}`);
         if (e instanceof PersonalAgentError) return ok(`Left a note for ${to.name}, but it could not be started now (${e.message}): it reads the note next time it works.`, { note: note.id });

@@ -65,6 +65,7 @@ export const LAX_DATA_CATALOG: readonly LaxDataEntry[] = [
   ...at("blocked", "marks which chats are private, so nothing in them is sent to a cloud AI model", "private-sessions"),
   ...at("blocked", "lists the websites the agent may send data to", "egress-allowlist.json"),
   ...at("blocked", "decides how much the agent may do without asking you", "autonomy-profile.json"),
+  ...at("blocked", "decides how much the agent may do without asking you in each chat", "session-permission-choices.json"),
   ...at("blocked", "records your opt-in to manual diagnostic reports", "manual-reports.json"),
   ...at("blocked", "holds local desktop crash reports and identifies unclean exits", "crash-reports"),
   // How the app's last run ended (desktop-contract/desktop-exit.ts): the next

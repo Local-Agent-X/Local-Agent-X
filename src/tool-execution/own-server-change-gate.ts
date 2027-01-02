@@ -33,6 +33,8 @@ import { ioActionOf, destinationSpecsOf, policyRowOf } from "../tool-registry.js
 import { reachesOwnServer } from "../tools/web-egress.js";
 import { andList } from "./ask-texts.js";
 import { addAsk } from "./standing-asks.js";
+import { underAppSetting } from "../autonomy/later-work.js";
+import { askBeforeLooserWork } from "./later-work-gate.js";
 import { whoAsked, type WhoAsked } from "./who-asked.js";
 import { createLogger } from "../logger.js";
 
@@ -102,5 +104,7 @@ export async function ownServerChangeGate(ctx: ToolCallContext): Promise<PhaseOu
   if (who.kind === "someone-else") return refuseChangeBySomeoneElse(ctx, who.by, change);
   const reason = appChangeAskReason(who, change);
   if (reason) addAsk(ctx, "unrecorded-starter", reason);
+  // A route can start what the tools start: a job, a build, an agent's run.
+  askBeforeLooserWork(ctx, [underAppSetting("own server")]);
   return CONTINUE;
 }

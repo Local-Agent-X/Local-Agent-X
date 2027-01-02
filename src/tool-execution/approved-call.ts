@@ -28,6 +28,7 @@ import { askedInOldDraft } from "./old-draft.js";
 import type { ApprovedCallOutcome } from "../inbox/approvals.js";
 import { tighterProfile, type ProfileName } from "../autonomy/profiles.js";
 import { loadAutonomyRulesProfile, sessionProfilePin, withCallProfile } from "../autonomy/profile-store.js";
+import { chatProfileFor } from "../autonomy/chat-profile.js";
 import { withCallWorkRoot } from "../workspace/paths.js";
 
 export interface ApprovedCallDeps {
@@ -46,14 +47,16 @@ export interface ApprovedCallDeps {
 /**
  * The profile the call is judged under, when its run had one of its own or its
  * job has one now; undefined leaves the user's general one. The user may have
- * tightened the job, taken its profile away or removed it since: the tighter of
- * then and now holds.
+ * tightened the job or the run's chat, taken its profile away or removed it
+ * since: the tighter of then and now holds.
  */
 function profileOf(call: DeferredCallRecord, jobProfile: ApprovedCallDeps["jobProfile"]): ProfileName | undefined {
   const jobId = call.pin?.jobId ?? call.cronJobId;
   const now = jobId ? jobProfile?.(jobId) : undefined;
   if (!call.pin && !now) return undefined;
-  return tighterProfile(call.pin?.profile ?? loadAutonomyRulesProfile(), now ?? loadAutonomyRulesProfile());
+  const held = tighterProfile(call.pin?.profile ?? loadAutonomyRulesProfile(), now ?? loadAutonomyRulesProfile());
+  const chosen = chatProfileFor({ sessionId: call.sessionId, operationId: call.opId, callContext: call.callContext });
+  return chosen ? tighterProfile(held, chosen) : held;
 }
 
 /** Run the call under the profile and in the folder its run had, for this call

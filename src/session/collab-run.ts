@@ -23,6 +23,7 @@
  * report so far still reaches the result. The collab stops when no member
  * gave a report at all.
  */
+import { holdToOrigin } from "../autonomy/chat-profile.js";
 import { getChatHandler } from "../chat-ws/chat-handler.js";
 import { inheritSessionLineage, returnSessionLineage } from "../canonical-loop/index.js";
 import { isHarnessRow } from "../harness-rows.js";
@@ -88,6 +89,7 @@ async function turn(ctx: Ctx, sessionId: string, message: string): Promise<{ rep
 /** A member's turn: it is the starting chat's child for trust around it. */
 async function memberTurn(ctx: Ctx, c: Collab, m: CollabMember, message: string): Promise<{ reply: string } | { failed: string }> {
   inheritSessionLineage(m.sessionId, c.hostId, "linked chat");
+  holdToOrigin(m.sessionId, c.hostId); // either may have been set anew since the last step
   try {
     return await turn(ctx, m.sessionId, message);
   } finally {

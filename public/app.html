@@ -39,7 +39,7 @@
 <link rel="preload" href="/hero-master.png" as="image"/>
 <link rel="icon" type="image/x-icon" href="/favicon.ico"/>
 <link rel="icon" type="image/png" sizes="192x192" href="/favicon.png"/>
-<link rel="stylesheet" href="/css/app.css?v=vb98"/>
+<link rel="stylesheet" href="/css/app.css?v=vb100"/>
 <link rel="stylesheet" href="/css/catalog.css?v=v5"/>
 <link rel="stylesheet" href="/css/agents-hub.css?v=v10"/>
 <link rel="stylesheet" href="/css/browser-workspace.css?v=v4"/>
@@ -337,7 +337,7 @@
           </div>
           <div id="model-menu" class="composer-pop" role="menu" aria-label="Provider, model and thinking depth" style="display:none"></div>
           <div id="voice-pop" class="composer-pop" role="menu" aria-label="Voice and speech speed" style="display:none"></div>
-          <div id="scope-menu" class="composer-pop" role="menu" aria-label="This session's folder and branch" style="display:none"></div>
+          <div id="scope-menu" class="composer-pop" role="menu" aria-label="Choices for this chat" style="display:none"></div>
         </div>
         <!-- Read-only info strip (weak-model warning, tokens, Local badge) —
              the interactive controls live in #composer-bar inside the box.
@@ -2052,7 +2052,8 @@
 <script src="/js/provider-registry.js?v=v1"></script>
 <script src="/js/chat-provider-identity.js?v=v1"></script>
 <script src="/js/chat-model-pin.js?v=v3"></script>
-<script src="/js/chat-status-bar.js?v=v9"></script>
+<script src="/js/chat-permission.js?v=v2"></script>
+<script src="/js/chat-status-bar.js?v=v10"></script>
 <script src="/js/chat-scope-chips.js?v=v2"></script>
 <script src="/js/chat-composer-menus.js?v=v2"></script>
 <script src="/js/chat-composer-overflow.js?v=v2"></script>
@@ -2080,11 +2081,11 @@
      renderBuildRunSummary. -->
 <script src="/js/chat-ws-handler-build-summary.js?v=v1"></script>
 <script src="/js/chat-ws-handler-bg-ops.js?v=v5"></script>
-<script src="/js/chat-ws-handler-misc.js?v=v20"></script>
+<script src="/js/chat-ws-handler-misc.js?v=v21"></script>
 <script src="/js/chat-message-echo.js?v=v2"></script>
 <script src="/js/chat-ws-handler-chat-events.js?v=v3"></script>
 <script src="/js/chat-ws-process-relay.js?v=v1"></script>
-<script src="/js/chat-ws-handler.js?v=v11"></script>
+<script src="/js/chat-ws-handler.js?v=v12"></script>
 <!-- chat-ws.js split: durable-approval rediscovery must load BEFORE
      chat-ws.js so its onopen hook + onmessage intercept can reference
      rediscoverPendingApprovals / handleDurableApprovalReply. -->

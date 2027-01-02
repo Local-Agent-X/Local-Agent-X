@@ -18,6 +18,8 @@ vi.mock("./turn-lock.js", () => ({
   onTurnRelease: (_id: string, cb: () => void) => cb(),
 }));
 
+import { _resetChatProfilesForTest, chatChoiceOf, setChatChoice } from "../autonomy/chat-profile.js";
+import { saveProfileName } from "../autonomy/profile-store.js";
 import { setChatHandler } from "../chat-ws/chat-handler.js";
 import { _setCollabFileForTest, getCollab, saveNewCollab, type Collab } from "../agency/collab.js";
 import { claimStatus } from "../agency/collab-claims.js";
@@ -85,6 +87,29 @@ beforeEach(() => {
 afterEach(() => { _setCollabFileForTest(null); rmSync(dir, { recursive: true, force: true }); });
 
 describe("running a collab", () => {
+  it("a member set looser than the chat it works for is held to that chat's before each step", async () => {
+    const prev = process.env.LAX_DATA_DIR;
+    process.env.LAX_DATA_DIR = dir;
+    _resetChatProfilesForTest();
+    try {
+      saveProfileName("Normal");
+      setChatChoice("m1", "Autonomous");
+      setChatChoice("m2", "Safe");
+      saveNewCollab(collab());
+      const ran: string[] = [];
+      runner((id, step) => {
+        ran.push(`${id}:${step}:${chatChoiceOf(id) ?? "the app's"}`);
+        if (step === "research" && id === "m2") setChatChoice("host", "Safe"); // the user tightens it meanwhile
+        return step === "result" ? "Result: A2 is open." : step === "research" ? REPORTS[id]! : step === "challenge" ? VERDICTS[id]! : "RESPONSES";
+      });
+      await runCollab(ctx, "collab-1");
+      expect(ran.slice(0, 4).sort()).toEqual(["m1:challenge:Safe", "m1:research:Normal", "m2:challenge:Safe", "m2:research:Safe"]);
+    } finally {
+      _resetChatProfilesForTest();
+      if (prev === undefined) delete process.env.LAX_DATA_DIR; else process.env.LAX_DATA_DIR = prev;
+    }
+  });
+
   it("research, challenge, answer, a round on what is still disputed, then the result; the starting chat runs no turn before it", async () => {
     saveNewCollab(collab());
     const got = runner((id, step) => {

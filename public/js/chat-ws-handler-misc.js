@@ -6,6 +6,8 @@
 /** Panels that re-read their own state when another tab (or the agent) changed it. */
 function refreshChangedPanels(msg) {
   if (msg.settings.manualReports && typeof window.refreshManualReports === 'function') window.refreshManualReports();
+  // One chat's own permission setting, or the app's that the others follow (chat-permission.js).
+  if ((msg.settings.chatProfile || msg.settings.autonomyProfile) && typeof laxOnPermissionChanged === 'function') laxOnPermissionChanged(msg.settings.chatProfile);
   if (msg.settings.autonomyProfile && typeof showAutonomyProfile === 'function') showAutonomyProfile(msg.settings.autonomyProfile);
   // An app was allowed to talk to the user's agents, or lost that (apps-chat-grants.js).
   if (msg.settings.appChatGrants && typeof decorateAppChatGrants === 'function') decorateAppChatGrants();

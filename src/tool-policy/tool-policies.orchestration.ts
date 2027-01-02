@@ -25,7 +25,7 @@ export const TOOL_POLICIES_ORCHESTRATION: Record<string, ToolPolicyRow> = {
   // the child's inherited bans on the calling op; agent_create caps what an
   // agent may grant by the calling run's own tools. An IDE session's chat may
   // not spawn or steer workers.
-  agent_spawn:     { io: "internal", risk: "workspace-write", capabilities: [], essentialRank: 34, tags: ["delegation"], blurb: { say: "spawn an agent to research X", does: "Delegate work to a sub-agent." }, timeoutMs: 0, reads: ["session", "project"], hiddenFrom: { ide: "an in-editor chat does not spawn workers" }, rules: [{ id: "allow-agent-spawn", decision: "allow", reason: "Agent delegation", priority: 50 }], placeArgs: [{ arg: "work_dir" }, { arg: "touches" }] },
+  agent_spawn:     { io: "internal", risk: "workspace-write", capabilities: [], essentialRank: 34, tags: ["delegation"], blurb: { say: "spawn an agent to research X", does: "Delegate work to a sub-agent." }, timeoutMs: 0, reads: ["session", "project"], leavesWork: {}, hiddenFrom: { ide: "an in-editor chat does not spawn workers" }, rules: [{ id: "allow-agent-spawn", decision: "allow", reason: "Agent delegation", priority: 50 }], placeArgs: [{ arg: "work_dir" }, { arg: "touches" }] },
   agent_create:    { writesFiles: true, io: "internal", risk: "workspace-write", capabilities: [], tags: [], changesApp: { what: "its agents" }, blurb: { say: "create a research agent named Scout", does: "Create a new named agent." }, timeoutMs: 0, reads: ["session", "project"] },
   // agent_redirect and agent_message read the calling session and op: words
   // from work someone else started make the run they reach theirs first
@@ -36,11 +36,11 @@ export const TOOL_POLICIES_ORCHESTRATION: Record<string, ToolPolicyRow> = {
   // every change waits for the user's yes on its own card (alwaysAsk), or in
   // the inbox with nobody watching, so a second card from the approval rules
   // would only ask twice. Called with only the agent, it reads.
-  agent_change:    { writesFiles: true, io: "internal", risk: "safe", capabilities: [], tags: [], changesApp: { what: "its personal agents" }, blurb: { say: "give Invo what he needs to do purchase orders", does: "Change one of your personal agents' jobs, capabilities or picture, on your yes." }, timeoutMs: 0, reads: ["session"] },
+  agent_change:    { writesFiles: true, io: "internal", risk: "safe", capabilities: [], tags: [], changesApp: { what: "its personal agents" }, leavesWork: { asksItself: true }, blurb: { say: "give Invo what he needs to do purchase orders", does: "Change one of your personal agents' jobs, capabilities or picture, on your yes." }, timeoutMs: 0, reads: ["session"] },
   // The main chat making a personal agent the user described
   // (agents/personal-new-tool.ts). `safe` for the same reason as agent_change:
   // the tool asks itself, on its own card (alwaysAsk) or in the inbox.
-  agent_new:       { writesFiles: true, io: "internal", risk: "safe", capabilities: [], tags: [], changesApp: { what: "its personal agents" }, blurb: { say: "set up an agent that keeps running these experiments every hour", does: "Make a new agent of your own on the Agents page, with the tools its job needs, on your yes." }, timeoutMs: 0, reads: ["session"] },
+  agent_new:       { writesFiles: true, io: "internal", risk: "safe", capabilities: [], tags: [], changesApp: { what: "its personal agents" }, leavesWork: { asksItself: true }, blurb: { say: "set up an agent that keeps running these experiments every hour", does: "Make a new agent of your own on the Agents page, with the tools its job needs, on your yes." }, timeoutMs: 0, reads: ["session"] },
   // A personal agent's own two tools (agents/personal-tools.ts); each refuses
   // any other session. Neither puts anything outside the app at stake, so the
   // approval rules let both run: agent_note writes only the calling agent's own
@@ -63,14 +63,14 @@ export const TOOL_POLICIES_ORCHESTRATION: Record<string, ToolPolicyRow> = {
   // read at its next run or chat turn as the sender's words, never the user's.
   // An urgent one starts the agent's run, under its own approval rules, as
   // ask_agent does; a run an urgent note started wakes no one in turn.
-  leave_note:      { io: "internal", risk: "safe", capabilities: [], tags: ["agent-ask"], reads: ["session"], rules: [{ id: "allow-leave-note", decision: "allow", reason: "Leaves a note for one of the user's own personal agents, which acts on it under its own approval rules", priority: 50 }] },
+  leave_note:      { io: "internal", risk: "safe", capabilities: [], tags: ["agent-ask"], reads: ["session"], leavesWork: {}, rules: [{ id: "allow-leave-note", decision: "allow", reason: "Leaves a note for one of the user's own personal agents, which acts on it under its own approval rules", priority: 50 }] },
   ask_agent:       { io: "internal", risk: "safe", capabilities: [], tags: ["agent-ask"], reads: ["session"], timeoutMs: 330_000, externalContent: true, rules: [{ id: "allow-ask-agent", decision: "allow", reason: "Asks another of the user's own personal agents, which works under its own approval rules", priority: 50 }] },
   // A room's lead (rooms/room-lead.ts), in a room's chat only (each refuses
   // any other session). room_ask runs the room's agents and helpers, each
   // under its own rules, so whatever they would send or change still waits
   // for the user; their answers are other sessions' words, fenced. Within the
   // room's daily token cap. room_add_helper only records a role in the room.
-  room_ask:        { io: "internal", risk: "safe", capabilities: [], tags: ["room"], reads: ["session"], timeoutMs: 330_000, externalContent: true, rules: [{ id: "allow-room-ask", decision: "allow", reason: "Asks the room's agents and helpers, which work under their own approval rules", priority: 50 }] },
+  room_ask:        { io: "internal", risk: "safe", capabilities: [], tags: ["room"], reads: ["session"], leavesWork: {}, timeoutMs: 330_000, externalContent: true, rules: [{ id: "allow-room-ask", decision: "allow", reason: "Asks the room's agents and helpers, which work under their own approval rules", priority: 50 }] },
   room_add_helper: { writesFiles: true, io: "internal", risk: "safe", capabilities: [], tags: ["room"], changesApp: { what: "the helpers in a room" }, reads: ["session"], rules: [{ id: "allow-room-add-helper", decision: "allow", reason: "Records a role as a helper in the room; it acts only when asked, under its own rules", priority: 50 }] },
   agent_pause:     { io: "internal", risk: "workspace-write", capabilities: [], tags: [], hiddenFrom: { ide: "an in-editor chat does not steer workers" } },
   agent_resume:    { io: "internal", risk: "workspace-write", capabilities: [], tags: [], hiddenFrom: { ide: "an in-editor chat does not steer workers" } },
@@ -81,12 +81,12 @@ export const TOOL_POLICIES_ORCHESTRATION: Record<string, ToolPolicyRow> = {
     mcp: "it is the reply-to-agent primitive used inside agency, not by the user-facing supervisor",
     ide: "an in-editor chat does not steer workers",
   } },
-  agent_escalate:  { io: "internal", risk: "workspace-write", capabilities: [], tags: ["team"], reads: ["session"], runControl: true },
+  agent_escalate:  { io: "internal", risk: "workspace-write", capabilities: [], tags: ["team"], reads: ["session"], runControl: true, leavesWork: {} },
   agent_list:      { io: "internal", risk: "safe", capabilities: [], essentialRank: 35, tags: [], blurb: { does: "List available agents." }, liveState: "fresh", reads: ["project"] },
   agent_team_list: { io: "internal", risk: "safe", capabilities: [], tags: ["team"], liveState: "fresh", loop: { discovery: true } },
   // Wakes another agent through the canonical invoke door; the calling RUN
   // (spawn lineage) is derived from the trusted session.
-  agent_wakeup:    { io: "internal", risk: "workspace-write", capabilities: [], tags: ["team"], reads: ["session"] },
+  agent_wakeup:    { io: "internal", risk: "workspace-write", capabilities: [], tags: ["team"], reads: ["session"], leavesWork: {} },
   // A scratch checkout of any commit (agency/scratch-checkout.ts): a worktree
   // in the app's own worktree folder, owned by the chat; it removes only that
   // chat's own, never one holding work. `git worktree add` in the shell is

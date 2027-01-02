@@ -38,6 +38,7 @@ import { sessionModelPins, type ModelPinStore } from "../session/model-pin.js";
 import { EventBus } from "../event-bus.js";
 import { dispatchAgentRun, type AgentRunDriverRequest, type AgentRunDriverResult } from "./runtime.js";
 import { inheritSessionProfile } from "../autonomy/profile-store.js";
+import { linkChatWorker } from "../autonomy/chat-profile.js";
 import { createLogger } from "../logger.js";
 import { withWayOutTools } from "../tools/tool-kits.js";
 
@@ -144,6 +145,10 @@ export function invokeDefinition(
   // this down in its finally. Skipped for an explicit opts.sessionId: that's a
   // shared/borrowed session (operation phases) whose lifecycle the caller owns.
   if (!opts.sessionId) inheritSessionProfile(opts.parentSessionId, `agent-${agentId}`);
+  // Its chat's own permission setting. A run a call started is linked to that
+  // call's session with its other limits (session/passed-on-protections.ts); one the
+  // app starts is linked here first, as the app's, whoever's turn runs in the chat.
+  if (!opts.sessionId && (opts.harnessAuthoredTask || !opts.delegation?.parentOpId)) linkChatWorker(`agent-${agentId}`, opts.parentSessionId, opts.harnessAuthoredTask);
 
   EventBus.emit("handler:agent-spawn", {
     agentId,

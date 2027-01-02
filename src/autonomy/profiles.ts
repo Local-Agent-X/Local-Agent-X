@@ -251,6 +251,39 @@ export function tighterProfile(then: ProfileName, now: ProfileName): ProfileName
   return (Object.keys(getProfile(now).rules) as ToolRisk[]).every((risk) => stops(then, risk) >= stops(now, risk)) ? then : now;
 }
 
+/** What `to` lets run that `from` asks about or refuses. */
+export function risksSetFree(from: Profile, to: Profile): ToolRisk[] {
+  const stops = (profile: Profile, risk: ToolRisk): boolean => HOW_TIGHT[profile.rules[risk]] >= HOW_TIGHT.ask;
+  return (Object.keys(to.rules) as ToolRisk[]).filter((risk) => stops(from, risk) && !stops(to, risk));
+}
+
+export type ProfileStanding = "looser" | "stricter" | "same" | "different";
+
+/** How `one` stands to `other`; "different" where each holds back something the other
+ *  lets run, so that neither passes for the stricter. Running files with an undo counts
+ *  as running them. Agent in Command lets more run than its table says: the owner's own
+ *  controls, and what cards ask beside the table (agent-in-command.ts). */
+export function compareProfiles(one: Profile, other: Profile): ProfileStanding {
+  const risks = Object.keys(one.rules) as ToolRisk[];
+  const weight = (profile: Profile, risk: ToolRisk): number => Math.max(HOW_TIGHT["allow-with-rollback"], HOW_TIGHT[profile.rules[risk]]);
+  const commands = (profile: Profile): boolean => profile === AGENT_IN_COMMAND_PROFILE;
+  const looser = risks.some((risk) => weight(one, risk) < weight(other, risk)) || (commands(one) && !commands(other));
+  const stricter = risks.some((risk) => weight(one, risk) > weight(other, risk)) || (commands(other) && !commands(one));
+  if (looser && stricter) return "different";
+  return looser ? "looser" : stricter ? "stricter" : "same";
+}
+
+/** Does `one` let anything run that `other` holds back? */
+export function looserAnywhere(one: Profile, other: Profile): boolean {
+  const stands = compareProfiles(one, other);
+  return stands === "looser" || stands === "different";
+}
+
+/** The loosest named profile that lets nothing run that either of these holds back. */
+export function profileWithinBoth(one: Profile, other: Profile): ProfileName {
+  return [...PROFILE_NAMES].reverse().find((name) => !looserAnywhere(getProfile(name), one) && !looserAnywhere(getProfile(name), other)) ?? "Safe";
+}
+
 export function isProfileName(value: unknown): value is ProfileName {
   return typeof value === "string" && (PROFILE_NAMES as readonly string[]).includes(value);
 }

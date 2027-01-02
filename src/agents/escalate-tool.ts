@@ -20,6 +20,7 @@ import { performEscalation } from "./escalation-core.js";
 import { callerRunIdFromSession } from "./invoke.js";
 import { operationIdOf, sessionIdOf } from "../tool-execution/internal-args.js";
 import { delegationFrom } from "../ops/delegation.js";
+import { workOfAgents } from "./agent-later-work.js";
 
 function ok(content: string): ToolResult { return { content }; }
 function err(content: string): ToolResult { return { content, isError: true }; }
@@ -64,6 +65,7 @@ export const agentEscalate: ToolDefinition = {
     },
     required: ["to", "context", "urgency"],
   },
+  runsUnder: (args) => workOfAgents([args.to]),
   async execute(args): Promise<ToolResult> {
     const to = String(args.to || "").trim();
     const context = String(args.context || "").trim();

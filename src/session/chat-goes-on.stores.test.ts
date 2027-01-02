@@ -130,6 +130,9 @@ const STAYS: Record<string, string[]> = {
     "src/worker-session.ts#sessions",
   ],
   "the first chat's running turn, its workers, builds and queued messages": [
+    "src/autonomy/chat-profile.ts#workerChats",
+    "src/agency/handler.ts#agents",
+    "src/agency/handler.ts#retired",
     "src/agency/finished-note.ts#announced",
     "src/agency/other-agents-block.ts#lastRead",
     "src/agency/tree-changes.ts#snapshots",

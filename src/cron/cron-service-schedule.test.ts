@@ -6,7 +6,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { CronService, MAX_TIMER_WAIT_MS } from "./cron-service.js";
+import { CronService } from "./cron-service.js";
+import { MAX_TIMER_WAIT_MS } from "./job-starts.js";
 
 let dataDir: string;
 

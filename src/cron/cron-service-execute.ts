@@ -23,19 +23,26 @@ import {
   type ExecuteResult,
 } from "./cron-service-types.js";
 import type { CronService } from "./cron-service.js";
+import type { StartOptions } from "./job-starts.js";
 import { inboxJobResult } from "../inbox/producers.js";
 
 const logger = createLogger("cron-service");
 
+/** How many times a run waits for others to finish, a minute each, before it is skipped. */
+const MAX_WAITS = 3;
+
 export async function runJob(
   svc: CronService,
   job: CronJob,
-  opts: { manual: boolean; isCatchUp?: boolean } = { manual: false },
+  asked: StartOptions = { manual: false },
 ): Promise<void> {
   if (!svc.executeHandler) return;
   const scheduledAt = new Date().toISOString();
 
-  if (!admitRun(svc, job, opts, scheduledAt)) return;
+  if (!admitRun(svc, job, asked, scheduledAt)) return;
+  // One that waited starts with this one: both are this run, and it is the schedule's if either was.
+  const waiting = svc.starts.takeWaiting(job.id);
+  const opts: StartOptions = { ...asked, manual: asked.manual && waiting?.manual !== false };
 
   svc.running.add(job.id);
   svc.changes.raise();
@@ -138,31 +145,29 @@ function runAsAgent(svc: CronService, job: CronJob & { agent: AgentJobLink }, ct
 }
 
 /**
- * May this run start now? Not while the job's previous run is still going
- * (skipped, recorded). Not while the concurrency limit is full: deferred a
- * minute at a time, and skipped after the third deferral.
+ * Is there room for this run now? Not while the job's previous run is still
+ * going (skipped, recorded). Not while the concurrency limit is full: it waits
+ * a minute at a time (job-starts.ts), once however often it is asked for, and
+ * is skipped after the third.
  */
-function admitRun(svc: CronService, job: CronJob, opts: { manual: boolean; isCatchUp?: boolean }, scheduledAt: string): boolean {
+function admitRun(svc: CronService, job: CronJob, opts: StartOptions, scheduledAt: string): boolean {
   if (svc.running.has(job.id)) {
     recordSkip(svc, job, scheduledAt, opts.manual, "previous run still active");
     logger.warn(`[cron] Job ${job.name} (${job.id}) skipped — prior run still active`);
     return false;
   }
-  if (svc.running.size >= svc.settings.maxConcurrent) {
-    const count = (svc.concurrencyDeferCount.get(job.id) || 0) + 1;
-    if (count > 3) {
-      svc.concurrencyDeferCount.delete(job.id);
-      recordSkip(svc, job, scheduledAt, opts.manual, `concurrency limit ${svc.settings.maxConcurrent} full after 3 retries`);
-      logger.error(`[cron] Job ${job.name} (${job.id}) skipped — concurrency limit ${svc.settings.maxConcurrent} still full after 3 retries`);
-      return false;
-    }
-    svc.concurrencyDeferCount.set(job.id, count);
-    logger.warn(`[cron] Job ${job.name} (${job.id}) deferred — concurrency limit ${svc.settings.maxConcurrent} reached, retry ${count}/3 in 60s`);
-    setTimeout(() => svc.executeJob(job, opts), 60_000);
+  const { maxConcurrent } = svc.settings;
+  if (svc.running.size < maxConcurrent) return true;
+  const waited = opts.waited ?? 0;
+  if (waited >= MAX_WAITS) {
+    recordSkip(svc, job, scheduledAt, opts.manual, `other jobs were still running after ${MAX_WAITS} minutes, and ${maxConcurrent} may run at once`);
+    logger.error(`[cron] Job ${job.name} (${job.id}) skipped — concurrency limit ${maxConcurrent} still full after ${MAX_WAITS} retries`);
     return false;
   }
-  svc.concurrencyDeferCount.delete(job.id);
-  return true;
+  svc.starts.wait(job.id, opts);
+  svc.changes.raise();
+  logger.warn(`[cron] Job ${job.name} (${job.id}) waits — concurrency limit ${maxConcurrent} reached, ${waited}/${MAX_WAITS} waits done`);
+  return false;
 }
 
 /**
@@ -184,7 +189,8 @@ function postCronOutcome(job: CronJob, summary: string, succeeded: boolean, sess
   });
 }
 
-function recordSkip(svc: CronService, job: CronJob, scheduledAt: string, manual: boolean, reason: string): void {
+/** A run that never started, in the job's history with why. */
+export function recordSkip(svc: CronService, job: CronJob, scheduledAt: string, manual: boolean, reason: string): void {
   const now = new Date().toISOString();
   job.lastStatus = "skipped";
   job.lastErrorMessage = reason;
@@ -216,11 +222,12 @@ function finishOneTime(svc: CronService, job: CronJob, retryPending: boolean): v
   if (!job.once || job.systemJob || !job.enabled) return;
   if (job.lastStatus !== "success" && retryPending) return;
   logger.info(`[cron] One-time mission "${job.name}" ran (${job.lastStatus}); switched off, kept with its history and report`);
+  job.finished = true;
   svc.toggle(job.id);
 }
 
 /** Schedule a transient-failure retry. True when one is coming. */
-function scheduleTransientRetry(svc: CronService, job: CronJob, opts: { manual: boolean; isCatchUp?: boolean }): boolean {
+function scheduleTransientRetry(svc: CronService, job: CronJob, opts: StartOptions): boolean {
   if (opts.manual) return false; // manual runs surface failure to the caller; no auto-retry
   const attempt = (svc.transientRetryCount.get(job.id) || 0);
   if (attempt >= svc.settings.maxTransientRetries) {
@@ -230,10 +237,7 @@ function scheduleTransientRetry(svc: CronService, job: CronJob, opts: { manual: 
   const delay = TRANSIENT_BACKOFF_MS[Math.min(attempt, TRANSIENT_BACKOFF_MS.length - 1)];
   svc.transientRetryCount.set(job.id, attempt + 1);
   logger.warn(`[cron] Job ${job.name}: scheduling transient retry ${attempt + 1}/${svc.settings.maxTransientRetries} in ${Math.round(delay / 1000)}s`);
-  setTimeout(() => {
-    if (!job.enabled) return;
-    svc.executeJob(job, { manual: false }).catch(() => { /* logged inside */ });
-  }, delay);
+  svc.starts.retry(job.id, delay);
   return true;
 }
 
@@ -242,9 +246,6 @@ function maybeAutoPause(svc: CronService, job: CronJob): void {
   if (cap <= 0) return;
   if ((job.consecutiveFailures || 0) < cap) return;
   if (!job.enabled) return;
-  job.enabled = false;
-  svc.saveJobs();
-  const timer = svc.timers.get(job.id);
-  if (timer) { clearInterval(timer); svc.timers.delete(job.id); }
+  svc.pauseAfterFailures(job);
   logger.error(`[cron] Auto-paused job ${job.name} (${job.id}) after ${job.consecutiveFailures} consecutive failures`);
 }

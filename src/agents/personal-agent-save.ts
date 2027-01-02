@@ -105,3 +105,22 @@ export async function savePersonalAgentChange(
   deps.broadcast(PERSONAL_AGENTS_CHANGED_FRAME);
   return agent;
 }
+
+/**
+ * Failures paused a job's schedule (cron-service.ts): the agent's record says it
+ * is paused too, so its page shows it, a later change to the agent does not start
+ * it again unasked, and Resume there is what does. All of the job waits, its
+ * triggers included, as when the user pauses it. Nothing else of the agent's is
+ * scheduled again: the schedule is paused already.
+ */
+export function pauseFailedAgentJob(
+  { agentId, jobId }: { agentId: string; jobId: string },
+  broadcast: (frame: typeof PERSONAL_AGENTS_CHANGED_FRAME) => unknown,
+  store = AgentTemplateStore.getInstance(),
+): void {
+  const agent = store.get(agentId);
+  if (!isPersonalAgent(agent) || !agent.personal.jobs.some((job) => job.id === jobId && !job.paused)) return;
+  updatePersonalAgent(agentId, { jobs: agent.personal.jobs.map((job) => (job.id === jobId ? { ...job, paused: true } : job)) }, store);
+  announceHooks();
+  broadcast(PERSONAL_AGENTS_CHANGED_FRAME);
+}

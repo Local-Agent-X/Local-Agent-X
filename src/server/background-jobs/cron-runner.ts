@@ -33,6 +33,7 @@ import { secretPlanPromptBlock, setJobSecretPlanSource } from "../../cron/job-se
 import { limitJobTools, unknownLimitTools } from "../../cron/job-tool-limit.js";
 import { setSessionAllowedTools, clearSessionAllowedTools } from "../../session/policy.js";
 import { runScheduledAgentJob } from "../../agents/scheduled-run.js";
+import { pauseFailedAgentJob } from "../../agents/personal-agent-save.js";
 import { OP_TYPE } from "../../ops/op-types.js";
 import { provisionAgentWorkspace, releaseAgentWorkspace } from "../../agency/agent-workspace.js";
 
@@ -179,6 +180,9 @@ export function registerCronRunner(deps: CronRunnerDeps): void {
   // A job that belongs to an agent (a personal agent's scheduled job, a
   // teammate's heartbeat) runs as that agent, not through the runner below.
   cronService.onAgentJob((job) => runScheduledAgentJob(job.agent, job.prompt));
+  cronService.onAgentJobPaused((job) => {
+    try { pauseFailedAgentJob(job, broadcastAll); } catch (e) { logger.warn(`[cron] Job ${job.jobId} of ${job.agentId} is paused, and its agent does not say so: ${(e as Error).message}`); }
+  });
 
   cronService.onExecute(async (jobId, prompt, _ctx) => {
     const missionStartMs = Date.now();

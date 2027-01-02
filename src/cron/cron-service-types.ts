@@ -70,6 +70,12 @@ export interface CronJob {
   lastStatus?: CronRunStatus;
   lastErrorMessage?: string;
   consecutiveFailures?: number;
+  /** Switched off by the app after this many failures in a row; gone once it is
+   *  switched on again or the user dismisses the failure. */
+  pausedAfterFailures?: number;
+  /** A one-time job whose scheduled run has been (finishOneTime); gone once it is
+   *  switched on again or given another time. */
+  finished?: boolean;
   lastSuccessAt?: string;
   createdAt: string;
 }

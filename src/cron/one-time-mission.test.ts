@@ -12,6 +12,7 @@ import { join } from "node:path";
 import { runJob } from "./cron-service-execute.js";
 import { DEFAULT_SETTINGS, type CronJob, type ExecuteHandler } from "./cron-service-types.js";
 import type { CronService } from "./cron-service.js";
+import { JobStarts } from "./job-starts.js";
 import { createCronTools, ONE_TIME_GUIDANCE } from "./tools.js";
 import { inboxStore } from "../inbox/index.js";
 
@@ -27,9 +28,8 @@ function service(handler: ExecuteHandler, retries = 0) {
 		executeHandler: handler,
 		running: new Set<string>(),
 		settings: { ...DEFAULT_SETTINGS, maxTransientRetries: retries, maxConsecutiveFailures: 0 },
-		concurrencyDeferCount: new Map<string, number>(),
+		starts: new JobStarts({ job: () => undefined, isOn: () => true, run: async () => {} }),
 		transientRetryCount: new Map<string, number>(),
-		timers: new Map(),
 		history: { append: () => {} },
 		saveJobs: () => {},
 		changes: { raise: () => {} },

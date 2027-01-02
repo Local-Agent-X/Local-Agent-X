@@ -144,6 +144,16 @@ const openGarden = async (app: App) => { await app.click(app.row(garden.id).quer
 const savedText = () => projectInstructions(store.get(garden.id)!);
 const fromPhone = (text: string) => saveProjectInstructions(store, garden.id, text, savedText().version);
 
+/** The file picker `press` opens, with `files` chosen in it. */
+async function pickerOf(app: App, press: () => void, files: File[] = []) {
+  const input = { files, click() {} } as unknown as { accept: string; onchange: () => Promise<void> };
+  const { document } = (await app.run("window")) as { document: Document };
+  const real = document.createElement;
+  document.createElement = (() => input) as unknown as typeof real;
+  try { press(); } finally { document.createElement = real; }
+  return input;
+}
+
 describe("a project in the sidebar", () => {
   it("opens its page from its name with its chats unfolded, and still folds from the row", async () => {
     const app = await openApp();
@@ -287,29 +297,26 @@ describe("a project's instructions", () => {
 describe("the rest of a project's page", () => {
   it("adds files and removes one, in the page and the sidebar", async () => {
     const app = await openApp(`#projects/${garden.id}`);
-    const input = {} as { files: File[]; accept: string; onchange: () => Promise<void> };
-    await app.run("window.realCreate = document.createElement.bind(document)");
-    (await app.run("window") as unknown as Record<string, unknown>).picked = Object.assign(input, { files: [new File(["# Plan"], "plan & <i>.md"), new File(["no"], "run.exe"), new File(["x".repeat(MAX + 1)], "huge.txt")], click() {} });
-    await app.run("document.createElement = (tag) => tag === 'input' ? window.picked : window.realCreate(tag)");
-    app.el("project-files-add").click();
-    await app.run("document.createElement = window.realCreate");
+    const files = [new File(["# Plan"], "plan & <i>.md"), new File(["no"], "run.exe"), new File(["x".repeat(MAX + 1)], "huge.txt")];
+    const input = await pickerOf(app, () => app.el("project-files-add").click(), files);
     await input.onchange();
     await app.settled();
     expect(input.accept.split(",").sort()).toEqual([...DOCUMENT_EXTENSIONS].sort());
     expect(app.alerts[0]).toContain("huge.txt");
     expect(app.alerts[1]).toMatch(/Not added: run\.exe$/);
-    const files = () => app.all("#project-files .project-file-name").map((f) => f.textContent);
-    expect(files()).toHaveLength(1);
+    const listed = () => app.all("#project-files .project-file-name").map((f) => f.textContent);
+    expect(listed()).toHaveLength(1);
     expect(app.all("#project-files i")).toHaveLength(0);
-    expect(app.all("#project-list .project-doc").map((d) => d.textContent)).toEqual(files());
+    expect(app.all("#project-list .project-doc").map((d) => d.textContent)).toEqual(listed());
     await app.click("#project-files .project-file-remove");
-    expect(files()).toEqual([]);
+    expect(listed()).toEqual([]);
     expect(app.all("#project-list .project-doc").map((d) => d.textContent).join()).toContain("None yet");
   });
 
   it("offers the sidebar's Add files the same kinds of file the desktop takes", async () => {
     const app = await openApp();
-    expect(JSON.parse((await app.run("JSON.stringify(PROJECT_DOC_TYPES.sort())")) as string)).toEqual([...DOCUMENT_EXTENSIONS].sort());
+const input = await pickerOf(app, () => void app.run("addProjectFiles('proj-x')"));
+    expect(input.accept.split(",").sort()).toEqual([...DOCUMENT_EXTENSIONS].sort());
   });
 
   it("shows the memory, and the project's chats in the sidebar's order", async () => {

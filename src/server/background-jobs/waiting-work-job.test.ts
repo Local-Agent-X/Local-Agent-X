@@ -77,8 +77,8 @@ it("the notice stays while a job of its own is held for the provider, and goes w
   expect(open()).toEqual([]);
 });
 
-it("the notice stays while it is a chat's own model that is not connected", async () => {
-  setSetting("provider", "xai");
+it.each(["xai", ""])("the notice stays while it is a chat's own model that is not connected (selected: '%s')", async (selected) => {
+  setSetting("provider", selected);
   sessionModelPins().set("chat-pinned", { provider: "anthropic", model: "claude-opus-4-8" });
   await runForSession("chat-pinned", () => resolveProviderContext("chat-pinned"));
   await startWaitingWork(deps);

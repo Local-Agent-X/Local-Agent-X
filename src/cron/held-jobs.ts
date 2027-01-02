@@ -10,7 +10,7 @@
  */
 import { join } from "node:path";
 import { ProviderNotConnectedError, providerLabel } from "../agent-request/unattended-provider.js";
-import { inboxJobMissed } from "../inbox/producers.js";
+import { inboxHeldJobsUnreadable, inboxJobMissed, inboxJobResult } from "../inbox/producers.js";
 import { createLogger } from "../logger.js";
 import { tellWorkWaits } from "../providers/waiting-work.js";
 import { createJsonStore } from "../util/json-store.js";
@@ -34,17 +34,49 @@ interface Hold {
 }
 type Holds = Record<string, Hold>;
 
-const store = (svc: CronService) => createJsonStore<{ holds: Holds }>(join(svc.getDataDir(), "held-jobs.json"), { defaults: () => ({ holds: {} }) });
+const isHold = (value: unknown): value is Hold => {
+  const { provider, since, schedule, tz, startedAt } = (value ?? {}) as Partial<Record<keyof Hold, unknown>>;
+  return [provider, schedule, tz].every((field) => typeof field === "string") && typeof since === "string" && !Number.isNaN(Date.parse(since))
+    && (startedAt === undefined || typeof startedAt === "string");
+};
 
-const setHold = (svc: CronService, jobId: string, hold: Hold): void => store(svc).mutate(({ holds }) => { holds[jobId] = hold; });
+const WAITING = "Waiting for ";
+
+/** The holds that can be read. Damage is told once: what is left is written back. */
+function readHolds(svc: CronService): Holds {
+  let damaged: string | undefined;
+  const store = createJsonStore<{ holds: unknown }>(join(svc.getDataDir(), "held-jobs.json"), { defaults: () => ({ holds: null }), onDamaged: (raw) => { damaged = raw; } });
+  const { holds } = store.load();
+  const all = Object.entries(holds ?? {});
+  const good = all.filter((entry): entry is [string, Hold] => isHold(entry[1]));
+  if (damaged === undefined && good.length < all.length) damaged = JSON.stringify(Object.fromEntries(all.filter(([, hold]) => !isHold(hold))));
+  const read = Object.fromEntries(good);
+  if (damaged !== undefined) { writeHolds(svc, read); tellDamaged(svc, damaged, read); }
+  return read;
+}
+
+function writeHolds(svc: CronService, holds: Holds): void {
+  createJsonStore<{ holds: Holds }>(join(svc.getDataDir(), "held-jobs.json"), { defaults: () => ({ holds: {} }) }).save({ holds });
+}
+
+/** Which jobs: those the damaged text still names, and those that say they wait and have no hold left. */
+function tellDamaged(svc: CronService, raw: string, read: Holds): void {
+  const lost = svc.list().filter(({ id, lastStatus, lastErrorMessage }) =>
+    !Object.hasOwn(read, id) && (raw.includes(id) || (lastStatus === "skipped" && lastErrorMessage?.startsWith(WAITING))));
+  logger.error(`[cron] held-jobs.json could not be read; its jobs will not catch up: ${lost.map(({ name, id }) => `${name} (${id})`).join(", ") || "not known which"}`);
+  inboxHeldJobsUnreadable(lost.map(({ name }) => name), new Date().toISOString());
+}
+
+const setHold = (svc: CronService, jobId: string, hold: Hold): void => writeHolds(svc, { ...readHolds(svc), [jobId]: hold });
 
 export function dropHold(svc: CronService, jobId: string): void {
-  if (Object.hasOwn(store(svc).load().holds, jobId)) store(svc).mutate(({ holds }) => { delete holds[jobId]; });
+  const { [jobId]: dropped, ...others } = readHolds(svc);
+  if (dropped) writeHolds(svc, others);
 }
 
 /** The job's hold, if it still stands for the job as it is now; one that does not is dropped. */
 function holdOf(svc: CronService, job: CronJob): Hold | undefined {
-  const hold = store(svc).load().holds[job.id];
+  const hold = readHolds(svc)[job.id];
   if (!hold) return undefined;
   if (job.enabled && hold.schedule === job.schedule && hold.tz === (job.tz || "")) return hold;
   dropHold(svc, job.id);
@@ -75,7 +107,7 @@ export function holdUnlessRan(svc: CronService, job: CronJob, failure: unknown, 
   if (!run.manual) setHold(svc, job.id, { provider: failure.provider, since: before?.since ?? run.scheduledAt, schedule: job.schedule, tz: job.tz || "" });
   job.lastStatus = run.manual ? "error" : "skipped";
   job.lastErrorMessage = run.manual ? failure.message
-    : `Waiting for ${label}, which isn't connected. Connect ${label} in Settings → Account, or pick another provider.`;
+    : `${WAITING}${label}, which isn't connected. Connect ${label} in Settings → Account, or pick another provider.`;
   svc.saveJobs();
   if (!run.manual) tellWorkWaits(failure.provider, "job");
   if (!run.manual && before) return true;
@@ -105,15 +137,26 @@ function endOneTime(svc: CronService, job: CronJob, why: string): void {
   inboxJobMissed({ jobId: job.id, name: job.name, why });
 }
 
-/** Its one run was cut off by the app ending. It may have done part of its work, so it is not repeated. */
+/** Its one run was cut off by the app ending. It may have done part of its work, so it is not
+ *  repeated: its history says so, and the inbox. */
 function endCutOff(svc: CronService, job: CronJob, startedAt: string): void {
   dropHold(svc, job.id);
   job.lastRun = startedAt;
   job.lastStatus = "error";
   job.lastErrorMessage = "Local Agent X stopped while this was running.";
-  if (job.once) endOneTime(svc, job, `${job.lastErrorMessage} It may have done part of its work.`);
-  else svc.saveJobs();
+  const why = `${job.lastErrorMessage} It may have done part of its work.`;
+  const finishedAt = new Date().toISOString();
+  svc.history.append({
+    id: newRunId(), jobId: job.id, jobName: job.name, scheduledAt: startedAt, startedAt, finishedAt,
+    durationMs: 0, status: "error", manual: false, errorMessage: job.lastErrorMessage,
+  });
+  if (job.once) return endOneTime(svc, job, why);
+  svc.saveJobs();
+  inboxJobResult({ label: `Scheduled job "${job.name}"`, outcome: "failed", summary: why, key: `cron-failed:${job.id}` });
 }
+
+/** May a start nobody asked for by hand go ahead: the job on, and scheduled jobs on. */
+const mayStart = (svc: CronService, job: CronJob): boolean => job.enabled && svc.settings.enabled;
 
 /** True when the held job is not to run by itself, with or without its provider. */
 function isSettledWithoutRunning(svc: CronService, job: CronJob, hold: Hold): boolean {
@@ -136,8 +179,8 @@ export async function startHeldJobs(svc: CronService, canStart: (job: CronJob) =
     const hold = held && !svc.isRunning(id) ? holdOf(svc, held) : undefined;
     if (!held || !hold || isSettledWithoutRunning(svc, held, hold)) continue;
     if (isFull() || !(await canStart(held))) continue;
-    const job = svc.get(id); // paused, changed or run by hand while that was asked
-    if (!job || isFull() || svc.isRunning(id) || !isHeld(svc, job)) continue;
+    const job = svc.get(id); // paused, changed, switched off or run by hand while that was asked
+    if (!job || !mayStart(svc, job) || isFull() || svc.isRunning(id) || !isHeld(svc, job)) continue;
     const next = svc.getNextRunAt(job);
     if (!job.once && next !== null && Date.parse(next) - Date.now() <= NEXT_RUN_IS_SOON_MS) {
       dropHold(svc, id);

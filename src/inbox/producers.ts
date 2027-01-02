@@ -118,6 +118,18 @@ export function inboxJobMissed(j: { jobId: string; name: string; why: string }):
   });
 }
 
+/** The record of which jobs wait for their provider was damaged (cron/held-jobs.ts), so none of them catches up. */
+export function inboxHeldJobsUnreadable(names: string[], at: string): void {
+  postToInbox({
+    kind: "notice", needsYou: true, key: `held-jobs-unreadable:${at}`,
+    title: "Scheduled jobs that were waiting may not catch up",
+    body: "The record of which scheduled jobs wait for their AI provider was damaged and could not be read. Those jobs still run at their next times, but not for the run they missed. " +
+      (names.length > 0
+        ? `These may be among them: ${names.map(quotedName).join(", ")}. If you still want a missed run, press Run now on the Missions page.`
+        : "Which ones they were is not known: the Missions page shows when each job last ran, and has Run now."),
+  });
+}
+
 /** The job an open missed-job item offers to run. */
 export function missedJobOf(itemId: string): string | null {
   const item = inboxStore().get(itemId);

@@ -1,6 +1,6 @@
 // A job whose provider is not connected did not fail: it is held, the user is told once, and
 // it runs once when that provider is connected, over a restart too.
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -208,7 +208,55 @@ describe("a job whose provider is not connected", () => {
     await vi.advanceTimersByTimeAsync(0);
     expect(ran).toEqual([id]);
     expect(second.get(id)).toMatchObject({ enabled: !once, lastStatus: "error" });
-    expect(notices().some((n) => n.key === `cron-missed:${id}`)).toBe(once);
+    const told = notices().filter((n) => n.key?.endsWith(id));
+    expect(told.map((n) => n.key)).toEqual([`${once ? "cron-missed" : "cron-failed"}:${id}`]);
+    expect(told[0]).toMatchObject({ needsYou: true, body: expect.stringContaining("stopped while this was running") });
+    expect(second.listHistory(id)[0]).toMatchObject({ status: "error", errorMessage: expect.stringContaining("stopped while this was running") });
+  });
+
+  it.each<[string, (svc: CronService, id: string) => void]>([
+    ["scheduled jobs were switched off", (svc) => { svc.updateSettings({ enabled: false }); }],
+    ["the job was paused", (svc, id) => { svc.toggle(id); }],
+  ])("does not start when %s while its provider was asked about", async (_what, change) => {
+    const svc = app();
+    const id = await heldDaily(svc);
+    connected.add("anthropic");
+    await startHeldJobs(svc, async () => { change(svc, id); return true; });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(attempts).toBe(1);
+  });
+
+  const LOST = "Scheduled jobs that were waiting may not catch up";
+  it.each<[string, (text: string, id: string) => string]>([
+    ["cut short", (text) => text.slice(0, -20)],
+    ["emptied", () => ""],
+    ["with a hold that makes no sense", (_text, id) => JSON.stringify({ holds: { [id]: { provider: 1 } } })],
+  ])("a record %s: the user is told once which jobs it was about", async (_what, damage) => {
+    const svc = app();
+    const id = await heldDaily(svc);
+    const other = svc.create("Other", "5 20 * * *", "Do it.");
+    const file = join(dir, "held-jobs.json");
+    writeFileSync(file, damage(readFileSync(file, "utf-8"), id));
+    for (let i = 0; i < 3; i++) { await pass(svc); await vi.advanceTimersByTimeAsync(MINUTE); }
+    const told = notices().filter((n) => n.title === LOST);
+    expect(told).toHaveLength(1);
+    expect(told[0].body).toContain("News");
+    expect(told[0].body).not.toContain(other.name);
+    await vi.advanceTimersByTimeAsync(24 * HOUR); // both keep their schedules
+    expect(attempts).toBe(3);
+  });
+
+  it("the holds that can be read are kept when another one cannot", async () => {
+    const svc = app();
+    const id = await heldDaily(svc);
+    const file = join(dir, "held-jobs.json");
+    const { holds } = JSON.parse(readFileSync(file, "utf-8")) as { holds: object };
+    writeFileSync(file, JSON.stringify({ holds: { ...holds, gone: null } }));
+    connected.add("anthropic");
+    await pass(svc);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(ran).toEqual([id]);
+    expect(notices().filter((n) => n.title === LOST)).toHaveLength(1);
   });
 
   it("stays held when its one run still found no sign-in", async () => {

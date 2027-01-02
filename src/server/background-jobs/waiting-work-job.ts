@@ -35,9 +35,10 @@ async function endSettledNotices(deps: WaitingWorkDeps): Promise<void> {
   const waited = providersWaitedFor();
   if (waited.length === 0) return;
   const held = providersHeldFor(deps.cronService);
-  const chosen = getSetting<string>("provider") || (await resolveProviderContext(null))?.provider || "";
+  const selected = getSetting<string>("provider") || "";
+  const chosen = selected || (await resolveProviderContext(null))?.provider;
   for (const { id, by, chosen: chosenThen } of waited) {
-    const isWanted = held.has(id) || chosen === id || (by === "side work" && chosen === chosenThen);
+    const isWanted = held.has(id) || chosen === id || (by === "side work" && selected === chosenThen);
     if (isWanted && await resolveCredential(id, { configOpenAIKey: deps.config.openaiApiKey }) === null) continue;
     logger.info(`[waiting-work] nothing waits for ${id} any more`);
     workWaitsNoMore(id);

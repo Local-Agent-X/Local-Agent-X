@@ -118,6 +118,8 @@ export interface JsonStoreOptions<T extends Record<string, unknown>> {
    * value reshaped to the current schema; shape validation still applies.
    */
   upgrade?: (parsed: unknown) => unknown;
+  /** The file was read and is not JSON, so `load` answers with the defaults. */
+  onDamaged?: (raw: string) => void;
 }
 
 export interface JsonStore<T extends Record<string, unknown>> {
@@ -186,18 +188,20 @@ export function createJsonStore<T extends Record<string, unknown>>(
   file: string | (() => string),
   options: JsonStoreOptions<T>,
 ): JsonStore<T> {
-  const { defaults, caps, upgrade } = options;
+  const { defaults, caps, upgrade, onDamaged } = options;
   const pathNow = typeof file === "function" ? file : () => file;
 
   function load(): T {
     const filePath = pathNow();
     if (!existsSync(filePath)) return defaults();
+    let raw: string | undefined;
     try {
-      const raw = readFileSync(filePath, "utf-8");
+      raw = readFileSync(filePath, "utf-8");
       let parsed: unknown = JSON.parse(raw);
       if (upgrade) parsed = upgrade(parsed);
       return mergeWithDefaults(defaults(), parsed);
     } catch {
+      if (raw !== undefined) onDamaged?.(raw);
       return defaults();
     }
   }

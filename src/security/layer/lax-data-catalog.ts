@@ -145,6 +145,11 @@ export const LAX_DATA_CATALOG: readonly LaxDataEntry[] = [
   // A mission's own autonomy profile lets its unattended runs act without
   // asking, and the mission tools refuse to grant one (cron/job-authority.ts).
   ...at("blocked", "holds your missions and the autonomy profile each one runs under when no one is watching", "cron/jobs.json"),
+  // A forged hold runs a mission at once, or keeps one from ever running (cron/held-jobs.ts).
+  ...at("blocked", "decides which of your missions wait for their AI provider and run once it is connected", "held-jobs.json"),
+  // A turn named here is read into the user's profile, and the notices here
+  // decide whether the user is told their work waits (providers/waiting-work.ts).
+  ...at("blocked", "records what waits for an AI provider: what you were told, and which chats the app still learns from", "waiting-work.json"),
   // Every command in it runs again at each launch, with no one asked
   // (tools/kept-process-boot.ts); only the owner keeps a program running.
   ...at("blocked", "holds the programs the app starts again every time it starts", "kept-processes.json"),

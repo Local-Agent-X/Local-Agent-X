@@ -43,6 +43,7 @@ const DATA_DIR_BASES = [
   String.raw`getLaxDir\(\)`,
   String.raw`(?:this\.)?(?:LAX_DIR|laxDir|dataDir)`,
   String.raw`\w+\s*\|\|\s*getLaxDir\(\)`,
+  String.raw`[\w.]+\.getDataDir\(\)`,
   String.raw`[\w.]+(?:\(\))?\s*,\s*"\.lax"`,
 ];
 
@@ -119,7 +120,7 @@ describe("every data-dir location the server reads is classified", () => {
   const { names, dynamic } = scan();
 
   it("finds the data dir's readers (the scan itself works)", () => {
-    for (const known of ["settings.json", "hooks.json", "autonomy-profile.json", "sandbox-host-acknowledgement.json", "agent-templates.json", "uploads", "sync-repo"]) {
+    for (const known of ["settings.json", "hooks.json", "autonomy-profile.json", "sandbox-host-acknowledgement.json", "agent-templates.json", "uploads", "sync-repo", "held-jobs.json"]) {
       expect(names.has(known), known).toBe(true);
     }
     expect(names.size).toBeGreaterThan(120);
@@ -192,7 +193,7 @@ describe("the security switches", () => {
   // writes it.
   const SWITCHES = ["settings.json", "config.json", "tool-policy.json", "security.json", "egress-allowlist.json", "autonomy-profile.json",
     "sandbox-host-acknowledgement.json", "server-sandbox-boot.json", "tokens.json", "threat-trust-ledger.json", "cron/jobs.json", "sync-config.json",
-    "plugin-grants.json"];
+    "plugin-grants.json", "held-jobs.json", "waiting-work.json"];
 
   // Every action the policy table hands the gate for a call that changes a
   // file, read off the table: the delete went unrefused while a test checked

@@ -33,6 +33,7 @@ import { spawn, spawnSync } from "node:child_process";
 import { join, dirname } from "node:path";
 import { homedir } from "node:os";
 import { createLogger } from "../logger.js";
+import { forgetProviderUsage } from "../providers/usage-windows.js";
 import { writeSecretFileAtomic } from "./secret-file.js";
 import type { OAuthTokens } from "../types.js";
 
@@ -292,6 +293,7 @@ export function handBackCodexCliTokens(
       ...(cli.id_token ?? current?.idToken ? { idToken: cli.id_token ?? current?.idToken } : {}),
       ...(cli.account_id || current?.accountId ? { accountId: cli.account_id || current?.accountId } : {}),
     });
+    forgetProviderUsage("codex"); // the CLI may have signed in to another account
     logger.info("[auth] took back the ChatGPT sign-in the Codex CLI renewed during the build");
     return true;
   } catch (e) {

@@ -49,6 +49,7 @@ const MODEL_PROVIDERS: readonly Registered[] = [
   { file: "src/local-runtimes/patient-fetch.ts", uses: ["outbound"], why: "builds the connection pool, with no response time limit, that the two adapters above use for a local model; it dials nothing itself" },
   { file: "src/canonical-loop/adapters/openai-compat/local-liveness.ts", uses: ["outbound"], why: "asks the local model runtime a chat is waiting on whether it still answers" },
   { file: "src/providers/model-catalog.ts", uses: ["outbound"], why: "lists a configured provider's models" },
+  { file: "src/providers/xai-usage.ts", uses: ["outbound"], why: "how much of the user's Grok subscription is used: one fixed xAI address (the one xAI's own CLI reads, undocumented), with the subscription's own sign-in, redirects refused; nothing of a chat is sent" },
   { file: "src/providers/ollama-capability-probe.ts", uses: ["outbound"], why: "asks the configured Ollama what a model supports" },
   { file: "src/providers/tool-capability-probe.ts", uses: ["outbound"], why: "probes a configured provider endpoint for tool-call support" },
   { file: "src/ollama-cloud.ts", uses: ["outbound"], why: "lists the user's Ollama Cloud models with their key" },

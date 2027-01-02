@@ -21,7 +21,7 @@ const USAGE_SOURCES: Record<string, { reads: string } | { none: string }> = {
   "canonical-loop/adapters/anthropic-transport.ts": { reads: "anthropic-client/stream-api.ts records the unified-* headers; the CLI route sees no headers" },
   "canonical-loop/adapters/codex-transport.ts": { reads: "relays providers/adapters/codex-cli.ts" },
   "providers/adapters/codex-cli.ts": { reads: "codex-client/fetch-once.ts records the x-codex-* headers" },
-  "providers/adapters/openai-http.ts": { none: "Grok, the GPT API and local servers send per-minute rate buckets, not a usage window" },
+  "providers/adapters/openai-http.ts": { none: "Grok, the GPT API and local servers send per-minute rate buckets, not a usage window; xai-usage.ts asks xAI for a Grok subscription's" },
   "canonical-loop/adapters/gemini-native-transport.ts": { none: "the Gemini API sends no usage-window headers" },
   "providers/adapters/ollama-native.ts": { none: "a model on this machine has no usage window" },
 };
@@ -56,8 +56,8 @@ describe("usage windows", () => {
   });
 
   it("are recorded where each reading provider's reply arrives", () => {
-    expect(readFileSync(join(SRC, "anthropic-client/stream-api.ts"), "utf8")).toMatch(/recordProviderUsage\("anthropic", response\.headers\)/);
-    expect(readFileSync(join(SRC, "codex-client/fetch-once.ts"), "utf8")).toMatch(/recordProviderUsage\("codex", res\.headers\)/);
+    expect(readFileSync(join(SRC, "anthropic-client/stream-api.ts"), "utf8")).toMatch(/recordProviderUsage\("anthropic", response\.headers, Date\.now\(\), sentAt\)/);
+    expect(readFileSync(join(SRC, "codex-client/fetch-once.ts"), "utf8")).toMatch(/recordProviderUsage\("codex", res\.headers, Date\.now\(\), sentAt\)/);
   });
 
   it("reads Claude's five-hour and weekly windows (this install's logged headers, 2026-12-10)", () => {
@@ -68,8 +68,8 @@ describe("usage windows", () => {
       "anthropic-ratelimit-unified-status": "rejected",
     });
     expect(anthropicUsageWindows(headers)).toEqual([
-      { id: "5h", label: "5-hour", usedFraction: 1, resetsAt: 1_797_400_000_000 },
-      { id: "7d", label: "weekly", usedFraction: 0.26 },
+      { id: "5h", label: "5-hour", lengthMs: 5 * 3_600_000, usedFraction: 1, resetsAt: 1_797_400_000_000 },
+      { id: "7d", label: "weekly", lengthMs: 7 * 86_400_000, usedFraction: 0.26 },
     ]);
   });
 
@@ -82,9 +82,29 @@ describe("usage windows", () => {
       "x-codex-secondary-window-minutes": "10080",
     });
     expect(codexUsageWindows(headers, 1_000)).toEqual([
-      { id: "300m", label: "5-hour", usedFraction: 0.23, resetsAt: 601_000 },
-      { id: "10080m", label: "weekly", usedFraction: 0.415 },
+      { id: "300m", label: "5-hour", lengthMs: 5 * 3_600_000, usedFraction: 0.23, resetsAt: 601_000 },
+      { id: "10080m", label: "weekly", lengthMs: 7 * 86_400_000, usedFraction: 0.415 },
     ]);
+  });
+
+  // The Codex CLI reads -reset-at (openai/codex codex-api/src/rate_limits.rs, 2027-01-01).
+  it("reads Codex's reset as a time, before the seconds older replies counted", () => {
+    const of = (h: Record<string, string>) => codexUsageWindows(new Headers({ "x-codex-primary-used-percent": "12.5", "x-codex-primary-window-minutes": "60", ...h }), 1_000)[0].resetsAt;
+    expect(of({ "x-codex-primary-reset-at": "1704069000" })).toBe(1_704_069_000_000);
+    expect(of({ "x-codex-primary-reset-at": "1704069000", "x-codex-primary-reset-after-seconds": "600" })).toBe(1_704_069_000_000);
+    expect(of({ "x-codex-primary-reset-at": "soon", "x-codex-primary-reset-after-seconds": "600" })).toBe(601_000);
+    expect(of({})).toBeUndefined();
+  });
+
+  it.each([[299, "5-hour"], [305, "5-hour"], [10_079, "weekly"], [1_437, "daily"], [20_162, "2-week"], [61, "1-hour"], [290, "290-minute"], [30, "30-minute"]])("calls a window of %i minutes %s", (minutes, label) => {
+    expect(codexUsageWindows(new Headers({ "x-codex-primary-used-percent": "5", "x-codex-primary-window-minutes": String(minutes) }))).toEqual([{ id: `${minutes}m`, label, lengthMs: minutes * 60_000, usedFraction: 0.05 }]);
+  });
+
+  it("leaves out a Codex window the plan does not have", () => {
+    expect(codexUsageWindows(new Headers({
+      "x-codex-primary-used-percent": "0", "x-codex-primary-window-minutes": "10080",
+      "x-codex-secondary-used-percent": "0", "x-codex-secondary-window-minutes": "0",
+    }))).toEqual([{ id: "10080m", label: "weekly", lengthMs: 7 * 86_400_000, usedFraction: 0 }]);
   });
 
   describe("reach the gauge from a real ChatGPT request", () => {
@@ -104,8 +124,8 @@ describe("usage windows", () => {
         provider: "codex",
         at: expect.any(Number),
         windows: [
-          { id: "300m", label: "5-hour", usedFraction: 0.23, resetsAt: usage.at + 600_000 },
-          { id: "10080m", label: "weekly", usedFraction: 0.415 },
+          { id: "300m", label: "5-hour", lengthMs: 5 * 3_600_000, usedFraction: 0.23, resetsAt: usage.at + 600_000 },
+          { id: "10080m", label: "weekly", lengthMs: 7 * 86_400_000, usedFraction: 0.415 },
         ],
       });
     }
@@ -145,8 +165,8 @@ describe("usage windows", () => {
         provider: "anthropic",
         at: expect.any(Number),
         windows: [
-          { id: "5h", label: "5-hour", usedFraction: 1, resetsAt: 1_797_400_000_000 },
-          { id: "7d", label: "weekly", usedFraction: 0.26 },
+          { id: "5h", label: "5-hour", lengthMs: 5 * 3_600_000, usedFraction: 1, resetsAt: 1_797_400_000_000 },
+          { id: "7d", label: "weekly", lengthMs: 7 * 86_400_000, usedFraction: 0.26 },
         ],
       }]);
     }

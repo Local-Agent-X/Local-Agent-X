@@ -2,6 +2,7 @@ import type { RouteHandler } from "../../../server-context.js";
 import { jsonResponse, safeParseBody, safeErrorMessage } from "../../../server-utils.js";
 import { createLogger } from "../../../logger.js";
 import { cliVersionOutput, npmAugmentedEnv, resetNpmAugmentedEnvCache, resolveNpmGlobalBin } from "../../../anthropic-client/cli-path.js";
+import { forgetProviderUsage } from "../../../providers/usage-windows.js";
 
 const logger = createLogger("routes.bridges.auth");
 
@@ -22,6 +23,7 @@ export const handleAnthropicAuthRoutes: RouteHandler = async (method, url, req, 
         timeout: 15_000,
         env: npmAugmentedEnv(),
       });
+      forgetProviderUsage("anthropic"); // LAX reads that sign-in when it has none of its own
       json(200, { ok: true, output: (stdout + stderr).slice(-300) });
     } catch (e) { json(500, { error: `CLI logout failed: ${safeErrorMessage(e)}` }); }
     return true;

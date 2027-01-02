@@ -4,6 +4,7 @@ import type { OAuthTokens } from "../types.js";
 import { codexBuildMirrorActive, isCodexEagerMirrorEnabled, mirrorImpl } from "./codex-mirror.js";
 import { BORROWED_SIGN_IN_MESSAGE, borrowsSignIn, readProviderCredentials, writeProviderCredentials } from "./storage.js";
 import { isLocalOnlyMode, LOCAL_ONLY_BLOCK_MESSAGE } from "../local-only-policy.js";
+import { forgetProviderUsage } from "../providers/usage-windows.js";
 import { generatePkce } from "./pkce.js";
 import { startLoopbackCallback, type CallbackResponse, type InvalidCallback, type LoopbackCallback } from "./loopback-callback.js";
 
@@ -207,6 +208,7 @@ async function exchangeCodeForTokens(code: string, verifier: string): Promise<OA
     ...(data.id_token ? { idToken: data.id_token } : {}),
   };
   saveTokens(tokens);
+  forgetProviderUsage("codex"); // it may be another account
   return tokens;
 }
 

@@ -4,8 +4,16 @@
  * its Compact button; the desktop's own gauge is told as rounds run.
  *
  *   { known: true, percentage, level, usedTokens, maxTokens, model,
- *     turnRunning, compacting, canCompact, reason? }
- *   { known: false, model, turnRunning, compacting, canCompact, reason? }
+ *     turnRunning, compacting, canCompact, reason?, planUsage }
+ *   { known: false, model, turnRunning, compacting, canCompact, reason?, planUsage }
+ *
+ * `planUsage`: how much is left of the plan the chat's model runs on, or why
+ * that is not known (providers/plan-usage.ts). It is the account's, not the
+ * chat's, so the 404 for a chat with nothing in it yet carries it too.
+ * `?plan=1` says somebody opened it: old numbers a provider has to be asked for
+ * are asked for then, in the background, and `planUsage.refreshing` says so.
+ * `planUsage.warning` names days ("tonight", "Sunday") in the viewer's time
+ * zone, which the `X-Time-Zone` header says ("America/Chicago").
  *
  * With the last round the provider counted also comes
  *   breakdown?: { id, label, tokens }[]
@@ -25,7 +33,7 @@
  * plus what this chat's requests carry around it. With neither,
  * or for a model whose window nobody has measured, nothing true can be said and
  * `known` is false. `model` is the chat's model now. Reading it calls no model
- * and changes nothing.
+ * and changes nothing of the chat.
  */
 import type { IncomingMessage, ServerResponse } from "node:http";
 import type { ServerContext } from "../server-context.js";
@@ -39,6 +47,7 @@ import { resolveContextWindow } from "../context-manager/model-windows.js";
 import { resolveAnthropicTransport } from "../context-manager/resolve-transport.js";
 import { getContextStatus, measuredContextStatus, type ContextStatus } from "../context-manager/status.js";
 import { isLocalOnlyMode } from "../local-only-policy.js";
+import { planUsageOf, refreshOldPlanUsage } from "../providers/plan-usage.js";
 import type { ProviderId } from "../providers/provider-ids.js";
 import { PROVIDERS } from "../providers/registry.js";
 import { sanitizeHistory } from "../providers/sanitize.js";
@@ -51,6 +60,8 @@ import { chatModelChoice, defaultModelChoice } from "./settings/session-model.js
 interface ChatModel { provider: string; model: string }
 
 const CONTEXT_PATH = /^\/api\/sessions\/([^/]+)\/context$/;
+
+const TIME_ZONE_HEADER = "x-time-zone";
 
 export async function handleSessionContextRoute(
   method: string,
@@ -66,10 +77,13 @@ export async function handleSessionContextRoute(
   // Loaded, not getOrCreateSession: that makes a chat of any id it is asked for.
   const session = ctx.sessionStore.load(id);
   const turnRunning = hasActiveTurn(id);
-  // A new chat's first turn may run before anything of it is saved.
-  if (!session && !turnRunning) { jsonResponse(res, 404, { error: `Session not found: ${id}` }, req); return true; }
-
   const chat = chatModel(id, ctx);
+  if (url.searchParams.get("plan") === "1") refreshOldPlanUsage(chat.provider, chat.model); // not waited for
+  const timeZone = req.headers[TIME_ZONE_HEADER];
+  const planUsage = planUsageOf(chat.provider, chat.model, Date.now(), typeof timeZone === "string" ? timeZone : undefined);
+  // A new chat's first turn may run before anything of it is saved.
+  if (!session && !turnRunning) { jsonResponse(res, 404, { error: `Session not found: ${id}`, planUsage }, req); return true; }
+
   const reading = currentReading(id, session, chat);
   const status = reading ? measuredContextStatus(reading) : session && await estimatedStatus(session, chat);
   const reason = compactRefusal(id, session);
@@ -82,6 +96,7 @@ export async function handleSessionContextRoute(
     compacting: isCompacting(id),
     canCompact: reason === null,
     ...(reason === null ? {} : { reason }),
+    planUsage,
   }, req);
   return true;
 }

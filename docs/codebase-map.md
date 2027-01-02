@@ -13,7 +13,7 @@ code lines (comments and blank lines are free; tiers, not raw counts, so trivial
 *Oversized*: non-test files over 350 code lines and functions (`file#function`) over 100 of
 their own — the source-hygiene caps; each is held at its size in `.code-size-ratchet`.
 
-**Totals:** 87 top-level dirs · 87 live · 0 with no live importer · 2999 non-test source files · 13 oversized · 366 nearing the size cap.
+**Totals:** 87 top-level dirs · 87 live · 0 with no live importer · 3002 non-test source files · 13 oversized · 366 nearing the size cap.
 
 ## Live directories (by how wired-in they are)
 
@@ -21,11 +21,11 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 |---|--:|--:|:--:|--:|
 | `src/security/` | 274 | 100 | XL | 2 |
 | `src/ops/` | 273 | 41 | XL |  |
-| `src/session/` | 242 | 34 | L |  |
+| `src/session/` | 243 | 34 | L |  |
 | `src/tools/` | 239 | 346 | XL | 3 |
 | `src/tool-execution/` | 181 | 145 | XL | 1 |
 | `src/canonical-loop/` | 138 | 382 | XL |  |
-| `src/providers/` | 128 | 34 | L |  |
+| `src/providers/` | 136 | 37 | XL |  |
 | `src/util/` | 128 | 8 | S |  |
 | `src/memory/` | 116 | 197 | XL | 1 |
 | `src/workspace/` | 113 | 4 | M |  |
@@ -38,8 +38,8 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 | `src/tool-policy/` | 61 | 22 | L |  |
 | `src/agent-store/` | 52 | 9 | M |  |
 | `src/threat/` | 51 | 18 | L |  |
+| `src/auth/` | 47 | 15 | L |  |
 | `src/context-manager/` | 47 | 24 | L |  |
-| `src/auth/` | 45 | 15 | L |  |
 | `src/autonomy/` | 45 | 9 | M |  |
 | `src/desktop-contract/` | 45 | 16 | M |  |
 | `src/agents/` | 41 | 52 | XL |  |
@@ -413,6 +413,7 @@ job. Comments are free: never cut them to fit.
 - `src/agent-request/prepare-request/build-system-prompt.ts#buildSystemPromptWithTelemetry` — 100+ own code lines (cap 100)
 - `src/canonical-loop/adapters/anthropic-transport.ts#stream` — 100+ own code lines (cap 100)
 - `src/canonical-loop/adapters/anthropic/stream-consume.ts#streamConsume` — 100+ own code lines (cap 100)
+- `src/routes/bridges/auth/anthropic.ts#handleAnthropicAuthRoutes` — 100+ own code lines (cap 100)
 - `src/routes/chat/run-chat-turn/orchestrator.ts#runTurnInLine` — 100+ own code lines (cap 100)
 - `src/security/layer/shell-policy.ts#evaluateShellCommand` — 100+ own code lines (cap 100)
 - `src/server/background-jobs/index.ts#startBackgroundJobs` — 100+ own code lines (cap 100)
@@ -456,7 +457,6 @@ job. Comments are free: never cut them to fit.
 - `src/routes/agents/personal.ts#handlePersonalAgentRoutes` — 90+ own code lines (cap 100)
 - `src/routes/agents/projects.ts#handleProjectRoutes` — 90+ own code lines (cap 100)
 - `src/routes/agents/templates.ts#handleAgentTemplateRoutes` — 90+ own code lines (cap 100)
-- `src/routes/bridges/auth/anthropic.ts#handleAnthropicAuthRoutes` — 90+ own code lines (cap 100)
 - `src/routes/bridges/cron.ts#handleCronRoutes` — 90+ own code lines (cap 100)
 - `src/routes/bridges/integrations.ts#handleIntegrationsRoutes` — 90+ own code lines (cap 100)
 - `src/routes/bridges/voice-setup/handlers.ts#handleVoiceSetupRoutes` — 90+ own code lines (cap 100)

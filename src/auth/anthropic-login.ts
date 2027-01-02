@@ -21,6 +21,7 @@ import {
   getClaudeCredentialsPath, saveAnthropicTokens, type AnthropicTokens,
 } from "./anthropic.js";
 import { readErrorBody } from "../provider-error.js";
+import { forgetProviderUsage } from "../providers/usage-windows.js";
 
 const logger = createLogger("auth-anthropic");
 
@@ -121,6 +122,7 @@ export async function completeAnthropicCliOAuth(rawCode: string): Promise<void> 
     method: data.refresh_token ? "oauth" : "token",
     provider: "anthropic",
   });
+  forgetProviderUsage("anthropic"); // it may be another account
 
   // The CLI's own credential file is written ONLY when the hidden subprocess
   // transport is re-enabled — that file is the sole thing the subprocess reads.

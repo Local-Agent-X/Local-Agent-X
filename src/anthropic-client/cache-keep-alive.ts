@@ -166,7 +166,7 @@ async function fire(p: Pending): Promise<void> {
     const response = await fetch(`${API_BASE}/v1/messages`, {
       method: "POST", headers, body: JSON.stringify(p.body), signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
     });
-    recordProviderUsage("anthropic", response.headers);
+    recordProviderUsage("anthropic", response.headers, Date.now(), startedAt);
     if (!response.ok) return stop(p, `HTTP ${response.status}`);
     const usage = ((await response.json()) as { usage?: Record<string, number> }).usage ?? {};
     const read = usage.cache_read_input_tokens ?? 0;

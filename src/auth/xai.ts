@@ -6,6 +6,7 @@ import { BORROWED_SIGN_IN_MESSAGE, borrowsSignIn, readProviderCredentials, write
 
 import { createLogger } from "../logger.js";
 import { isLocalOnlyMode, LOCAL_ONLY_BLOCK_MESSAGE } from "../local-only-policy.js";
+import { forgetProviderUsage } from "../providers/usage-windows.js";
 import { readErrorBody, RefreshRefusedError, refreshFailureSays } from "../provider-error.js";
 const logger = createLogger("auth-xai");
 
@@ -113,6 +114,7 @@ export function shouldRefreshXaiToken(tokens: XaiTokens | null): boolean {
 export function deleteXaiTokens(): void {
   const authPath = getAuthPath();
   if (existsSync(authPath)) unlinkSync(authPath);
+  forgetProviderUsage("xai");
 }
 
 /** Clear the stored sign-in only while it still holds `deadRefreshToken`.

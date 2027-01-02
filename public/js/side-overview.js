@@ -2,7 +2,8 @@
 //
 // The right panel's first view: what the chat on screen is doing now (its
 // live build or job, else its reply in progress), its project's plan and spec to read, how much of its
-// context is used, and its background work. A summary over what other parts
+// context is used and how much is left of the plan it runs on
+// (side-overview-plan.js), and its background work. A summary over what other parts
 // already keep, so it adds no state of its own beyond the open document:
 //   agentFeedsData / visibleAgentFeeds   chat-agent-feeds*.js
 //   the reply in progress                ChatStreamStore, chat-voice-turn-now.js
@@ -93,8 +94,8 @@ function overviewProcessTitle(p) {
   return cmd.length > 70 ? cmd.slice(0, 69) + '…' : cmd;
 }
 
-// Pure: the Overview. `view` = { work, docs, context, processes, changes,
-// asked, open }; `open` = { context, contents, processId, process }: the HTML
+// Pure: the Overview. `view` = { work, docs, context, plan, processes, changes,
+// asked, open }; `plan` = its section's HTML (side-overview-plan.js); `open` = { context, contents, processId, process }: the HTML
 // of each detail dropped down, absent while closed.
 function overviewHtml(view) {
   var v = view || {};
@@ -140,7 +141,7 @@ function overviewHtml(view) {
     ? overviewDropHtml('<div class="overview-row overview-open" data-overview-contents title="Every message you sent here, to jump to"><span>' + asked + ' message' + (asked === 1 ? '' : 's') + ' from you</span>' + overviewChevron() + '</div>', o.contents || '')
     : '<div class="overview-muted">No messages yet</div>';
   return overviewSection('Now', now) + overviewSection('Contents', contents) + overviewSection('Plan and spec', docList) + overviewSection('Changed in this chat', changes) +
-    overviewSection('Context', context) + overviewSection('Background', bg);
+    overviewSection('Context', context) + (v.plan || '') + overviewSection('Background', bg);
 }
 
 // Pure: one document, rendered, with the way back.
@@ -179,6 +180,7 @@ function overviewRefresh() {
   if (overviewState.doc || overviewState.file) return;
   if (overviewState.process) overviewLoadProcess();
   if (overviewState.context && overviewState.context.meter !== (window.lastContextStatus || null)) overviewLoadContext();
+  overviewPlanTick();
   overviewLoadProcesses().then(renderOverview);
 }
 
@@ -213,10 +215,13 @@ async function overviewLoadContext() {
   var open = overviewState.context;
   var turn = ++open.asked;
   open.meter = window.lastContextStatus || null;
+  var question = overviewPlanAsked();
   var status;
   try {
-    var res = await apiFetch('/api/sessions/' + encodeURIComponent(overviewChatId()) + '/context?detail=1');
-    status = res.status === 404 ? { known: false } : await res.json();
+    var res = await apiFetch('/api/sessions/' + encodeURIComponent(overviewChatId()) + '/context?detail=1', overviewPlanZone());
+    var body = await res.json();
+    status = res.status === 404 ? { known: false } : body;
+    overviewPlanAnswered(question, body);
   } catch (e) { status = null; }
   if (overviewState.context !== open || turn < open.answered) return;
   if (status && typeof status.known === 'boolean') {
@@ -304,13 +309,14 @@ function renderOverview() {
   var feeds = typeof visibleAgentFeeds === 'function' ? visibleAgentFeeds() : (typeof agentFeedsData !== 'undefined' ? agentFeedsData : {});
   var files = typeof _chatChangeEvents === 'function' ? _chatChangeEvents() : [];
   var changes = { files: files.length, added: files.reduce(function (n, f) { return n + f.added; }, 0), removed: files.reduce(function (n, f) { return n + f.removed; }, 0) };
-  var html = overviewHtml({ open: open, asked: document.querySelectorAll('#messages .msg.user').length, changes: changes, work: overviewWork(feeds, Date.now(), overviewTurn(overviewChatId())), docs: overviewState.docs, context: window.lastContextStatus || null, processes: overviewChatId() === overviewState.chatId ? overviewState.processes : [] });
+  var html = overviewHtml({ open: open, asked: document.querySelectorAll('#messages .msg.user').length, changes: changes, work: overviewWork(feeds, Date.now(), overviewTurn(overviewChatId())), docs: overviewState.docs, context: window.lastContextStatus || null, plan: overviewPlanSection(overviewPlan.data, Date.now(), overviewPlan.open), processes: overviewChatId() === overviewState.chatId ? overviewState.processes : [] });
   // The 2-second refresh redraws only when something changed, so an open
   // dropdown keeps its scroll and a selection in it survives.
   if (body._html === html) return;
   // The row the keyboard is on is drawn anew: it stays the one in focus.
   var at = body.contains(document.activeElement) ? document.activeElement : null;
   var again = !at ? '' : at.hasAttribute('data-overview-context') ? '[data-overview-context]'
+    : at.hasAttribute('data-overview-plan') ? '[data-overview-plan]'
     : at.hasAttribute('data-overview-part') ? '[data-overview-part="' + at.getAttribute('data-overview-part') + '"]' : '';
   body._html = html;
   body.innerHTML = html;
@@ -350,6 +356,7 @@ window.laxOverview = {
   refresh: function () { if (overviewState.timer) overviewRefresh(); },
   onTabShown: function () {
     if (overviewState.context && overviewState.context.failed > overviewState.context.answered) overviewLoadContext();
+    overviewPlanShown();
     overviewLoadDocs(false).then(overviewRefresh);
     renderOverview();
     if (!overviewState.timer) overviewState.timer = setInterval(overviewRefresh, OVERVIEW_REFRESH_MS);
@@ -359,7 +366,15 @@ window.laxOverview = {
   },
   onChatChanged: function () {
     overviewCloseDetail();
-    if (overviewState.timer) overviewLoadDocs(true).then(renderOverview);
+    overviewPlanForget();
+    if (!overviewState.timer) return;
+    overviewLoadPlan();
+    overviewLoadDocs(true).then(renderOverview);
+  },
+  // The chat on screen may run on another plan now (chat-ws-handler-misc.js).
+  onModelChanged: function () {
+    overviewPlanForget();
+    if (overviewState.timer) { overviewLoadPlan(); renderOverview(); }
   },
 };
 

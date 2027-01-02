@@ -4,9 +4,11 @@ import { join } from "node:path";
 import { getLaxDir } from "../lax-data-dir.js";
 import { BORROWED_SIGN_IN_MESSAGE, borrowsSignIn, readProviderCredentials, writeProviderCredentials } from "./storage.js";
 
+import { isAnthropicCliTransportEnabled } from "../anthropic-client/cli-transport.js";
 import { createLogger } from "../logger.js";
 import { isLocalOnlyMode, LOCAL_ONLY_BLOCK_MESSAGE } from "../local-only-policy.js";
 import { providerErrorFieldsOf, readErrorBody, RefreshRefusedError } from "../provider-error.js";
+import { forgetProviderUsage } from "../providers/usage-windows.js";
 const logger = createLogger("auth-anthropic");
 
 /**
@@ -147,7 +149,6 @@ export async function getAnthropicApiKey(): Promise<string> {
   const tokens = loadAnthropicTokens();
   if (tokens?.method === "token") return `oauth:${tokens.accessToken}`;
 
-  const { isAnthropicCliTransportEnabled } = await import("../anthropic-client/cli-transport.js");
   if (isAnthropicCliTransportEnabled()) {
     // Hidden legacy path, explicitly re-enabled: the subprocess authenticates
     // from its own credential store, so the sentinel carries no bearer.
@@ -239,21 +240,28 @@ export async function getAnthropicDirectToken(opts: { rejected?: string; onRenew
     }
   }
 
-  // Claude CLI credential file — use only if unexpired (never refresh; see above).
-  try {
-    const credPath = getClaudeCredentialsPath();
-    if (existsSync(credPath)) {
-      const cred = JSON.parse(readFileSync(credPath, "utf-8")) as { claudeAiOauth?: { accessToken?: string; expiresAt?: number } };
-      const o = cred.claudeAiOauth;
-      if (o?.accessToken && rejected && o.accessToken === rejected) {
-        rejectedCliFileToken = o.accessToken;
-        logger.warn("[auth-anthropic] the Claude CLI credentials file's token was rejected by the API — the file is stale; not trusting it again this process");
-      }
-      if (o?.accessToken && o.accessToken !== rejectedCliFileToken && (!o.expiresAt || Date.now() < o.expiresAt)) return o.accessToken;
-    }
-  } catch { /* unreadable/corrupt → no direct token */ }
+  const inFile = cliFileToken();
+  if (inFile && inFile.token === rejected && inFile.token !== rejectedCliFileToken) {
+    rejectedCliFileToken = inFile.token;
+    logger.warn("[auth-anthropic] the Claude CLI credentials file's token was rejected by the API — the file is stale; not trusting it again this process");
+  }
+  return inFile && canUse(inFile) ? inFile.token : null;
+}
 
-  return null;
+interface CliFileToken { token: string; expiresAt?: number }
+
+/** The sign-in in the Claude CLI credential file; null without one, or when it cannot be read. */
+function cliFileToken(): CliFileToken | null {
+  try {
+    const cred = JSON.parse(readFileSync(getClaudeCredentialsPath(), "utf-8")) as { claudeAiOauth?: { accessToken?: string; expiresAt?: number } } | null;
+    const { accessToken: token, expiresAt } = cred?.claudeAiOauth ?? {};
+    return token ? { token, expiresAt } : null;
+  } catch { return null; }
+}
+
+/** Only while it is unexpired and the API took it: that file is never refreshed here (see above). */
+function canUse({ token, expiresAt }: CliFileToken): boolean {
+  return token !== rejectedCliFileToken && (!expiresAt || Date.now() < expiresAt);
 }
 
 export function isAnthropicTokenExpired(tokens: AnthropicTokens | null): boolean {
@@ -263,16 +271,27 @@ export function isAnthropicTokenExpired(tokens: AnthropicTokens | null): boolean
 }
 
 /**
- * True when the Claude CLI itself is logged in — ~/.claude/.credentials.json
- * holds an OAuth token (what the paste-the-code flow and `claude auth login`
- * both write) or config.json shows an account/key. The chat/build subprocess
- * authenticates from these files, so this — NOT loadAnthropicTokens() (our
- * ~/.lax setup-token store) — is the real "Anthropic is usable" signal. Both
- * the auth status route and the provider list must agree on it, or Settings
- * says "Connected" while the chat picker omits Anthropic (the exact bug this
- * fixes).
+ * What the Claude CLI's own login is worth here: "usable" when a turn can run on
+ * it now, "ended" when its token ran out or was refused (only a new sign-in, or
+ * the CLI renewing it, helps), "none" without one. A turn takes the token from
+ * the CLI's credential file (getAnthropicDirectToken); only the hidden subprocess
+ * transport renews it itself, and can use an account config.json names. The auth
+ * status route, the provider list and the phone's list all ask this, so none says
+ * "Connected" of a login chat calls "Not signed in".
  */
+export function anthropicCliSignIn(): "usable" | "ended" | "none" {
+  if (isAnthropicCliTransportEnabled()) return cliSubprocessIsLoggedIn() ? "usable" : "none";
+  const inFile = cliFileToken();
+  if (!inFile) return "none";
+  return canUse(inFile) ? "usable" : "ended";
+}
+
 export function isAnthropicCliAuthenticated(): boolean {
+  return anthropicCliSignIn() === "usable";
+}
+
+/** ~/.claude/.credentials.json holds an OAuth token or a key, or config.json shows an account or key. */
+function cliSubprocessIsLoggedIn(): boolean {
   try {
     const credPath = getClaudeCredentialsPath();
     if (existsSync(credPath)) {
@@ -292,6 +311,15 @@ export function isAnthropicCliAuthenticated(): boolean {
   return false;
 }
 
+/** How a turn on the subscription reaches Claude: over HTTP, whose replies say
+ *  how much of the plan is used, through the hidden CLI, which does not tell
+ *  LAX, or not at all. Renews nothing and asks nobody. */
+export function claudeSignInRoute(): "http" | "cli" | null {
+  if (process.env.ANTHROPIC_OAUTH_TOKEN?.trim() || loadAnthropicTokens()) return "http";
+  if (isAnthropicCliTransportEnabled()) return "cli";
+  return isAnthropicCliAuthenticated() ? "http" : null;
+}
+
 export function saveAnthropicSetupToken(token: string): void {
   const trimmed = token.trim();
   if (!trimmed || trimmed.length < 20) {
@@ -302,6 +330,7 @@ export function saveAnthropicSetupToken(token: string): void {
     method: "token",
     provider: "anthropic",
   });
+  forgetProviderUsage("anthropic"); // it may be another account
 }
 
 // ── Delete tokens (disconnect) ──
@@ -309,4 +338,5 @@ export function saveAnthropicSetupToken(token: string): void {
 export function deleteAnthropicTokens(): void {
   const authPath = getAuthPath();
   if (existsSync(authPath)) unlinkSync(authPath);
+  forgetProviderUsage("anthropic");
 }

@@ -17,7 +17,8 @@ import { hasExternalIngestion } from "../data-lineage/external.js";
 import type { ThreatEngine } from "../threat/threat-engine.js";
 import type { MemoryManager } from "../memory/index.js";
 import type { Session } from "../types.js";
-import { keepSessionContextReading } from "../canonical-loop/public/context-reading.js";
+import { keepSessionContextReading, sessionContextReading } from "../canonical-loop/public/context-reading.js";
+import { planUsageAfterTurn } from "../providers/plan-usage.js";
 import { isSeededHistoryRow } from "../canonical-loop/public/message-ids.js";
 import { createLogger } from "../logger.js";
 import { harnessRowKind, isHarnessRow } from "../harness-rows.js";
@@ -221,6 +222,7 @@ export async function commitVoiceTurn(input: {
   appendTurnToSession(session, input.rows);
   session.updatedAt = Date.now();
   keepSessionContextReading(session);
+  planUsageAfterTurn(sessionContextReading(session.id)?.askedProvider);
   if (input.replyText) {
     try {
       await input.memoryManager.persistTurn({

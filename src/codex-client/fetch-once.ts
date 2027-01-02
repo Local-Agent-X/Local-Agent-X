@@ -19,6 +19,7 @@ export async function fetchCodexOnce(input: FetchOnceInput): Promise<Response> {
   refuseCloudModelSend("The chat model", { provider: "codex", baseUrl: url, model: String(body.model ?? "") });
 
   const conn = connectTimeout(120_000, signal, "Provider");
+  const sentAt = Date.now();
   try {
     const res = await fetch(url, {
       method: "POST",
@@ -28,7 +29,7 @@ export async function fetchCodexOnce(input: FetchOnceInput): Promise<Response> {
     });
     conn.clear();
     // A refusal carries the spent window too, so every reply is read.
-    recordProviderUsage("codex", res.headers);
+    recordProviderUsage("codex", res.headers, Date.now(), sentAt);
     if (res.ok) return res;
 
     // The status, the wait the reply asked for and its error code travel on

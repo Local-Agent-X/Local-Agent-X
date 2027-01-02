@@ -13,7 +13,7 @@ code lines (comments and blank lines are free; tiers, not raw counts, so trivial
 *Oversized*: non-test files over 350 code lines and functions (`file#function`) over 100 of
 their own — the source-hygiene caps; each is held at its size in `.code-size-ratchet`.
 
-**Totals:** 87 top-level dirs · 87 live · 0 with no live importer · 3032 non-test source files · 14 oversized · 365 nearing the size cap.
+**Totals:** 87 top-level dirs · 87 live · 0 with no live importer · 3032 non-test source files · 13 oversized · 366 nearing the size cap.
 
 ## Live directories (by how wired-in they are)
 
@@ -51,7 +51,7 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 | `src/net/` | 34 | 15 | L |  |
 | `src/classifiers/` | 33 | 20 | L |  |
 | `src/protocols/` | 32 | 54 | XL |  |
-| `src/cron/` | 29 | 23 | L | 1 |
+| `src/cron/` | 29 | 23 | L |  |
 | `src/integrations/` | 29 | 39 | XL |  |
 | `src/persistence/` | 27 | 4 | M |  |
 | `src/voice/` | 27 | 90 | XL |  |
@@ -292,7 +292,6 @@ Burn-down targets: find the job that grew and move it to a module named after it
 
 - `src/broker-transport/vendor/personal-agents.ts`
 - `src/browser/secret-fill.ts#withBrowserLock:callback`
-- `src/cron/cron-service-execute.ts#runJob`
 - `src/mcp-client/manifest.ts#assessMcpManifest`
 - `src/memory/index-schema-migrations.ts#db.transaction:callback`
 - `src/routes/bridges/auth/xai.ts#handleXaiAuthRoutes`
@@ -445,6 +444,7 @@ job. Comments are free: never cut them to fit.
 - `src/codex-client/index.ts#streamCodexResponse` — 90+ own code lines (cap 100)
 - `src/codex-client/stream-parse.ts#processCodexEvent` — 90+ own code lines (cap 100)
 - `src/config.ts#loadConfig` — 90+ own code lines (cap 100)
+- `src/cron/cron-service-execute.ts#runJob` — 90+ own code lines (cap 100)
 - `src/local-runtimes/certification-runner.ts#runExclusive:callback` — 90+ own code lines (cap 100)
 - `src/memory/extract.ts#runExtraction` — 90+ own code lines (cap 100)
 - `src/memory/tools/save.ts#createSaveTools` — 90+ own code lines (cap 100)

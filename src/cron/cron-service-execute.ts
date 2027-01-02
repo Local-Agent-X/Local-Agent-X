@@ -21,6 +21,7 @@ import {
   type AgentJobLink,
   type CronJob,
   type ExecuteContext,
+  type ExecuteHandler,
   type ExecuteResult,
 } from "./cron-service-types.js";
 import type { CronService } from "./cron-service.js";
@@ -66,15 +67,8 @@ export async function runJob(
   const ctx: ExecuteContext = { scheduledAt, manual: opts.manual, runsIn: (sessionId) => { underWay.sessionId = sessionId; } };
   try {
     logger.info(`[cron] Running job: ${job.name} (${job.id})${opts.manual ? " [manual]" : ""}`);
-    // A job that belongs to an agent runs as that agent, through the agent
-    // spawn door, never as a mission (agent-jobs.ts).
-    const execute = svc.executeHandler;
-    const run = async () => job.agent
-      ? runAsAgent(svc, job as CronJob & { agent: AgentJobLink }, ctx)
-      : execute(job.id, job.prompt, ctx);
-    const raw = await (asked.manual ? asUsersTry(run) : run());
+    const result = await resultOf(svc, svc.executeHandler, job, ctx, asked.manual);
     job = asItIsNow(svc, job);
-    const result: ExecuteResult = typeof raw === "string" ? { output: raw } : raw;
     const finishedAt = new Date().toISOString();
     const durationMs = Date.now() - startMs;
     const status = classifyStatus(result);
@@ -154,13 +148,18 @@ export async function runJob(
     retryPending = !(job.once && isMoved()) && scheduleTransientRetry(svc, job, opts);
     maybeAutoPause(svc, job);
   } finally {
-    svc.running.delete(job.id);
-    unmarkRunning(svc, job);
-    if (didRun && wasScheduledRun(svc, job, opts.manual)) {
-      if (opts.manual) payByHand(svc, job, startedAt);
-      if (!isMoved()) finishOneTime(svc, job, retryPending);
-    }
+    endRun(svc, job, { didRun, manual: opts.manual, startedAt, isMoved: isMoved(), retryPending });
   }
+}
+
+/** Do the job's work. One that belongs to an agent runs as that agent, through the agent
+ *  spawn door, never as a mission (agent-jobs.ts). */
+async function resultOf(svc: CronService, execute: ExecuteHandler, job: CronJob, ctx: ExecuteContext, isUsersTry: boolean): Promise<ExecuteResult> {
+  const run = async () => job.agent
+    ? runAsAgent(svc, job as CronJob & { agent: AgentJobLink }, ctx)
+    : execute(job.id, job.prompt, ctx);
+  const raw = await (isUsersTry ? asUsersTry(run) : run());
+  return typeof raw === "string" ? { output: raw } : raw;
 }
 
 /** Mark a run that begins, on disk before it does anything. A time of day's own run
@@ -172,17 +171,19 @@ function markRunning(svc: CronService, job: CronJob, opts: StartOptions, started
   svc.saveJobs();
 }
 
-/** A run by hand was the one a held job was owed: its interval counts from it too. */
-function payByHand(svc: CronService, job: CronJob, startedAt: string): void {
-  countIntervalFrom(job, startedAt);
-  svc.saveJobs();
-}
-
-/** The run ended, however it did. */
-function unmarkRunning(svc: CronService, job: CronJob): void {
-  if (job.runningSince === undefined) return;
-  delete job.runningSince;
-  svc.saveJobs();
+/** The run ended, however it did. Where it was the one the job was owed, nothing is any more. */
+function endRun(svc: CronService, job: CronJob, run: { didRun: boolean; manual: boolean; startedAt: string; isMoved: boolean; retryPending: boolean }): void {
+  svc.running.delete(job.id);
+  if (job.runningSince !== undefined) {
+    delete job.runningSince;
+    svc.saveJobs();
+  }
+  if (!run.didRun || !wasScheduledRun(svc, job, run.manual)) return;
+  if (run.manual) { // a held job's: its interval counts from it, as from a run of its schedule
+    countIntervalFrom(job, run.startedAt);
+    svc.saveJobs();
+  }
+  if (!run.isMoved) finishOneTime(svc, job, run.retryPending);
 }
 
 /** The job a run that began as `ran` ends on: a sync that replaced jobs.json

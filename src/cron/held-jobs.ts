@@ -87,6 +87,7 @@ function fileHolds(svc: CronService, waitsForLock: boolean): Holds | null {
 function writeHolds(svc: CronService, holds: Holds): boolean {
   try {
     createJsonStore<{ holds: Holds }>(join(svc.getDataDir(), "held-jobs.json"), { defaults: () => ({ holds: {} }) }).save({ holds });
+    keptOf(svc).read = holds; // what a read would say now, should the next one find the file locked
     return true;
   } catch (e) {
     if (isFileContentionError(e)) return false;

@@ -400,6 +400,33 @@ describe("held-jobs.json in use by another program", () => {
     expect(inFile().sort()).toEqual([id, other].sort());
   });
 
+  it("just after a held run went well: it stays a run that went well", async () => {
+    const svc = app();
+    const id = await heldDaily(svc);
+    connected.add("anthropic");
+    await pass(svc);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(ran).toEqual([id]);
+    const unlock = lock(() => true);
+    try { await pass(svc); } finally { unlock(); }
+    expect(svc.get(id)).toMatchObject({ lastStatus: "success" });
+    expect(notices().filter((n) => n.key?.endsWith(id) && n.needsYou)).toEqual([]);
+  });
+
+  it("just after a job was held: pausing and resuming it still ends its hold", async () => {
+    const svc = app();
+    const { id } = svc.create("News", "5 9 * * *", "Do it.");
+    await vi.advanceTimersByTimeAsync(10 * MINUTE); // held, and not looked at since
+    expect(inFile()).toEqual([id]);
+    const unlock = lock(() => true);
+    try { svc.toggle(id); svc.toggle(id); } finally { unlock(); }
+    connected.add("anthropic");
+    await pass(svc);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(svc.get(id)!.enabled).toBe(true);
+    expect(ran).toEqual([]);
+  });
+
   it("for longer: the file is left alone, nothing starts that is not on record, and the next look saves it", async () => {
     const svc = app();
     const id = await heldDaily(svc);

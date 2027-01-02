@@ -23,7 +23,7 @@ if (urlToken) {
   if (!isElectron) {
     const cleanUrl = new URL(location.href);
     cleanUrl.searchParams.delete('token');
-    // Only the token leaves the address; ?skin=off and ?mobileui=1 are read later.
+    // Only the token leaves the address; ?skin=off is read later.
     history.replaceState(null, '', cleanUrl.pathname + cleanUrl.search + cleanUrl.hash);
   }
 } else if (AUTH_TOKEN) {

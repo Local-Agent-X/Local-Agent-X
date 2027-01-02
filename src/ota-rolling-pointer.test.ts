@@ -5,7 +5,8 @@
  * stays permissive about metadata so a future format bump cannot strand a
  * client that is unable to update itself past the change.
  */
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi } from "vitest";
+import { STALL_MS } from "./update-download.js";
 import {
   parseRollingPointer,
   fetchRollingPointer,
@@ -18,7 +19,7 @@ const pointer = (over: Record<string, unknown> = {}) =>
   JSON.stringify({ schemaVersion: 1, commit: SHA, subject: "fix: a thing", publishedAt: "2026-09-07T03:21:36Z", ...over });
 
 const respond = (body: string, status = 200) =>
-  (async () => ({ ok: status >= 200 && status < 300, status, text: async () => body })) as unknown as typeof fetch;
+  (async () => new Response(body, { status })) as typeof fetch;
 
 describe("parseRollingPointer", () => {
   it("reads the commit, subject and publish time of a well-formed pointer", () => {
@@ -95,4 +96,15 @@ describe("fetchRollingPointer — fails closed", () => {
     await expect(fetchRollingPointer("o", "r", respond("<html>404</html>")))
       .rejects.toThrow(/not valid JSON/i);
   });
+});
+
+it("a pointer that never answers ends the check, which an install waits on", async () => {
+  vi.useFakeTimers();
+  try {
+    const failed = expect(fetchRollingPointer("o", "r", () => new Promise(() => {}))).rejects.toThrow("nothing arrived for 60 seconds");
+    await vi.advanceTimersByTimeAsync(STALL_MS);
+    await failed;
+  } finally {
+    vi.useRealTimers();
+  }
 });

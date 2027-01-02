@@ -22,6 +22,7 @@ import { isLocalModelQualificationBoot } from "../qualification-boot.js";
 import { recoverUpdateAtBoot } from "../update-boot-recovery.js";
 import { reportRestart } from "../restart-notify.js";
 import { sourceCommit, sourceIncludes } from "../update-service.js";
+import { notePhoneUpdateAtBoot } from "../update-from-phone.js";
 import { registerCallerWorkAdmission } from "../canonical-loop/index.js";
 import { admitHandedOnWork } from "../mcp-serve/handed-on-admission.js";
 
@@ -312,6 +313,7 @@ export async function startServer(config: LAXConfig) {
     bootLogger.info(`[boot-phase] TOTAL ${Date.now() - _bootT0}ms (port ${config.port} listening)`);
     logStartup({ config, dataDir });
     reportRestartAsked(sessionHelpers.appendAssistantRowOnce);
+    void notePhoneUpdateAtBoot().catch((e) => bootLogger.warn(`[update-from-phone] not read at boot: ${(e as Error).message}`));
 
     // agentxos broker transport — the phone↔desktop path: when this desktop is
     // signed in + paired (set up via the in-app account page →

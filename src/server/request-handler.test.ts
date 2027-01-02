@@ -859,6 +859,7 @@ describe("local-only mode in front of the routes", () => {
     ["POST", "/api/auth/login/paste", "{}"],
     ["GET", "/api/account/status", ""],
     ["GET", "/api/updates/progress", ""],
+    ["POST", "/api/updates/phone/start", ""],
     ["POST", "/api/ollama/test-cloud", ""],
     ["POST", "/api/integrations/toggle", '{"id":"github","enabled":true}'],
     ["POST", "/api/mcp/servers", '{"name":""}'],

@@ -120,6 +120,7 @@ const MASKS: Record<string, readonly string[]> = {
   "src/tools/image-tools/generate-video.ts": ["maskErrorText"],
   "src/tools/image-tools/shared.ts": ["maskErrorText"],
   "src/tools/web-fetch.ts": ["withholdSecretValues"],
+  "src/update-from-phone.ts": ["redactCredentials"],
   "src/voice/audio-ws.ts": ["maskErrorText"],
   "src/voice/realtime/openai-realtime-client.ts": ["maskErrorText"],
 };

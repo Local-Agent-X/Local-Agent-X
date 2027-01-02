@@ -5,7 +5,8 @@
 // running (/api/updates/running-work, src/update-restart-gate.ts, the same
 // rule the agent's own restart follows). While anything is, it waits and says
 // so in the banner and in Settings → HQ → Updates, with "Restart now" for someone
-// who wants it anyway, and Cancel. update-banner.js calls laxWaitForRunningWork().
+// who wants it anyway, and Cancel. An update being installed holds it too, and
+// then there is no "Restart now": cut off, the install is undone. update-banner.js calls laxWaitForRunningWork().
 
 var _laxRestartWait = null;
 const LAX_RESTART_POLL_MS = 5000;
@@ -21,13 +22,14 @@ async function laxRunningWork() {
 
 // An answer the server could not give does not hold a restart the user asked for.
 function laxWorkIdle(work) {
-  return !work || (!work.tasks && !work.commands);
+  return !work || (!work.tasks && !work.commands && !work.installing);
 }
 
 function laxRunningWorkText(work) {
   const parts = [];
   if (work.tasks) parts.push(`${work.tasks} running task${work.tasks === 1 ? '' : 's'}`);
   if (work.commands) parts.push(`${work.commands} background command${work.commands === 1 ? '' : 's'}`);
+  if (work.installing) parts.push('an update being installed');
   return parts.join(' and ');
 }
 
@@ -35,7 +37,7 @@ function laxRestartWaitMarkup(buttonClass) {
   const work = _laxRestartWait ? _laxRestartWait.work : null;
   const now = work ? ` (now: ${esc(laxRunningWorkText(work))})` : '';
   return `<strong>Restarting once nothing is running${now}, so no work is cut off.</strong> `
-    + `<button class="${buttonClass}" onclick="laxRestartNow()">Restart now</button> `
+    + (work && work.installing ? '' : `<button class="${buttonClass}" onclick="laxRestartNow()">Restart now</button> `)
     + `<button class="${buttonClass}" onclick="laxCancelRestartWait()" style="opacity:.75">Cancel</button>`;
 }
 
@@ -100,5 +102,12 @@ function laxEndRestartWait(restart) {
   wait.resolve(restart);
 }
 
-function laxRestartNow() { laxEndRestartWait('forced'); }
+// Asks again first: an install may have started since the banner was drawn.
+async function laxRestartNow() {
+  const now = await laxRunningWork();
+  if (!_laxRestartWait) return;
+  if (!now || !now.installing) return laxEndRestartWait('forced');
+  _laxRestartWait.work = now;
+  laxShowRestartWait();
+}
 function laxCancelRestartWait() { laxEndRestartWait(false); }

@@ -2,8 +2,12 @@ import type { RouteHandler } from "../../server-context.js";
 import { jsonResponse, safeErrorMessage } from "../../server-utils.js";
 
 /** In-app updates: check, progress, apply (src/update-service.ts, update-progress.ts). */
-export const handleUpdateRoutes: RouteHandler = async (method, url, req, res) => {
+export const handleUpdateRoutes: RouteHandler = async (method, url, req, res, ctx, role) => {
   if (!url.pathname.startsWith("/api/updates/")) return false;
+  if (url.pathname.startsWith("/api/updates/phone")) {
+    const { handlePhoneUpdateRoutes } = await import("./updates-phone.js");
+    return handlePhoneUpdateRoutes(method, url, req, res, ctx, role);
+  }
   const json = (status: number, data: unknown) => jsonResponse(res, status, data, req);
 
   // Update check + apply — the implementation lives in update-service.ts so the

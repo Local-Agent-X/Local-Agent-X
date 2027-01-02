@@ -20,7 +20,7 @@ function loadUI(options: {
   getStateError?: Error;
   apply?: ApplyAnswer | Promise<ApplyAnswer>;
   /** What /api/updates/running-work answers, call by call; the last repeats. */
-  running?: Array<{ tasks: number; commands: number }>;
+  running?: Array<{ tasks: number; commands: number; installing?: true }>;
   /** Loads the real progress bar, with an install that stays at 50%. */
   progressBar?: boolean;
   /** The update check never gets an answer. */
@@ -159,6 +159,21 @@ describe("packaged native updater UI", () => {
       ui.laxRestartNow();
       await done;
       expect(ui.bridge.install).toHaveBeenCalledTimes(1);
+    });
+
+    it("offers no Restart now over an update being installed, and refuses one pressed before it was seen", async () => {
+      const ui = loadUI({ state: ready, server, running: [{ tasks: 1, commands: 0 }, { tasks: 1, commands: 0, installing: true }] });
+      await settle();
+      void ui.nativeUpdaterInstall();
+      await settle();
+      const banner = document.getElementById("update-banner")!;
+      expect(banner.textContent).toContain("Restart now");
+      await ui.laxRestartNow();
+      await settle();
+      expect(ui.bridge.install).not.toHaveBeenCalled();
+      expect(banner.textContent).toContain("an update being installed");
+      expect(banner.textContent).not.toContain("Restart now");
+      ui.laxCancelRestartWait();
     });
 
     it("does not restart on Cancel, and puts the banner back", async () => {

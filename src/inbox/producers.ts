@@ -120,6 +120,18 @@ export function inboxUpdateCurrent(): void {
   resolveInboxWhere((item) => item.kind === "update");
 }
 
+/** A paired phone started an update (src/update-from-phone.ts): whoever is at the
+ *  computer reads why the app is about to close. */
+export function inboxUpdateFromPhone(runId: string): void {
+  postToInbox({
+    kind: "notice",
+    title: "An update was started from your phone",
+    body: "Once it is installed and no work is running, Local Agent X closes and opens again by itself.",
+    needsYou: false,
+    key: `update-from-phone:${runId}`,
+  });
+}
+
 const UPDATE_DEPS_KEY = "update-deps-owed";
 
 /** An update landed, but some of its packages are not installed yet

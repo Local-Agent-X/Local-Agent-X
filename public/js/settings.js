@@ -88,27 +88,6 @@ function init_settings() {
   if (window.laxChannels) window.laxChannels.init();
   waCheckStatus();
   if (window.laxBotChannels) window.laxBotChannels.init();
-  mobileInitTabVisibility();
-}
-
-// The Mobile (phone pairing) tab is an UNRELEASED feature — hidden from ALL
-// users by default. It's revealed only when the local dev flag is set, so the
-// owner can flip it on to test and off again without shipping it to anyone.
-//   Reveal:  open the app with ?mobileui=1   (persists in localStorage)
-//   Hide:    open with ?mobileui=0           (or clear the key)
-// Not a security boundary — /api/account is operator-token gated regardless;
-// this only keeps the tab out of sight until the feature ships.
-function mobileInitTabVisibility() {
-  const pill = document.getElementById('tab-pill-mobile');
-  if (!pill) return;
-  try {
-    const q = new URLSearchParams(location.search).get('mobileui');
-    if (q === '1') localStorage.setItem('lax_mobile_ui', '1');
-    else if (q === '0') localStorage.removeItem('lax_mobile_ui');
-  } catch {}
-  let show = false;
-  try { show = localStorage.getItem('lax_mobile_ui') === '1'; } catch {}
-  pill.style.display = show ? '' : 'none';
 }
 
 function switchTab(id) {
@@ -202,7 +181,7 @@ function injectSettingsIcons() {
 document.addEventListener('DOMContentLoaded', injectSettingsIcons);
 
 // Embed the pairing page (account.html — device-code login + QR) inside the
-// Mobile settings tab. Lazy: only built on first open, so its status polling
+// Mobile App settings tab. Lazy: only built on first open, so its status polling
 // doesn't run while the tab is unseen. Same-origin, so the token is passed via
 // the iframe URL and account.html drives /api/account itself — no logic dupe.
 function ensureMobilePairFrame() {

@@ -6,6 +6,11 @@
 import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 const events: string[] = [];
+// Whose window is in front on the machine running this is not its business (own-windows.test.ts).
+vi.mock("./own-windows.js", async (orig) => ({
+  ...(await orig<typeof import("./own-windows.js")>()),
+  refuseKeysToOwnWindow: async () => {}, refusePressOnOwnWindow: async () => {},
+}));
 vi.mock("@nut-tree-fork/nut-js", () => ({
   Key: { Right: 1, Space: 2, Return: 3 },
   mouse: { config: {} },

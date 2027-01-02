@@ -13,7 +13,7 @@ code lines (comments and blank lines are free; tiers, not raw counts, so trivial
 *Oversized*: non-test files over 350 code lines and functions (`file#function`) over 100 of
 their own — the source-hygiene caps; each is held at its size in `.code-size-ratchet`.
 
-**Totals:** 87 top-level dirs · 87 live · 0 with no live importer · 3016 non-test source files · 13 oversized · 366 nearing the size cap.
+**Totals:** 87 top-level dirs · 87 live · 0 with no live importer · 3020 non-test source files · 13 oversized · 366 nearing the size cap.
 
 ## Live directories (by how wired-in they are)
 
@@ -22,7 +22,7 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 | `src/security/` | 275 | 100 | XL | 2 |
 | `src/ops/` | 274 | 41 | XL |  |
 | `src/session/` | 246 | 35 | L |  |
-| `src/tools/` | 239 | 346 | XL | 3 |
+| `src/tools/` | 239 | 350 | XL | 3 |
 | `src/tool-execution/` | 181 | 146 | XL | 1 |
 | `src/canonical-loop/` | 140 | 382 | XL |  |
 | `src/providers/` | 136 | 37 | XL |  |
@@ -30,7 +30,7 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 | `src/memory/` | 118 | 197 | XL | 1 |
 | `src/workspace/` | 113 | 4 | M |  |
 | `src/data-lineage/` | 84 | 18 | L |  |
-| `src/browser/` | 82 | 143 | XL | 1 |
+| `src/browser/` | 83 | 143 | XL | 1 |
 | `src/agency/` | 79 | 68 | XL |  |
 | `src/chat-ws/` | 78 | 31 | L |  |
 | `src/broker-transport/` | 65 | 60 | XL | 1 |
@@ -41,7 +41,7 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 | `src/threat/` | 51 | 18 | L |  |
 | `src/auth/` | 47 | 15 | L |  |
 | `src/context-manager/` | 47 | 24 | L |  |
-| `src/desktop-contract/` | 45 | 16 | M |  |
+| `src/desktop-contract/` | 46 | 16 | M |  |
 | `src/inbox/` | 43 | 10 | L |  |
 | `src/agents/` | 42 | 53 | XL |  |
 | `src/app-runtime/` | 38 | 20 | L |  |
@@ -350,6 +350,7 @@ job. Comments are free: never cut them to fit.
 - `src/tool-execution/sensitive-read-taint.ts` — 320+ code lines (cap 350)
 - `src/tool-execution/side-effect-journal.ts` — 320+ code lines (cap 350)
 - `src/tools/document-tools.ts` — 320+ code lines (cap 350)
+- `src/tools/input-driver.ts` — 320+ code lines (cap 350)
 - `src/whatsapp-bridge/index.ts` — 320+ code lines (cap 350)
 - `src/auto-build/agents/chunk-runner.ts` — 310+ code lines (cap 350)
 - `src/canonical-loop/process-execution-backend.ts` — 310+ code lines (cap 350)
@@ -372,7 +373,6 @@ job. Comments are free: never cut them to fit.
 - `src/screen-capture.ts` — 300+ code lines (cap 350)
 - `src/security/secrets/credential-patterns.ts` — 300+ code lines (cap 350)
 - `src/settings-schema.controls.ts` — 300+ code lines (cap 350)
-- `src/tools/input-driver.ts` — 300+ code lines (cap 350)
 - `src/tools/process-session.ts` — 300+ code lines (cap 350)
 - `src/voice/voice-session/turn-runner.ts` — 300+ code lines (cap 350)
 - `src/browser/downloads.ts` — 290+ code lines (cap 350)

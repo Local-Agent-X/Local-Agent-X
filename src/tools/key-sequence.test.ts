@@ -17,6 +17,11 @@ vi.mock("@nut-tree-fork/nut-js", () => ({
     releaseKey: vi.fn(async (k: number) => { events.push({ t: Date.now() - t0, e: `up ${k}` }); }),
   },
 }));
+// Whose window is in front on the machine running this is not its business (own-windows.test.ts).
+vi.mock("./own-windows.js", async (orig) => ({
+  ...(await orig<typeof import("./own-windows.js")>()),
+  refuseKeysToOwnWindow: async () => {}, refusePressOnOwnWindow: async () => {},
+}));
 vi.mock("./computer-control-glow.js", () => ({ withControlGlow: (f: () => Promise<unknown>) => f() }));
 
 // The driver runs only on Windows and the Mac; Windows needs no permission.

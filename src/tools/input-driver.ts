@@ -14,11 +14,15 @@
 // default kill-switch lives in tool-policy (pre-dispatch) and the OS grant in
 // System Settings. The driver only (a) refuses on an unsupported OS, (b)
 // refuses when the macOS Accessibility grant is missing — so an ungranted call
-// fails loud instead of silently doing nothing — and (c) honors the run
-// AbortSignal so the panic hotkey can halt an in-flight action.
+// fails loud instead of silently doing nothing — (c) honors the run
+// AbortSignal so the panic hotkey can halt an in-flight action, and (d) keeps
+// the model's presses off Agent X's own windows (own-windows.ts), asked here
+// because only here is it known where the press lands. Every press is taken for
+// the model's unless the caller says it is the owner's.
 
 import { createLogger } from "../logger.js";
 import { sleep } from "../util/time.js";
+import { refuseKeysToOwnWindow, refusePressOnOwnWindow, type PressedBy } from "./own-windows.js";
 
 const logger = createLogger("tools.input");
 
@@ -199,7 +203,7 @@ export async function setMousePosition(x: number, y: number, signal?: AbortSigna
 }
 
 export async function clickMouse(
-  opts: { x?: number; y?: number; button?: MouseButton; double?: boolean; glide?: boolean },
+  opts: { x?: number; y?: number; button?: MouseButton; double?: boolean; glide?: boolean; by?: PressedBy },
   signal?: AbortSignal,
 ): Promise<void> {
   assertSupportedOS();
@@ -212,6 +216,9 @@ export async function clickMouse(
     if (opts.glide === false) await mod.mouse.setPosition(new mod.Point(opts.x, opts.y));
     else await mod.mouse.move(mod.straightTo(new mod.Point(opts.x, opts.y)));
   }
+  checkAbort(signal);
+  // Where the pointer is, not where it was sent: a press lands there.
+  if (opts.by !== "owner") await refusePressOnOwnWindow(await mod.mouse.getPosition());
   checkAbort(signal);
   const button = toButton(mod, opts.button ?? "left");
   if (opts.double) await mod.mouse.doubleClick(button);
@@ -229,7 +236,9 @@ export async function dragMouse(
   checkAbort(signal);
   const mod = await nut();
   const btn = toButton(mod, button);
+  await refusePressOnOwnWindow(to); // what is dragged is dropped there
   await mod.mouse.setPosition(new mod.Point(from.x, from.y));
+  await refusePressOnOwnWindow(await mod.mouse.getPosition());
   checkAbort(signal);
   await mod.mouse.pressButton(btn);
   try {
@@ -244,7 +253,8 @@ export async function dragMouse(
 // Press (and hold) / release a button at the current cursor position — the
 // brackets of an interactive drag the screen-stream remote-control drives. The
 // agent's drag uses dragMouse() (a single glide); the phone needs press/move/
-// release split so a finger-drag follows the path.
+// release split so a finger-drag follows the path. Only the owner's lane uses
+// them, so they ask nothing about whose window is there.
 export async function pressButton(button: MouseButton, signal?: AbortSignal): Promise<void> {
   assertSupportedOS();
   await assertPermission();
@@ -275,12 +285,21 @@ export async function scroll(dx: number, dy: number, signal?: AbortSignal): Prom
   else if (dx < 0) await mouse.scrollLeft(-dx);
 }
 
-export async function typeOnDesktop(text: string, signal?: AbortSignal): Promise<void> {
+/** Typed a few characters at a time, and Enter and Tab by themselves, so text
+ *  stops where the keyboard moves to a window it must not reach. */
+const TYPED_PIECE = /[\r\n\t]|[^\r\n\t]{1,16}/gu;
+
+export async function typeOnDesktop(text: string, signal?: AbortSignal, by: PressedBy = "model"): Promise<void> {
   assertSupportedOS();
   await assertPermission();
   checkAbort(signal);
   const { keyboard } = await nut();
-  await keyboard.type(text);
+  if (by === "owner") { await keyboard.type(text); return; }
+  for (const piece of text.match(TYPED_PIECE) ?? []) {
+    await refuseKeysToOwnWindow();
+    checkAbort(signal);
+    await keyboard.type(piece);
+  }
 }
 
 // Press `keyNames` together as ONE chord (modifiers held while the final key is
@@ -292,7 +311,7 @@ export async function typeOnDesktop(text: string, signal?: AbortSignal): Promise
 // at 60 fps, so a character walked only when a tap happened to land on one
 // (Handler mode playing a platformer on the Mac, 2026-12-19/20). A stop
 // during the hold ends it at once, and the finally below still releases.
-export async function pressKeys(keyNames: string[], signal?: AbortSignal, holdMs = 0): Promise<void> {
+export async function pressKeys(keyNames: string[], signal?: AbortSignal, holdMs = 0, by: PressedBy = "model"): Promise<void> {
   assertSupportedOS();
   await assertPermission();
   checkAbort(signal);
@@ -310,6 +329,7 @@ export async function pressKeys(keyNames: string[], signal?: AbortSignal, holdMs
   // shape threw before releasing anything, and Alt+Tab left Alt and Tab held
   // at the OS level, so no app could be typed in and Esc closed windows
   // (2026-12-04). Single keys carry no modifiers, so every release lands.
+  if (by !== "owner") await refuseKeysToOwnWindow(keyNames);
   const pressed: number[] = [];
   try {
     for (const key of keys) {
@@ -335,7 +355,8 @@ export interface KeyEdge { at: number; key: string; down: boolean }
  * of one model step per tap. Every key name is resolved before anything goes
  * down. Two steps may hold the same key over each other: it goes down with
  * the first and up with the last. A stop ends the timeline at once, and
- * whatever is still down is released, as pressKeys does.
+ * whatever is still down is released, as pressKeys does. Each key is held off
+ * Agent X's own windows as it goes down: the plan can switch windows itself.
  */
 export async function playKeyEdges(edges: readonly KeyEdge[], signal?: AbortSignal): Promise<void> {
   assertSupportedOS();
@@ -348,6 +369,8 @@ export async function playKeyEdges(edges: readonly KeyEdge[], signal?: AbortSign
     releaseKey: (...k: number[]) => Promise<unknown>;
   };
   const held = new Map<number, number>(); // key code → steps holding it
+  const heldNames = new Map<number, string>();
+  await refuseKeysToOwnWindow(edges.slice(0, 1).map((e) => e.key)); // before the clock starts: the first ask is the slow one
   const start = performance.now();
   try {
     for (let i = 0; i < edges.length; i++) {
@@ -357,10 +380,15 @@ export async function playKeyEdges(edges: readonly KeyEdge[], signal?: AbortSign
       const code = codes[i];
       const n = held.get(code) ?? 0;
       if (edges[i].down) {
-        if (n === 0) await kb.pressKey(code);
+        if (n === 0) {
+          await refuseKeysToOwnWindow([...heldNames.values(), edges[i].key]);
+          await kb.pressKey(code);
+        }
+        heldNames.set(code, edges[i].key);
         held.set(code, n + 1);
       } else if (n === 1) {
         held.delete(code);
+        heldNames.delete(code);
         await kb.releaseKey(code);
       } else if (n > 1) held.set(code, n - 1);
     }

@@ -182,7 +182,7 @@ export class ScreenInputController {
         break;
       }
       case "click":
-        await clickMouse({ button: ev.button, double: ev.double });
+        await clickMouse({ button: ev.button, double: ev.double, by: "owner" });
         break;
       case "down":
         await pressButton(ev.button ?? "left");
@@ -194,10 +194,10 @@ export class ScreenInputController {
         await scroll(Math.round(ev.dx), Math.round(ev.dy));
         break;
       case "text":
-        await typeOnDesktop(ev.text);
+        await typeOnDesktop(ev.text, undefined, "owner");
         break;
       case "key":
-        await pressKeys(ev.keys);
+        await pressKeys(ev.keys, undefined, 0, "owner");
         break;
     }
   }

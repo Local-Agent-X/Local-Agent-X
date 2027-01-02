@@ -4,7 +4,7 @@
 // this proves the fork, the message round trip and the null answer, not the
 // Accessibility calls themselves, which only a Mac can run.
 import { describe, expect, it } from "vitest";
-import { readControls, readMacWindows, readSelection, readTabs } from "./ui-automation.js";
+import { readControls, readMacFocusedProcess, readMacProcessAtPoint, readMacWindows, readSelection, readTabs } from "./ui-automation.js";
 
 describe.runIf(process.platform !== "darwin")("the Mac's reader, off a Mac", () => {
   it("answers each read as unreadable, from its own process", async () => {
@@ -12,5 +12,7 @@ describe.runIf(process.platform !== "darwin")("the Mac's reader, off a Mac", () 
     expect(await readControls(undefined, 10, "darwin")).toBeNull();
     expect(await readSelection(100, "darwin")).toBeNull();
     expect(await readTabs("501:0:x", "darwin")).toBeNull();
+    expect(await readMacProcessAtPoint(10, 10, "darwin")).toBeNull();
+    expect(await readMacFocusedProcess("darwin")).toBeNull();
   }, 30_000);
 });

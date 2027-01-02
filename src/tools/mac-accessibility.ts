@@ -20,7 +20,7 @@ import { createRequire } from "node:module";
 import type { UiControl, UiTab, UiWindowRead } from "./ui-automation-win.js";
 
 type Koffi = typeof import("koffi");
-type Ptr = bigint | null;
+export type Ptr = bigint | null;
 type Fn = (...args: unknown[]) => unknown;
 
 /** One window as the Mac lists it: `id` names it to the other calls here. */
@@ -92,7 +92,8 @@ const FUNCTIONS: Record<"cf" | "ax" | "cg", string[]> = {
   cg: ["void *CGWindowListCopyWindowInfo(uint32 option, uint32 relativeTo)"],
 };
 
-function mac(): Mac | null {
+/** The frameworks these reads call, loaded once; null off a Mac. */
+export function macFrameworks(): Mac | null {
   if (api !== undefined) return api;
   try {
     const koffi = createRequire(import.meta.url)("koffi") as Koffi;
@@ -123,7 +124,7 @@ function mac(): Mac | null {
 }
 
 /** A CFString for a fixed name, made once and kept. */
-function cfString(m: Mac, s: string): Ptr {
+export function cfString(m: Mac, s: string): Ptr {
   let p = m.strings.get(s);
   if (p === undefined) { p = m.f.CFStringCreateWithCString(null, s, UTF8) as Ptr; m.strings.set(s, p); }
   return p;
@@ -140,7 +141,7 @@ function stringOf(m: Mac, p: Ptr): string {
   return buf.toString("utf8", 0, end < 0 ? size : end).replace(/\s+/g, " ").trim();
 }
 
-function numberOf(m: Mac, p: Ptr): number | undefined {
+export function numberOf(m: Mac, p: Ptr): number | undefined {
   if (!p) return undefined;
   const t = typeOf(m, p);
   if (t === m.types.boolean) return m.f.CFBooleanGetValue(p) ? 1 : 0;
@@ -150,7 +151,7 @@ function numberOf(m: Mac, p: Ptr): number | undefined {
 }
 
 /** An attribute's value, handed to `use` and released after; undefined when it has none. */
-function withAttr<T>(m: Mac, el: Ptr, name: string, use: (v: Ptr) => T): T | undefined {
+export function withAttr<T>(m: Mac, el: Ptr, name: string, use: (v: Ptr) => T): T | undefined {
   const out: Ptr[] = [null];
   if (m.f.AXUIElementCopyAttributeValue(el, cfString(m, name), out) !== AX_OK || !out[0]) return undefined;
   try { return use(out[0]); } finally { m.f.CFRelease(out[0]); }
@@ -223,7 +224,7 @@ function eachWindow(m: Mac, pid: number, each: (win: MacWindow, el: Ptr) => bool
 
 /** The open windows, front app first; null where Accessibility is not granted. */
 export function listMacWindows(): MacWindow[] | null {
-  const m = mac();
+  const m = macFrameworks();
   if (!m || !m.f.AXIsProcessTrusted()) return null;
   const out: MacWindow[] = [];
   for (const pid of appPids(m)) eachWindow(m, pid, (w) => { out.push(w); });
@@ -259,7 +260,7 @@ function frontPid(m: Mac): number | undefined {
 
 /** Bring a window forward, restoring it if minimized. True once its app is in front. */
 export async function focusMacWindow(id: string): Promise<boolean> {
-  const m = mac();
+  const m = macFrameworks();
   if (!m) return false;
   const pid = Number(id.split(":")[0]);
   const found = onWindow(m, id, (el) => {
@@ -309,7 +310,7 @@ function walk(m: Mac, root: Ptr, visit: (el: Ptr) => void): void {
 
 /** The window's controls (front window when `id` is omitted); null where they can't be read. */
 export function readMacControls(id?: string, max = 400): UiWindowRead | null {
-  const m = mac();
+  const m = macFrameworks();
   if (!m || !m.f.AXIsProcessTrusted()) return null;
   return onWindow(m, id, (win, title) => {
     const controls: UiControl[] = [];
@@ -333,7 +334,7 @@ function eachTab(m: Mac, win: Ptr, visit: (el: Ptr, i: number) => void): void {
 }
 
 export function readMacTabs(id: string): UiTab[] | null {
-  const m = mac();
+  const m = macFrameworks();
   if (!m || !m.f.AXIsProcessTrusted()) return null;
   return onWindow(m, id, (win) => {
     const tabs: UiTab[] = [];
@@ -344,7 +345,7 @@ export function readMacTabs(id: string): UiTab[] | null {
 
 /** Bring a window's tab number `index` (from readMacTabs) forward, as a click on it would. */
 export function selectMacTab(id: string, index: number): boolean {
-  const m = mac();
+  const m = macFrameworks();
   if (!m) return false;
   return onWindow(m, id, (win) => {
     let pressed = false;
@@ -355,7 +356,7 @@ export function selectMacTab(id: string, index: number): boolean {
 
 /** The text selected in the focused element: "" when none, null where it can't be read. */
 export function readMacSelection(maxChars: number): string | null {
-  const m = mac();
+  const m = macFrameworks();
   if (!m || !m.f.AXIsProcessTrusted()) return null;
   const sys = m.f.AXUIElementCreateSystemWide() as Ptr;
   try {

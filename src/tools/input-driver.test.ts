@@ -42,6 +42,11 @@ vi.mock("@nut-tree-fork/nut-js", () => ({
 const listMonitors = vi.fn();
 vi.mock("../screen-capture.js", () => ({ listMonitors: () => listMonitors() }));
 
+// Whose window is in front on the machine running this is not its business (own-windows.test.ts).
+vi.mock("./own-windows.js", async (orig) => ({
+  ...(await orig<typeof import("./own-windows.js")>()),
+  refuseKeysToOwnWindow: async () => {}, refusePressOnOwnWindow: async () => {},
+}));
 import { pressKeys, getScreenGeometry, InputUnsupportedError, osKeyMember } from "./input-driver.js";
 
 const onWindows = process.platform === "win32";
